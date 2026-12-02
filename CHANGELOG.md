@@ -6,6 +6,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.27.0] - 2026-12-02
+
 ### Added
 
 - Imported content shows its real authors. Issues, pull requests, comments, reviews, review comments and releases imported from GitHub, GitLab, Gitea, Forgejo, Codeberg or SourceForge show the author's login, name and photo from the provider, link to the profile there and carry a small provider icon; local people carry a small Ervisio icon and link to their Ervisio profile. A local account that signs in with the provider still wins, and the user who started the import still owns the content for permissions. Imports no longer write an "_Originally by @login on Provider._" line: a background job (at startup, daily and after every import) turns the lines of earlier imports into the same attribution and removes them, without calling any provider.
