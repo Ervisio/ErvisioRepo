@@ -99,8 +99,16 @@ func (r *Remote) Token() string {
 }
 
 // GitURL is the URL git fetches from and pushes to; it never holds the
-// credential.
-func (r *Remote) GitURL() string { return r.URL.String() }
+// credential. GitLab answers a project URL without ".git" (the one copied
+// from the browser) with a redirect, which git does not follow here
+// (http.followRedirects is off), so the suffix is added for it.
+func (r *Remote) GitURL() string {
+	u := r.URL
+	if r.Provider == ProviderGitLab && u.Scheme != "ssh" && !strings.HasSuffix(u.Path, ".git") {
+		u.Path += ".git"
+	}
+	return u.String()
+}
 
 // GitEnv returns the environment of a git command (fetch, push,
 // ls-remote) on the remote: the credential, the addresses the host may
