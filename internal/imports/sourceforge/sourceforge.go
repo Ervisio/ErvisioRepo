@@ -211,7 +211,9 @@ func (r *run) readTracker(ctx context.Context, tr *tracker) error {
 				tr.nums = append(tr.nums, t.Num)
 			}
 		}
-		if len(tp.Tickets) < pageSize || int64(len(tr.nums)) >= tp.Count {
+		// SourceForge filters a page after paging it, so a short or even
+		// empty page is not the end: only the announced count is.
+		if int64(page+1)*pageSize >= tp.Count {
 			break
 		}
 	}
