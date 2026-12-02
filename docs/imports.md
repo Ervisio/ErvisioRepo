@@ -71,6 +71,15 @@ offsets are in the import notes. `[#N]` and `[tracker:#N]` links are
 rewritten. Merge requests are not in the SourceForge API and the "Files"
 area is not a Git release: neither is imported.
 
+### GitHub and large repositories
+
+With a GitHub connection or a saved credential the reviews of the pull
+requests are read through the GraphQL API, a page of pull requests per
+request, instead of one REST request per pull request; a pull request with
+many reviews, or all of them if GraphQL fails, goes through REST with the
+same result. Reactions are asked only when a local user signs in with
+GitHub. Release assets are downloaded three at a time.
+
 ## Progress
 
 While an import runs, the import page shows under the running step what it

@@ -122,6 +122,11 @@ func (im pullImporter) Import(ctx context.Context, ic ghsync.ImportContext) erro
 	if total, ok := ic.Count(ctx, ic.Repo()+"/pulls?state=all"); ok {
 		tr.Total(total)
 	}
+	// With a credential the reviews follow the pull requests through
+	// GraphQL, a page of pull requests per request; an anonymous import
+	// asks them pull request by pull request.
+	batched := ic.API.Authenticated()
+	imported := map[int64]bool{}
 	n, r := 0, 0
 	err = ghsync.Each(ctx, ic.API, ic.Repo()+"/pulls?state=all&sort=created&direction=asc", func(gp GitHubPull) error {
 		defer tr.Add(1)
@@ -136,12 +141,23 @@ func (im pullImporter) Import(ctx context.Context, ic ghsync.ImportContext) erro
 		if created {
 			n++
 		}
+		if batched {
+			imported[p.Number] = true
+			return nil
+		}
 		k, err := s.importReviews(ctx, ic, p)
 		r += k
 		return err
 	})
 	if err != nil {
 		return fmt.Errorf("import pull requests: %w", err)
+	}
+	if batched {
+		k, err := s.importReviewsBatched(ctx, ic, imported)
+		r += k
+		if err != nil {
+			return fmt.Errorf("import reviews: %w", err)
+		}
 	}
 	tr.Phase(importprogress.ReviewComments)
 	if total, ok := ic.Count(ctx, ic.Repo()+"/pulls/comments"); ok {

@@ -75,6 +75,15 @@ gli offset sono nelle note dell'import. I link `[#N]` e `[tracker:#N]` vengono
 riscritti. Le merge request non sono nell'API di SourceForge e l'area «Files»
 non è una release git: nessuna delle due si importa.
 
+### GitHub e repository grandi
+
+Con una connessione GitHub o una credenziale salvata le review delle pull
+request si leggono con l'API GraphQL, una pagina di pull request per
+richiesta, invece di una richiesta REST per ogni pull request; una pull
+request con molte review, o tutte se GraphQL fallisce, passa da REST con lo
+stesso risultato. Le reazioni si chiedono solo se un utente locale accede con
+GitHub. Gli asset delle release si scaricano tre alla volta.
+
 ## Avanzamento
 
 Mentre un import è in corso, la pagina dell'import mostra sotto il passo in

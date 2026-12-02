@@ -10,6 +10,11 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 - Imports show their live progress. Under the running step the import page shows the phase (labels, milestones, pull request branches, pull requests, reviews, review comments, issues, comments, releases, release files, Actions data, Git LFS objects), a bar with "N of M" (and the bytes of release files and LFS objects), the end of a wait for the rate limit of the provider, and an estimate of the time left from the rate so far; **Your imports** and the repository banner show a percentage, and the Git LFS step appears among the steps. The progress is the new `progress` field of `GET /imports`, `GET /imports/{id}`, `GET /repos/{owner}/{name}/import` and the GitHub import endpoints. It is saved with the import every few seconds, so it survives a restart, and a retried import keeps the counts it reached. An import already running when the server is upgraded resumes as before and shows its progress from its next phase.
 
+### Changed
+
+- Faster import of GitHub pull requests when the import is authenticated (a GitHub connection or a saved credential): the reviews are read through the GraphQL API, a page of 100 pull requests with their reviews per request, instead of one REST request per pull request (about 260 requests instead of 26,000 for 26,000 pull requests, against a limit of 5,000 an hour). A pull request with more than 25 reviews, or whose reviews GraphQL cannot describe as REST does, and all of them if GraphQL fails, still go through REST; the imported rows are the same. Anonymous imports keep the REST path.
+- GitHub imports no longer ask the reactions of each issue and comment when no local user signs in with GitHub (only their reactions are kept), and never for items without reactions. Release assets are downloaded three at a time, with the same quota checks.
+
 ## [1.25.0] - 2026-12-02
 
 ### Added

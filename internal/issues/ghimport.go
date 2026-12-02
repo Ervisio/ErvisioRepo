@@ -529,6 +529,11 @@ func ImportGitHubReactions(ctx context.Context, q *dbgen.Queries, ic ghsync.Impo
 	if sum == nil || sum.TotalCount == 0 || issueID == uuid.Nil {
 		return nil
 	}
+	// Only the reactions of linked users are kept: without any, the
+	// request would bring nothing.
+	if linked, err := ic.AnyLinkedUser(ctx); err != nil || !linked {
+		return err
+	}
 	err := ghsync.Each(ctx, ic.API, path, func(r gitHubReaction) error {
 		return importReaction(ctx, q, ic, issueID, commentID, r.User, r.Content, r.CreatedAt)
 	})

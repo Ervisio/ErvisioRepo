@@ -131,12 +131,17 @@ func (a *API) do(ctx context.Context, method, path string, body, out any) (http.
 // caller closes. A rate-limited request waits and is sent again; any other
 // non-2xx answer is an *APIError.
 func (a *API) send(ctx context.Context, c *http.Client, method, path string, payload []byte, accept string) (*http.Response, error) {
+	return a.sendURL(ctx, c, method, a.base+path, payload, accept)
+}
+
+// sendURL is send to an absolute URL of the API host.
+func (a *API) sendURL(ctx context.Context, c *http.Client, method, target string, payload []byte, accept string) (*http.Response, error) {
 	for attempt := 0; ; attempt++ {
 		var rd io.Reader
 		if payload != nil {
 			rd = bytes.NewReader(payload)
 		}
-		req, err := http.NewRequestWithContext(ctx, method, a.base+path, rd)
+		req, err := http.NewRequestWithContext(ctx, method, target, rd)
 		if err != nil {
 			return nil, fmt.Errorf("github request: %w", err)
 		}

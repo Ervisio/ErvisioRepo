@@ -7,6 +7,8 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -60,6 +62,9 @@ func (s *Service) GitHubImporter() ghsync.Importer { return releaseImporter{s} }
 type releaseImporter struct{ s *Service }
 
 func (releaseImporter) Name() string { return ghsync.ImportReleases }
+
+// assetWorkers is how many release assets are downloaded at a time.
+const assetWorkers = 3
 
 // releaseAsset is an asset to import and its release.
 type releaseAsset struct {
@@ -116,7 +121,8 @@ func (im releaseImporter) Import(ctx context.Context, ic ghsync.ImportContext) e
 	return nil
 }
 
-// importAssets downloads the assets; it returns how many were imported.
+// importAssets downloads the assets a few at a time; the first failure
+// stops the others. It returns how many were imported.
 func (s *Service) importAssets(ctx context.Context, ic ghsync.ImportContext, ownerID uuid.UUID, assets []releaseAsset) (int, error) {
 	tr := importprogress.From(ctx)
 	tr.Phase(importprogress.Assets)
@@ -141,18 +147,40 @@ func (s *Service) importAssets(ctx context.Context, ic ghsync.ImportContext, own
 		tr.AddBytes(max(x.ga.Size, 0))
 	}
 	tr.Rebase()
-	imported := 0
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	var imported atomic.Int64
+	jobs := make(chan releaseAsset)
+	var wg sync.WaitGroup
+	for range assetWorkers {
+		wg.Go(func() {
+			for x := range jobs {
+				ok, err := s.importAsset(ctx, ic, ownerID, x.rel, x.ga)
+				tr.Add(1)
+				if err != nil {
+					cancel(err)
+					return
+				}
+				if ok {
+					imported.Add(1)
+				}
+			}
+		})
+	}
+send:
 	for _, x := range todo {
-		ok, err := s.importAsset(ctx, ic, ownerID, x.rel, x.ga)
-		tr.Add(1)
-		if err != nil {
-			return imported, err
-		}
-		if ok {
-			imported++
+		select {
+		case jobs <- x:
+		case <-ctx.Done():
+			break send
 		}
 	}
-	return imported, nil
+	close(jobs)
+	wg.Wait()
+	if err := context.Cause(ctx); err != nil {
+		return int(imported.Load()), err
+	}
+	return int(imported.Load()), nil
 }
 
 // tagCommit returns the commit of refs/tags/<tag>, or "" when the tag does
