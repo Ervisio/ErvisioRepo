@@ -239,6 +239,27 @@ func (q *Queries) GetRepoForUpdate(ctx context.Context, id uuid.UUID) (Repo, err
 	return i, err
 }
 
+const getRepoImportRef = `-- name: GetRepoImportRef :one
+SELECT id, status, finished_at FROM imports
+WHERE repo_id = $1
+  AND (status IN ('pending', 'running') OR (status = 'error' AND finished_at > now() - interval '3 days'))
+`
+
+type GetRepoImportRefRow struct {
+	ID         uuid.UUID
+	Status     string
+	FinishedAt pgtype.Timestamptz
+}
+
+// The import of a repository while it runs, or after a failure in the last
+// three days, for the repository page.
+func (q *Queries) GetRepoImportRef(ctx context.Context, repoID uuid.NullUUID) (GetRepoImportRefRow, error) {
+	row := q.db.QueryRow(ctx, getRepoImportRef, repoID)
+	var i GetRepoImportRefRow
+	err := row.Scan(&i.ID, &i.Status, &i.FinishedAt)
+	return i, err
+}
+
 const getRepoRedirect = `-- name: GetRepoRedirect :one
 SELECT rr.repo_id
 FROM repo_redirects rr
@@ -287,6 +308,23 @@ func (q *Queries) GetRepoStorage(ctx context.Context, id uuid.UUID) (GetRepoStor
 		&i.ManifestSeq,
 		&i.LastAccessAt,
 	)
+	return i, err
+}
+
+const getRepoUpstreamRef = `-- name: GetRepoUpstreamRef :one
+SELECT url, provider FROM repo_upstreams WHERE repo_id = $1
+`
+
+type GetRepoUpstreamRefRow struct {
+	Url      string
+	Provider string
+}
+
+// Where the repository's external upstream is, for the repository page.
+func (q *Queries) GetRepoUpstreamRef(ctx context.Context, repoID uuid.UUID) (GetRepoUpstreamRefRow, error) {
+	row := q.db.QueryRow(ctx, getRepoUpstreamRef, repoID)
+	var i GetRepoUpstreamRefRow
+	err := row.Scan(&i.Url, &i.Provider)
 	return i, err
 }
 

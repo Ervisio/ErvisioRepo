@@ -2496,6 +2496,27 @@ func (e RepoStorageState) Valid() bool {
 	}
 }
 
+// Defines values for RepoImportRefStatus.
+const (
+	RepoImportRefStatusError   RepoImportRefStatus = "error"
+	RepoImportRefStatusPending RepoImportRefStatus = "pending"
+	RepoImportRefStatusRunning RepoImportRefStatus = "running"
+)
+
+// Valid indicates whether the value is a known member of the RepoImportRefStatus enum.
+func (e RepoImportRefStatus) Valid() bool {
+	switch e {
+	case RepoImportRefStatusError:
+		return true
+	case RepoImportRefStatusPending:
+		return true
+	case RepoImportRefStatusRunning:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RepoPermissionRequestPermission.
 const (
 	RepoPermissionRequestPermissionAdmin    RepoPermissionRequestPermission = "admin"
@@ -7560,13 +7581,22 @@ type RemoteCredential struct {
 	Host string `json:"host"`
 
 	// HostKey SSH host key pinned at the first connection (empty until then)
-	HostKey    string                    `json:"hostKey"`
-	Id         openapi_types.UUID        `json:"id"`
-	Kind       RemoteCredentialKind      `json:"kind"`
-	LastUsedAt *time.Time                `json:"lastUsedAt,omitempty"`
-	Name       string                    `json:"name"`
-	Owner      string                    `json:"owner"`
-	OwnerKind  RemoteCredentialOwnerKind `json:"ownerKind"`
+	HostKey string               `json:"hostKey"`
+	Id      openapi_types.UUID   `json:"id"`
+	Kind    RemoteCredentialKind `json:"kind"`
+
+	// LastCheckError Why the last check failed (empty when it passed)
+	LastCheckError *string `json:"lastCheckError,omitempty"`
+
+	// LastCheckOk Outcome of the last check; absent until the first check
+	LastCheckOk *bool `json:"lastCheckOk,omitempty"`
+
+	// LastCheckedAt When the credential was last checked
+	LastCheckedAt *time.Time                `json:"lastCheckedAt,omitempty"`
+	LastUsedAt    *time.Time                `json:"lastUsedAt,omitempty"`
+	Name          string                    `json:"name"`
+	Owner         string                    `json:"owner"`
+	OwnerKind     RemoteCredentialOwnerKind `json:"ownerKind"`
 
 	// Provider Kind of server a remote is on; git is any other Git server (git data only)
 	Provider RemoteProvider `json:"provider"`
@@ -7733,7 +7763,10 @@ type Repo struct {
 	// FullName owner/name
 	FullName string             `json:"fullName"`
 	Id       openapi_types.UUID `json:"id"`
-	Name     string             `json:"name"`
+
+	// Import The import of a repository while it is pending or running, or when it failed in the last 3 days; only set by getRepo
+	Import *RepoImportRef `json:"import,omitempty"`
+	Name   string         `json:"name"`
 
 	// OpenIssuesCount Open issues; only set by getRepo
 	OpenIssuesCount *int64 `json:"openIssuesCount,omitempty"`
@@ -7745,7 +7778,10 @@ type Repo struct {
 	// OwnerAvatarUrl Absolute https URL of the avatar of the owner (user or organization); empty when unset
 	OwnerAvatarUrl string        `json:"ownerAvatarUrl"`
 	OwnerKind      RepoOwnerKind `json:"ownerKind"`
-	Permission     Permission    `json:"permission"`
+
+	// Parent The local repository a fork was made from; only set by getRepo, and only when the caller can read the parent
+	Parent     *RepoParent `json:"parent,omitempty"`
+	Permission Permission  `json:"permission"`
 
 	// SizeBytes Recorded Git object bytes, present only for instance administrators
 	SizeBytes *int64 `json:"sizeBytes,omitempty"`
@@ -7766,7 +7802,10 @@ type Repo struct {
 	// Excludes in-flight uploads, replicas, storage caches, shared avatars and database overhead.
 	TotalSizeBytes RepoTotalSizeBytes `json:"totalSizeBytes"`
 	UpdatedAt      time.Time          `json:"updatedAt"`
-	Visibility     Visibility         `json:"visibility"`
+
+	// Upstream The external upstream a repository follows; only set by getRepo
+	Upstream   *RepoUpstreamRef `json:"upstream,omitempty"`
+	Visibility Visibility       `json:"visibility"`
 }
 
 // RepoOwnerKind defines model for Repo.OwnerKind.
@@ -7801,6 +7840,16 @@ type RepoCreate struct {
 	Visibility      *Visibility `json:"visibility,omitempty"`
 }
 
+// RepoImportRef The import of a repository while it is pending or running, or when it failed in the last 3 days; only set by getRepo
+type RepoImportRef struct {
+	FinishedAt *time.Time          `json:"finishedAt,omitempty"`
+	Id         openapi_types.UUID  `json:"id"`
+	Status     RepoImportRefStatus `json:"status"`
+}
+
+// RepoImportRefStatus defines model for RepoImportRef.Status.
+type RepoImportRefStatus string
+
 // RepoLanguage defines model for RepoLanguage.
 type RepoLanguage struct {
 	// Color Colour as #rrggbb
@@ -7809,6 +7858,14 @@ type RepoLanguage struct {
 
 	// Name Repository name
 	Name string `json:"name"`
+}
+
+// RepoParent The local repository a fork was made from; only set by getRepo, and only when the caller can read the parent
+type RepoParent struct {
+	// FullName owner/name
+	FullName string `json:"fullName"`
+	Name     string `json:"name"`
+	Owner    string `json:"owner"`
 }
 
 // RepoPermissionRequest defines model for RepoPermissionRequest.
@@ -7896,6 +7953,16 @@ type RepoUpstreamPut struct {
 	// Provider Kind of server a remote is on; git is any other Git server (git data only)
 	Provider *RemoteProvider `json:"provider,omitempty"`
 	Url      string          `json:"url"`
+}
+
+// RepoUpstreamRef The external upstream a repository follows; only set by getRepo
+type RepoUpstreamRef struct {
+	// Provider Kind of server a remote is on; git is any other Git server (git data only)
+	Provider RemoteProvider `json:"provider"`
+	Url      string         `json:"url"`
+
+	// WebUrl Web page of the upstream when it has one
+	WebUrl *string `json:"webUrl,omitempty"`
 }
 
 // RepoWatchLevel defines model for RepoWatchLevel.

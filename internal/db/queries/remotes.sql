@@ -39,3 +39,8 @@ DELETE FROM remote_credentials WHERE id = $1;
 -- Links and upstreams that need the credential to keep working.
 SELECT (SELECT count(*) FROM remote_links l WHERE l.credential_id = $1)
      + (SELECT count(*) FROM repo_upstreams u WHERE u.credential_id = $1);
+
+-- name: SetRemoteCredentialCheck :exec
+UPDATE remote_credentials
+SET last_checked_at = now(), last_check_ok = $2, last_check_error = $3
+WHERE id = $1;

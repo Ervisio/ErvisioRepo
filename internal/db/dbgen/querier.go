@@ -471,6 +471,9 @@ type Querier interface {
 	GetRepoByPath(ctx context.Context, arg GetRepoByPathParams) (GetRepoByPathRow, error)
 	GetRepoForUpdate(ctx context.Context, id uuid.UUID) (Repo, error)
 	GetRepoFork(ctx context.Context, repoID uuid.UUID) (RepoFork, error)
+	// The import of a repository while it runs, or after a failure in the last
+	// three days, for the repository page.
+	GetRepoImportRef(ctx context.Context, repoID uuid.NullUUID) (GetRepoImportRefRow, error)
 	GetRepoJournal(ctx context.Context, id uuid.UUID) (GetRepoJournalRow, error)
 	// Presence and file locks (internal/presence). The locks live in lfs_locks
 	// (lfs.sql) and are shared with the Git LFS Locks API.
@@ -481,6 +484,8 @@ type Querier interface {
 	GetRepoStorage(ctx context.Context, id uuid.UUID) (GetRepoStorageRow, error)
 	GetRepoSubscription(ctx context.Context, arg GetRepoSubscriptionParams) (RepoSubscription, error)
 	GetRepoUpstream(ctx context.Context, repoID uuid.UUID) (RepoUpstream, error)
+	// Where the repository's external upstream is, for the repository page.
+	GetRepoUpstreamRef(ctx context.Context, repoID uuid.UUID) (GetRepoUpstreamRefRow, error)
 	// Used by the SSH server (Phase 3) to authenticate a public key.
 	GetSSHKeyByFingerprint(ctx context.Context, fingerprint string) (GetSSHKeyByFingerprintRow, error)
 	GetSessionByTokenHash(ctx context.Context, tokenHash []byte) (GetSessionByTokenHashRow, error)
@@ -1201,6 +1206,7 @@ type Querier interface {
 	SetPullThreadResolved(ctx context.Context, arg SetPullThreadResolvedParams) (int64, error)
 	SetQuotaDefault(ctx context.Context, arg SetQuotaDefaultParams) (int64, error)
 	SetQuotaOverride(ctx context.Context, arg SetQuotaOverrideParams) error
+	SetRemoteCredentialCheck(ctx context.Context, arg SetRemoteCredentialCheckParams) error
 	SetRepoAvatar(ctx context.Context, arg SetRepoAvatarParams) error
 	SetRepoDefaultBranch(ctx context.Context, arg SetRepoDefaultBranchParams) error
 	// Records the manifest sequence after a successful CAS save.

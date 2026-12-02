@@ -6,6 +6,11 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- `getRepo` returns the fork parent (when readable), the external upstream and the pending, running or recently failed import of the repository, so the repository header and the import banner need no extra requests.
+- The result of a remote credential check is stored (`lastCheckedAt`, `lastCheckOk`, `lastCheckError`) and shown in the credentials list after a reload.
+
 ## [1.23.1] - 2026-11-22
 
 ### Changed

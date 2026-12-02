@@ -12,6 +12,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/httpapi/v1gen"
 	"github.com/Ervisio/ErvisioRepo/internal/identity"
 	"github.com/Ervisio/ErvisioRepo/internal/quota"
+	"github.com/Ervisio/ErvisioRepo/internal/remotes"
 	"github.com/Ervisio/ErvisioRepo/internal/repoinit"
 	"github.com/Ervisio/ErvisioRepo/internal/repos"
 )
@@ -41,6 +42,7 @@ type Repos interface {
 	MarkStarred(ctx context.Context, who auth.Principal, list []repos.Repo) error
 	ListStargazers(ctx context.Context, who auth.Principal, owner, name string, offset, limit int) ([]repos.Stargazer, error)
 	ListStarred(ctx context.Context, who auth.Principal, username string, offset, limit int) ([]repos.StarredRepo, error)
+	Relations(ctx context.Context, who auth.Principal, r repos.Repo) (repos.Relations, error)
 }
 
 var _ Repos = (*repos.Service)(nil)
@@ -305,7 +307,28 @@ func (s *v1Server) GetRepo(ctx context.Context, req v1gen.GetRepoRequestObject) 
 		}
 		out.OpenIssuesCount, out.OpenPullsCount = &is, &ps
 	}
+	rel, err := s.repos.Relations(ctx, principal(ctx), r)
+	if err != nil {
+		return nil, err
+	}
+	setRelations(&out, rel)
 	return v1gen.GetRepo200JSONResponse(out), nil
+}
+
+// setRelations fills the fork, upstream and import links of getRepo.
+func setRelations(out *v1gen.Repo, rel repos.Relations) {
+	if p := rel.Parent; p != nil {
+		out.Parent = &v1gen.RepoParent{Owner: p.Owner, Name: p.Name, FullName: p.FullName()}
+	}
+	if u := rel.Upstream; u != nil {
+		out.Upstream = &v1gen.RepoUpstreamRef{Url: u.URL, Provider: v1gen.RemoteProvider(u.Provider)}
+		if pu, err := remotes.ParseURL(u.URL); err == nil && pu.Scheme != "ssh" {
+			out.Upstream.WebUrl = optString(pu.WebBase() + "/" + pu.RepoPath())
+		}
+	}
+	if i := rel.Import; i != nil {
+		out.Import = &v1gen.RepoImportRef{Id: i.ID, Status: v1gen.RepoImportRefStatus(i.Status), FinishedAt: i.FinishedAt}
+	}
 }
 
 // openCounter is the optional part of Issues that counts open issues and

@@ -189,3 +189,14 @@ FROM namespaces n
 LEFT JOIN users u ON u.id = n.id
 LEFT JOIN orgs o ON o.id = n.id
 WHERE n.id = ANY(sqlc.arg(ids)::uuid[]);
+
+-- name: GetRepoUpstreamRef :one
+-- Where the repository's external upstream is, for the repository page.
+SELECT url, provider FROM repo_upstreams WHERE repo_id = $1;
+
+-- name: GetRepoImportRef :one
+-- The import of a repository while it runs, or after a failure in the last
+-- three days, for the repository page.
+SELECT id, status, finished_at FROM imports
+WHERE repo_id = $1
+  AND (status IN ('pending', 'running') OR (status = 'error' AND finished_at > now() - interval '3 days'));

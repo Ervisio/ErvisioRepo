@@ -1215,20 +1215,23 @@ type ReleaseAsset struct {
 }
 
 type RemoteCredential struct {
-	ID         uuid.UUID
-	OwnerID    uuid.UUID
-	Name       string
-	Provider   string
-	Host       string
-	Kind       string
-	Username   string
-	Secret     []byte
-	PublicKey  string
-	HostKey    string
-	CreatedBy  uuid.NullUUID
-	CreatedAt  pgtype.Timestamptz
-	UpdatedAt  pgtype.Timestamptz
-	LastUsedAt pgtype.Timestamptz
+	ID             uuid.UUID
+	OwnerID        uuid.UUID
+	Name           string
+	Provider       string
+	Host           string
+	Kind           string
+	Username       string
+	Secret         []byte
+	PublicKey      string
+	HostKey        string
+	CreatedBy      uuid.NullUUID
+	CreatedAt      pgtype.Timestamptz
+	UpdatedAt      pgtype.Timestamptz
+	LastUsedAt     pgtype.Timestamptz
+	LastCheckedAt  pgtype.Timestamptz
+	LastCheckOk    pgtype.Bool
+	LastCheckError string
 }
 
 type RemoteLink struct {

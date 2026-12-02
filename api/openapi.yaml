@@ -14698,6 +14698,9 @@ components:
         createdAt: {type: string, format: date-time}
         updatedAt: {type: string, format: date-time}
         lastUsedAt: {type: string, format: date-time}
+        lastCheckedAt: {type: string, format: date-time, description: When the credential was last checked}
+        lastCheckOk: {type: boolean, description: Outcome of the last check; absent until the first check}
+        lastCheckError: {type: string, description: Why the last check failed (empty when it passed)}
     RemoteCredentialCreate:
       type: object
       required: [name, kind]
@@ -17582,6 +17585,12 @@ components:
           type: integer
           format: int64
           description: Open pull requests; only set by getRepo
+        parent:
+          $ref: "#/components/schemas/RepoParent"
+        upstream:
+          $ref: "#/components/schemas/RepoUpstreamRef"
+        import:
+          $ref: "#/components/schemas/RepoImportRef"
         permission:
           $ref: "#/components/schemas/Permission"
         createdAt:
@@ -17590,6 +17599,30 @@ components:
         updatedAt:
           type: string
           format: date-time
+    RepoParent:
+      type: object
+      description: The local repository a fork was made from; only set by getRepo, and only when the caller can read the parent
+      required: [owner, name, fullName]
+      properties:
+        owner: {type: string}
+        name: {type: string}
+        fullName: {type: string, description: owner/name}
+    RepoUpstreamRef:
+      type: object
+      description: The external upstream a repository follows; only set by getRepo
+      required: [url, provider]
+      properties:
+        url: {type: string}
+        provider: {$ref: "#/components/schemas/RemoteProvider"}
+        webUrl: {type: string, description: Web page of the upstream when it has one}
+    RepoImportRef:
+      type: object
+      description: The import of a repository while it is pending or running, or when it failed in the last 3 days; only set by getRepo
+      required: [id, status]
+      properties:
+        id: {type: string, format: uuid}
+        status: {type: string, enum: [pending, running, error]}
+        finishedAt: {type: string, format: date-time}
     StarredRepo:
       type: object
       required: [repo, starredAt]

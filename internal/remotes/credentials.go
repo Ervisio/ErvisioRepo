@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/Ervisio/ErvisioRepo/internal/auth"
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
@@ -36,12 +37,25 @@ type Credential struct {
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
 	LastUsedAt *time.Time
+	// LastCheckedAt, LastCheckOK and LastCheckError are the result of the
+	// last CheckCredential (nil and "" until the first).
+	LastCheckedAt  *time.Time
+	LastCheckOK    *bool
+	LastCheckError string
 }
 
 func toCredential(c dbgen.RemoteCredential, owner, ownerKind string) Credential {
 	return Credential{ID: c.ID, Owner: owner, OwnerKind: ownerKind, Name: c.Name, Provider: c.Provider,
 		Host: c.Host, Kind: c.Kind, Username: c.Username, PublicKey: c.PublicKey, HostKey: c.HostKey,
-		CreatedAt: c.CreatedAt.Time, UpdatedAt: c.UpdatedAt.Time, LastUsedAt: ts(c.LastUsedAt)}
+		CreatedAt: c.CreatedAt.Time, UpdatedAt: c.UpdatedAt.Time, LastUsedAt: ts(c.LastUsedAt),
+		LastCheckedAt: ts(c.LastCheckedAt), LastCheckOK: boolPtr(c.LastCheckOk), LastCheckError: c.LastCheckError}
+}
+
+func boolPtr(b pgtype.Bool) *bool {
+	if !b.Valid {
+		return nil
+	}
+	return &b.Bool
 }
 
 // CredentialInput creates a credential.
@@ -340,13 +354,32 @@ func (s *Service) DeleteCredential(ctx context.Context, who auth.Principal, id u
 // when given (git ls-remote), else against the API of its provider (a
 // token or a password) or the SSH server of its host (an SSH key, whose
 // host key is pinned on the way). ok is false with a message safe to show
-// when the remote refuses it.
+// when the remote refuses it. The result is kept on the credential.
 func (s *Service) CheckCredential(ctx context.Context, who auth.Principal, id uuid.UUID, rawURL string) (bool, string, error) {
 	row, err := s.managed(ctx, who, id)
 	if err != nil {
 		return false, "", err
 	}
-	c := row.RemoteCredential
+	ok, detail, err := s.check(ctx, row.RemoteCredential, rawURL)
+	if err != nil {
+		return false, "", err
+	}
+	detail = strings.ToValidUTF8(detail, "")
+	if len(detail) > maxCheckError {
+		detail = strings.ToValidUTF8(detail[:maxCheckError], "")
+	}
+	err = s.q.SetRemoteCredentialCheck(ctx, dbgen.SetRemoteCredentialCheckParams{ID: id,
+		LastCheckOk: pgtype.Bool{Bool: ok, Valid: true}, LastCheckError: detail})
+	if err != nil {
+		return false, "", fmt.Errorf("save credential check: %w", err)
+	}
+	return ok, detail, nil
+}
+
+// maxCheckError bounds the stored message of a failed check.
+const maxCheckError = 1000
+
+func (s *Service) check(ctx context.Context, c dbgen.RemoteCredential, rawURL string) (bool, string, error) {
 	if rawURL != "" {
 		u, err := ParseURL(rawURL)
 		if err != nil {

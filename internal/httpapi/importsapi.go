@@ -229,7 +229,8 @@ func remoteCredentialDTO(c remotes.Credential) v1gen.RemoteCredential {
 	return v1gen.RemoteCredential{Id: c.ID, Owner: c.Owner, OwnerKind: v1gen.RemoteCredentialOwnerKind(c.OwnerKind),
 		Name: c.Name, Provider: v1gen.RemoteProvider(c.Provider), Host: c.Host, Kind: v1gen.RemoteCredentialKind(c.Kind),
 		Username: c.Username, PublicKey: c.PublicKey, HostKey: c.HostKey, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
-		LastUsedAt: c.LastUsedAt}
+		LastUsedAt: c.LastUsedAt, LastCheckedAt: c.LastCheckedAt, LastCheckOk: c.LastCheckOK,
+		LastCheckError: optString(c.LastCheckError)}
 }
 
 func genericImportDTO(i imports.Import) v1gen.Import {

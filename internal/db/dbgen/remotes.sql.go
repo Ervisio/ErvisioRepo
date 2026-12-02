@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const countRemoteCredentialUses = `-- name: CountRemoteCredentialUses :one
@@ -37,7 +38,7 @@ func (q *Queries) DeleteRemoteCredential(ctx context.Context, id uuid.UUID) (int
 }
 
 const getRemoteCredential = `-- name: GetRemoteCredential :one
-SELECT c.id, c.owner_id, c.name, c.provider, c.host, c.kind, c.username, c.secret, c.public_key, c.host_key, c.created_by, c.created_at, c.updated_at, c.last_used_at, n.name AS owner_name, n.kind AS owner_kind
+SELECT c.id, c.owner_id, c.name, c.provider, c.host, c.kind, c.username, c.secret, c.public_key, c.host_key, c.created_by, c.created_at, c.updated_at, c.last_used_at, c.last_checked_at, c.last_check_ok, c.last_check_error, n.name AS owner_name, n.kind AS owner_kind
 FROM remote_credentials c
 JOIN namespaces n ON n.id = c.owner_id
 WHERE c.id = $1
@@ -67,6 +68,9 @@ func (q *Queries) GetRemoteCredential(ctx context.Context, id uuid.UUID) (GetRem
 		&i.RemoteCredential.CreatedAt,
 		&i.RemoteCredential.UpdatedAt,
 		&i.RemoteCredential.LastUsedAt,
+		&i.RemoteCredential.LastCheckedAt,
+		&i.RemoteCredential.LastCheckOk,
+		&i.RemoteCredential.LastCheckError,
 		&i.OwnerName,
 		&i.OwnerKind,
 	)
@@ -77,7 +81,7 @@ const insertRemoteCredential = `-- name: InsertRemoteCredential :one
 
 INSERT INTO remote_credentials (id, owner_id, name, provider, host, kind, username, secret, public_key, created_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING id, owner_id, name, provider, host, kind, username, secret, public_key, host_key, created_by, created_at, updated_at, last_used_at
+RETURNING id, owner_id, name, provider, host, kind, username, secret, public_key, host_key, created_by, created_at, updated_at, last_used_at, last_checked_at, last_check_ok, last_check_error
 `
 
 type InsertRemoteCredentialParams struct {
@@ -123,12 +127,15 @@ func (q *Queries) InsertRemoteCredential(ctx context.Context, arg InsertRemoteCr
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LastUsedAt,
+		&i.LastCheckedAt,
+		&i.LastCheckOk,
+		&i.LastCheckError,
 	)
 	return i, err
 }
 
 const listRemoteCredentials = `-- name: ListRemoteCredentials :many
-SELECT c.id, c.owner_id, c.name, c.provider, c.host, c.kind, c.username, c.secret, c.public_key, c.host_key, c.created_by, c.created_at, c.updated_at, c.last_used_at, n.name AS owner_name, n.kind AS owner_kind
+SELECT c.id, c.owner_id, c.name, c.provider, c.host, c.kind, c.username, c.secret, c.public_key, c.host_key, c.created_by, c.created_at, c.updated_at, c.last_used_at, c.last_checked_at, c.last_check_ok, c.last_check_error, n.name AS owner_name, n.kind AS owner_kind
 FROM remote_credentials c
 JOIN namespaces n ON n.id = c.owner_id
 WHERE c.owner_id = $1
@@ -165,6 +172,9 @@ func (q *Queries) ListRemoteCredentials(ctx context.Context, ownerID uuid.UUID) 
 			&i.RemoteCredential.CreatedAt,
 			&i.RemoteCredential.UpdatedAt,
 			&i.RemoteCredential.LastUsedAt,
+			&i.RemoteCredential.LastCheckedAt,
+			&i.RemoteCredential.LastCheckOk,
+			&i.RemoteCredential.LastCheckError,
 			&i.OwnerName,
 			&i.OwnerKind,
 		); err != nil {
@@ -197,6 +207,23 @@ func (q *Queries) PinRemoteCredentialHostKey(ctx context.Context, arg PinRemoteC
 	return result.RowsAffected(), nil
 }
 
+const setRemoteCredentialCheck = `-- name: SetRemoteCredentialCheck :exec
+UPDATE remote_credentials
+SET last_checked_at = now(), last_check_ok = $2, last_check_error = $3
+WHERE id = $1
+`
+
+type SetRemoteCredentialCheckParams struct {
+	ID             uuid.UUID
+	LastCheckOk    pgtype.Bool
+	LastCheckError string
+}
+
+func (q *Queries) SetRemoteCredentialCheck(ctx context.Context, arg SetRemoteCredentialCheckParams) error {
+	_, err := q.db.Exec(ctx, setRemoteCredentialCheck, arg.ID, arg.LastCheckOk, arg.LastCheckError)
+	return err
+}
+
 const touchRemoteCredential = `-- name: TouchRemoteCredential :exec
 UPDATE remote_credentials SET last_used_at = now() WHERE id = $1
 `
@@ -210,7 +237,7 @@ const updateRemoteCredential = `-- name: UpdateRemoteCredential :one
 UPDATE remote_credentials
 SET name = $2, username = $3, secret = $4, public_key = $5, host_key = $6, updated_at = now()
 WHERE id = $1
-RETURNING id, owner_id, name, provider, host, kind, username, secret, public_key, host_key, created_by, created_at, updated_at, last_used_at
+RETURNING id, owner_id, name, provider, host, kind, username, secret, public_key, host_key, created_by, created_at, updated_at, last_used_at, last_checked_at, last_check_ok, last_check_error
 `
 
 type UpdateRemoteCredentialParams struct {
@@ -247,6 +274,9 @@ func (q *Queries) UpdateRemoteCredential(ctx context.Context, arg UpdateRemoteCr
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LastUsedAt,
+		&i.LastCheckedAt,
+		&i.LastCheckOk,
+		&i.LastCheckError,
 	)
 	return i, err
 }
