@@ -178,6 +178,9 @@ func (t *Tier) VerifySample(ctx context.Context, verifiedBefore pgtype.Timestamp
 		badReplica := false
 		if row.ReplicasOk {
 			for _, r := range c.replicas {
+				if r == primary {
+					continue // an old primary kept as a replica, checked below
+				}
 				if err := hashObject(ctx, r, row.Key, row.Size, row.Sha256); err != nil {
 					t.log.ErrorContext(ctx, "replica verification failed", "target", r.Name, "key", row.Key, "error", err)
 					badReplica = true

@@ -96,7 +96,8 @@ type Class struct {
 	replicas []*Target
 	// draining are old primaries whose objects move to primary after a
 	// promotion: rows recorded under them are read from there until the
-	// relocation moves them (see Relocate).
+	// relocation moves them (see Relocate). One that is also in replicas
+	// stays a replica afterwards.
 	draining []*Target
 	cache    *Cache // nil when the policy has no cache
 	policy   config.Policy
@@ -456,6 +457,9 @@ func (c *Class) openRemote(ctx context.Context, row dbgen.StorageObject, rng *bl
 			others = append([]*Target{c.primary}, c.replicas...)
 		}
 		for _, rep := range others {
+			if rep == src {
+				continue // an old primary kept as a replica
+			}
 			rrc, _, rerr := rep.Store.Get(ctx, row.Key, rng)
 			if rerr == nil {
 				c.t.log.WarnContext(ctx, "serving object from replica", "target", rep.Name, "key", row.Key)

@@ -8228,7 +8228,7 @@ type StoragePolicyConfig struct {
 	// CacheTtlSeconds Idle time after which cached data moves back to the remote storage, as the next start uses it; 0 means never
 	CacheTtlSeconds int64 `json:"cacheTtlSeconds"`
 
-	// Draining Old primaries whose objects are being moved to the primary (see /admin/storage/relocation)
+	// Draining Old primaries whose objects are being moved to the primary (see /admin/storage/relocation). One that is also in replicas stays a replica and keeps its copies; the others are emptied.
 	Draining *[]string `json:"draining,omitempty"`
 
 	// EffectiveCache Cache the next start uses; missing when the data type has none
@@ -8289,6 +8289,9 @@ type StorageRelocationPolicy struct {
 
 	// From Old primaries whose objects move to the new one
 	From []string `json:"from"`
+
+	// Keep The old primaries stay replicas of the data type and keep their copies (remote old primaries); false when they are emptied (local old primaries)
+	Keep bool `json:"keep"`
 
 	// LastError Last failure of the background job, without credentials
 	LastError *string    `json:"lastError,omitempty"`

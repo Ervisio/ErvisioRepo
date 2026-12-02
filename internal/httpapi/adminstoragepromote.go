@@ -39,7 +39,7 @@ func (s *v1Server) GetAdminStorageRelocation(ctx context.Context, _ v1gen.GetAdm
 	out := v1gen.StorageRelocation{Policies: make([]v1gen.StorageRelocationPolicy, 0, len(rels))}
 	for _, r := range rels {
 		out.Policies = append(out.Policies, v1gen.StorageRelocationPolicy{
-			Policy: r.Policy, From: r.From, To: r.To, State: v1gen.StorageRelocationPolicyState(r.State),
+			Policy: r.Policy, From: r.From, To: r.To, Keep: r.Keep, State: v1gen.StorageRelocationPolicyState(r.State),
 			ObjectsLeft: r.ObjectsLeft, BytesLeft: r.BytesLeft, ObjectsTotal: r.ObjectsTotal, BytesTotal: r.BytesTotal,
 			Moved: r.Moved, MovedBytes: r.MovedBytes, Failed: r.Failed, LastError: optString(r.LastError),
 			StartedAt: r.StartedAt, LastRunAt: optTime(r.LastRunAt), FinishedAt: optTime(r.FinishedAt),

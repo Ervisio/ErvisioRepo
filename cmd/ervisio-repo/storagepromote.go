@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -115,8 +116,16 @@ func promoteCmd(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		return err
 	}
 	for _, p := range v.Policies {
-		if len(p.Draining) > 0 && p.Primary == *to {
-			fmt.Fprintf(stdout, "%s: primary %s -> %s, replicas [%s]\n", p.Name, strings.Join(p.Draining, ","), p.Primary, strings.Join(p.Replicas, ","))
+		if len(p.Draining) == 0 || p.Primary != *to {
+			continue
+		}
+		fmt.Fprintf(stdout, "%s: primary %s -> %s, replicas [%s]\n", p.Name, strings.Join(p.Draining, ","), p.Primary, strings.Join(p.Replicas, ","))
+		for _, d := range p.Draining {
+			if slices.Contains(p.Replicas, d) {
+				fmt.Fprintf(stdout, "  %s stays a replica of %s and keeps its copies\n", d, p.Name)
+			} else {
+				fmt.Fprintf(stdout, "  %s is emptied once the objects of %s have moved (local disk: kept as cache when the hot cache admits them)\n", d, p.Name)
+			}
 		}
 	}
 	fmt.Fprintln(stdout, "saved: restart the server to apply it. At start the git manifests are copied to the new primary,")
@@ -158,7 +167,7 @@ func relocationCmd(ctx context.Context, args []string, stdout, stderr io.Writer)
 		return nil
 	}
 	tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "POLICY\tFROM\tTO\tSTATE\tLEFT\tMOVED\tFAILED\tLAST RUN\tERROR")
+	fmt.Fprintln(tw, "POLICY\tFROM\tTO\tOLD PRIMARY\tSTATE\tLEFT\tMOVED\tFAILED\tLAST RUN\tERROR")
 	for _, r := range rels {
 		state := r.State
 		if r.State == storagecfg.RelocationPendingRestart {
@@ -169,7 +178,11 @@ func relocationCmd(ctx context.Context, args []string, stdout, stderr io.Writer)
 		if !r.LastRunAt.IsZero() {
 			last = r.LastRunAt.Local().Format(time.DateTime)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%d (%s)\t%d\t%s\t%s\n", r.Policy, strings.Join(r.From, ","), r.To, state,
+		old := "emptied"
+		if r.Keep {
+			old = "stays replica"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%d (%s)\t%d\t%s\t%s\n", r.Policy, strings.Join(r.From, ","), r.To, old, state,
 			left, r.Moved, sizeText(r.MovedBytes), r.Failed, last, r.LastError)
 	}
 	return tw.Flush()

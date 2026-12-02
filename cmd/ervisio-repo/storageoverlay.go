@@ -99,7 +99,11 @@ func printOverlay(w io.Writer, doc storagecfg.Doc, file config.Storage, counts [
 		raw, _ := json.Marshal(p.Replicas)
 		draining := ""
 		if len(p.Draining) > 0 {
-			draining = fmt.Sprintf("  draining=%s (objects still moving, see storage relocation)", strings.Join(p.Draining, ","))
+			after := "emptied afterwards"
+			if p.KeepDraining {
+				after = "kept as replica"
+			}
+			draining = fmt.Sprintf("  draining=%s (objects still moving, %s, see storage relocation)", strings.Join(p.Draining, ","), after)
 		}
 		fmt.Fprintf(w, "  %s  primary=%s (file: %s)  replicas=%s  cache=%q  objects=%d%s\n",
 			name, p.Primary, file.Policy[name].Primary, raw, p.Cache, n, draining)

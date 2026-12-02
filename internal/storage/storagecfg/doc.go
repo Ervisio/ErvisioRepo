@@ -119,6 +119,11 @@ type PolicyOverride struct {
 	// Primary after a promotion (see Service.Promote). The relocation job
 	// removes a target once nothing is left on it.
 	Draining []string `json:"draining,omitempty"`
+	// KeepDraining is set when the old primaries stay replicas: they are in
+	// Replicas too, and the relocation moves their rows without deleting
+	// their copies. Overlays saved by 1.24.0 lack it: those old primaries
+	// are emptied.
+	KeepDraining bool `json:"keepDraining,omitempty"`
 }
 
 func (d *Doc) target(name string) int {
@@ -145,7 +150,7 @@ func (d Doc) withoutDraining() Doc {
 	out := d
 	out.Policies = make(map[string]PolicyOverride, len(d.Policies))
 	for k, p := range d.Policies {
-		p.Draining = nil
+		p.Draining, p.KeepDraining = nil, false
 		out.Policies[k] = p
 	}
 	return out
@@ -365,9 +370,9 @@ func Apply(ctx context.Context, g Getter, masterKey []byte, base config.Storage,
 }
 
 // strayPolicies lists the policies of eff that have rows under a target other
-// than their primary and their draining old primaries. Unless all is set,
-// only policies whose primary differs from the one of file are looked at
-// (the overlay moved them).
+// than their primary and their draining old primaries (kept as replicas or
+// not). Unless all is set, only policies whose primary differs from the one
+// of file are looked at (the overlay moved them).
 func strayPolicies(counts []dbgen.StorageObjectCountsByTargetRow, eff, file map[string]config.Policy, all bool) []string {
 	var out []string
 	for _, name := range slices.Sorted(maps.Keys(eff)) {

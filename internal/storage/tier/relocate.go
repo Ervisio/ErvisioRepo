@@ -17,11 +17,13 @@ import (
 )
 
 // Relocation is a policy whose objects move from old primaries (From) to its
-// current primary (To) after a promotion.
+// current primary (To) after a promotion. Kept lists the old primaries that
+// stay replicas of the policy: their copies are never deleted.
 type Relocation struct {
 	Policy string
 	From   []string
 	To     string
+	Kept   []string
 }
 
 // Relocations lists the policies the running configuration is relocating.
@@ -35,6 +37,9 @@ func (t *Tier) Relocations() []Relocation {
 		r := Relocation{Policy: name, To: c.primary.Name}
 		for _, d := range c.draining {
 			r.From = append(r.From, d.Name)
+			if c.kept(d) {
+				r.Kept = append(r.Kept, d.Name)
+			}
 		}
 		out = append(out, r)
 	}
@@ -62,7 +67,9 @@ type RelocateReport struct {
 // (trusting a confirmed replica of the right size, copying and checking the
 // sha256 otherwise), moves the row, then frees the old copy. Freeing means
 // deleting it, unless the old primary is the cache target of the policy:
-// then the file becomes a cache entry when the cache admits it.
+// then the file becomes a cache entry when the cache admits it. An old
+// primary that stays a replica keeps its copy: it is the replica copy of the
+// moved row, so the row's replicas_ok stays true when it was.
 //
 // It reads up to limit rows after the key after, with parallel workers, and
 // returns the last key read, or "" when the page was the last one. It is
@@ -135,6 +142,12 @@ func (c *Class) drainingTarget(name string) *Target {
 	return nil
 }
 
+// kept reports whether the old primary d stays a replica of the class: its
+// files are replica copies, so the relocation must leave them alone.
+func (c *Class) kept(d *Target) bool {
+	return slices.ContainsFunc(c.replicas, func(r *Target) bool { return r.Name == d.Name })
+}
+
 // relocateOne moves one row from the old primary from to the primary. It
 // reports whether the row moved; false with a nil error means the row was
 // superseded by a newer one on the primary and only removed.
@@ -147,7 +160,9 @@ func (c *Class) relocateOne(ctx context.Context, q RelocationQueries, from *Targ
 		if err := c.t.q.DeleteStorageObject(ctx, dbgen.DeleteStorageObjectParams{Target: from.Name, Key: row.Key}); err != nil {
 			return false, fmt.Errorf("drop superseded row %s: %w", row.Key, err)
 		}
-		c.freeOld(ctx, from, row, cur.Size == row.Size && bytes.Equal(cur.Sha256, row.Sha256))
+		if !c.kept(from) {
+			c.freeOld(ctx, from, row, cur.Size == row.Size && bytes.Equal(cur.Sha256, row.Sha256))
+		}
 		return false, nil
 	case !errors.Is(err, pgx.ErrNoRows):
 		return false, fmt.Errorf("load %s: %w", row.Key, err)
@@ -165,7 +180,9 @@ func (c *Class) relocateOne(ctx context.Context, q RelocationQueries, from *Targ
 	if n == 0 {
 		return false, fmt.Errorf("move row %s: changed meanwhile, retried by the next pass", row.Key)
 	}
-	c.freeOld(ctx, from, row, true)
+	if !c.kept(from) {
+		c.freeOld(ctx, from, row, true)
+	}
 	if !row.ReplicasOk && c.t.onStored != nil {
 		if err := c.t.onStored(ctx, ObjectRef{Target: c.primary.Name, Key: row.Key}); err != nil {
 			c.t.log.WarnContext(ctx, "enqueue replication", "key", row.Key, "error", err)
@@ -223,7 +240,8 @@ func (c *Class) freeOld(ctx context.Context, from *Target, row dbgen.StorageObje
 // ClearDrained removes what is left of policy on the old primary from once
 // no row points there any more: git manifests (copied to the new primary at
 // start) and files no row references. Files registered in the cache of the
-// policy stay. It returns how many files were deleted.
+// policy stay, and an old primary that stays a replica is not touched. It
+// returns how many files were deleted.
 func (t *Tier) ClearDrained(ctx context.Context, policy, from string) (int, error) {
 	c, ok := t.classes[policy]
 	if !ok {
@@ -232,6 +250,9 @@ func (t *Tier) ClearDrained(ctx context.Context, policy, from string) (int, erro
 	src := c.drainingTarget(from)
 	if src == nil {
 		return 0, fmt.Errorf("clear %s: %q is not an old primary of the policy", policy, from)
+	}
+	if c.kept(src) {
+		return 0, nil
 	}
 	cached := func(key string) bool { return c.cache != nil && c.cache.name == src.Name && c.cache.has(key) }
 	prefix := policy + "/"

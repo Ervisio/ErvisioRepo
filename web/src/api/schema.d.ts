@@ -302,9 +302,11 @@ export interface paths {
          *     old primary stays configured as a draining location. The change
          *     applies after a restart: at start the git manifests are copied from
          *     the old primary, then a background job moves every stored object to
-         *     the new primary (verifying each copy) and frees the old copy, which
-         *     becomes a cache entry of the hot cache when the old primary is the
-         *     local cache. 422 when the target is not a replica, a primary change
+         *     the new primary (verifying each copy). A local old primary is freed:
+         *     its copies are deleted, or become cache entries of the hot cache when
+         *     it is the local cache. A remote old primary (S3, SFTP, WebDAV)
+         *     becomes a replica right away and keeps its copies; once the objects
+         *     have moved it stays a plain replica. 422 when the target is not a replica, a primary change
          *     is already pending, a relocation of the data type is still running,
          *     or objects are not yet copied to every replica.
          */
@@ -10451,7 +10453,7 @@ export interface components {
             objects: number;
             /** @description The policy holds objects, so its primary can change only by promoting a replica */
             primaryLocked: boolean;
-            /** @description Old primaries whose objects are being moved to the primary (see /admin/storage/relocation) */
+            /** @description Old primaries whose objects are being moved to the primary (see /admin/storage/relocation). One that is also in replicas stays a replica and keeps its copies; the others are emptied. */
             draining?: string[];
             restartPending: boolean;
         };
@@ -10576,6 +10578,8 @@ export interface components {
             policy: string;
             /** @description Old primaries whose objects move to the new one */
             from: string[];
+            /** @description The old primaries stay replicas of the data type and keep their copies (remote old primaries); false when they are emptied (local old primaries) */
+            keep: boolean;
             /** @description The new primary */
             to: string;
             /**

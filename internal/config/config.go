@@ -342,7 +342,9 @@ type Policy struct {
 	CacheAuto bool `toml:"-"`
 	// Draining lists old primaries whose objects are still being moved to
 	// Primary after a promotion (see storagecfg). Reads find objects there
-	// until the relocation job has moved them. Set by the storage overlay.
+	// until the relocation job has moved them. One also listed in Replicas
+	// stays a replica: only its rows move, its copies are kept. Set by the
+	// storage overlay.
 	Draining []string `toml:"-"`
 }
 

@@ -306,10 +306,12 @@ func objectsOn(rows []dbgen.StorageObjectCountsByTargetRow, name string, placeme
 	}
 	var n int64
 	for _, r := range rows {
-		if r.Target == name {
+		switch {
+		case r.Target == name:
 			n += r.Objects
-		}
-		if replicaOf[r.Policy] {
+		case replicaOf[r.Policy]:
+			// Rows still on an old primary kept as a replica are counted
+			// once, above.
 			n += r.Replicated
 		}
 	}
@@ -669,7 +671,20 @@ func (s *Service) PutPolicy(ctx context.Context, actor uuid.UUID, ip, policy str
 		saved, promoted := doc.Policies[policy]
 		promoted = promoted && len(saved.Draining) > 0 && saved.Primary == ov.Primary
 		if promoted {
-			ov.Draining = slices.Clone(saved.Draining) // validate refuses them as replicas
+			ov.Draining = slices.Clone(saved.Draining)
+			// An old primary kept as a replica stays one until its rows have
+			// moved; putting an emptied one back among the replicas keeps it.
+			var dropped []string
+			for _, d := range ov.Draining {
+				if !slices.Contains(ov.Replicas, d) {
+					dropped = append(dropped, d)
+				}
+			}
+			ov.KeepDraining = saved.KeepDraining || len(dropped) < len(ov.Draining)
+			if ov.KeepDraining && len(dropped) > 0 {
+				return audit.Event{}, fieldErr("replicas", "%s is the old primary of %s and stays a replica: keep it among the replicas until its objects have moved to %q",
+					strings.Join(dropped, ", "), policy, ov.Primary)
+			}
 		} else if len(saved.Draining) > 0 {
 			running := s.opt.Running.Policy[policy]
 			if len(running.Draining) > 0 {

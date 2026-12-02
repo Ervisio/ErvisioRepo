@@ -176,14 +176,15 @@ func (v *validator) storage(s *Storage) {
 		}
 		for j, d := range pol.Draining {
 			dp := fmt.Sprintf("%s.draining[%d]", p, j)
-			if seen[d] {
-				// A replica or the primary must keep its copies: the
-				// relocation deletes what it moved off a draining target.
+			switch {
+			case d == pol.Primary || slices.Contains(pol.Draining[:j], d):
 				v.add(dp, "target %q is already used by this policy", d)
-				continue
+			case slices.Contains(pol.Replicas, d):
+				// An old primary kept as a replica: the relocation moves
+				// its rows and leaves its copies alone.
+			default:
+				v.targetRef(dp, d, kinds)
 			}
-			seen[d] = true
-			v.targetRef(dp, d, kinds)
 		}
 		if pol.Cache != "" && pol.Cache != CacheNone && v.targetRef(p+".cache", pol.Cache, kinds) && kinds[pol.Cache] != "local" {
 			v.add(p+".cache", "target %q must be of kind local", pol.Cache)

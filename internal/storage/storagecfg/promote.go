@@ -16,6 +16,7 @@ import (
 
 	"github.com/Ervisio/ErvisioRepo/internal/audit"
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
+	"github.com/Ervisio/ErvisioRepo/internal/storage/tier"
 )
 
 // Promotion of a replica to primary on a policy that holds objects. The new
@@ -23,7 +24,12 @@ import (
 // restart reads still find the objects recorded under the old primary, git
 // manifests are copied at start (see gitstore.CopyManifests) and the
 // relocation job moves the rows one by one (see tier.Relocate). When nothing
-// is left the old primary is dropped from the overlay.
+// is left the old primary is dropped from the draining list.
+//
+// A local old primary is emptied (its copies become cache entries when it is
+// the cache). A remote one is a copy worth keeping: it becomes a replica at
+// once, so that new objects are replicated there during the move too, and
+// the relocation moves its rows without deleting its copies.
 
 // Audit actions of a promotion.
 const (
@@ -51,8 +57,11 @@ var conditionalKinds = []string{"local", "s3"}
 
 // relocationEntry is the stored progress of one promoted policy.
 type relocationEntry struct {
-	From       []string   `json:"from"`
-	To         string     `json:"to"`
+	From []string `json:"from"`
+	To   string   `json:"to"`
+	// Keep is set when the old primaries stay replicas (missing in the
+	// progress saved by 1.24.0, which always emptied them).
+	Keep       bool       `json:"keep,omitempty"`
 	StartedAt  time.Time  `json:"startedAt"`
 	LastRunAt  *time.Time `json:"lastRunAt,omitempty"`
 	Moved      int64      `json:"moved"`
@@ -113,8 +122,9 @@ func dropRelocation(ctx context.Context, q settingsRW, policy string) error {
 // target as a replica with every object older than a few minutes copied
 // there, no primary change pending and no relocation running; for git the
 // target must support conditional writes. The old primary stays as a
-// draining location until the relocation job has emptied it. The change
-// applies after a restart.
+// draining location until the relocation job has moved its rows; a remote
+// old primary is also made a replica and keeps its copies, a local one is
+// emptied. The change applies after a restart.
 func (s *Service) Promote(ctx context.Context, actor uuid.UUID, ip, target string, policies []string) (View, error) {
 	target = strings.TrimSpace(target)
 	names := slices.Clone(policies)
@@ -175,15 +185,24 @@ func (s *Service) Promote(ctx context.Context, actor uuid.UUID, ip, target strin
 			case pending[name] > 0:
 				p.add("policies", "%d objects of %s are not on every replica yet: wait for the replication (or Resync the policy) and try again", pending[name], name)
 			default:
-				ov := PolicyOverride{
-					Primary: target, Cache: cur.Cache, Draining: []string{run.Primary},
-					Replicas: slices.DeleteFunc(slices.Clone(cur.Replicas), func(r string) bool { return r == target }),
+				keep := s.targetKind(*doc, cur.Primary) != "local"
+				ov := PolicyOverride{Primary: target, Cache: cur.Cache, Draining: []string{cur.Primary}, KeepDraining: keep}
+				for _, r := range cur.Replicas {
+					switch {
+					case r != target:
+						ov.Replicas = append(ov.Replicas, r)
+					case keep:
+						ov.Replicas = append(ov.Replicas, cur.Primary) // the two swap roles
+					}
+				}
+				if ov.Replicas == nil {
+					ov.Replicas = []string{}
 				}
 				if prev, ok := doc.Policies[name]; ok {
 					ov.CacheTTLSeconds = prev.CacheTTLSeconds
 				}
 				doc.Policies[name] = ov
-				state[name] = &relocationEntry{From: ov.Draining, To: target, StartedAt: now}
+				state[name] = &relocationEntry{From: ov.Draining, To: target, Keep: keep, StartedAt: now}
 			}
 		}
 		if err := p.err(); err != nil {
@@ -215,7 +234,9 @@ type RelocationView struct {
 	Policy string
 	From   []string
 	To     string
-	State  string
+	// Keep is set when the old primaries stay replicas and keep their copies.
+	Keep  bool
+	State string
 	// ObjectsLeft and BytesLeft are still recorded under the old
 	// primaries; the totals count the policy wherever its objects are.
 	ObjectsLeft, BytesLeft, ObjectsTotal, BytesTotal int64
@@ -253,12 +274,12 @@ func (s *Service) Relocations(ctx context.Context) ([]RelocationView, error) {
 		v := RelocationView{Policy: name}
 		switch {
 		case len(ov.Draining) > 0:
-			v.From, v.To, v.State = slices.Clone(ov.Draining), ov.Primary, RelocationPendingRestart
+			v.From, v.To, v.Keep, v.State = slices.Clone(ov.Draining), ov.Primary, ov.KeepDraining, RelocationPendingRestart
 			if run := s.opt.Running.Policy[name]; run.Primary == ov.Primary && len(run.Draining) > 0 {
 				v.State = RelocationRunning
 			}
 		case e != nil && e.FinishedAt != nil:
-			v.From, v.To, v.State = slices.Clone(e.From), e.To, RelocationDone
+			v.From, v.To, v.Keep, v.State = slices.Clone(e.From), e.To, e.Keep, RelocationDone
 		default:
 			continue
 		}
@@ -296,7 +317,7 @@ var errNoChange = errors.New("storage configuration: nothing to change")
 
 // recordRelocationRun adds the outcome of one pass of the relocation job to
 // the stored progress.
-func (s *Service) recordRelocationRun(ctx context.Context, policy string, from []string, to string, moved, movedBytes, failed int64, cause error) error {
+func (s *Service) recordRelocationRun(ctx context.Context, r tier.Relocation, moved, movedBytes, failed int64, cause error) error {
 	tx, err := s.opt.Pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
@@ -310,12 +331,12 @@ func (s *Service) recordRelocationRun(ctx context.Context, policy string, from [
 	if err != nil {
 		return err
 	}
-	e := st[policy]
-	if e == nil || e.To != to {
+	e := st[r.Policy]
+	if e == nil || e.To != r.To {
 		// Promoted from the configuration file, or progress lost: start a
 		// record so the admin still sees the move.
-		e = &relocationEntry{From: from, To: to, StartedAt: time.Now().UTC()}
-		st[policy] = e
+		e = &relocationEntry{From: r.From, To: r.To, Keep: len(r.Kept) > 0, StartedAt: time.Now().UTC()}
+		st[r.Policy] = e
 	}
 	now := time.Now().UTC()
 	e.LastRunAt = &now
@@ -335,9 +356,10 @@ func (s *Service) recordRelocationRun(ctx context.Context, policy string, from [
 	return nil
 }
 
-// finishRelocation drops the old primary from of policy from the overlay once
-// no object of the policy is recorded there, and marks the relocation done
-// when it was the last one.
+// finishRelocation drops the old primary from of policy from the draining
+// list once no object of the policy is recorded there, and marks the
+// relocation done when it was the last one. An old primary kept as a replica
+// stays in the replicas.
 func (s *Service) finishRelocation(ctx context.Context, policy, from string) error {
 	_, err := s.mutate(ctx, func(q *dbgen.Queries, doc *Doc) (audit.Event, error) {
 		left, err := q.StorageObjectsLeftOnTarget(ctx, dbgen.StorageObjectsLeftOnTargetParams{Policy: policy, Target: from})
@@ -350,7 +372,7 @@ func (s *Service) finishRelocation(ctx context.Context, policy, from string) err
 		}
 		ov.Draining = slices.DeleteFunc(ov.Draining, func(d string) bool { return d == from })
 		if len(ov.Draining) == 0 {
-			ov.Draining = nil
+			ov.Draining, ov.KeepDraining = nil, false
 		}
 		doc.Policies[policy] = ov
 		if len(ov.Draining) == 0 {
@@ -361,13 +383,14 @@ func (s *Service) finishRelocation(ctx context.Context, policy, from string) err
 			if e := st[policy]; e != nil {
 				now := time.Now().UTC()
 				e.FinishedAt, e.Failed, e.LastError = &now, 0, ""
+				e.Keep = slices.Contains(ov.Replicas, from)
 				if err := saveRelocation(ctx, q, st); err != nil {
 					return audit.Event{}, err
 				}
 			}
 		}
 		return audit.Event{Action: ActionRelocationFinished, TargetType: "storage_policy", TargetID: policy,
-			Data: map[string]any{"policy": policy, "from": from, "primary": ov.Primary}}, nil
+			Data: map[string]any{"policy": policy, "from": from, "primary": ov.Primary, "keptAsReplica": slices.Contains(ov.Replicas, from)}}, nil
 	})
 	if errors.Is(err, errNoChange) {
 		return nil

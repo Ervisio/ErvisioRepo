@@ -72,9 +72,10 @@ func (w *relocateWorker) Work(ctx context.Context, _ *river.Job[RelocateArgs]) e
 	return errors.Join(errs...)
 }
 
-// relocate runs batches of one policy until its old primary from is empty
-// or the deadline passes, records the progress and, once nothing is left,
-// clears the old primary and drops it from the overlay.
+// relocate runs batches of one policy until no row is left on its old
+// primary from or the deadline passes, and records the progress. Once
+// nothing is left it clears the old primary, unless it stays a replica, and
+// drops it from the draining list of the overlay.
 func (s *Service) relocate(ctx context.Context, t *tier.Tier, r tier.Relocation, from string, deadline time.Time) error {
 	log := s.opt.Log.With("policy", r.Policy, "from", from, "to", r.To)
 	doc, err := Load(ctx, s.q)
@@ -108,7 +109,7 @@ func (s *Service) relocate(ctx context.Context, t *tier.Tier, r tier.Relocation,
 		log.InfoContext(ctx, "storage relocation pass", "moved", total.Moved, "bytes", total.MovedBytes,
 			"superseded", total.Dropped, "failed", total.Failed)
 	}
-	if err := s.recordRelocationRun(context.WithoutCancel(ctx), r.Policy, r.From, r.To,
+	if err := s.recordRelocationRun(context.WithoutCancel(ctx), r,
 		total.Moved+total.Dropped, total.MovedBytes, total.Failed, total.LastError); err != nil {
 		log.WarnContext(ctx, "record relocation progress", "error", err)
 	}
@@ -120,6 +121,13 @@ func (s *Service) relocate(ctx context.Context, t *tier.Tier, r tier.Relocation,
 		return fmt.Errorf("count %s objects on %s: %w", r.Policy, from, err)
 	}
 	if left.Objects > 0 {
+		return nil
+	}
+	if slices.Contains(r.Kept, from) {
+		if err := s.finishRelocation(ctx, r.Policy, from); err != nil {
+			return fmt.Errorf("finish relocation of %s: %w", r.Policy, err)
+		}
+		log.InfoContext(ctx, "storage relocation finished: the old primary stays a replica of this data type")
 		return nil
 	}
 	n, err := t.ClearDrained(ctx, r.Policy, from)
