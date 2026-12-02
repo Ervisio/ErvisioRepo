@@ -12347,6 +12347,157 @@ paths:
         default:
           $ref: "#/components/responses/Problem"
   # --- end actions ---
+  # --- refs state ---
+  /repos/{owner}/{name}/refs-state:
+    parameters:
+      - $ref: "#/components/parameters/RepoOwner"
+      - $ref: "#/components/parameters/RepoName"
+    get:
+      operationId: getRefsState
+      tags: [repos]
+      summary: Change counter of the refs of a repository
+      description: |
+        seq grows by one at every committed ref update (push, web edit,
+        release tag, mirror sync); a client that remembers the last seq it
+        saw runs git fetch only when it changed. The ETag identifies the
+        repository and its seq: with If-None-Match the answer is 304 while
+        nothing changed.
+      security:
+        - session: [anonymous]
+        - token: [repo:read]
+      parameters:
+        - name: If-None-Match
+          in: header
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Refs state
+          headers:
+            ETag:
+              required: true
+              schema:
+                type: string
+            Cache-Control:
+              schema: {type: string, enum: [no-cache]}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RefsState"
+        "301":
+          $ref: "#/components/responses/Moved"
+        "304":
+          description: Unchanged since the given ETag
+          headers:
+            ETag:
+              required: true
+              schema:
+                type: string
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /user/repos/refs-state:
+    post:
+      operationId: queryRefsStates
+      tags: [repos]
+      summary: Refs state of several repositories
+      description: |
+        Up to 200 repositories per call, answered in the order asked. A
+        repository the caller cannot read, or that does not exist, has
+        error not_found; a renamed or transferred one has error moved and
+        movedTo, its new owner/name.
+      security:
+        - session: []
+        - token: [repo:read]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefsStateQuery"
+      responses:
+        "200":
+          description: Refs state of each repository
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RefsStateList"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /user/events:
+    get:
+      operationId: streamUserEvents
+      tags: [users]
+      summary: Ref updates of the repositories the caller can read (server-sent events)
+      description: |
+        Events (`event:` name, `data:` JSON): `refs` (RefsEvent) after every
+        committed ref update of a repository the caller can read, limited to
+        the repos parameter when given. A `: ping` comment every 25 s. Events
+        are not replayed: after a reconnection the client reads the refs
+        state of its repositories. The stream ends when events may have been
+        lost. Served outside the request timeout (not part of the generated
+        Go server).
+      security:
+        - session: []
+        - token: [repo:read]
+      parameters:
+        - name: repos
+          in: query
+          required: false
+          description: Comma-separated owner/name list (at most 200).
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Event stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /repos/{owner}/{name}/prewarm:
+    parameters:
+      - $ref: "#/components/parameters/RepoOwner"
+      - $ref: "#/components/parameters/RepoName"
+    post:
+      operationId: prewarmRepo
+      tags: [repos]
+      summary: Bring a repository back to the hot tier in the background
+      description: |
+        For a client about to use the repository (opened in a desktop app).
+        A cold repository starts hydrating unless it did less than 10
+        minutes ago or is larger than the hot cache keeps; started tells
+        whether this call started it. Signed-in readers only.
+      security:
+        - session: []
+        - token: [repo:read]
+      responses:
+        "202":
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrewarmResult"
+        "307":
+          $ref: "#/components/responses/Moved"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  # --- end refs state ---
 components:
   securitySchemes:
     hubSession:
@@ -17956,3 +18107,76 @@ components:
           type: string
         instance:
           type: string
+    # --- refs state schemas ---
+    RefsState:
+      type: object
+      required: [seq, updatedAt]
+      properties:
+        seq:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Grows by one at every committed ref update.
+        updatedAt:
+          type: string
+          format: date-time
+          description: Time of the last ref update.
+    RefsStateRepo:
+      type: object
+      required: [owner, name]
+      properties:
+        owner: {type: string}
+        name: {type: string}
+    RefsStateQuery:
+      type: object
+      required: [repos]
+      properties:
+        repos:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/RefsStateRepo"
+    RefsStateEntry:
+      type: object
+      required: [owner, name]
+      properties:
+        owner: {type: string}
+        name: {type: string}
+        seq: {type: integer, format: int64, minimum: 0}
+        updatedAt: {type: string, format: date-time}
+        error:
+          type: string
+          enum: [not_found, moved]
+          description: Set instead of seq and updatedAt.
+        movedTo:
+          type: string
+          description: owner/name of a moved repository.
+    RefsStateList:
+      type: object
+      required: [repos]
+      properties:
+        repos:
+          type: array
+          items:
+            $ref: "#/components/schemas/RefsStateEntry"
+    RefsEvent:
+      type: object
+      required: [id, owner, name, seq]
+      properties:
+        id: {type: string, format: uuid}
+        owner: {type: string}
+        name: {type: string}
+        seq: {type: integer, format: int64, minimum: 1}
+    PrewarmResult:
+      type: object
+      required: [state, started]
+      properties:
+        state:
+          type: string
+          enum: [hot, hydrating, cold, evicting, degraded]
+          description: Storage state when the call was answered.
+        started:
+          type: boolean
+          description: This call started the hydration.
+    # --- end refs state schemas ---

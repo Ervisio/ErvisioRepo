@@ -73,6 +73,8 @@ type v1Server struct {
 	presence Presence
 	// updates serves /admin/updates; nil answers 503.
 	updates *updates.Service
+	// prewarm starts hydrations for POST .../prewarm; nil starts none.
+	prewarm Prewarm
 	// db, jobs, monitor and mailHost feed the admin overview; nil parts are left out.
 	db       dbgen.DBTX
 	jobs     JobsStatus

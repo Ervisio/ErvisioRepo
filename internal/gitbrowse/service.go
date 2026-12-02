@@ -97,8 +97,8 @@ type Options struct {
 	MaxGrepResults int
 	GrepTimeout    time.Duration
 	ArchiveTimeout time.Duration
-	// Hydrator starts the hydration of a cold repository opened by an
-	// interactive read; nil leaves it to Acquire.
+	// Hydrator starts the hydration of a cold repository opened by a
+	// signed-in visitor (WarmUp); nil leaves it to Acquire.
 	Hydrator Hydrator
 	// Remote reads git objects of linked repositories from GitHub for cold
 	// reads; nil uses the metadata cache only.

@@ -47,7 +47,7 @@ const (
 var errColdMiss = errors.New("gitbrowse: not available without hydration")
 
 // Hydrator starts the hydration of a cold repository in the background
-// (satisfied by *gittier.Hydrator).
+// (satisfied by *gittier.Prewarmer, which also limits how often).
 type Hydrator interface {
 	Start(repoID uuid.UUID)
 }
@@ -86,6 +86,20 @@ func Interactive(ctx context.Context) context.Context {
 
 func isInteractive(ctx context.Context) bool {
 	v, _ := ctx.Value(interactiveKey{}).(bool)
+	return v
+}
+
+type warmKey struct{}
+
+// WarmUp marks ctx as a page view of a signed-in person: a cold repository
+// it opens starts hydrating in the background (anonymous visitors and
+// crawlers are served from the cold sources only).
+func WarmUp(ctx context.Context) context.Context {
+	return context.WithValue(ctx, warmKey{}, true)
+}
+
+func warms(ctx context.Context) bool {
+	v, _ := ctx.Value(warmKey{}).(bool)
 	return v
 }
 
@@ -133,8 +147,8 @@ func (w *written) first(key string) bool {
 	return true
 }
 
-// coldState reports whether repo is not hot and cold reads apply. It also
-// starts the hydration.
+// coldState reports whether repo is not hot and cold reads apply. For a
+// signed-in visitor (WarmUp) it also starts the hydration.
 func (s *Service) coldState(ctx context.Context, repo Repo) (dbgen.GetRepoStorageRow, bool) {
 	if s.q == nil || !isInteractive(ctx) {
 		return dbgen.GetRepoStorageRow{}, false
@@ -143,7 +157,7 @@ func (s *Service) coldState(ctx context.Context, repo Repo) (dbgen.GetRepoStorag
 	if err != nil || (row.StorageState != gitstore.StateCold && row.StorageState != gitstore.StateHydrating) {
 		return row, false
 	}
-	if s.o.Hydrator != nil {
+	if s.o.Hydrator != nil && warms(ctx) {
 		s.o.Hydrator.Start(repo.ID)
 	}
 	return row, true

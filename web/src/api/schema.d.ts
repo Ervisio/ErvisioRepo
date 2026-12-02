@@ -7376,6 +7376,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/repos/{owner}/{name}/refs-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Change counter of the refs of a repository
+         * @description seq grows by one at every committed ref update (push, web edit,
+         *     release tag, mirror sync); a client that remembers the last seq it
+         *     saw runs git fetch only when it changed. The ETag identifies the
+         *     repository and its seq: with If-None-Match the answer is 304 while
+         *     nothing changed.
+         */
+        get: operations["getRefsState"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/user/repos/refs-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refs state of several repositories
+         * @description Up to 200 repositories per call, answered in the order asked. A
+         *     repository the caller cannot read, or that does not exist, has
+         *     error not_found; a renamed or transferred one has error moved and
+         *     movedTo, its new owner/name.
+         */
+        post: operations["queryRefsStates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/user/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ref updates of the repositories the caller can read (server-sent events)
+         * @description Events (`event:` name, `data:` JSON): `refs` (RefsEvent) after every
+         *     committed ref update of a repository the caller can read, limited to
+         *     the repos parameter when given. A `: ping` comment every 25 s. Events
+         *     are not replayed: after a reconnection the client reads the refs
+         *     state of its repositories. The stream ends when events may have been
+         *     lost. Served outside the request timeout (not part of the generated
+         *     Go server).
+         */
+        get: operations["streamUserEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/prewarm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bring a repository back to the hot tier in the background
+         * @description For a client about to use the repository (opened in a desktop app).
+         *     A cold repository starts hydrating unless it did less than 10
+         *     minutes ago or is larger than the hot cache keeps; started tells
+         *     whether this call started it. Signed-in readers only.
+         */
+        post: operations["prewarmRepo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -11401,6 +11505,60 @@ export interface components {
             status: number;
             detail?: string;
             instance?: string;
+        };
+        RefsState: {
+            /**
+             * Format: int64
+             * @description Grows by one at every committed ref update.
+             */
+            seq: number;
+            /**
+             * Format: date-time
+             * @description Time of the last ref update.
+             */
+            updatedAt: string;
+        };
+        RefsStateRepo: {
+            owner: string;
+            name: string;
+        };
+        RefsStateQuery: {
+            repos: components["schemas"]["RefsStateRepo"][];
+        };
+        RefsStateEntry: {
+            owner: string;
+            name: string;
+            /** Format: int64 */
+            seq?: number;
+            /** Format: date-time */
+            updatedAt?: string;
+            /**
+             * @description Set instead of seq and updatedAt.
+             * @enum {string}
+             */
+            error?: "not_found" | "moved";
+            /** @description owner/name of a moved repository. */
+            movedTo?: string;
+        };
+        RefsStateList: {
+            repos: components["schemas"]["RefsStateEntry"][];
+        };
+        RefsEvent: {
+            /** Format: uuid */
+            id: string;
+            owner: string;
+            name: string;
+            /** Format: int64 */
+            seq: number;
+        };
+        PrewarmResult: {
+            /**
+             * @description Storage state when the call was answered.
+             * @enum {string}
+             */
+            state: "hot" | "hydrating" | "cold" | "evicting" | "degraded";
+            /** @description This call started the hydration. */
+            started: boolean;
         };
     };
     responses: {
@@ -24045,6 +24203,126 @@ export interface operations {
             422: components["responses"]["Problem"];
             429: components["responses"]["Problem"];
             503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRefsState: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-None-Match"?: string;
+            };
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Refs state */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control"?: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefsState"];
+                };
+            };
+            301: components["responses"]["Moved"];
+            /** @description Unchanged since the given ETag */
+            304: {
+                headers: {
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    queryRefsStates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefsStateQuery"];
+            };
+        };
+        responses: {
+            /** @description Refs state of each repository */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefsStateList"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    streamUserEvents: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated owner/name list (at most 200). */
+                repos?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Event stream */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    prewarmRepo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrewarmResult"];
+                };
+            };
+            307: components["responses"]["Moved"];
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
