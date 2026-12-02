@@ -133,9 +133,11 @@ type PolicyView struct {
 	FileCache    string
 	Objects      int64
 	// PrimaryLocked is set when the policy holds objects: its primary can
-	// only be the running one.
+	// only be the running one, or a replica promoted with Promote.
 	PrimaryLocked  bool
 	RestartPending bool
+	// Draining are the old primaries whose objects move to Primary.
+	Draining []string
 }
 
 // HotCacheView is the automatic hot cache setting the next start uses.
@@ -245,6 +247,7 @@ func (s *Service) view(ctx context.Context, doc Doc) (View, error) {
 			FilePrimary: file.Primary, FileReplicas: nonNil(file.Replicas), FileCache: file.Cache,
 			Objects: perPolicy[name], PrimaryLocked: perPolicy[name] > 0,
 			RestartPending: !sameEffective(e, run) && !hidePending,
+			Draining:       nonNil(cur.Draining),
 		}
 		if overridden {
 			pv.Source = SourceDatabase
@@ -281,6 +284,9 @@ func rolesOf(policies map[string]config.Policy) map[string][]string {
 		}
 		if p.Cache != "" {
 			roles[p.Cache] = append(roles[p.Cache], "cache:"+name)
+		}
+		for _, d := range p.Draining {
+			roles[d] = append(roles[d], "draining:"+name)
 		}
 	}
 	return roles
@@ -615,6 +621,9 @@ func (s *Service) DeleteTarget(ctx context.Context, actor uuid.UUID, ip, name st
 			if p.Cache == name {
 				users = append(users, "cache of "+pn)
 			}
+			if slices.Contains(p.Draining, name) {
+				users = append(users, "old primary of "+pn+" (its objects are still moving)")
+			}
 		}
 		if len(users) > 0 {
 			return audit.Event{}, &ValidationError{Detail: "the target is still used by a storage policy",
@@ -655,7 +664,23 @@ func (s *Service) PutPolicy(ctx context.Context, actor uuid.UUID, ip, policy str
 		}
 	}
 	return s.mutate(ctx, func(q *dbgen.Queries, doc *Doc) (audit.Event, error) {
-		if running, ok := s.opt.Running.Policy[policy]; ok && running.Primary != ov.Primary {
+		// A promotion saved and not undone keeps its draining old primary:
+		// the dialog may change replicas or cache meanwhile.
+		saved, promoted := doc.Policies[policy]
+		promoted = promoted && len(saved.Draining) > 0 && saved.Primary == ov.Primary
+		if promoted {
+			ov.Draining = slices.Clone(saved.Draining) // validate refuses them as replicas
+		} else if len(saved.Draining) > 0 {
+			running := s.opt.Running.Policy[policy]
+			if len(running.Draining) > 0 {
+				return audit.Event{}, fieldErr("primary", "the objects of %s are still moving to %q: the primary cannot change until the move ends", policy, saved.Primary)
+			}
+			// Undoing a promotion before the restart: drop its progress.
+			if err := dropRelocation(ctx, q, policy); err != nil {
+				return audit.Event{}, err
+			}
+		}
+		if running, ok := s.opt.Running.Policy[policy]; ok && running.Primary != ov.Primary && !promoted {
 			rows, err := q.StorageObjectCountsByTarget(ctx)
 			if err != nil {
 				return audit.Event{}, fmt.Errorf("storage object counts: %w", err)
@@ -668,13 +693,13 @@ func (s *Service) PutPolicy(ctx context.Context, actor uuid.UUID, ip, policy str
 			}
 			if n > 0 {
 				return audit.Event{}, &ValidationError{Detail: "the primary of a policy with stored objects cannot be changed",
-					Errors: []FieldError{{Path: "primary", Msg: fmt.Sprintf("%s holds %d stored objects on %q and there is no data migration: the primary can only change while the policy is empty (set it back to %q)", policy, n, running.Primary, running.Primary)}}}
+					Errors: []FieldError{{Path: "primary", Msg: fmt.Sprintf("%s holds %d stored objects on %q: set it back to %q, or make a replica the primary with Make primary, which moves the objects", policy, n, running.Primary, running.Primary)}}}
 			}
 		}
 		if doc.Policies == nil {
 			doc.Policies = map[string]PolicyOverride{}
 		}
-		if samePlacement(config.Policy{Primary: ov.Primary, Replicas: ov.Replicas, Cache: ov.Cache}, file) && ov.CacheTTLSeconds == nil {
+		if samePlacement(config.Policy{Primary: ov.Primary, Replicas: ov.Replicas, Cache: ov.Cache}, file) && ov.CacheTTLSeconds == nil && len(ov.Draining) == 0 {
 			delete(doc.Policies, policy) // back to the file values
 		} else {
 			doc.Policies[policy] = ov

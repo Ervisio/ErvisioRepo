@@ -61,6 +61,16 @@ func (c *Class) PresignGet(ctx context.Context, key string, ttl time.Duration) (
 	if ps == nil {
 		return "", ErrNoPresign
 	}
+	if len(c.draining) > 0 {
+		// During a relocation an object may be only on the old primary.
+		row, err := c.row(ctx, c.FullKey(key))
+		if err != nil {
+			return "", err
+		}
+		if row.Target != c.primary.Name && !row.ReplicasOk {
+			return "", ErrNoPresign
+		}
+	}
 	u, err := ps.PresignGet(ctx, c.FullKey(key), ttl)
 	if err != nil {
 		return "", fmt.Errorf("presign get %s: %w", key, err)

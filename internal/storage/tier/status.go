@@ -109,6 +109,9 @@ func (t *Tier) Status(ctx context.Context) (Status, error) {
 		if c.cache != nil {
 			roles[c.cache.name] = append(roles[c.cache.name], "cache:"+name)
 		}
+		for _, d := range c.draining {
+			roles[d.Name] = append(roles[d.Name], "draining:"+name)
+		}
 	}
 	disks := t.targetDisks()
 	for _, tgt := range t.Targets() {

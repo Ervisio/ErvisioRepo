@@ -248,6 +248,9 @@ type Storage struct {
 	HotPath string `toml:"hot_path"`
 	// Paranoid runs git fsck on every hydrated repository before serving it.
 	Paranoid bool `toml:"paranoid"`
+	// HydrateParallel bounds the journal packs downloaded at once when a
+	// cold repository is brought back to the local disk (0: default 8).
+	HydrateParallel int `toml:"hydrate_parallel"`
 	// HotCache keeps recently used data of remote targets on the local disk
 	// (see WithHotCache).
 	HotCache HotCache `toml:"hot_cache"`
@@ -324,6 +327,10 @@ type Policy struct {
 	Retention  Duration `toml:"retention"`
 	// CacheAuto is set by WithHotCache on a cache it chose.
 	CacheAuto bool `toml:"-"`
+	// Draining lists old primaries whose objects are still being moved to
+	// Primary after a promotion (see storagecfg). Reads find objects there
+	// until the relocation job has moved them. Set by the storage overlay.
+	Draining []string `toml:"-"`
 }
 
 // Default returns the configuration used for every key the file leaves out.

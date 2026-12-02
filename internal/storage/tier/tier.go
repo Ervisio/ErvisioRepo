@@ -94,6 +94,10 @@ type Class struct {
 	name     string
 	primary  *Target
 	replicas []*Target
+	// draining are old primaries whose objects move to primary after a
+	// promotion: rows recorded under them are read from there until the
+	// relocation moves them (see Relocate).
+	draining []*Target
 	cache    *Cache // nil when the policy has no cache
 	policy   config.Policy
 }
@@ -155,6 +159,13 @@ func New(o Options) (*Tier, error) {
 				return nil, fmt.Errorf("storage tier: policy %s: unknown replica %q", name, r)
 			}
 			c.replicas = append(c.replicas, rt)
+		}
+		for _, d := range p.Draining {
+			dt := t.targets[d]
+			if dt == nil {
+				return nil, fmt.Errorf("storage tier: policy %s: unknown draining target %q", name, d)
+			}
+			c.draining = append(c.draining, dt)
 		}
 		// A cache on the primary itself would only duplicate the data.
 		if p.Cache != "" && p.Cache != config.CacheNone && p.Cache != p.Primary {
@@ -231,6 +242,16 @@ func (c *Class) Primary() *Target { return c.primary }
 // Replicas returns the replica targets of the class, in policy order.
 func (c *Class) Replicas() []*Target { return slices.Clone(c.replicas) }
 
+// Draining returns the old primaries the class is still moving objects from.
+func (c *Class) Draining() []*Target { return slices.Clone(c.draining) }
+
+// cacheOnDraining reports whether the cache of the class lives on one of its
+// draining targets: the old primary copies there sit where the cache keeps
+// its files, so the cache must neither overwrite nor delete them.
+func (c *Class) cacheOnDraining() bool {
+	return c.cache != nil && slices.ContainsFunc(c.draining, func(d *Target) bool { return d.Name == c.cache.name })
+}
+
 // FullKey returns the key used on the targets for a relative key.
 func (c *Class) FullKey(key string) string { return c.name + "/" + key }
 
@@ -245,15 +266,20 @@ func objectFromRow(r dbgen.StorageObject) Object {
 	return o
 }
 
+// row loads the row of an object: the one on the primary, else, while the
+// class is being relocated, the one on an old primary.
 func (c *Class) row(ctx context.Context, full string) (dbgen.StorageObject, error) {
-	r, err := c.t.q.GetStorageObject(ctx, dbgen.GetStorageObjectParams{Target: c.primary.Name, Key: full})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return r, fmt.Errorf("%s: %w", full, blob.ErrNotFound)
+	for _, tgt := range append([]*Target{c.primary}, c.draining...) {
+		r, err := c.t.q.GetStorageObject(ctx, dbgen.GetStorageObjectParams{Target: tgt.Name, Key: full})
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return r, fmt.Errorf("load storage object %s: %w", full, err)
+		}
+		return r, nil
 	}
-	if err != nil {
-		return r, fmt.Errorf("load storage object %s: %w", full, err)
-	}
-	return r, nil
+	return dbgen.StorageObject{}, fmt.Errorf("%s: %w", full, blob.ErrNotFound)
 }
 
 // Stat returns the metadata of a committed object.
@@ -284,13 +310,20 @@ func (c *Class) Put(ctx context.Context, key string, r io.Reader, size int64, sh
 	}
 	full := c.FullKey(key)
 
-	if sha256 != nil {
-		if row, err := c.row(ctx, full); err == nil && row.Size == size && bytes.Equal(row.Sha256, sha256) {
+	// keepOld is set when the key still has an old primary copy where the
+	// cache keeps its files: filling the cache would overwrite it.
+	keepOld := false
+	if sha256 != nil || c.cacheOnDraining() {
+		row, err := c.row(ctx, full)
+		switch {
+		case err == nil && sha256 != nil && row.Size == size && bytes.Equal(row.Sha256, sha256):
 			if c.cache != nil {
 				c.cache.use(ctx, full, c.t.now()) // a write counts as a use
 			}
 			return objectFromRow(row), nil
-		} else if err != nil && !errors.Is(err, blob.ErrNotFound) {
+		case err == nil:
+			keepOld = row.Target != c.primary.Name && c.cache != nil && row.Target == c.cache.name
+		case !errors.Is(err, blob.ErrNotFound):
 			return Object{}, err
 		}
 	}
@@ -298,7 +331,7 @@ func (c *Class) Put(ctx context.Context, key string, r io.Reader, size int64, sh
 	vr := newVerifyReader(r, size, sha256)
 	src := io.Reader(vr)
 	var fill *filler
-	if c.cache != nil && c.cache.admits(c.name, size) {
+	if c.cache != nil && !keepOld && c.cache.admits(c.name, size) {
 		fill = c.cache.startFill(ctx, cacheEntry{key: full, policy: c.name, size: size})
 		src = io.TeeReader(vr, fill)
 	}
@@ -389,7 +422,9 @@ func (c *Class) Get(ctx context.Context, key string, rng *blob.Range) (io.ReadCl
 	}
 	vr := newVerifyReader(rc, row.Size, row.Sha256)
 	out := &readCloser{Reader: vr, closer: rc}
-	if c.cache != nil && c.cache.admits(c.name, row.Size) {
+	// An object still on an old primary that is the cache target is local
+	// already, and filling the cache would write over the file being read.
+	if c.cache != nil && row.Target != c.cache.name && c.cache.admits(c.name, row.Size) {
 		fill := c.cache.startFill(ctx, cacheEntry{key: full, policy: c.name, size: row.Size, sha256: row.Sha256})
 		out.Reader = &fillingReader{vr: vr, fill: fill, ctx: ctx, now: c.t.now}
 		out.onClose = func() { fill.finish(ctx, false, c.t.now()) } // no-op once finished
@@ -397,8 +432,9 @@ func (c *Class) Get(ctx context.Context, key string, rng *blob.Range) (io.ReadCl
 	return out, obj, nil
 }
 
-// openRemote reads from the primary, falling back to replicas holding a
-// verified copy when the primary has lost the object or cannot be reached.
+// openRemote reads from the target of the row (the primary, or an old
+// primary during a relocation), falling back to the copies known to be
+// verified when it has lost the object or cannot be reached.
 func (c *Class) openRemote(ctx context.Context, row dbgen.StorageObject, rng *blob.Range) (io.ReadCloser, error) {
 	src := c.t.targets[row.Target]
 	if src == nil {
@@ -413,7 +449,13 @@ func (c *Class) openRemote(ctx context.Context, row dbgen.StorageObject, rng *bl
 	}
 	c.t.log.ErrorContext(ctx, "primary read failed", "target", src.Name, "key", row.Key, "error", err)
 	if row.ReplicasOk {
-		for _, rep := range c.replicas {
+		others := c.replicas
+		if src != c.primary {
+			// Replicas of an object recorded under an old primary include
+			// the new primary (it was a replica, or replication copied it).
+			others = append([]*Target{c.primary}, c.replicas...)
+		}
+		for _, rep := range others {
 			rrc, _, rerr := rep.Store.Get(ctx, row.Key, rng)
 			if rerr == nil {
 				c.t.log.WarnContext(ctx, "serving object from replica", "target", rep.Name, "key", row.Key)
@@ -431,14 +473,16 @@ func (c *Class) Delete(ctx context.Context, key string) error {
 		return err
 	}
 	full := c.FullKey(key)
-	if err := c.t.q.DeleteStorageObject(ctx, dbgen.DeleteStorageObjectParams{Target: c.primary.Name, Key: full}); err != nil {
-		return fmt.Errorf("delete record %s: %w", full, err)
+	for _, tgt := range append([]*Target{c.primary}, c.draining...) {
+		if err := c.t.q.DeleteStorageObject(ctx, dbgen.DeleteStorageObjectParams{Target: tgt.Name, Key: full}); err != nil {
+			return fmt.Errorf("delete record %s: %w", full, err)
+		}
 	}
 	var errs []error
 	if c.cache != nil {
 		errs = append(errs, c.cache.drop(ctx, full))
 	}
-	for _, tgt := range append([]*Target{c.primary}, c.replicas...) {
+	for _, tgt := range slices.Concat([]*Target{c.primary}, c.replicas, c.draining) {
 		if err := tgt.Store.Delete(ctx, full); err != nil {
 			errs = append(errs, fmt.Errorf("delete %s from %s: %w", full, tgt.Name, err))
 		}
@@ -519,8 +563,15 @@ func (t *Tier) LoadCaches(ctx context.Context) error {
 			for _, r := range rows {
 				byKey[r.Key] = r
 			}
+			old, err := c.oldPrimaryCopies(ctx, keys, byKey)
+			if err != nil {
+				return err
+			}
 			var entries []cacheEntry
 			for _, b := range batch {
+				if old[b.Key] {
+					continue // still the primary copy of an object being relocated
+				}
 				r, ok := byKey[b.Key]
 				if !ok || r.Size != b.Size {
 					if err := c.cache.store.Delete(ctx, b.Key); err != nil {
@@ -549,6 +600,33 @@ func (t *Tier) LoadCaches(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// oldPrimaryCopies returns, among keys found on the cache target without a
+// row on the primary, those recorded under the cache target as an old
+// primary (a relocation in progress): they are data, not cache entries.
+func (c *Class) oldPrimaryCopies(ctx context.Context, keys []string, onPrimary map[string]dbgen.StorageObject) (map[string]bool, error) {
+	if !c.cacheOnDraining() {
+		return nil, nil
+	}
+	var missing []string
+	for _, k := range keys {
+		if _, ok := onPrimary[k]; !ok {
+			missing = append(missing, k)
+		}
+	}
+	if len(missing) == 0 {
+		return nil, nil
+	}
+	rows, err := c.t.q.ListStorageObjectsByKeys(ctx, dbgen.ListStorageObjectsByKeysParams{Target: c.cache.name, Keys: missing})
+	if err != nil {
+		return nil, fmt.Errorf("load cache index: %w", err)
+	}
+	out := make(map[string]bool, len(rows))
+	for _, r := range rows {
+		out[r.Key] = true
+	}
+	return out, nil
 }
 
 // Evict runs eviction on every cache.

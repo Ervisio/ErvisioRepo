@@ -120,6 +120,8 @@ type Querier interface {
 	CountOrgOwners(ctx context.Context, orgID uuid.UUID) (int64, error)
 	CountOrgWebhooks(ctx context.Context, orgID uuid.NullUUID) (int64, error)
 	CountOwnerRepos(ctx context.Context, ownerID uuid.UUID) (int64, error)
+	// Objects created before the cutoff that still miss a replica, per policy.
+	CountPendingReplicasByPolicy(ctx context.Context, createdBefore pgtype.Timestamptz) ([]CountPendingReplicasByPolicyRow, error)
 	CountPendingReviewComments(ctx context.Context, reviewID uuid.NullUUID) (int64, error)
 	CountQueuedActionsJobs(ctx context.Context) (int64, error)
 	CountRecoveryCodes(ctx context.Context, userID uuid.UUID) (CountRecoveryCodesRow, error)
@@ -839,6 +841,9 @@ type Querier interface {
 	// The repositories of repo_ids the user starred.
 	ListStarredAmong(ctx context.Context, arg ListStarredAmongParams) ([]uuid.UUID, error)
 	ListStorageObjectsByKeys(ctx context.Context, arg ListStorageObjectsByKeysParams) ([]StorageObject, error)
+	// One page of the objects of a policy recorded under target, in key order
+	// (the relocation to a promoted primary walks them).
+	ListStorageObjectsOnTarget(ctx context.Context, arg ListStorageObjectsOnTargetParams) ([]StorageObject, error)
 	ListStorageObjectsPendingReplicas(ctx context.Context, arg ListStorageObjectsPendingReplicasParams) ([]StorageObject, error)
 	// Runs not completed and not touched since before: the sweeper advances
 	// them again in case an event was lost.
@@ -1028,6 +1033,10 @@ type Querier interface {
 	RecountIssueComments(ctx context.Context, repoID uuid.UUID) error
 	RejectErvisioCodeShare(ctx context.Context, arg RejectErvisioCodeShareParams) (int64, error)
 	ReleaseAuthorNames(ctx context.Context, ids []uuid.UUID) ([]ReleaseAuthorNamesRow, error)
+	// Moves the row of an object to its new primary once the copy there is
+	// verified. Nothing happens when the row changed meanwhile or when the new
+	// primary already has a row for the key.
+	RelocateStorageObject(ctx context.Context, arg RelocateStorageObjectParams) (int64, error)
 	RemoveIssueAssignee(ctx context.Context, arg RemoveIssueAssigneeParams) (int64, error)
 	RemoveIssueLabel(ctx context.Context, arg RemoveIssueLabelParams) (int64, error)
 	RemovePullReviewRequest(ctx context.Context, arg RemovePullReviewRequestParams) (int64, error)
@@ -1161,6 +1170,8 @@ type Querier interface {
 	// Rows per policy and primary target, with how many are fully replicated.
 	StorageObjectCountsByTarget(ctx context.Context) ([]StorageObjectCountsByTargetRow, error)
 	StorageObjectStats(ctx context.Context) ([]StorageObjectStatsRow, error)
+	// Objects and bytes of a policy still recorded under target.
+	StorageObjectsLeftOnTarget(ctx context.Context, arg StorageObjectsLeftOnTargetParams) (StorageObjectsLeftOnTargetRow, error)
 	SubmitPullReview(ctx context.Context, arg SubmitPullReviewParams) (PullReview, error)
 	// Status and conclusion of the latest run of each name in a suite.
 	SuiteRunStates(ctx context.Context, suiteID uuid.UUID) ([]SuiteRunStatesRow, error)

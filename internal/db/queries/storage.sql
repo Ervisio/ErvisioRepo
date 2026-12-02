@@ -91,3 +91,33 @@ SELECT count(*)::bigint FROM storage_objects;
 -- Serialises read-modify-write of the storage overlay across server instances
 -- until the end of the transaction.
 SELECT pg_advisory_xact_lock(hashtext('storage.overlay'));
+
+-- name: CountPendingReplicasByPolicy :many
+-- Objects created before the cutoff that still miss a replica, per policy.
+SELECT policy, count(*)::bigint AS objects
+FROM storage_objects
+WHERE NOT replicas_ok AND created_at < @created_before
+GROUP BY policy
+ORDER BY policy;
+
+-- name: ListStorageObjectsOnTarget :many
+-- One page of the objects of a policy recorded under target, in key order
+-- (the relocation to a promoted primary walks them).
+SELECT * FROM storage_objects
+WHERE policy = @policy AND target = @target AND key > @after
+ORDER BY key
+LIMIT @max_rows;
+
+-- name: RelocateStorageObject :execrows
+-- Moves the row of an object to its new primary once the copy there is
+-- verified. Nothing happens when the row changed meanwhile or when the new
+-- primary already has a row for the key.
+UPDATE storage_objects s SET target = @new_target, updated_at = now()
+WHERE s.target = @old_target AND s.key = @key AND s.sha256 = @sha256
+  AND NOT EXISTS (SELECT 1 FROM storage_objects o WHERE o.target = @new_target AND o.key = s.key);
+
+-- name: StorageObjectsLeftOnTarget :one
+-- Objects and bytes of a policy still recorded under target.
+SELECT count(*)::bigint AS objects, coalesce(sum(size), 0)::bigint AS bytes
+FROM storage_objects
+WHERE policy = @policy AND target = @target;

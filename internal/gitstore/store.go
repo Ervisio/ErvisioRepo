@@ -209,18 +209,26 @@ func (s *Store) DeleteRepo(ctx context.Context, repo uuid.UUID) error {
 	if err := s.primary.Delete(ctx, s.class.FullKey(ManifestKey(repo))); err != nil {
 		return fmt.Errorf("delete manifest %s: %w", repo, err)
 	}
-	for _, r := range s.class.Replicas() {
+	// Old primaries of a relocation too: their manifest would otherwise be
+	// copied back to the primary at the next start.
+	for _, r := range append(s.class.Replicas(), s.class.Draining()...) {
 		if err := r.Store.Delete(ctx, s.class.FullKey(ManifestKey(repo))); err != nil {
 			return fmt.Errorf("delete manifest %s from %s: %w", repo, r.Name, err)
 		}
 	}
 	prefix := s.class.FullKey(RepoPrefix(repo))
 	var keys []string
-	if err := s.primary.List(ctx, prefix, func(i blob.Info) error {
-		keys = append(keys, strings.TrimPrefix(i.Key, Policy+"/"))
-		return nil
-	}); err != nil {
-		return fmt.Errorf("list %s: %w", prefix, err)
+	seen := map[string]bool{}
+	for _, st := range append([]blob.Store{s.primary}, drainingStores(s.class)...) {
+		if err := st.List(ctx, prefix, func(i blob.Info) error {
+			if k := strings.TrimPrefix(i.Key, Policy+"/"); !seen[k] {
+				seen[k] = true
+				keys = append(keys, k)
+			}
+			return nil
+		}); err != nil {
+			return fmt.Errorf("list %s: %w", prefix, err)
+		}
 	}
 	var errs []error
 	for _, k := range keys {

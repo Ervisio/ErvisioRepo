@@ -11,6 +11,40 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countPendingReplicasByPolicy = `-- name: CountPendingReplicasByPolicy :many
+SELECT policy, count(*)::bigint AS objects
+FROM storage_objects
+WHERE NOT replicas_ok AND created_at < $1
+GROUP BY policy
+ORDER BY policy
+`
+
+type CountPendingReplicasByPolicyRow struct {
+	Policy  string
+	Objects int64
+}
+
+// Objects created before the cutoff that still miss a replica, per policy.
+func (q *Queries) CountPendingReplicasByPolicy(ctx context.Context, createdBefore pgtype.Timestamptz) ([]CountPendingReplicasByPolicyRow, error) {
+	rows, err := q.db.Query(ctx, countPendingReplicasByPolicy, createdBefore)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountPendingReplicasByPolicyRow{}
+	for rows.Next() {
+		var i CountPendingReplicasByPolicyRow
+		if err := rows.Scan(&i.Policy, &i.Objects); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countStorageObjects = `-- name: CountStorageObjects :one
 SELECT count(*)::bigint FROM storage_objects
 `
@@ -74,6 +108,58 @@ type ListStorageObjectsByKeysParams struct {
 
 func (q *Queries) ListStorageObjectsByKeys(ctx context.Context, arg ListStorageObjectsByKeysParams) ([]StorageObject, error) {
 	rows, err := q.db.Query(ctx, listStorageObjectsByKeys, arg.Target, arg.Keys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []StorageObject{}
+	for rows.Next() {
+		var i StorageObject
+		if err := rows.Scan(
+			&i.Target,
+			&i.Key,
+			&i.Policy,
+			&i.Size,
+			&i.Sha256,
+			&i.ReplicasOk,
+			&i.VerifiedAt,
+			&i.LastError,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStorageObjectsOnTarget = `-- name: ListStorageObjectsOnTarget :many
+SELECT target, key, policy, size, sha256, replicas_ok, verified_at, last_error, created_at, updated_at FROM storage_objects
+WHERE policy = $1 AND target = $2 AND key > $3
+ORDER BY key
+LIMIT $4
+`
+
+type ListStorageObjectsOnTargetParams struct {
+	Policy  string
+	Target  string
+	After   string
+	MaxRows int32
+}
+
+// One page of the objects of a policy recorded under target, in key order
+// (the relocation to a promoted primary walks them).
+func (q *Queries) ListStorageObjectsOnTarget(ctx context.Context, arg ListStorageObjectsOnTargetParams) ([]StorageObject, error) {
+	rows, err := q.db.Query(ctx, listStorageObjectsOnTarget,
+		arg.Policy,
+		arg.Target,
+		arg.After,
+		arg.MaxRows,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -205,6 +291,35 @@ type MarkStorageObjectVerifiedParams struct {
 func (q *Queries) MarkStorageObjectVerified(ctx context.Context, arg MarkStorageObjectVerifiedParams) error {
 	_, err := q.db.Exec(ctx, markStorageObjectVerified, arg.Target, arg.Key, arg.Sha256)
 	return err
+}
+
+const relocateStorageObject = `-- name: RelocateStorageObject :execrows
+UPDATE storage_objects s SET target = $1, updated_at = now()
+WHERE s.target = $2 AND s.key = $3 AND s.sha256 = $4
+  AND NOT EXISTS (SELECT 1 FROM storage_objects o WHERE o.target = $1 AND o.key = s.key)
+`
+
+type RelocateStorageObjectParams struct {
+	NewTarget string
+	OldTarget string
+	Key       string
+	Sha256    []byte
+}
+
+// Moves the row of an object to its new primary once the copy there is
+// verified. Nothing happens when the row changed meanwhile or when the new
+// primary already has a row for the key.
+func (q *Queries) RelocateStorageObject(ctx context.Context, arg RelocateStorageObjectParams) (int64, error) {
+	result, err := q.db.Exec(ctx, relocateStorageObject,
+		arg.NewTarget,
+		arg.OldTarget,
+		arg.Key,
+		arg.Sha256,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const sampleStorageObjectsForVerify = `-- name: SampleStorageObjectsForVerify :many
@@ -371,6 +486,30 @@ func (q *Queries) StorageObjectStats(ctx context.Context) ([]StorageObjectStatsR
 		return nil, err
 	}
 	return items, nil
+}
+
+const storageObjectsLeftOnTarget = `-- name: StorageObjectsLeftOnTarget :one
+SELECT count(*)::bigint AS objects, coalesce(sum(size), 0)::bigint AS bytes
+FROM storage_objects
+WHERE policy = $1 AND target = $2
+`
+
+type StorageObjectsLeftOnTargetParams struct {
+	Policy string
+	Target string
+}
+
+type StorageObjectsLeftOnTargetRow struct {
+	Objects int64
+	Bytes   int64
+}
+
+// Objects and bytes of a policy still recorded under target.
+func (q *Queries) StorageObjectsLeftOnTarget(ctx context.Context, arg StorageObjectsLeftOnTargetParams) (StorageObjectsLeftOnTargetRow, error) {
+	row := q.db.QueryRow(ctx, storageObjectsLeftOnTarget, arg.Policy, arg.Target)
+	var i StorageObjectsLeftOnTargetRow
+	err := row.Scan(&i.Objects, &i.Bytes)
+	return i, err
 }
 
 const upsertStorageObject = `-- name: UpsertStorageObject :one

@@ -21,13 +21,21 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/storage/tier"
 )
 
-// storageCmd runs `storage test <target> [--config <path>]`.
+// storageCmd runs `storage test <target> [--config <path>]` and the other
+// storage subcommands.
 func storageCmd(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	if len(args) > 0 && args[0] == "overlay" {
-		return overlayCmd(ctx, args[1:], stdout, stderr)
+	if len(args) > 0 {
+		switch args[0] {
+		case "overlay":
+			return overlayCmd(ctx, args[1:], stdout, stderr)
+		case "promote":
+			return promoteCmd(ctx, args[1:], stdout, stderr)
+		case "relocation":
+			return relocationCmd(ctx, args[1:], stdout, stderr)
+		}
 	}
 	if len(args) == 0 || args[0] != "test" {
-		return fmt.Errorf("%w: storage needs \"test <target>\" or \"overlay show|clear\"", errUsage)
+		return fmt.Errorf("%w: storage needs \"test <target>\", \"overlay show|clear\", \"promote\" or \"relocation\"", errUsage)
 	}
 	args = args[1:]
 	// Accept the target before or after the flags.
@@ -166,6 +174,8 @@ type storageBoot struct {
 // offline commands. The caller closes the stores after the tier is no longer
 // used. If the overlay cannot be used and moves no primary, the file
 // configuration is used with a warning; otherwise it fails (see storagecfg.Apply).
+// After a promotion of the git primary it also copies the manifests to the
+// new primary before returning (see copyPromotedManifests).
 func openStorage(ctx context.Context, cfg *config.Config, q storageDB, reg prometheus.Registerer,
 	log *slog.Logger, onStored func(context.Context, tier.ObjectRef) error,
 ) (*tier.Tier, map[string]blob.Store, *storageBoot, error) {
@@ -191,6 +201,10 @@ func openStorage(ctx context.Context, cfg *config.Config, q storageDB, reg prome
 		t, stores, err = buildTier(ctx, &eff, q, reg, log, onStored)
 	}
 	if err != nil {
+		return nil, nil, nil, err
+	}
+	if err := copyPromotedManifests(ctx, t, log); err != nil {
+		tier.CloseStores(stores)
 		return nil, nil, nil, err
 	}
 	return t, stores, &storageBoot{cfg: &eff, file: file, doc: res.Doc, stored: res.Stored, fallback: res.Fallback, cause: res.Cause, key: key}, nil

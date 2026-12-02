@@ -26,6 +26,8 @@ type StorageConfig interface {
 	ScanHostKeys(ctx context.Context, host string, port int) ([]tier.HostKey, error)
 	Resync(ctx context.Context, actor uuid.UUID, ip, policy string) (int64, error)
 	VerifyAll(ctx context.Context, actor uuid.UUID, ip string) (int64, error)
+	Promote(ctx context.Context, actor uuid.UUID, ip, target string, policies []string) (storagecfg.View, error)
+	Relocations(ctx context.Context) ([]storagecfg.RelocationView, error)
 }
 
 // maxStorageBody bounds the JSON bodies of the storage configuration
@@ -213,6 +215,13 @@ func storageProblem(verr *storagecfg.ValidationError) v1gen.ValidationProblem {
 	return out
 }
 
+func optStrings(s []string) *[]string {
+	if len(s) == 0 {
+		return nil
+	}
+	return &s
+}
+
 func optInt(n int) *int {
 	if n == 0 {
 		return nil
@@ -255,6 +264,7 @@ func storageConfigDTO(v storagecfg.View) v1gen.StorageConfig {
 			CacheTtlSeconds: int64(p.CacheTTL.Seconds()), CacheTtlOverrideSeconds: int64(p.CacheTTLOverride.Seconds()),
 			FilePrimary: p.FilePrimary, FileReplicas: p.FileReplicas, FileCache: optString(p.FileCache),
 			Objects: p.Objects, PrimaryLocked: p.PrimaryLocked, RestartPending: p.RestartPending,
+			Draining: optStrings(p.Draining),
 		})
 	}
 	return out

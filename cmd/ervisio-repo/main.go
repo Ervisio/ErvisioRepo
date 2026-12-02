@@ -36,6 +36,10 @@ const usage = `Usage:
   ervisio-repo storage test <target> [--config <path>] [--timeout <dur>]
   ervisio-repo storage overlay show|clear [--config <path>] [--force]
                                            write/read/list/delete round trip
+  ervisio-repo storage promote --policy <name|all> --to <target> [--config <path>]
+                                           make a replica the primary (applies at restart)
+  ervisio-repo storage relocation [--config <path>]
+                                           progress of the objects moving to a promoted primary
   ervisio-repo prewarm --all | <owner>/<repo> [--config <path>]
                                            hydrate cold repositories
   ervisio-repo restore [--config <path>] [--dump <key>] [--skip-db]

@@ -115,6 +115,10 @@ type PolicyOverride struct {
 	Replicas        []string `json:"replicas"`
 	Cache           string   `json:"cache,omitempty"`
 	CacheTTLSeconds *int64   `json:"cacheTtlSeconds,omitempty"`
+	// Draining lists the old primaries whose objects are being moved to
+	// Primary after a promotion (see Service.Promote). The relocation job
+	// removes a target once nothing is left on it.
+	Draining []string `json:"draining,omitempty"`
 }
 
 func (d *Doc) target(name string) int {
@@ -124,12 +128,27 @@ func (d *Doc) target(name string) int {
 // empty reports whether the document changes nothing.
 func (d Doc) empty() bool { return len(d.Targets) == 0 && len(d.Policies) == 0 && d.HotCache == nil }
 
-// sameAs compares two documents as stored.
+// sameAs compares two documents as stored, except for the draining targets:
+// the relocation job drops them while running and that needs no restart.
 func (d Doc) sameAs(o Doc) bool {
+	d, o = d.withoutDraining(), o.withoutDraining()
 	d.Version, o.Version = 0, 0
 	a, errA := json.Marshal(d)
 	b, errB := json.Marshal(o)
 	return errA == nil && errB == nil && string(a) == string(b)
+}
+
+func (d Doc) withoutDraining() Doc {
+	if len(d.Policies) == 0 {
+		return d
+	}
+	out := d
+	out.Policies = make(map[string]PolicyOverride, len(d.Policies))
+	for k, p := range d.Policies {
+		p.Draining = nil
+		out.Policies[k] = p
+	}
+	return out
 }
 
 // Getter reads the settings table and the object rows.
@@ -186,6 +205,7 @@ func applyPolicies(policies map[string]config.Policy, doc Doc) (map[string]confi
 		}
 		ov := doc.Policies[name]
 		p.Primary, p.Replicas, p.Cache = ov.Primary, slices.Clone(ov.Replicas), ov.Cache
+		p.Draining = slices.Clone(ov.Draining)
 		if ov.CacheTTLSeconds != nil {
 			p.CacheTTL = config.Duration(time.Duration(*ov.CacheTTLSeconds) * time.Second)
 		}
@@ -345,8 +365,9 @@ func Apply(ctx context.Context, g Getter, masterKey []byte, base config.Storage,
 }
 
 // strayPolicies lists the policies of eff that have rows under a target other
-// than their primary. Unless all is set, only policies whose primary differs
-// from the one of file are looked at (the overlay moved them).
+// than their primary and their draining old primaries. Unless all is set,
+// only policies whose primary differs from the one of file are looked at
+// (the overlay moved them).
 func strayPolicies(counts []dbgen.StorageObjectCountsByTargetRow, eff, file map[string]config.Policy, all bool) []string {
 	var out []string
 	for _, name := range slices.Sorted(maps.Keys(eff)) {
@@ -354,7 +375,7 @@ func strayPolicies(counts []dbgen.StorageObjectCountsByTargetRow, eff, file map[
 			continue
 		}
 		if slices.ContainsFunc(counts, func(c dbgen.StorageObjectCountsByTargetRow) bool {
-			return c.Policy == name && c.Target != eff[name].Primary && c.Objects > 0
+			return c.Policy == name && c.Target != eff[name].Primary && !slices.Contains(eff[name].Draining, c.Target) && c.Objects > 0
 		}) {
 			out = append(out, name)
 		}

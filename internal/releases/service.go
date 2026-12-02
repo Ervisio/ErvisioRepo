@@ -1015,6 +1015,9 @@ func (s *Service) AssetURL(ctx context.Context, who auth.Principal, owner, name 
 		ContentDisposition: mime.FormatMediaType("attachment", map[string]string{"filename": row.Name}),
 	})
 	u, err := cl.PresignGet(pctx, row.StorageKey, AssetURLTTL)
+	if errors.Is(err, tier.ErrNoPresign) {
+		return "", Asset{}, ErrNoDirectURL // still only on the old primary of a relocation
+	}
 	if err != nil {
 		return "", Asset{}, fmt.Errorf("presign asset %s: %w", row.ID, err)
 	}

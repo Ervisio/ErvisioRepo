@@ -321,9 +321,9 @@ paths:
       description: |
         Instance admins only. Sets the primary, replicas and cache of a
         policy declared in config.toml. The primary can only change while the
-        policy holds no stored objects (422 otherwise), because objects are
-        not migrated. Values equal to config.toml remove the override. The
-        change applies after a restart.
+        policy holds no stored objects (422 otherwise); with objects, use
+        /admin/storage/promote, which moves them. Values equal to config.toml
+        remove the override. The change applies after a restart.
       security:
         - session: [admin]
       requestBody:
@@ -424,6 +424,67 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HotRepoPage"
+        default:
+          $ref: "#/components/responses/Problem"
+  /admin/storage/promote:
+    post:
+      operationId: promoteAdminStorageTarget
+      tags: [admin]
+      summary: Make a replica target the primary of one or more data types
+      description: |
+        Instance admins only. For every data type listed (or, when policies
+        is missing or empty, every data type that has the target as a
+        replica) the target becomes the primary and leaves the replicas; the
+        old primary stays configured as a draining location. The change
+        applies after a restart: at start the git manifests are copied from
+        the old primary, then a background job moves every stored object to
+        the new primary (verifying each copy) and frees the old copy, which
+        becomes a cache entry of the hot cache when the old primary is the
+        local cache. 422 when the target is not a replica, a primary change
+        is already pending, a relocation of the data type is still running,
+        or objects are not yet copied to every replica.
+      security:
+        - session: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StoragePromoteInput"
+      responses:
+        "200":
+          description: The storage configuration after the change
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StorageConfig"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "422":
+          description: The promotion is not possible now
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ValidationProblem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /admin/storage/relocation:
+    get:
+      operationId: getAdminStorageRelocation
+      tags: [admin]
+      summary: Progress of the objects moving to a promoted primary
+      description: |
+        Instance admins only. One entry per data type whose primary was
+        promoted: waiting for the restart, moving its objects, or done.
+      security:
+        - session: [admin]
+      responses:
+        "200":
+          description: Relocation progress
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StorageRelocation"
         default:
           $ref: "#/components/responses/Problem"
   /admin/storage/avatars:
@@ -15302,7 +15363,7 @@ components:
           type: boolean
         roles:
           type: array
-          description: Uses of this target, as primary:<policy>, replica:<policy> or cache:<policy>
+          description: Uses of this target, as primary:<policy>, replica:<policy>, cache:<policy> or draining:<policy> (an old primary whose objects are moving to the new one)
           items:
             type: string
         caps:
@@ -15491,7 +15552,7 @@ components:
           description: An SFTP password is stored (instead of or besides the private key)
         usedBy:
           type: array
-          description: Uses of this target, as primary:<policy>, replica:<policy> or cache:<policy>
+          description: Uses of this target, as primary:<policy>, replica:<policy>, cache:<policy> or draining:<policy> (an old primary whose objects are moving to the new one)
           items:
             type: string
         restartPending:
@@ -15555,7 +15616,12 @@ components:
           format: int64
         primaryLocked:
           type: boolean
-          description: The policy holds objects, so its primary cannot change
+          description: The policy holds objects, so its primary can change only by promoting a replica
+        draining:
+          type: array
+          description: Old primaries whose objects are being moved to the primary (see /admin/storage/relocation)
+          items:
+            type: string
         restartPending:
           type: boolean
     StorageTargetInput:
@@ -15735,6 +15801,87 @@ components:
           format: int64
           minimum: 0
           description: Size above which repositories are not kept in the cache; 0 (or missing) for the default
+    # --- storage promotion schemas ---
+    StoragePromoteInput:
+      type: object
+      required: [target]
+      properties:
+        target:
+          type: string
+          pattern: "^[a-z0-9][a-z0-9_-]{0,62}$"
+          description: The replica target that becomes the primary
+        policies:
+          type: array
+          maxItems: 16
+          description: Data types to promote; missing or empty means every data type that has the target as a replica
+          items:
+            type: string
+            pattern: "^[a-z]{1,32}$"
+    StorageRelocation:
+      type: object
+      required: [policies]
+      properties:
+        policies:
+          type: array
+          items:
+            $ref: "#/components/schemas/StorageRelocationPolicy"
+    StorageRelocationPolicy:
+      type: object
+      required: [policy, from, to, state, objectsLeft, bytesLeft, objectsTotal, bytesTotal, moved, movedBytes, failed, startedAt]
+      properties:
+        policy:
+          type: string
+        from:
+          type: array
+          description: Old primaries whose objects move to the new one
+          items:
+            type: string
+        to:
+          type: string
+          description: The new primary
+        state:
+          type: string
+          enum: [pending_restart, running, done]
+          description: pending_restart until the server restarts with the new primary, running while objects are left on the old ones, done afterwards
+        objectsLeft:
+          type: integer
+          format: int64
+          description: Objects still stored under the old primaries
+        bytesLeft:
+          type: integer
+          format: int64
+        objectsTotal:
+          type: integer
+          format: int64
+          description: Objects of the data type, wherever they are
+        bytesTotal:
+          type: integer
+          format: int64
+        moved:
+          type: integer
+          format: int64
+          description: Objects moved so far
+        movedBytes:
+          type: integer
+          format: int64
+        failed:
+          type: integer
+          format: int64
+          description: Objects the last pass could not move; they are retried by the next one
+        lastError:
+          type: string
+          description: Last failure of the background job, without credentials
+        startedAt:
+          type: string
+          format: date-time
+          description: When the promotion was saved
+        lastRunAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+    # --- end storage promotion schemas ---
     HotRepoPage:
       type: object
       required: [items, total, summary]

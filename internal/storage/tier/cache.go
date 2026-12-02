@@ -160,6 +160,14 @@ func (c *Cache) addLoaded(entries []cacheEntry) {
 	}
 }
 
+// has reports whether key is registered, without marking it used.
+func (c *Cache) has(key string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, ok := c.entries[key]
+	return ok
+}
+
 func (c *Cache) forget(key string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

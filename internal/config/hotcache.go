@@ -142,6 +142,7 @@ func (s Storage) WithHotCache() Storage {
 	for _, name := range slices.Sorted(maps.Keys(out.Policy)) {
 		p := out.Policy[name]
 		p.Replicas = slices.Clone(p.Replicas)
+		p.Draining = slices.Clone(p.Draining)
 		if p.Cache == CacheNone || (!s.HotCache.Enabled && name != "git" && s.remote(p.Primary)) {
 			p.Cache = ""
 		} else if s.HotCache.Enabled && p.Cache == "" && name != "git" && name != "backup" &&

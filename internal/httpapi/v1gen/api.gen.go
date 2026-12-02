@@ -2259,6 +2259,27 @@ func (e StoragePolicyConfigSource) Valid() bool {
 	}
 }
 
+// Defines values for StorageRelocationPolicyState.
+const (
+	StorageRelocationPolicyStateDone           StorageRelocationPolicyState = "done"
+	StorageRelocationPolicyStatePendingRestart StorageRelocationPolicyState = "pending_restart"
+	StorageRelocationPolicyStateRunning        StorageRelocationPolicyState = "running"
+)
+
+// Valid indicates whether the value is a known member of the StorageRelocationPolicyState enum.
+func (e StorageRelocationPolicyState) Valid() bool {
+	switch e {
+	case StorageRelocationPolicyStateDone:
+		return true
+	case StorageRelocationPolicyStatePendingRestart:
+		return true
+	case StorageRelocationPolicyStateRunning:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for StorageTargetKind.
 const (
 	StorageTargetKindLocal  StorageTargetKind = "local"
@@ -7219,6 +7240,9 @@ type StoragePolicyConfig struct {
 	// CacheTtlSeconds Idle time after which cached data moves back to the remote storage, as the next start uses it; 0 means never
 	CacheTtlSeconds int64 `json:"cacheTtlSeconds"`
 
+	// Draining Old primaries whose objects are being moved to the primary (see /admin/storage/relocation)
+	Draining *[]string `json:"draining,omitempty"`
+
 	// EffectiveCache Cache the next start uses; missing when the data type has none
 	EffectiveCache *string  `json:"effectiveCache,omitempty"`
 	FileCache      *string  `json:"fileCache,omitempty"`
@@ -7228,7 +7252,7 @@ type StoragePolicyConfig struct {
 	Objects        int64    `json:"objects"`
 	Primary        string   `json:"primary"`
 
-	// PrimaryLocked The policy holds objects, so its primary cannot change
+	// PrimaryLocked The policy holds objects, so its primary can change only by promoting a replica
 	PrimaryLocked  bool     `json:"primaryLocked"`
 	Replicas       []string `json:"replicas"`
 	RestartPending bool     `json:"restartPending"`
@@ -7251,6 +7275,60 @@ type StoragePolicyInput struct {
 	Primary         string   `json:"primary"`
 	Replicas        []string `json:"replicas"`
 }
+
+// StoragePromoteInput defines model for StoragePromoteInput.
+type StoragePromoteInput struct {
+	// Policies Data types to promote; missing or empty means every data type that has the target as a replica
+	Policies *[]string `json:"policies,omitempty"`
+
+	// Target The replica target that becomes the primary
+	Target string `json:"target"`
+}
+
+// StorageRelocation defines model for StorageRelocation.
+type StorageRelocation struct {
+	Policies []StorageRelocationPolicy `json:"policies"`
+}
+
+// StorageRelocationPolicy defines model for StorageRelocationPolicy.
+type StorageRelocationPolicy struct {
+	BytesLeft  int64 `json:"bytesLeft"`
+	BytesTotal int64 `json:"bytesTotal"`
+
+	// Failed Objects the last pass could not move; they are retried by the next one
+	Failed     int64      `json:"failed"`
+	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+
+	// From Old primaries whose objects move to the new one
+	From []string `json:"from"`
+
+	// LastError Last failure of the background job, without credentials
+	LastError *string    `json:"lastError,omitempty"`
+	LastRunAt *time.Time `json:"lastRunAt,omitempty"`
+
+	// Moved Objects moved so far
+	Moved      int64 `json:"moved"`
+	MovedBytes int64 `json:"movedBytes"`
+
+	// ObjectsLeft Objects still stored under the old primaries
+	ObjectsLeft int64 `json:"objectsLeft"`
+
+	// ObjectsTotal Objects of the data type, wherever they are
+	ObjectsTotal int64  `json:"objectsTotal"`
+	Policy       string `json:"policy"`
+
+	// StartedAt When the promotion was saved
+	StartedAt time.Time `json:"startedAt"`
+
+	// State pending_restart until the server restarts with the new primary, running while objects are left on the old ones, done afterwards
+	State StorageRelocationPolicyState `json:"state"`
+
+	// To The new primary
+	To string `json:"to"`
+}
+
+// StorageRelocationPolicyState pending_restart until the server restarts with the new primary, running while objects are left on the old ones, done afterwards
+type StorageRelocationPolicyState string
 
 // StorageSecretsInput Write-only credentials, sealed with the master key. Never returned.
 type StorageSecretsInput struct {
@@ -7286,7 +7364,7 @@ type StorageTarget struct {
 	Kind      StorageTargetKind `json:"kind"`
 	Name      string            `json:"name"`
 
-	// Roles Uses of this target, as primary:<policy>, replica:<policy> or cache:<policy>
+	// Roles Uses of this target, as primary:<policy>, replica:<policy>, cache:<policy> or draining:<policy> (an old primary whose objects are moving to the new one)
 	Roles []string `json:"roles"`
 }
 
@@ -7334,7 +7412,7 @@ type StorageTargetConfig struct {
 	// Source file targets come from config.toml and are read-only
 	Source StorageTargetConfigSource `json:"source"`
 
-	// UsedBy Uses of this target, as primary:<policy>, replica:<policy> or cache:<policy>
+	// UsedBy Uses of this target, as primary:<policy>, replica:<policy>, cache:<policy> or draining:<policy> (an old primary whose objects are moving to the new one)
 	UsedBy []string `json:"usedBy"`
 	User   *string  `json:"user,omitempty"`
 }
@@ -9015,6 +9093,9 @@ type PutAdminStorageHotCacheJSONRequestBody = StorageHotCacheInput
 // PutAdminStoragePolicyJSONRequestBody defines body for PutAdminStoragePolicy for application/json ContentType.
 type PutAdminStoragePolicyJSONRequestBody = StoragePolicyInput
 
+// PromoteAdminStorageTargetJSONRequestBody defines body for PromoteAdminStorageTarget for application/json ContentType.
+type PromoteAdminStorageTargetJSONRequestBody = StoragePromoteInput
+
 // PutAdminStorageTargetJSONRequestBody defines body for PutAdminStorageTarget for application/json ContentType.
 type PutAdminStorageTargetJSONRequestBody = StorageTargetInput
 
@@ -9597,6 +9678,12 @@ type ServerInterface interface {
 	// ResyncAdminStoragePolicy Copy every object of a data type to its replicas again
 	// (POST /admin/storage/policies/{policy}/resync)
 	ResyncAdminStoragePolicy(w http.ResponseWriter, r *http.Request, policy string)
+	// PromoteAdminStorageTarget Make a replica target the primary of one or more data types
+	// (POST /admin/storage/promote)
+	PromoteAdminStorageTarget(w http.ResponseWriter, r *http.Request)
+	// GetAdminStorageRelocation Progress of the objects moving to a promoted primary
+	// (GET /admin/storage/relocation)
+	GetAdminStorageRelocation(w http.ResponseWriter, r *http.Request)
 	// DeleteAdminStorageTarget Delete a storage target created in the web admin
 	// (DELETE /admin/storage/targets/{name})
 	DeleteAdminStorageTarget(w http.ResponseWriter, r *http.Request, name string)
@@ -10977,6 +11064,18 @@ func (_ Unimplemented) PutAdminStoragePolicy(w http.ResponseWriter, r *http.Requ
 // ResyncAdminStoragePolicy Copy every object of a data type to its replicas again
 // (POST /admin/storage/policies/{policy}/resync)
 func (_ Unimplemented) ResyncAdminStoragePolicy(w http.ResponseWriter, r *http.Request, policy string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// PromoteAdminStorageTarget Make a replica target the primary of one or more data types
+// (POST /admin/storage/promote)
+func (_ Unimplemented) PromoteAdminStorageTarget(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetAdminStorageRelocation Progress of the objects moving to a promoted primary
+// (GET /admin/storage/relocation)
+func (_ Unimplemented) GetAdminStorageRelocation(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -14367,6 +14466,46 @@ func (siw *ServerInterfaceWrapper) ResyncAdminStoragePolicy(w http.ResponseWrite
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ResyncAdminStoragePolicy(w, r, policy)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PromoteAdminStorageTarget operation middleware
+func (siw *ServerInterfaceWrapper) PromoteAdminStorageTarget(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"admin"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PromoteAdminStorageTarget(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAdminStorageRelocation operation middleware
+func (siw *ServerInterfaceWrapper) GetAdminStorageRelocation(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"admin"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAdminStorageRelocation(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -32597,6 +32736,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/admin/storage/hot-repos", wrapper.ListAdminHotRepos)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/storage/promote", wrapper.PromoteAdminStorageTarget)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/storage/relocation", wrapper.GetAdminStorageRelocation)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/storage/avatars", wrapper.GetAdminAvatarStorage)
 	})
 	r.Group(func(r chi.Router) {
@@ -35989,6 +36134,113 @@ type ResyncAdminStoragePolicydefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response ResyncAdminStoragePolicydefaultApplicationProblemPlusJSONResponse) VisitResyncAdminStoragePolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PromoteAdminStorageTargetRequestObject struct {
+	Body *PromoteAdminStorageTargetJSONRequestBody
+}
+
+type PromoteAdminStorageTargetResponseObject interface {
+	VisitPromoteAdminStorageTargetResponse(w http.ResponseWriter) error
+}
+
+type PromoteAdminStorageTarget200JSONResponse StorageConfig
+
+func (response PromoteAdminStorageTarget200JSONResponse) VisitPromoteAdminStorageTargetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PromoteAdminStorageTarget400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response PromoteAdminStorageTarget400ApplicationProblemPlusJSONResponse) VisitPromoteAdminStorageTargetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PromoteAdminStorageTarget422ApplicationProblemPlusJSONResponse ValidationProblem
+
+func (response PromoteAdminStorageTarget422ApplicationProblemPlusJSONResponse) VisitPromoteAdminStorageTargetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PromoteAdminStorageTargetdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response PromoteAdminStorageTargetdefaultApplicationProblemPlusJSONResponse) VisitPromoteAdminStorageTargetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminStorageRelocationRequestObject struct {
+}
+
+type GetAdminStorageRelocationResponseObject interface {
+	VisitGetAdminStorageRelocationResponse(w http.ResponseWriter) error
+}
+
+type GetAdminStorageRelocation200JSONResponse StorageRelocation
+
+func (response GetAdminStorageRelocation200JSONResponse) VisitGetAdminStorageRelocationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminStorageRelocationdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetAdminStorageRelocationdefaultApplicationProblemPlusJSONResponse) VisitGetAdminStorageRelocationResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -69545,6 +69797,12 @@ type StrictServerInterface interface {
 	// ResyncAdminStoragePolicy Copy every object of a data type to its replicas again
 	// (POST /admin/storage/policies/{policy}/resync)
 	ResyncAdminStoragePolicy(ctx context.Context, request ResyncAdminStoragePolicyRequestObject) (ResyncAdminStoragePolicyResponseObject, error)
+	// PromoteAdminStorageTarget Make a replica target the primary of one or more data types
+	// (POST /admin/storage/promote)
+	PromoteAdminStorageTarget(ctx context.Context, request PromoteAdminStorageTargetRequestObject) (PromoteAdminStorageTargetResponseObject, error)
+	// GetAdminStorageRelocation Progress of the objects moving to a promoted primary
+	// (GET /admin/storage/relocation)
+	GetAdminStorageRelocation(ctx context.Context, request GetAdminStorageRelocationRequestObject) (GetAdminStorageRelocationResponseObject, error)
 	// DeleteAdminStorageTarget Delete a storage target created in the web admin
 	// (DELETE /admin/storage/targets/{name})
 	DeleteAdminStorageTarget(ctx context.Context, request DeleteAdminStorageTargetRequestObject) (DeleteAdminStorageTargetResponseObject, error)
@@ -71598,6 +71856,61 @@ func (sh *strictHandler) ResyncAdminStoragePolicy(w http.ResponseWriter, r *http
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ResyncAdminStoragePolicyResponseObject); ok {
 		if err := validResponse.VisitResyncAdminStoragePolicyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PromoteAdminStorageTarget operation middleware
+func (sh *strictHandler) PromoteAdminStorageTarget(w http.ResponseWriter, r *http.Request) {
+	var request PromoteAdminStorageTargetRequestObject
+
+	var body PromoteAdminStorageTargetJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PromoteAdminStorageTarget(ctx, request.(PromoteAdminStorageTargetRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PromoteAdminStorageTarget")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PromoteAdminStorageTargetResponseObject); ok {
+		if err := validResponse.VisitPromoteAdminStorageTargetResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetAdminStorageRelocation operation middleware
+func (sh *strictHandler) GetAdminStorageRelocation(w http.ResponseWriter, r *http.Request) {
+	var request GetAdminStorageRelocationRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetAdminStorageRelocation(ctx, request.(GetAdminStorageRelocationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAdminStorageRelocation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAdminStorageRelocationResponseObject); ok {
+		if err := validResponse.VisitGetAdminStorageRelocationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

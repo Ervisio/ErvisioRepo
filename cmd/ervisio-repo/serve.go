@@ -133,7 +133,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, ln net.Lis
 		gitTier = tiering.Tier
 		defer tiering.Evictor.Close()
 	}
-	jobOpts := []jobs.Option{jobs.WithStorage(storage, log), identity.JobsOption(mailer),
+	jobOpts := []jobs.Option{jobs.WithStorage(storage, log), storageCfg.RelocationJobsOption(storage), identity.JobsOption(mailer),
 		orgs.JobsOption(orgs.MailerFor(cfg, dbgen.New(pool), sender, log))}
 	jobOpts = append(jobOpts, releases.JobsOption(dbgen.New(pool), storage, log))
 	if gitTier != nil {

@@ -169,6 +169,17 @@ func (v *validator) storage(s *Storage) {
 			seen[r] = true
 			v.targetRef(rp, r, kinds)
 		}
+		for j, d := range pol.Draining {
+			dp := fmt.Sprintf("%s.draining[%d]", p, j)
+			if seen[d] {
+				// A replica or the primary must keep its copies: the
+				// relocation deletes what it moved off a draining target.
+				v.add(dp, "target %q is already used by this policy", d)
+				continue
+			}
+			seen[d] = true
+			v.targetRef(dp, d, kinds)
+		}
 		if pol.Cache != "" && pol.Cache != CacheNone && v.targetRef(p+".cache", pol.Cache, kinds) && kinds[pol.Cache] != "local" {
 			v.add(p+".cache", "target %q must be of kind local", pol.Cache)
 		}
@@ -179,6 +190,9 @@ func (v *validator) storage(s *Storage) {
 			v.add(p+".cache_ttl", "must not be negative")
 		}
 		v.oneOf(p+".durability", pol.Durability, "sync", "async")
+	}
+	if s.HydrateParallel < 0 || s.HydrateParallel > 64 {
+		v.add("storage.hydrate_parallel", "must be between 0 (default) and 64")
 	}
 	if ttl := s.HotCache.TTL; ttl != 0 && ttl < MinHotCacheTTL {
 		v.add("storage.hot_cache.ttl", "must be 0 (per data type defaults) or at least %s", time.Duration(MinHotCacheTTL))

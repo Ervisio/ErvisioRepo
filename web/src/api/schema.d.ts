@@ -222,9 +222,9 @@ export interface paths {
          * Change where a data type is stored
          * @description Instance admins only. Sets the primary, replicas and cache of a
          *     policy declared in config.toml. The primary can only change while the
-         *     policy holds no stored objects (422 otherwise), because objects are
-         *     not migrated. Values equal to config.toml remove the override. The
-         *     change applies after a restart.
+         *     policy holds no stored objects (422 otherwise); with objects, use
+         *     /admin/storage/promote, which moves them. Values equal to config.toml
+         *     remove the override. The change applies after a restart.
          */
         put: operations["putAdminStoragePolicy"];
         post?: never;
@@ -277,6 +277,57 @@ export interface paths {
          *     repositories and when there is no TTL or no remote storage.
          */
         get: operations["listAdminHotRepos"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/storage/promote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a replica target the primary of one or more data types
+         * @description Instance admins only. For every data type listed (or, when policies
+         *     is missing or empty, every data type that has the target as a
+         *     replica) the target becomes the primary and leaves the replicas; the
+         *     old primary stays configured as a draining location. The change
+         *     applies after a restart: at start the git manifests are copied from
+         *     the old primary, then a background job moves every stored object to
+         *     the new primary (verifying each copy) and frees the old copy, which
+         *     becomes a cache entry of the hot cache when the old primary is the
+         *     local cache. 422 when the target is not a replica, a primary change
+         *     is already pending, a relocation of the data type is still running,
+         *     or objects are not yet copied to every replica.
+         */
+        post: operations["promoteAdminStorageTarget"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/storage/relocation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Progress of the objects moving to a promoted primary
+         * @description Instance admins only. One entry per data type whose primary was
+         *     promoted: waiting for the restart, moving its objects, or done.
+         */
+        get: operations["getAdminStorageRelocation"];
         put?: never;
         post?: never;
         delete?: never;
@@ -9347,7 +9398,7 @@ export interface components {
             /** @enum {string} */
             kind: "local" | "s3" | "sftp" | "webdav";
             encrypted: boolean;
-            /** @description Uses of this target, as primary:<policy>, replica:<policy> or cache:<policy> */
+            /** @description Uses of this target, as primary:<policy>, replica:<policy>, cache:<policy> or draining:<policy> (an old primary whose objects are moving to the new one) */
             roles: string[];
             caps: components["schemas"]["StorageCaps"];
             disk?: components["schemas"]["StorageDisk"];
@@ -9459,7 +9510,7 @@ export interface components {
             hasKnownHosts: boolean;
             /** @description An SFTP password is stored (instead of or besides the private key) */
             hasPassword: boolean;
-            /** @description Uses of this target, as primary:<policy>, replica:<policy> or cache:<policy> */
+            /** @description Uses of this target, as primary:<policy>, replica:<policy>, cache:<policy> or draining:<policy> (an old primary whose objects are moving to the new one) */
             usedBy: string[];
             /** @description The saved definition differs from the one the server runs with */
             restartPending: boolean;
@@ -9502,8 +9553,10 @@ export interface components {
             fileCache?: string;
             /** Format: int64 */
             objects: number;
-            /** @description The policy holds objects, so its primary cannot change */
+            /** @description The policy holds objects, so its primary can change only by promoting a replica */
             primaryLocked: boolean;
+            /** @description Old primaries whose objects are being moved to the primary (see /admin/storage/relocation) */
+            draining?: string[];
             restartPending: boolean;
         };
         /**
@@ -9613,6 +9666,64 @@ export interface components {
              * @description Size above which repositories are not kept in the cache; 0 (or missing) for the default
              */
             largeRepoBytes?: number;
+        };
+        StoragePromoteInput: {
+            /** @description The replica target that becomes the primary */
+            target: string;
+            /** @description Data types to promote; missing or empty means every data type that has the target as a replica */
+            policies?: string[];
+        };
+        StorageRelocation: {
+            policies: components["schemas"]["StorageRelocationPolicy"][];
+        };
+        StorageRelocationPolicy: {
+            policy: string;
+            /** @description Old primaries whose objects move to the new one */
+            from: string[];
+            /** @description The new primary */
+            to: string;
+            /**
+             * @description pending_restart until the server restarts with the new primary, running while objects are left on the old ones, done afterwards
+             * @enum {string}
+             */
+            state: "pending_restart" | "running" | "done";
+            /**
+             * Format: int64
+             * @description Objects still stored under the old primaries
+             */
+            objectsLeft: number;
+            /** Format: int64 */
+            bytesLeft: number;
+            /**
+             * Format: int64
+             * @description Objects of the data type, wherever they are
+             */
+            objectsTotal: number;
+            /** Format: int64 */
+            bytesTotal: number;
+            /**
+             * Format: int64
+             * @description Objects moved so far
+             */
+            moved: number;
+            /** Format: int64 */
+            movedBytes: number;
+            /**
+             * Format: int64
+             * @description Objects the last pass could not move; they are retried by the next one
+             */
+            failed: number;
+            /** @description Last failure of the background job, without credentials */
+            lastError?: string;
+            /**
+             * Format: date-time
+             * @description When the promotion was saved
+             */
+            startedAt: string;
+            /** Format: date-time */
+            lastRunAt?: string;
+            /** Format: date-time */
+            finishedAt?: string;
         };
         HotRepoPage: {
             items: components["schemas"]["HotRepo"][];
@@ -11943,6 +12054,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HotRepoPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    promoteAdminStorageTarget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StoragePromoteInput"];
+            };
+        };
+        responses: {
+            /** @description The storage configuration after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageConfig"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            /** @description The promotion is not possible now */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getAdminStorageRelocation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Relocation progress */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageRelocation"];
                 };
             };
             default: components["responses"]["Problem"];

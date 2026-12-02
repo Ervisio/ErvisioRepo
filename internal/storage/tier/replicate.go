@@ -97,8 +97,14 @@ func (t *Tier) Replicate(ctx context.Context, ref ObjectRef) error {
 	if src == nil {
 		return fmt.Errorf("replicate %s: unknown target %q", row.Key, row.Target)
 	}
+	dests := c.replicas
+	if src != c.primary {
+		// An object still recorded under an old primary is copied to the
+		// new primary as well, so that the relocation finds it there.
+		dests = append([]*Target{c.primary}, c.replicas...)
+	}
 	var errs []error
-	for _, rep := range c.replicas {
+	for _, rep := range dests {
 		if rep.Name == src.Name {
 			continue
 		}

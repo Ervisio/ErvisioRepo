@@ -25,7 +25,8 @@ type gitTiering struct {
 // setupGitTiering builds the hot tier with its hydrator, evictor and admin
 // service; it returns nil when no git storage policy is configured.
 func setupGitTiering(cfg *config.Config, pool *pgxpool.Pool, storage *tier.Tier, log *slog.Logger) (*gitTiering, error) {
-	h := gittier.New(gittier.Options{Pool: pool, Log: log.With("component", "hydrator"), Paranoid: cfg.Storage.Paranoid})
+	h := gittier.New(gittier.Options{Pool: pool, Log: log.With("component", "hydrator"), Paranoid: cfg.Storage.Paranoid,
+		Parallel: cfg.Storage.HydrateParallel})
 	t, err := openGitTier(cfg, pool, storage, h, log)
 	if err != nil || t == nil {
 		return nil, err
@@ -45,8 +46,10 @@ func setupGitTiering(cfg *config.Config, pool *pgxpool.Pool, storage *tier.Tier,
 
 // hotBudget returns the space of the hot tier: the budget of the local
 // target holding it (the git cache, else the git primary, else the hot
-// cache target, never unlimited: see config.HotCache.MaxSize), less the shares of the object caches kept on that target,
-// with that target's watermarks.
+// cache target, never unlimited: see config.HotCache.MaxSize), less the
+// shares of the object caches kept on that target, with that target's
+// watermarks. After a promotion of the git primary to a remote target the
+// hot cache target is the old local primary, which holds hot_path.
 func hotBudget(cfg *config.Config) (int64, float64, float64) {
 	s := &cfg.Storage
 	p := s.Policy[gitstore.Policy]
