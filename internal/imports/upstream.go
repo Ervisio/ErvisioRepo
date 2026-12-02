@@ -389,6 +389,9 @@ func (s *Service) finishSync(ctx context.Context, repoID uuid.UUID, failures int
 		s.o.Log.WarnContext(ctx, "upstream sync failed", "repo", repoID, "error", msg)
 	} else {
 		failures = 0
+		if slices.ContainsFunc(res, func(b BranchResult) bool { return b.Result == ResultDiverged }) {
+			status = "diverged" // not a failure: the sync goes on, the branch waits for a merge
+		}
 	}
 	if res == nil {
 		res = []BranchResult{}
