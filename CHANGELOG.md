@@ -6,6 +6,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Any branch can be made the default branch: **Settings > General > Default branch** (a branch picker with **Update**) and **Make default** on each branch of the **Branches** list for maintainers and admins, with a confirmation. The code view, clones and new pull requests follow the new default at once.
+
 ### Fixed
 
 - A repository whose default branch does not exist no longer opens on a missing `main`. When a push (HTTP or SSH), a web edit, a merge, a mirror sync or an import leaves the default branch missing while other branches exist, the default becomes the only branch, else `main`, else `master`, else the first branch by name; HEAD of the git repository and of the journal follow, so clones check out that branch. Existing repositories are repaired by a background sweep at startup and then daily: it reads the journal snapshot without bringing repositories back to the local disk and hydrates only those that need a repair. The sweep also points HEAD at the default branch where an earlier settings change had only updated the record.

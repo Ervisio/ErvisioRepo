@@ -1,11 +1,12 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { archiveUrl, canWrite, useBranches, useCommit, useCommitLog, useTags, type Branch, type CommitUser, type GitCommit } from "../../api/code.ts";
+import { archiveUrl, canMaintain, canWrite, useBranches, useCommit, useCommitLog, useTags, type Branch, type CommitUser, type GitCommit } from "../../api/code.ts";
 import { useSession } from "../../api/identity.ts";
 import { usePulls, type PullRequest } from "../../api/pulls.ts";
-import type { Repo } from "../../api/repos.ts";
+import { useSetDefaultBranch, type Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
-import { Button, EmptyState, Icon, Menu, MenuItem, MenuSeparator } from "../../ui/index.ts";
+import { Button, Dialog, DialogClose, EmptyState, Icon, Menu, MenuItem, MenuSeparator } from "../../ui/index.ts";
+import { useNotify } from "../account/common.tsx";
 import { DiffView, filePath } from "../../ui/code/DiffView.tsx";
 import { AuthorAvatar, AuthorName, CopyButton, Crumb, dayLabel, Gate, Pager, RefSwitcher, RepoFrame, shortSha, When } from "./common.tsx";
 
@@ -412,9 +413,46 @@ function BranchRow({ repo, b, pull }: { repo: Repo; b: Branch; pull?: PullReques
             <Icon name="layers" />
           </Link>
         )}
+        {!b.default && canMaintain(repo.permission) && <MakeDefault repo={repo} branch={b.name} />}
         <CopyButton value={b.name} label={t("branches.copy", { branch: b.name })} />
       </td>
     </tr>
+  );
+}
+
+/** Makes a branch the default one after a confirmation (maintainers and admins). */
+function MakeDefault({ repo, branch }: { repo: Repo; branch: string }) {
+  const t = useT("code");
+  const tu = useT("ui");
+  const notify = useNotify();
+  const [open, setOpen] = useState(false);
+  const setDefault = useSetDefaultBranch(repo.owner, repo.name);
+  const confirm = () =>
+    setDefault.mutate(branch, {
+      onSuccess: () => {
+        setOpen(false);
+        notify.ok(t("branches.makeDefault.done", { branch }));
+      },
+      onError: notify.fail,
+    });
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={setOpen}
+      trigger={<Button variant="ghost" icon="check" className="rp-ib" aria-label={t("branches.makeDefault.one", { branch })} title={t("branches.makeDefault")} />}
+      title={t("branches.makeDefault.title", { branch })}
+      description={t("branches.makeDefault.hint", { branch, current: repo.defaultBranch })}
+      footer={
+        <>
+          <DialogClose asChild>
+            <Button variant="ghost">{tu("dialog.cancel")}</Button>
+          </DialogClose>
+          <Button variant="primary" disabled={setDefault.isPending} onClick={confirm}>
+            {t("branches.makeDefault")}
+          </Button>
+        </>
+      }
+    />
   );
 }
 

@@ -5,6 +5,7 @@ import {
   useDeleteRepoAvatar,
   usePresence,
   useRepo,
+  useSetDefaultBranch,
   useSetPresenceEnabled,
   useTransferRepo,
   useUpdateRepo,
@@ -30,6 +31,7 @@ import {
   SettingsGrid,
   SettingsLayout,
   SettingsSection,
+  Select,
   Toggle,
   useDraft,
   type SettingsNavGroup,
@@ -38,6 +40,7 @@ import {
 import { useLayout } from "../../ui/shell/layout.ts";
 import { useNotify } from "../account/common.tsx";
 import { formatBytes } from "../code/common.tsx";
+import { useBranches } from "../../api/code.ts";
 import { repoHooks } from "../../api/settings.ts";
 import { Entries, Environments, GitHubActionsImport } from "../actions/Settings.tsx";
 import { Runners } from "../actions/Runners.tsx";
@@ -113,6 +116,61 @@ function General({ repo }: { repo: Repo }) {
         </SettingRow>
       </SettingsCard>
       <SaveBar draft={draft} labels={{ name: t("create.name"), description: t("create.descriptionLabel"), visibility: t("create.visibility") }} onSave={save} saving={update.isPending} />
+    </SettingsSection>
+  );
+}
+
+/** Branches offered in the default branch picker; the branch list reaches the others. */
+const BRANCH_PICK_LIMIT = 100;
+
+/** Default branch: where clones, pull requests and the code view start. Applied with its own button. */
+function DefaultBranch({ repo }: { repo: Repo }) {
+  const t = useT("repos");
+  const notify = useNotify();
+  const branches = useBranches(repo.owner, repo.name, 0, BRANCH_PICK_LIMIT);
+  const setDefault = useSetDefaultBranch(repo.owner, repo.name);
+  const [pick, setPick] = useState(repo.defaultBranch);
+  const names = branches.data?.items.map((b) => b.name) ?? [];
+  if (!names.includes(repo.defaultBranch)) names.unshift(repo.defaultBranch);
+  const empty = branches.data?.items.length === 0;
+
+  function save() {
+    setDefault.mutate(pick, { onSuccess: () => notify.ok(t("defaultBranch.done", { branch: pick })), onError: notify.fail });
+  }
+
+  return (
+    <SettingsSection title={t("defaultBranch.title")} description={t("defaultBranch.hint")}>
+      <SettingsCard>
+        {empty ? (
+          <p className="ui-note">{t("defaultBranch.empty", { branch: repo.defaultBranch })}</p>
+        ) : (
+          <div className="st-add">
+            <Select
+              label={t("defaultBranch.label")}
+              value={pick}
+              onValueChange={setPick}
+              disabled={!branches.data || setDefault.isPending}
+              options={names.map((n) => ({ value: n, label: n }))}
+            />
+            <Button variant="primary" disabled={pick === repo.defaultBranch || setDefault.isPending} onClick={save}>
+              {t("defaultBranch.update")}
+            </Button>
+          </div>
+        )}
+        {branches.isError && (
+          <p role="alert" className="ui-note">
+            {t("defaultBranch.loadError")}
+          </p>
+        )}
+        {branches.data?.hasMore && (
+          <p className="ui-note">
+            {t("defaultBranch.more", { count: BRANCH_PICK_LIMIT })}{" "}
+            <Link to="/$owner/$name/branches" params={{ owner: repo.owner, name: repo.name }}>
+              {t("defaultBranch.allBranches")}
+            </Link>
+          </p>
+        )}
+      </SettingsCard>
     </SettingsSection>
   );
 }
@@ -258,6 +316,7 @@ export function RepoSettings({ owner, name, section }: { owner: string; name: st
           {section === undefined && (
             <>
               <General key={r.updatedAt} repo={r} />
+              <DefaultBranch key={r.defaultBranch} repo={r} />
               <PresenceSetting repo={r} />
               <Danger repo={r} />
             </>

@@ -43,6 +43,17 @@ export const useForkRepo = (owner: string, name: string) =>
   useRepoMutation<S["ForkCreate"], Repo>((b) => request("POST", `${repoPath(owner, name)}/forks`, b));
 export const useDeleteRepo = (owner: string, name: string) =>
   useRepoMutation<void, void>(() => request("DELETE", repoPath(owner, name)));
+
+/** Makes an existing branch the default one; the repository and its code views follow it. */
+export function useSetDefaultBranch(owner: string, name: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (branch: string) => request<Repo>("PATCH", repoPath(owner, name), { defaultBranch: branch } satisfies RepoUpdate),
+    onSuccess: () =>
+      Promise.all([qc.invalidateQueries({ queryKey: ["repos"] }), qc.invalidateQueries({ queryKey: ["code", owner, name] })]),
+  });
+}
+
 /** Uploads (PUT) or removes (DELETE) the image of a repository. */
 export const useUploadRepoAvatar = (owner: string, name: string) =>
   useRepoMutation<File, Repo>((file) => uploadBlob<Repo>("PUT", `${repoPath(owner, name)}/avatar`, file));

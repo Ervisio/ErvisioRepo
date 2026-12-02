@@ -205,3 +205,5 @@ export const useRepoSearch = (q: string) =>
 
 /** Repository permissions that can push (web edit, releases). */
 export const canWrite = (p: Repo["permission"] | undefined) => p === "write" || p === "maintain" || p === "admin";
+/** Repository permissions that can change settings such as the default branch. */
+export const canMaintain = (p: Repo["permission"] | undefined) => p === "maintain" || p === "admin";
