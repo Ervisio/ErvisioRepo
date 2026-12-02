@@ -25,10 +25,12 @@ import (
 // An Importer must be idempotent: a failed import job is retried and the
 // importer runs again. It reads the provider through Context.API (or
 // Context.Remote), writes through the services that own the data, never
-// to the git repository, runs under an events.Quiet context and must not
-// emit events itself. A returned error fails the import; its message is
-// shown to the user and must carry no secret. ErrUnsupported (wrapped or
-// not) does not fail it: the kinds are recorded as skipped.
+// to the git repository (but refs/pull/<n>/head), runs under an
+// events.Quiet context and must not emit events itself. The failure of
+// one kind is a note (Context.Note) and the other kinds still run; a
+// returned error fails the import, and its message is shown to the user
+// and must carry no secret. ErrUnsupported (wrapped or not) does not fail
+// it: the kinds are recorded as skipped.
 type Importer interface {
 	// Provider is the provider it reads (remotes.Provider*).
 	Provider() string
@@ -61,8 +63,14 @@ type Context struct {
 	// Include lists the kinds to import (never empty).
 	Include []string
 	Log     *slog.Logger
-	// Note records a remark shown with the import.
+	// Note records a remark shown with the import (the same remark once).
 	Note func(ctx context.Context, msg string)
+	// Load reads into v what an earlier attempt of the import saved under
+	// key with Save; false when nothing was. Importers keep there the
+	// choices a retry must not change (the numbers given to merge
+	// requests).
+	Load func(ctx context.Context, key string, v any) (bool, error)
+	Save func(ctx context.Context, key string, v any) error
 }
 
 // Registry holds one Importer per provider.
@@ -86,6 +94,14 @@ func (r *Registry) Get(provider string) Importer {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.imp[provider]
+}
+
+// KindFailed records the failure of one kind of data as a note of the
+// import (the other kinds go on), and logs it.
+func KindFailed(ctx context.Context, c Context, kind string, err error) {
+	msg := remotes.SafeError(err)
+	c.Log.WarnContext(ctx, "import of a kind failed", "import", c.ImportID, "repo", c.RepoID, "kind", kind, "error", msg)
+	c.Note(ctx, fmt.Sprintf("%s could not be imported: %s", kind, msg))
 }
 
 // unsupported is the placeholder of a provider without an importer yet.
@@ -128,7 +144,8 @@ func (g githubImporter) Import(ctx context.Context, c Context) error {
 	}
 	in := ghsync.MetadataImport{ImportID: c.ImportID, RepoID: c.RepoID, RemoteOwner: owner,
 		RemoteName: strings.TrimSuffix(name, ".git"), BaseURL: base, ConnectionID: c.GitHubConnectionID,
-		Include: c.Include, CreatedBy: c.CreatedBy}
+		Include: c.Include, CreatedBy: c.CreatedBy,
+		Failed: func(ctx context.Context, kind string, err error) { KindFailed(ctx, c, kind, err) }}
 	if c.GitHubConnectionID == uuid.Nil {
 		in.Token = c.Remote.Token()
 	}

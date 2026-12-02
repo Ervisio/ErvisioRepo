@@ -3,6 +3,7 @@ package ghsync
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"slices"
 	"strconv"
@@ -53,10 +54,20 @@ func (ic ImportContext) Includes(kind string) bool {
 	return slices.Contains(ic.st.imp.Include, kind)
 }
 
+// mapKind is the import map kind of kind for the provider of the import:
+// GitHub kinds are bare, those of other providers carry their prefix
+// ("gitlab.issue"), so the ids of two providers never meet.
+func (ic ImportContext) mapKind(kind string) string {
+	if ic.st == nil || ic.st.prefix == "" {
+		return kind
+	}
+	return ic.st.prefix + "." + kind
+}
+
 // Mapped returns the local id of the GitHub object id of kind (Map*)
 // imported into the repository; ok is false when it was not imported yet.
 func (ic ImportContext) Mapped(ctx context.Context, q *dbgen.Queries, kind string, id int64) (local uuid.UUID, ok bool, err error) {
-	local, err = q.GetGitHubImportMap(ctx, dbgen.GetGitHubImportMapParams{RepoID: ic.RepoID, Kind: kind, GithubID: id})
+	local, err = q.GetGitHubImportMap(ctx, dbgen.GetGitHubImportMapParams{RepoID: ic.RepoID, Kind: ic.mapKind(kind), GithubID: id})
 	switch {
 	case noRows(err):
 		return uuid.Nil, false, nil
@@ -71,7 +82,7 @@ func (ic ImportContext) Mapped(ctx context.Context, q *dbgen.Queries, kind strin
 // the import of the object happen once across retries.
 func (ic ImportContext) Remember(ctx context.Context, q *dbgen.Queries, kind string, id int64, local uuid.UUID) error {
 	if err := q.InsertGitHubImportMap(ctx, dbgen.InsertGitHubImportMapParams{
-		RepoID: ic.RepoID, Kind: kind, GithubID: id, LocalID: local}); err != nil {
+		RepoID: ic.RepoID, Kind: ic.mapKind(kind), GithubID: id, LocalID: local}); err != nil {
 		return fmt.Errorf("record import map: %w", err)
 	}
 	return nil
@@ -104,11 +115,64 @@ type importState struct {
 	s       *Service
 	imp     dbgen.GithubImport
 	issuers []string
-	// open opens the GitHub repository for git (FetchPullHeads).
+	// open opens the GitHub repository for git (FetchPullHeads); nil for
+	// another provider.
 	open func(ctx context.Context) (remote, error)
+	// source names the provider in attributions; prefix namespaces its
+	// import map kinds ("" for GitHub).
+	source, prefix string
 
-	mu    sync.Mutex
-	users map[int64]uuid.NullUUID
+	mu     sync.Mutex
+	users  map[int64]uuid.NullUUID
+	linked *bool
+}
+
+// ExternalImport describes an import of the non-git data of a repository
+// from a provider other than GitHub (GitLab, Gitea, SourceForge...). Its
+// importers convert the records of the provider to the GitHub shapes the
+// GitHub importers of issues, pulls and releases write, and pass them an
+// ImportContext from NewImportContext: the same write paths, the same
+// rules (numbers and dates kept, "originally by" attributions, idempotent
+// retries).
+type ExternalImport struct {
+	ImportID, RepoID uuid.UUID
+	// CreatedBy is the author of what was written by an account without a
+	// local user.
+	CreatedBy uuid.UUID
+	// Source names the provider in attributions ("GitLab").
+	Source string
+	// Prefix namespaces the import map kinds of the provider ("gitlab").
+	Prefix string
+	// BaseURL is the web URL of the provider: a local user whose external
+	// identity was issued there (OIDC issuer) is the author of what that
+	// account wrote.
+	BaseURL string
+	// Include lists the kinds being imported (ImportKinds).
+	Include []string
+	Log     *slog.Logger
+}
+
+// NewImportContext returns the ImportContext of an import from another
+// provider. It has no GitHub API and FetchPullHeads fails: the importer
+// reads its provider itself.
+func (s *Service) NewImportContext(in ExternalImport) ImportContext {
+	if in.Log == nil {
+		in.Log = s.o.Log
+	}
+	base := strings.TrimSuffix(in.BaseURL, "/")
+	st := &importState{s: s, imp: dbgen.GithubImport{ID: in.ImportID, RepoID: in.RepoID, Include: in.Include,
+		CreatedBy: nullUser(in.CreatedBy)}, issuers: []string{base, base + "/"}, source: in.Source,
+		prefix: in.Prefix, users: map[int64]uuid.NullUUID{}}
+	return ImportContext{ImportID: in.ImportID, RepoID: in.RepoID, CreatedBy: in.CreatedBy, BaseURL: base,
+		Log: in.Log, st: st}
+}
+
+// Source names the provider of the import ("GitHub", "GitLab"...).
+func (ic ImportContext) Source() string {
+	if ic.st == nil || ic.st.source == "" {
+		return "GitHub"
+	}
+	return ic.st.source
 }
 
 // issuersOf returns the issuers an external identity of the GitHub server
@@ -133,8 +197,15 @@ func (ic ImportContext) User(ctx context.Context, u *GitHubUser) (uuid.NullUUID,
 	if ok {
 		return id, nil
 	}
-	uid, err := st.s.q.FindLinkedGitHubUser(ctx, dbgen.FindLinkedGitHubUserParams{
-		Subject: strconv.FormatInt(u.ID, 10), Issuers: st.issuers})
+	var uid uuid.UUID
+	var err error
+	if st.prefix == "" {
+		uid, err = st.s.q.FindLinkedGitHubUser(ctx, dbgen.FindLinkedGitHubUserParams{
+			Subject: strconv.FormatInt(u.ID, 10), Issuers: st.issuers})
+	} else {
+		uid, err = st.s.q.FindLinkedRemoteUser(ctx, dbgen.FindLinkedRemoteUserParams{
+			Subject: strconv.FormatInt(u.ID, 10), Issuers: st.issuers})
+	}
 	switch {
 	case noRows(err):
 	case err != nil:
@@ -146,6 +217,26 @@ func (ic ImportContext) User(ctx context.Context, u *GitHubUser) (uuid.NullUUID,
 	st.users[u.ID] = id
 	st.mu.Unlock()
 	return id, nil
+}
+
+// AnyLinkedUser reports whether any local user has an external identity of
+// the provider of the import. Without one, User never finds anybody, and
+// an importer can skip what only linked users bring (reactions).
+func (ic ImportContext) AnyLinkedUser(ctx context.Context) (bool, error) {
+	if ic.st == nil {
+		return false, nil
+	}
+	st := ic.st
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.linked == nil {
+		ok, err := st.s.q.AnyLinkedImportUser(ctx, dbgen.AnyLinkedImportUserParams{Issuers: st.issuers, Github: st.prefix == ""})
+		if err != nil {
+			return false, fmt.Errorf("find linked users: %w", err)
+		}
+		st.linked = &ok
+	}
+	return *st.linked, nil
 }
 
 // Author returns the local author of something u wrote on GitHub: the
@@ -160,17 +251,23 @@ func (ic ImportContext) Author(ctx context.Context, u *GitHubUser, body string, 
 	if id.Valid {
 		return id, Clip(body, limit), nil
 	}
-	return nullUser(ic.CreatedBy), Clip(Attribution(u)+body, limit), nil
+	return nullUser(ic.CreatedBy), Clip(ic.Attribution(u)+body, limit), nil
 }
 
 // Attribution is the line that credits the GitHub author u of imported
 // content without a local account.
-func Attribution(u *GitHubUser) string {
+func Attribution(u *GitHubUser) string { return attribution(u, "GitHub") }
+
+// Attribution is the line that credits the author u, on the provider of
+// the import, of imported content without a local account.
+func (ic ImportContext) Attribution(u *GitHubUser) string { return attribution(u, ic.Source()) }
+
+func attribution(u *GitHubUser, source string) string {
 	login := "ghost"
 	if u != nil && u.Login != "" {
 		login = u.Login
 	}
-	return "_Originally by @" + login + " on GitHub._\n\n"
+	return "_Originally by @" + login + " on " + source + "._\n\n"
 }
 
 // Clip cuts s to at most limit characters (not bytes) without splitting
@@ -198,8 +295,8 @@ func Clip(s string, limit int) string {
 // through a hook session (journal) with ImportProtocol, so it publishes
 // no push.
 func (ic ImportContext) FetchPullHeads(ctx context.Context) (map[int64]string, error) {
-	if ic.st == nil {
-		return nil, fmt.Errorf("fetch pull request heads: no import")
+	if ic.st == nil || ic.st.open == nil {
+		return nil, fmt.Errorf("fetch pull request heads: no GitHub import")
 	}
 	return ic.st.s.fetchPullHeads(ctx, ic.st)
 }

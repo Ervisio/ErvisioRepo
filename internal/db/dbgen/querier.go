@@ -51,6 +51,9 @@ type Querier interface {
 	// Accepts a code for step only once: a replay in the same window matches
 	// no row.
 	AdvanceTOTPStep(ctx context.Context, arg AdvanceTOTPStepParams) (int64, error)
+	// Whether any local user has an external identity of the provider an
+	// import reads (issuers, or provider 'github' when github is true).
+	AnyLinkedImportUser(ctx context.Context, arg AnyLinkedImportUserParams) (bool, error)
 	AppInstalledOnRepo(ctx context.Context, arg AppInstalledOnRepoParams) (bool, error)
 	ApproveActionsJob(ctx context.Context, arg ApproveActionsJobParams) error
 	ApproveActionsRun(ctx context.Context, arg ApproveActionsRunParams) error
@@ -312,6 +315,10 @@ type Querier interface {
 	// The local user whose external identity is the GitHub account with the
 	// numeric id subject. Matched on the id only, never on the e-mail.
 	FindLinkedGitHubUser(ctx context.Context, arg FindLinkedGitHubUserParams) (uuid.UUID, error)
+	// The local user whose external identity is the account with the id
+	// subject on another provider (GitLab, Gitea...), recognized by the
+	// issuer of the identity only.
+	FindLinkedRemoteUser(ctx context.Context, arg FindLinkedRemoteUserParams) (uuid.UUID, error)
 	FindOAuthAppSecret(ctx context.Context, arg FindOAuthAppSecretParams) (uuid.UUID, error)
 	// Local repositories that came from, or follow, the remote with this key:
 	// imported from it, linked to it (mirror, backup, sync) or with it as
@@ -392,6 +399,8 @@ type Querier interface {
 	GetGitHubSyncRef(ctx context.Context, arg GetGitHubSyncRefParams) (GithubSyncRef, error)
 	GetImport(ctx context.Context, id uuid.UUID) (Import, error)
 	GetImportByRepo(ctx context.Context, repoID uuid.NullUUID) (Import, error)
+	// The value an importer saved under key ('null' when none).
+	GetImportStateValue(ctx context.Context, arg GetImportStateValueParams) ([]byte, error)
 	GetInstallation(ctx context.Context, id uuid.UUID) (GetInstallationRow, error)
 	GetInstallationByAccount(ctx context.Context, arg GetInstallationByAccountParams) (uuid.UUID, error)
 	GetInstallationByNum(ctx context.Context, numID pgtype.Int8) (GetInstallationByNumRow, error)
@@ -1180,6 +1189,7 @@ type Querier interface {
 	SetForkNetworkMemberPooled(ctx context.Context, arg SetForkNetworkMemberPooledParams) error
 	SetGitHubImportInclude(ctx context.Context, arg SetGitHubImportIncludeParams) error
 	SetGitHubImportStatus(ctx context.Context, arg SetGitHubImportStatusParams) error
+	SetImportStateValue(ctx context.Context, arg SetImportStateValueParams) error
 	SetImportStatus(ctx context.Context, arg SetImportStatusParams) error
 	SetImportStep(ctx context.Context, arg SetImportStepParams) error
 	SetInstallationGrants(ctx context.Context, arg SetInstallationGrantsParams) error

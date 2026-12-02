@@ -183,7 +183,7 @@ func (s *Server) gcRepo(ctx context.Context, repoID uuid.UUID, before time.Time)
 	var seen []string
 	removed := 0
 	for _, r := range rows {
-		if refs[r.Oid] {
+		if _, ok := refs[r.Oid]; ok {
 			seen = append(seen, r.Oid)
 			continue
 		}
@@ -240,14 +240,21 @@ func (s *Server) gcStorage(ctx context.Context, before pgtype.Timestamptz) error
 	return nil
 }
 
-// scanPointers returns the oids of the LFS pointers among the blobs
-// reachable from every ref and reflog of the repository.
-func scanPointers(ctx context.Context, path string) (map[string]bool, error) {
+// ScanPointers returns the objects (oid -> size) of the LFS pointers among
+// the blobs reachable from every ref and reflog of the repository at path,
+// a path of a gitstore lease held by the caller.
+func ScanPointers(ctx context.Context, path string) (map[string]int64, error) {
+	return scanPointers(ctx, path)
+}
+
+// scanPointers returns the objects (oid -> size) of the LFS pointers
+// among the blobs reachable from every ref and reflog of the repository.
+func scanPointers(ctx context.Context, path string) (map[string]int64, error) {
 	small, err := smallBlobs(ctx, path)
 	if err != nil {
 		return nil, err
 	}
-	refs := map[string]bool{}
+	refs := map[string]int64{}
 	if len(small) == 0 {
 		return refs, nil
 	}
@@ -288,8 +295,8 @@ func scanPointers(ctx context.Context, path string) (map[string]bool, error) {
 			perr = err
 			break
 		}
-		if oid, ok := parsePointer(buf[:n]); ok {
-			refs[oid] = true
+		if oid, size, ok := parsePointer(buf[:n]); ok {
+			refs[oid] = size
 		}
 	}
 	_, _ = io.Copy(io.Discard, pr)
@@ -344,15 +351,22 @@ func smallBlobs(ctx context.Context, path string) ([]string, error) {
 	return out, nil
 }
 
-// parsePointer extracts the oid of an LFS pointer file.
-func parsePointer(b []byte) (string, bool) {
+// parsePointer extracts the oid and the size (-1 when absent or invalid)
+// of an LFS pointer file.
+func parsePointer(b []byte) (oid string, size int64, ok bool) {
 	if !bytes.HasPrefix(b, []byte("version ")) {
-		return "", false
+		return "", 0, false
 	}
+	size = -1
 	for _, line := range strings.Split(string(b), "\n") {
-		if v, ok := strings.CutPrefix(line, "oid sha256:"); ok && validOID(v) {
-			return v, true
+		if v, found := strings.CutPrefix(line, "oid sha256:"); found && validOID(v) {
+			oid, ok = v, true
+		}
+		if v, found := strings.CutPrefix(line, "size "); found {
+			if n, err := strconv.ParseInt(v, 10, 64); err == nil && n >= 0 {
+				size = n
+			}
 		}
 	}
-	return "", false
+	return oid, size, ok
 }

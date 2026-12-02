@@ -1,0 +1,89 @@
+# Import
+
+**Nuovo > Importa** (o `POST /api/v1/imports`) copia un repository da un altro
+server. La sorgente è un qualsiasi URL Git (https o ssh); il provider si
+riconosce dall'host (github.com, gitlab.com, codeberg.org, sourceforge.net)
+o, per un server self-hosted, dalla sua API. Una sorgente privata richiede una
+credenziale del remoto (token, utente e password, o una chiave SSH generata dal
+server).
+
+## Modalità
+
+- **new**: un repository normale.
+- **fork**: un fork di un repository locale che ha storia in comune con la
+  sorgente.
+- **upstream**: il repository continua a seguire la sorgente come upstream
+  (`refs/upstream/*`, sincronizzazione a richiesta o programmata).
+
+Il **collegamento** lasciato alla sorgente dopo l'import è `none` (una volta
+sola), `mirror`, `backup` o `sync`, come per GitHub (vedi
+[Sincronizzazione con GitHub](github-sync.it.md)).
+
+## Cosa si importa
+
+I dati git (branch, tag) sempre. Gli altri tipi si scelgono in `include`; gli
+oggetti Git LFS con `lfs`.
+
+| Provider | Label | Milestone | Issue | Pull request | Release |
+| --- | --- | --- | --- | --- | --- |
+| GitHub (con una connessione) | sì | sì | sì, commenti, reazioni | sì, review, commenti di review | sì, asset |
+| GitLab | sì | sì | sì, note, award emoji | merge request, discussioni, approvazioni | sì, link e upload |
+| Gitea, Forgejo, Codeberg | sì | sì | sì, commenti, reazioni | sì, review, commenti di review | sì, allegati |
+| SourceForge | con i ticket | sì | ticket, post delle discussioni | no | no |
+| Altri server Git | no | no | no | no | no |
+
+Le regole sono le stesse per tutti i provider:
+
+- numeri e date restano quelli della sorgente;
+- un autore corrisponde a un account locale quando quell'account accede con il
+  provider (stesso issuer OIDC); altrimenti il contenuto è attribuito a chi ha
+  avviato l'import, con una riga «Originally by @login on Provider»;
+- le reazioni restano solo per gli utenti con un account locale;
+- non partono webhook né notifiche;
+- un import ripreso salta ciò che un tentativo precedente ha già importato;
+- le head delle pull request restano in `refs/pull/N/head`, così le pull
+  request chiuse e quelle da fork mostrano ancora i loro commit;
+- un tipo che fallisce diventa una nota dell'import e gli altri tipi
+  proseguono; i record lasciati fuori (un numero già usato da una issue locale,
+  un asset troppo grande per la quota) sono contati in una nota.
+
+### GitLab
+
+Le issue mantengono i loro numeri. Le merge request vengono dopo il numero di
+issue più alto: la merge request `!N` diventa `#(N + offset)` e l'offset è
+nelle note dell'import. I riferimenti `!N` nei testi importati vengono
+riscritti. La corrispondenza si sceglie al primo tentativo e resta uguale nei
+successivi. Le issue confidenziali e le note di sistema non si importano. Le
+note sul diff diventano commenti di review sulla loro riga; quelle che non si
+possono collocare diventano commenti con il nome del file. Ogni approvazione
+diventa una review di approvazione. I link delle release e i file caricati nel
+progetto si importano come asset delle release.
+
+### Gitea, Forgejo, Codeberg
+
+Issue e pull request condividono una sola sequenza, quindi ogni numero resta
+uguale. Le review in sospeso e le richieste di review non si importano.
+
+### SourceForge
+
+I ticket dei tracker del progetto diventano issue (aperte o chiuse in base agli
+stati del tracker, con label e milestone) e i post delle loro discussioni
+diventano commenti; gli allegati restano su SourceForge come link. Il primo
+tracker mantiene i suoi numeri; i ticket dei tracker successivi vengono dopo il
+numero più alto dei tracker precedenti, hanno come label il nome del tracker e
+gli offset sono nelle note dell'import. I link `[#N]` e `[tracker:#N]` vengono
+riscritti. Le merge request non sono nell'API di SourceForge e l'area «Files»
+non è una release git: nessuna delle due si importa.
+
+## Git LFS
+
+Con `lfs`, dopo i dati git il server elenca i puntatori LFS raggiungibili dai
+ref importati, chiede alla batch API della sorgente gli oggetti che il
+repository non ha ancora e salva ciascuno dopo averne verificato sha256 e
+dimensione. Gli oggetti contano nella quota di storage del proprietario; quando
+la quota è piena l'import smette di chiederne. La credenziale della sorgente va
+solo all'host della sorgente, salvo che la risposta batch indichi le proprie
+intestazioni, e ogni indirizzo di download è controllato contro le reti
+private. L'esito (importati, già presenti, mancanti sulla sorgente, falliti) è
+una nota dell'import. Serve Git LFS attivo su questo server; senza, si importano
+solo i file puntatore.

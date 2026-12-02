@@ -100,3 +100,20 @@ RETURNING *;
 
 -- name: GetReleaseByTag :one
 SELECT * FROM releases WHERE repo_id = @repo_id AND tag = @tag;
+
+-- name: FindLinkedRemoteUser :one
+-- The local user whose external identity is the account with the id
+-- subject on another provider (GitLab, Gitea...), recognized by the
+-- issuer of the identity only.
+SELECT l.user_id FROM oidc_links l JOIN users u ON u.id = l.user_id
+WHERE l.subject = @subject AND l.issuer = ANY(@issuers::text[])
+ORDER BY l.created_at
+LIMIT 1;
+
+-- name: AnyLinkedImportUser :one
+-- Whether any local user has an external identity of the provider an
+-- import reads (issuers, or provider 'github' when github is true).
+SELECT EXISTS (
+    SELECT 1 FROM oidc_links l
+    WHERE l.issuer = ANY(@issuers::text[]) OR (@github::boolean AND l.provider = 'github')
+)::boolean;

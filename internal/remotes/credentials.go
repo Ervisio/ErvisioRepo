@@ -409,7 +409,7 @@ func (s *Service) check(ctx context.Context, c dbgen.RemoteCredential, rawURL st
 		return false, SafeError(err), nil
 	}
 	api, ok := r.API()
-	if !ok {
+	if !ok || r.Provider == ProviderSourceForge {
 		return false, "this credential can only be checked against a repository URL", nil
 	}
 	if err := api.CheckAuth(ctx); err != nil {

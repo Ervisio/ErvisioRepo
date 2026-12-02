@@ -12,6 +12,27 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const anyLinkedImportUser = `-- name: AnyLinkedImportUser :one
+SELECT EXISTS (
+    SELECT 1 FROM oidc_links l
+    WHERE l.issuer = ANY($1::text[]) OR ($2::boolean AND l.provider = 'github')
+)::boolean
+`
+
+type AnyLinkedImportUserParams struct {
+	Issuers []string
+	Github  bool
+}
+
+// Whether any local user has an external identity of the provider an
+// import reads (issuers, or provider 'github' when github is true).
+func (q *Queries) AnyLinkedImportUser(ctx context.Context, arg AnyLinkedImportUserParams) (bool, error) {
+	row := q.db.QueryRow(ctx, anyLinkedImportUser, arg.Issuers, arg.Github)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const findLinkedGitHubUser = `-- name: FindLinkedGitHubUser :one
 SELECT l.user_id FROM oidc_links l JOIN users u ON u.id = l.user_id
 WHERE l.subject = $1 AND (l.provider = 'github' OR l.issuer = ANY($2::text[]))
@@ -28,6 +49,28 @@ type FindLinkedGitHubUserParams struct {
 // numeric id subject. Matched on the id only, never on the e-mail.
 func (q *Queries) FindLinkedGitHubUser(ctx context.Context, arg FindLinkedGitHubUserParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, findLinkedGitHubUser, arg.Subject, arg.Issuers)
+	var user_id uuid.UUID
+	err := row.Scan(&user_id)
+	return user_id, err
+}
+
+const findLinkedRemoteUser = `-- name: FindLinkedRemoteUser :one
+SELECT l.user_id FROM oidc_links l JOIN users u ON u.id = l.user_id
+WHERE l.subject = $1 AND l.issuer = ANY($2::text[])
+ORDER BY l.created_at
+LIMIT 1
+`
+
+type FindLinkedRemoteUserParams struct {
+	Subject string
+	Issuers []string
+}
+
+// The local user whose external identity is the account with the id
+// subject on another provider (GitLab, Gitea...), recognized by the
+// issuer of the identity only.
+func (q *Queries) FindLinkedRemoteUser(ctx context.Context, arg FindLinkedRemoteUserParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, findLinkedRemoteUser, arg.Subject, arg.Issuers)
 	var user_id uuid.UUID
 	err := row.Scan(&user_id)
 	return user_id, err

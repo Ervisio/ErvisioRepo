@@ -85,11 +85,8 @@ const (
 	StepLink     = "link"
 	StepMetadata = "metadata"
 	StepReparent = "reparent"
+	StepLFS      = "lfs"
 )
-
-// KindLFS is the LFS objects of a repository, imported with the git data
-// (Include lists it with the kinds of the importers).
-const KindLFS = "lfs"
 
 // Errors returned by the service; their messages are safe to show.
 var (
@@ -146,6 +143,7 @@ type Service struct {
 	repos atomic.Value // Repos
 	forks atomic.Value // Forks
 	jobs  atomic.Value // Enqueuer
+	lfs   atomic.Value // LFSStore
 }
 
 // New builds the service, with the importers of the non-git data of
@@ -178,6 +176,10 @@ func (s *Service) SetForks(f Forks) { s.forks.Store(f) }
 
 // SetEnqueuer sets the job runner.
 func (s *Service) SetEnqueuer(e Enqueuer) { s.jobs.Store(e) }
+
+// SetLFS sets the LFS store the LFS objects of the imports go to (none:
+// only the pointer files are imported).
+func (s *Service) SetLFS(l LFSStore) { s.lfs.Store(l) }
 
 func (s *Service) repoSvc() (Repos, error) {
 	r, _ := s.repos.Load().(Repos)

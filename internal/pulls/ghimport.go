@@ -25,8 +25,13 @@ import (
 // first, so closed pull requests whose branch is gone keep their commits.
 // The test merge is not computed (mergeable state unknown); the next push
 // to the head or the base recomputes it.
+//
+// The importers of other providers (internal/imports) convert their pull
+// or merge requests, reviews and diff comments to the GitHub shapes below
+// and write them with ImportPull, ImportReview and ImportReviewComment.
 
-type gitHubBranch struct {
+// GitHubBranch is the head or the base of a pull request.
+type GitHubBranch struct {
 	Ref  string `json:"ref"`
 	SHA  string `json:"sha"`
 	Repo *struct {
@@ -34,16 +39,21 @@ type gitHubBranch struct {
 	} `json:"repo"`
 }
 
-type gitHubPull struct {
+// GitHubPull is a pull request: its issue part, whose ID is the id of the
+// pull request on the provider, and its branches. Head.Repo and Base.Repo
+// carry the same id when the head branch lives in the repository itself.
+type GitHubPull struct {
 	issues.GitHubIssue
 	Draft          bool         `json:"draft"`
 	MergedAt       *time.Time   `json:"merged_at"`
 	MergeCommitSHA *string      `json:"merge_commit_sha"`
-	Head           gitHubBranch `json:"head"`
-	Base           gitHubBranch `json:"base"`
+	Head           GitHubBranch `json:"head"`
+	Base           GitHubBranch `json:"base"`
 }
 
-type gitHubReview struct {
+// GitHubReview is a submitted review; State is a GitHub review state
+// (APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED).
+type GitHubReview struct {
 	ID          int64              `json:"id"`
 	User        *ghsync.GitHubUser `json:"user"`
 	Body        *string            `json:"body"`
@@ -52,7 +62,9 @@ type gitHubReview struct {
 	SubmittedAt *time.Time         `json:"submitted_at"`
 }
 
-type gitHubReviewComment struct {
+// GitHubReviewComment is an inline review comment. PullURL is only read
+// by the GitHub importer; ReviewID and InReplyTo are ids on the provider.
+type GitHubReviewComment struct {
 	ID                int64              `json:"id"`
 	ReviewID          *int64             `json:"pull_request_review_id"`
 	InReplyTo         *int64             `json:"in_reply_to_id"`
@@ -104,9 +116,9 @@ func (im pullImporter) Import(ctx context.Context, ic ghsync.ImportContext) erro
 		return err
 	}
 	n, r := 0, 0
-	err = ghsync.Each(ctx, ic.API, ic.Repo()+"/pulls?state=all&sort=created&direction=asc", func(gp gitHubPull) error {
-		p, created, err := s.importPull(ctx, ic, gp, heads)
-		if errors.Is(err, issues.ErrNumberTaken) || errors.Is(err, errBadPull) {
+	err = ghsync.Each(ctx, ic.API, ic.Repo()+"/pulls?state=all&sort=created&direction=asc", func(gp GitHubPull) error {
+		p, created, err := s.ImportPull(ctx, ic, gp, heads)
+		if errors.Is(err, issues.ErrNumberTaken) || errors.Is(err, ErrBadPull) {
 			ic.Log.WarnContext(ctx, "github pull request skipped", "repo", ic.RepoID, "number", gp.Number, "err", err)
 			return nil
 		}
@@ -140,10 +152,16 @@ func (im pullImporter) Import(ctx context.Context, ic ghsync.ImportContext) erro
 	return nil
 }
 
-var errBadPull = errors.New("unusable pull request data")
+// ErrBadPull is an imported pull request without a usable head or base.
+var ErrBadPull = errors.New("unusable pull request data")
 
-// importPull creates the issue and pull request rows of gp.
-func (s *Service) importPull(ctx context.Context, ic ghsync.ImportContext, gp gitHubPull, heads map[int64]string) (dbgen.PullRequest, bool, error) {
+// ImportPull creates the issue and pull request rows of gp (of GitHub, or
+// of another provider in its shape) in one transaction with its import
+// map row; heads gives the head commit by number when gp has none (the
+// refs/pull/<n>/head fetched first). created is false when an earlier
+// attempt imported it. ErrBadPull and issues.ErrNumberTaken mean it was
+// not imported.
+func (s *Service) ImportPull(ctx context.Context, ic ghsync.ImportContext, gp GitHubPull, heads map[int64]string) (p dbgen.PullRequest, created bool, err error) {
 	head := strings.ToLower(gp.Head.SHA)
 	if !hexSHA.MatchString(head) {
 		head = heads[gp.Number]
@@ -152,7 +170,7 @@ func (s *Service) importPull(ctx context.Context, ic ghsync.ImportContext, gp gi
 	headRef := ghsync.Clip(gp.Head.Ref, maxRefLen)
 	baseRef := ghsync.Clip(gp.Base.Ref, maxRefLen)
 	if !hexSHA.MatchString(head) || !hexSHA.MatchString(base) || headRef == "" || baseRef == "" {
-		return dbgen.PullRequest{}, false, fmt.Errorf("%w: head %q, base %q", errBadPull, headRef, baseRef)
+		return dbgen.PullRequest{}, false, fmt.Errorf("%w: head %q, base %q", ErrBadPull, headRef, baseRef)
 	}
 	headRepo := uuid.NullUUID{}
 	if gp.Head.Repo != nil && gp.Base.Repo != nil && gp.Head.Repo.ID == gp.Base.Repo.ID {
@@ -162,9 +180,7 @@ func (s *Service) importPull(ctx context.Context, ic ghsync.ImportContext, gp gi
 	if gp.MergedAt == nil || !hexSHA.MatchString(mergeSHA) {
 		mergeSHA = ""
 	}
-	var p dbgen.PullRequest
-	created := false
-	err := s.tx(ctx, func(q *dbgen.Queries) error {
+	err = s.tx(ctx, func(q *dbgen.Queries) error {
 		i, c, err := issues.ImportGitHubIssue(ctx, q, ic, gp.GitHubIssue, issues.KindPull)
 		if err != nil {
 			return err
@@ -213,51 +229,66 @@ func gitHubReviewState(s string) string {
 func (s *Service) importReviews(ctx context.Context, ic ghsync.ImportContext, p dbgen.PullRequest) (int, error) {
 	n := 0
 	path := ic.Repo() + "/pulls/" + strconv.FormatInt(p.Number, 10) + "/reviews"
-	err := ghsync.Each(ctx, ic.API, path, func(gr gitHubReview) error {
-		state := gitHubReviewState(gr.State)
-		if state == "" {
-			return nil // pending: a draft only its author sees
-		}
-		return s.tx(ctx, func(q *dbgen.Queries) error {
-			if _, ok, err := ic.Mapped(ctx, q, ghsync.MapReview, gr.ID); err != nil || ok {
-				return err
-			}
-			reviewer, err := ic.User(ctx, gr.User)
-			if err != nil {
-				return err
-			}
-			body := ptr(gr.Body)
-			if !reviewer.Valid {
-				switch state {
-				case "approved":
-					body = "_Approved on GitHub._\n\n" + body
-					state = "commented"
-				case "changes_requested":
-					body = "_Requested changes on GitHub._\n\n" + body
-					state = "commented"
-				}
-				body = ghsync.Attribution(gr.User) + body
-			}
-			sha := strings.ToLower(gr.CommitID)
-			if !hexSHA.MatchString(sha) {
-				sha = p.HeadSha
-			}
-			id, err := uuid.NewV7()
-			if err != nil {
-				return fmt.Errorf("review id: %w", err)
-			}
-			submitted := ghsync.TimePtr(gr.SubmittedAt)
-			created := ghsync.Stamp(ptr(gr.SubmittedAt))
-			if err := q.ImportPullReview(ctx, dbgen.ImportPullReviewParams{ID: id, PullID: p.IssueID, RepoID: p.RepoID,
-				ReviewerID: reviewer, State: state, Body: ghsync.Clip(body, maxBodyLen), CommitSha: sha,
-				SubmittedAt: submitted, CreatedAt: created, UpdatedAt: created}); err != nil {
-				return fmt.Errorf("import review: %w", err)
-			}
+	err := ghsync.Each(ctx, ic.API, path, func(gr GitHubReview) error {
+		created, err := s.ImportReview(ctx, ic, p, gr)
+		if created {
 			n++
-			return ic.Remember(ctx, q, ghsync.MapReview, gr.ID, id)
-		})
+		}
+		return err
 	})
 	return n, err
+}
+
+// ImportReview creates the submitted review gr of the imported pull
+// request p (pending reviews are skipped), in one transaction with its
+// import map row. A review of an account without a local user has no
+// reviewer and names the account in the body; its approval or change
+// request becomes a comment, so it cannot satisfy (or block) a branch
+// protection rule here.
+func (s *Service) ImportReview(ctx context.Context, ic ghsync.ImportContext, p dbgen.PullRequest, gr GitHubReview) (created bool, err error) {
+	state := gitHubReviewState(gr.State)
+	if state == "" {
+		return false, nil // pending: a draft only its author sees
+	}
+	err = s.tx(ctx, func(q *dbgen.Queries) error {
+		if _, ok, err := ic.Mapped(ctx, q, ghsync.MapReview, gr.ID); err != nil || ok {
+			return err
+		}
+		reviewer, err := ic.User(ctx, gr.User)
+		if err != nil {
+			return err
+		}
+		body := ptr(gr.Body)
+		if !reviewer.Valid {
+			switch state {
+			case "approved":
+				body = "_Approved on " + ic.Source() + "._\n\n" + body
+				state = "commented"
+			case "changes_requested":
+				body = "_Requested changes on " + ic.Source() + "._\n\n" + body
+				state = "commented"
+			}
+			body = ic.Attribution(gr.User) + body
+		}
+		sha := strings.ToLower(gr.CommitID)
+		if !hexSHA.MatchString(sha) {
+			sha = p.HeadSha
+		}
+		id, err := uuid.NewV7()
+		if err != nil {
+			return fmt.Errorf("review id: %w", err)
+		}
+		submitted := ghsync.TimePtr(gr.SubmittedAt)
+		at := ghsync.Stamp(ptr(gr.SubmittedAt))
+		if err := q.ImportPullReview(ctx, dbgen.ImportPullReviewParams{ID: id, PullID: p.IssueID, RepoID: p.RepoID,
+			ReviewerID: reviewer, State: state, Body: ghsync.Clip(body, maxBodyLen), CommitSha: sha,
+			SubmittedAt: submitted, CreatedAt: at, UpdatedAt: at}); err != nil {
+			return fmt.Errorf("import review: %w", err)
+		}
+		created = true
+		return ic.Remember(ctx, q, ghsync.MapReview, gr.ID, id)
+	})
+	return created, err
 }
 
 func posLine(p *int32) pgtype.Int4 {
@@ -283,7 +314,7 @@ func pullNumber(u string) int64 {
 func (s *Service) importReviewComments(ctx context.Context, ic ghsync.ImportContext) (int, error) {
 	n := 0
 	pulls := map[int64]*dbgen.PullRequest{}
-	err := ghsync.Each(ctx, ic.API, ic.Repo()+"/pulls/comments?sort=created&direction=asc", func(gc gitHubReviewComment) error {
+	err := ghsync.Each(ctx, ic.API, ic.Repo()+"/pulls/comments?sort=created&direction=asc", func(gc GitHubReviewComment) error {
 		num := pullNumber(gc.PullURL)
 		if num == 0 {
 			return nil
@@ -300,71 +331,88 @@ func (s *Service) importReviewComments(ctx context.Context, ic ghsync.ImportCont
 			}
 			pulls[num] = p
 		}
-		path := ghsync.Clip(gc.Path, 4096)
-		if p == nil || path == "" {
+		if p == nil {
 			return nil
 		}
-		return s.tx(ctx, func(q *dbgen.Queries) error {
-			if _, ok, err := ic.Mapped(ctx, q, ghsync.MapReviewComment, gc.ID); err != nil || ok {
-				return err
-			}
-			author, body, err := ic.Author(ctx, gc.User, ptr(gc.Body), maxBodyLen)
-			if err != nil {
-				return err
-			}
-			if strings.TrimSpace(body) == "" {
-				body = "_(empty comment)_"
-			}
-			review, reply := uuid.NullUUID{}, uuid.NullUUID{}
-			if gc.ReviewID != nil {
-				id, ok, err := ic.Mapped(ctx, q, ghsync.MapReview, *gc.ReviewID)
-				if err != nil {
-					return err
-				}
-				review = uuid.NullUUID{UUID: id, Valid: ok}
-			}
-			if gc.InReplyTo != nil {
-				id, ok, err := ic.Mapped(ctx, q, ghsync.MapReviewComment, *gc.InReplyTo)
-				if err != nil {
-					return err
-				}
-				reply = uuid.NullUUID{UUID: id, Valid: ok}
-			}
-			commit := strings.ToLower(gc.CommitID)
-			if !hexSHA.MatchString(commit) {
-				commit = p.HeadSha
-			}
-			orig := strings.ToLower(gc.OriginalCommitID)
-			if !hexSHA.MatchString(orig) {
-				orig = commit
-			}
-			line := posLine(gc.Line)
-			origLine := posLine(gc.OriginalLine)
-			if !origLine.Valid {
-				origLine = line
-			}
-			if !origLine.Valid {
-				origLine = pgtype.Int4{Int32: 1, Valid: true} // file-level comment
-			}
-			side := "RIGHT"
-			if strings.EqualFold(ptr(gc.Side), "LEFT") {
-				side = "LEFT"
-			}
-			id, err := uuid.NewV7()
-			if err != nil {
-				return fmt.Errorf("review comment id: %w", err)
-			}
-			if err := q.ImportPullReviewComment(ctx, dbgen.ImportPullReviewCommentParams{ID: id, PullID: p.IssueID,
-				RepoID: p.RepoID, ReviewID: review, AuthorID: author, InReplyTo: reply, Path: path, Side: side,
-				Line: line, StartLine: posLine(gc.StartLine), OriginalLine: origLine.Int32,
-				OriginalStartLine: posLine(gc.OriginalStartLine), OriginalCommitSha: orig, CommitSha: commit,
-				DiffHunk: ghsync.Clip(gc.DiffHunk, maxBodyLen), Body: body, Outdated: !line.Valid,
-				CreatedAt: ghsync.Stamp(gc.CreatedAt), UpdatedAt: ghsync.Stamp(gc.UpdatedAt)}); err != nil {
-				return fmt.Errorf("import review comment: %w", err)
-			}
+		created, err := s.ImportReviewComment(ctx, ic, *p, gc)
+		if created {
 			n++
-			return ic.Remember(ctx, q, ghsync.MapReviewComment, gc.ID, id)
-		})
+		}
+		return err
 	})
 	return n, err
+}
+
+// ImportReviewComment creates the inline review comment gc of the imported
+// pull request p, in one transaction with its import map row. Its review
+// and the comment it answers are found through the import map (imported
+// before: reviews first, comments oldest first). A comment without a path
+// is skipped.
+func (s *Service) ImportReviewComment(ctx context.Context, ic ghsync.ImportContext, p dbgen.PullRequest, gc GitHubReviewComment) (created bool, err error) {
+	path := ghsync.Clip(gc.Path, 4096)
+	if path == "" {
+		return false, nil
+	}
+	err = s.tx(ctx, func(q *dbgen.Queries) error {
+		if _, ok, err := ic.Mapped(ctx, q, ghsync.MapReviewComment, gc.ID); err != nil || ok {
+			return err
+		}
+		author, body, err := ic.Author(ctx, gc.User, ptr(gc.Body), maxBodyLen)
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(body) == "" {
+			body = "_(empty comment)_"
+		}
+		review, reply := uuid.NullUUID{}, uuid.NullUUID{}
+		if gc.ReviewID != nil {
+			id, ok, err := ic.Mapped(ctx, q, ghsync.MapReview, *gc.ReviewID)
+			if err != nil {
+				return err
+			}
+			review = uuid.NullUUID{UUID: id, Valid: ok}
+		}
+		if gc.InReplyTo != nil {
+			id, ok, err := ic.Mapped(ctx, q, ghsync.MapReviewComment, *gc.InReplyTo)
+			if err != nil {
+				return err
+			}
+			reply = uuid.NullUUID{UUID: id, Valid: ok}
+		}
+		commit := strings.ToLower(gc.CommitID)
+		if !hexSHA.MatchString(commit) {
+			commit = p.HeadSha
+		}
+		orig := strings.ToLower(gc.OriginalCommitID)
+		if !hexSHA.MatchString(orig) {
+			orig = commit
+		}
+		line := posLine(gc.Line)
+		origLine := posLine(gc.OriginalLine)
+		if !origLine.Valid {
+			origLine = line
+		}
+		if !origLine.Valid {
+			origLine = pgtype.Int4{Int32: 1, Valid: true} // file-level comment
+		}
+		side := "RIGHT"
+		if strings.EqualFold(ptr(gc.Side), "LEFT") {
+			side = "LEFT"
+		}
+		id, err := uuid.NewV7()
+		if err != nil {
+			return fmt.Errorf("review comment id: %w", err)
+		}
+		if err := q.ImportPullReviewComment(ctx, dbgen.ImportPullReviewCommentParams{ID: id, PullID: p.IssueID,
+			RepoID: p.RepoID, ReviewID: review, AuthorID: author, InReplyTo: reply, Path: path, Side: side,
+			Line: line, StartLine: posLine(gc.StartLine), OriginalLine: origLine.Int32,
+			OriginalStartLine: posLine(gc.OriginalStartLine), OriginalCommitSha: orig, CommitSha: commit,
+			DiffHunk: ghsync.Clip(gc.DiffHunk, maxBodyLen), Body: body, Outdated: !line.Valid,
+			CreatedAt: ghsync.Stamp(gc.CreatedAt), UpdatedAt: ghsync.Stamp(gc.UpdatedAt)}); err != nil {
+			return fmt.Errorf("import review comment: %w", err)
+		}
+		created = true
+		return ic.Remember(ctx, q, ghsync.MapReviewComment, gc.ID, id)
+	})
+	return created, err
 }
