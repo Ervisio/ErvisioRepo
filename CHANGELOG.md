@@ -6,6 +6,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.25.0] - 2026-12-02
+
 ### Added
 
 - Any branch can be made the default branch: **Settings > General > Default branch** (a branch picker with **Update**) and **Make default** on each branch of the **Branches** list for maintainers and admins, with a confirmation. The code view, clones and new pull requests follow the new default at once.
