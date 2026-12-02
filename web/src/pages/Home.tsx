@@ -230,6 +230,7 @@ function Repos() {
     <section aria-labelledby="db-repos-h">
       <div className="ui-sech">
         <h2 id="db-repos-h">{t("dash.repos")}</h2>
+        <Link to="/new/import" className="db-link">{t("dash.import")}</Link>
         <button type="button" className="db-link" onClick={() => setCreating(true)}>{t("dash.new")}</button>
         <CreateRepoDialog open={creating} onOpenChange={setCreating} />
       </div>
