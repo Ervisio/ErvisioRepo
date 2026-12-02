@@ -302,8 +302,11 @@ type pull struct {
 	Merged         bool       `json:"merged"`
 	MergedAt       *time.Time `json:"merged_at"`
 	MergeCommitSHA *string    `json:"merge_commit_sha"`
-	Head           branch     `json:"head"`
-	Base           branch     `json:"base"`
+	// MergeBase stands in for the base commit when the base branch is
+	// gone (Gitea then sends an empty base sha).
+	MergeBase string `json:"merge_base"`
+	Head      branch `json:"head"`
+	Base      branch `json:"base"`
 }
 
 type review struct {
@@ -377,6 +380,9 @@ func (r *run) pull(ctx context.Context, gp pull, heads map[int64]string) error {
 	in := pulls.GitHubPull{GitHubIssue: gp.gh(), Draft: gp.Draft,
 		Head: pulls.GitHubBranch{Ref: gp.Head.Ref, SHA: gp.Head.SHA, Repo: gp.Head.Repo},
 		Base: pulls.GitHubBranch{Ref: gp.Base.Ref, SHA: gp.Base.SHA, Repo: gp.Base.Repo}}
+	if in.Base.SHA == "" {
+		in.Base.SHA = gp.MergeBase
+	}
 	if gp.Merged {
 		in.MergedAt, in.MergeCommitSHA = gp.MergedAt, gp.MergeCommitSHA
 		if in.MergedAt == nil {
