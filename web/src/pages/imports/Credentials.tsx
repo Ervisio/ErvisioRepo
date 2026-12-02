@@ -6,7 +6,6 @@ import {
   useRemoteCredentials,
   useUpdateCredential,
   type RemoteCredential,
-  type RemoteCredentialCheck,
   type RemoteCredentialUpdate,
 } from "../../api/imports.ts";
 import { useT } from "../../i18n/useT.ts";
@@ -25,15 +24,11 @@ export function RemoteCredentials({ org }: { org?: string }) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<RemoteCredential | undefined>(undefined);
   const [showKey, setShowKey] = useState<string | undefined>(undefined);
-  // The API keeps no check history: results live for this visit.
-  const [results, setResults] = useState<Record<string, RemoteCredentialCheck>>({});
-
   const runCheck = (c: RemoteCredential) =>
     check.mutate(
       { id: c.id },
       {
         onSuccess: (r) => {
-          setResults((x) => ({ ...x, [c.id]: r }));
           if (r.ok) notify.ok(t("cred.checkOk"));
         },
         onError: notify.fail,
@@ -55,7 +50,7 @@ export function RemoteCredentials({ org }: { org?: string }) {
           {(rows) => (
             <ul className="rp-list wk-rules">
               {rows.map((c) => {
-                const r = results[c.id];
+                const checked = c.lastCheckOk !== undefined;
                 return (
                   <li key={c.id} className="wk-rule">
                     <span className="wk-hook-main">
@@ -65,10 +60,11 @@ export function RemoteCredentials({ org }: { org?: string }) {
                         <Badge>{t(`kind.${c.kind}`)}</Badge>
                         <Badge>{t(`provider.${c.provider}`)}</Badge>
                         {c.kind === "ssh" && !c.hostKey && <Badge tone="warn">{t("cred.hostKeyNone")}</Badge>}
-                        {r && <Badge tone={r.ok ? "ok" : "err"}>{r.ok ? t("cred.works") : t("cred.fails")}</Badge>}
+                        {checked && <Badge tone={c.lastCheckOk ? "ok" : "err"}>{c.lastCheckOk ? t("cred.works") : t("cred.fails")}</Badge>}
+                        {c.lastCheckedAt && <span>{t("cred.lastChecked", { when: formatDate(c.lastCheckedAt) })}</span>}
                         <span>{c.lastUsedAt ? t("cred.lastUsed", { when: formatDate(c.lastUsedAt) }) : t("cred.neverUsed")}</span>
                       </span>
-                      {r && !r.ok && r.detail && <span className="ui-note wk-dl-err">{r.detail}</span>}
+                      {checked && !c.lastCheckOk && c.lastCheckError && <span className="ui-note wk-dl-err">{c.lastCheckError}</span>}
                     </span>
                     <span className="acc-grow" />
                     <span className="wk-rowbtns">

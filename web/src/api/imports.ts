@@ -89,16 +89,14 @@ export const useImport = (id: string) =>
     refetchInterval: (q) => (running(q.state.data) ? 2000 : false),
   });
 export const useCancelImport = () => useInvalidating<string, void>(["imports"], (id) => request("DELETE", `/imports/${enc(id)}`));
-/** The last import into a repository (404 = none), polled while it runs; its end reloads the code pages. */
+/** The import filling a repository, polled for its step; only enabled while Repo.import says it is pending or running, and its end reloads the repository and the code pages. */
 export function useRepoImportState(owner: string, name: string, enabled: boolean) {
   const qc = useQueryClient();
-  const queryKey = ["imports", "repo", owner, name];
   return useQuery({
-    queryKey,
+    queryKey: ["imports", "repo", owner, name],
     queryFn: async () => {
-      const prev = qc.getQueryData<Import>(queryKey);
       const next = await request<Import>("GET", `${repoBase(owner, name)}/import`);
-      if (running(prev) && !running(next)) {
+      if (!running(next)) {
         void qc.invalidateQueries({ queryKey: ["code", owner, name] });
         void qc.invalidateQueries({ queryKey: ["repos", "one", owner, name] });
       }
@@ -106,7 +104,6 @@ export function useRepoImportState(owner: string, name: string, enabled: boolean
     },
     enabled,
     retry: false,
-    staleTime: 30_000,
     refetchInterval: (q) => (running(q.state.data) ? 3000 : false),
   });
 }

@@ -1,44 +1,66 @@
 import { Link } from "@tanstack/react-router";
 import { canWrite } from "../../api/code.ts";
-import { useRepoImportState, useUpstream } from "../../api/imports.ts";
+import { useRepoImportState } from "../../api/imports.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Icon } from "../../ui/index.ts";
 import { RemoteUrl } from "./common.tsx";
 
-const DAY = 86_400_000;
-/** A failed import stays visible for a few days, then the repository page forgets it. */
-const recent = (iso: string | undefined) => iso !== undefined && Date.now() - new Date(iso).getTime() < 3 * DAY;
-
-/** "Fork of <url>" under the repository name, for a repository that follows an external upstream. */
-export function UpstreamLine({ repo }: { repo: Repo }) {
+/** "Forked from owner/name" for a local fork, or "fork of <url>" for a repository that follows an external upstream. */
+export function ForkLine({ repo }: { repo: Repo }) {
   const t = useT("imports");
-  const up = useUpstream(repo.owner, repo.name);
-  if (!up.data) return null;
+  const { parent, upstream } = repo;
+  if (!parent && !upstream) return null;
   return (
     <p className="rh-from">
       <Icon name="fork" />
-      <span>{t("head.forkOf")}</span>
-      <RemoteUrl url={up.data.url} />
+      {parent ? (
+        <>
+          <span>{t("head.forkedFrom")}</span>
+          <Link to="/$owner/$name" params={{ owner: parent.owner, name: parent.name }}>
+            {parent.fullName}
+          </Link>
+        </>
+      ) : (
+        upstream && (
+          <>
+            <span>{t("head.forkOf")}</span>
+            <RemoteUrl url={upstream.url} href={upstream.webUrl} />
+          </>
+        )
+      )}
     </p>
   );
 }
 
-/** Progress of the import that is filling this repository, for the people who can push to it. */
+/** Progress of the import that is filling this repository, for the people who can push to it; a failure shows for a few days. */
 export function RepoImportBanner({ repo }: { repo: Repo }) {
   const t = useT("imports");
-  const q = useRepoImportState(repo.owner, repo.name, canWrite(repo.permission));
-  const imp = q.data;
-  if (!imp) return null;
-  const live = imp.status === "pending" || imp.status === "running";
-  const failed = imp.status === "error" && recent(imp.finishedAt);
-  if (!live && !failed) return null;
+  const imp = repo.import;
+  const live = imp !== undefined && (imp.status === "pending" || imp.status === "running");
+  const writer = canWrite(repo.permission);
+  const state = useRepoImportState(repo.owner, repo.name, live && writer);
+  if (!imp || !writer) return null;
+  if (live) {
+    const d = state.data;
+    if (!d) return null;
+    return (
+      <div className="im-banner" role="status">
+        <Icon name="download" />
+        <span className="im-banner-t">
+          {t("banner.running", { step: t(`step.${d.step || "git"}`) })} <RemoteUrl url={d.url} />
+        </span>
+        <Link to="/new/import" search={{ id: imp.id }}>
+          {t("banner.details")}
+        </Link>
+      </div>
+    );
+  }
+  if (imp.status !== "error") return null;
   return (
-    <div className={failed ? "im-banner im-banner-err" : "im-banner"} role="status">
-      <Icon name={failed ? "alert" : "download"} />
-      <span className="im-banner-t">
-        {live ? t("banner.running", { step: t(`step.${imp.step || "git"}`) }) : t("banner.failed")} <RemoteUrl url={imp.url} />
-      </span>
+    <div className="im-banner im-banner-err" role="status">
+      <Icon name="alert" />
+      <span className="im-banner-t">{t("banner.failed")}</span>
       <Link to="/new/import" search={{ id: imp.id }}>
         {t("banner.details")}
       </Link>

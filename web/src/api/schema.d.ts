@@ -8837,6 +8837,15 @@ export interface components {
             updatedAt: string;
             /** Format: date-time */
             lastUsedAt?: string;
+            /**
+             * Format: date-time
+             * @description When the credential was last checked
+             */
+            lastCheckedAt?: string;
+            /** @description Outcome of the last check; absent until the first check */
+            lastCheckOk?: boolean;
+            /** @description Why the last check failed (empty when it passed) */
+            lastCheckError?: string;
         };
         RemoteCredentialCreate: {
             /** @description User or organization; the caller when empty */
@@ -10904,11 +10913,37 @@ export interface components {
              * @description Open pull requests; only set by getRepo
              */
             openPullsCount?: number;
+            parent?: components["schemas"]["RepoParent"];
+            upstream?: components["schemas"]["RepoUpstreamRef"];
+            import?: components["schemas"]["RepoImportRef"];
             permission: components["schemas"]["Permission"];
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+        };
+        /** @description The local repository a fork was made from; only set by getRepo, and only when the caller can read the parent */
+        RepoParent: {
+            owner: string;
+            name: string;
+            /** @description owner/name */
+            fullName: string;
+        };
+        /** @description The external upstream a repository follows; only set by getRepo */
+        RepoUpstreamRef: {
+            url: string;
+            provider: components["schemas"]["RemoteProvider"];
+            /** @description Web page of the upstream when it has one */
+            webUrl?: string;
+        };
+        /** @description The import of a repository while it is pending or running, or when it failed in the last 3 days; only set by getRepo */
+        RepoImportRef: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "pending" | "running" | "error";
+            /** Format: date-time */
+            finishedAt?: string;
         };
         StarredRepo: {
             repo: components["schemas"]["Repo"];

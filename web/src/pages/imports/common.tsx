@@ -39,8 +39,8 @@ export function webUrl(url: string): string | undefined {
 }
 
 /** A remote URL as a link to its web page when it has one. */
-export function RemoteUrl({ url }: { url: string }) {
-  const href = webUrl(url);
+export function RemoteUrl({ url, href: given }: { url: string; href?: string | undefined }) {
+  const href = given ?? webUrl(url);
   const text = shortUrl(url);
   return href ? (
     <a className="ui-mono im-url" href={href} target="_blank" rel="noreferrer">
