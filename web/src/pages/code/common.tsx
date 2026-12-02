@@ -15,6 +15,7 @@ import { useProblemText } from "../auth/useProblemText.ts";
 import { PinButton } from "../repos/PinButton.tsx";
 import { ForkDialog } from "../repos/RepoList.tsx";
 import { RepoHead, StarButton } from "./RepoHead.tsx";
+import { UpstreamLine } from "../imports/RepoBits.tsx";
 
 export type RepoTab = "code" | "issues" | "pulls" | "commits" | "branches" | "tags" | "releases" | "actions" | "search";
 
@@ -90,6 +91,7 @@ export function RepoFrame({ owner, name, tab, section = "code", actions, head = 
         </>
       }
     >
+      {tab === "code" && head && <UpstreamLine repo={r} />}
       <nav className="ui-tablist rp-nav" aria-label={t("nav.label")}>
         {tabs.map((x) => (
           <Link
