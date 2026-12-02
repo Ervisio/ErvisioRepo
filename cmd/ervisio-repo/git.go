@@ -72,7 +72,7 @@ func setupGitTransports(cfg *config.Config, pool *pgxpool.Pool, t *gitstore.Tier
 	}
 	g := cfg.Git
 	ts, err := gittransport.New(gittransport.Options{
-		Tier: t, MaxPushSize: int64(g.MaxPushSize), Hooks: hooks,
+		Tier: t, Pool: pool, MaxPushSize: int64(g.MaxPushSize), Hooks: hooks,
 		IdleTimeout: time.Duration(g.IdleTimeout), MaxDuration: time.Duration(g.MaxDuration),
 		Progress: func(ctx context.Context, w io.Writer) context.Context {
 			return gittier.WithProgressWriter(ctx, w, "en")

@@ -364,6 +364,24 @@ func (h *Handler) run(w http.ResponseWriter, r *http.Request, req request, repo 
 	}
 	treq.Stdout = out
 
+	// A repository that is not hot answers what it can from its journal,
+	// without hydrating.
+	if r.Method == http.MethodHead {
+		if h.o.Transport.CanServeCold(ctx, treq) {
+			out.Before()
+			return
+		}
+	} else if served, err := h.o.Transport.TryCold(ctx, treq); served {
+		log := h.o.Log.With("service", string(req.service), "repo", repo.FullName(), "user", who.Username,
+			"advertise", req.advertise, "cold", true, "duration", time.Since(start).Round(time.Millisecond))
+		if err != nil {
+			log.WarnContext(ctx, "git http request aborted", "error", err)
+		} else {
+			log.InfoContext(ctx, "git http request", "code", 0)
+		}
+		return
+	}
+
 	lease, err := h.o.Transport.Acquire(ctx, treq)
 	if err != nil {
 		h.acquireFailed(w, r, repo, err)
