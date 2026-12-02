@@ -718,6 +718,7 @@ type Import struct {
 	CreatedAt          pgtype.Timestamptz
 	StartedAt          pgtype.Timestamptz
 	FinishedAt         pgtype.Timestamptz
+	State              []byte
 }
 
 type InstanceSetting struct {

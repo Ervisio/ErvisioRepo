@@ -26,7 +26,7 @@ import (
 // quota of the repository owner. Releases and assets are recorded with
 // their github_import_map rows, so a retry skips what is done.
 
-type gitHubAsset struct {
+type GitHubAsset struct {
 	ID          int64              `json:"id"`
 	Name        string             `json:"name"`
 	Label       string             `json:"label"`
@@ -36,7 +36,7 @@ type gitHubAsset struct {
 	Uploader    *ghsync.GitHubUser `json:"uploader"`
 }
 
-type gitHubRelease struct {
+type GitHubRelease struct {
 	ID          int64              `json:"id"`
 	TagName     string             `json:"tag_name"`
 	Target      string             `json:"target_commitish"`
@@ -49,7 +49,7 @@ type gitHubRelease struct {
 	UpdatedAt   time.Time          `json:"updated_at"`
 	PublishedAt *time.Time         `json:"published_at"`
 	UploadURL   string             `json:"upload_url"`
-	Assets      []gitHubAsset      `json:"assets"`
+	Assets      []GitHubAsset      `json:"assets"`
 }
 
 // GitHubImporter returns the importer of the releases of a GitHub
@@ -67,7 +67,7 @@ func (im releaseImporter) Import(ctx context.Context, ic ghsync.ImportContext) e
 		return fmt.Errorf("get repository: %w", err)
 	}
 	n, a := 0, 0
-	err = ghsync.Each(ctx, ic.API, ic.Repo()+"/releases", func(gr gitHubRelease) error {
+	err = ghsync.Each(ctx, ic.API, ic.Repo()+"/releases", func(gr GitHubRelease) error {
 		rel, created, err := s.importRelease(ctx, ic, gr)
 		if err != nil || rel.ID == uuid.Nil {
 			return err
@@ -79,7 +79,7 @@ func (im releaseImporter) Import(ctx context.Context, ic ghsync.ImportContext) e
 			return nil
 		}
 		path := ic.Repo() + "/releases/" + strconv.FormatInt(gr.ID, 10) + "/assets"
-		return ghsync.Each(ctx, ic.API, path, func(ga gitHubAsset) error {
+		return ghsync.Each(ctx, ic.API, path, func(ga GitHubAsset) error {
 			ok, err := s.importAsset(ctx, ic, repo.Repo.OwnerID, rel, ga)
 			if ok {
 				a++
@@ -117,7 +117,7 @@ func (s *Service) tagCommit(ctx context.Context, repoID uuid.UUID, tag string) (
 
 // importRelease creates the release gr, or maps it to the local release of
 // its tag. The zero release means gr cannot be imported.
-func (s *Service) importRelease(ctx context.Context, ic ghsync.ImportContext, gr gitHubRelease) (dbgen.Release, bool, error) {
+func (s *Service) importRelease(ctx context.Context, ic ghsync.ImportContext, gr GitHubRelease) (dbgen.Release, bool, error) {
 	if id, ok, err := ic.Mapped(ctx, s.q, ghsync.MapRelease, gr.ID); err != nil {
 		return dbgen.Release{}, false, err
 	} else if ok {
@@ -133,7 +133,7 @@ func (s *Service) importRelease(ctx context.Context, ic ghsync.ImportContext, gr
 	return s.createImportedRelease(ctx, ic, gr, false)
 }
 
-func (s *Service) createImportedRelease(ctx context.Context, ic ghsync.ImportContext, gr gitHubRelease, sync bool) (dbgen.Release, bool, error) {
+func (s *Service) createImportedRelease(ctx context.Context, ic ghsync.ImportContext, gr GitHubRelease, sync bool) (dbgen.Release, bool, error) {
 	tag := gr.TagName
 	if tag == "" || len(tag) > 255 || strings.ContainsAny(tag, "\x00 ~^:?*[\\") {
 		ic.Log.WarnContext(ctx, "github release skipped: unusable tag", "repo", ic.RepoID, "release", gr.ID)
@@ -206,24 +206,78 @@ func ptrStr(p *string) string {
 // importAsset streams the GitHub asset ga into the storage of rel.
 // Assets too large, beyond the quota or whose name is taken are skipped
 // with a warning.
-func (s *Service) importAsset(ctx context.Context, ic ghsync.ImportContext, ownerID uuid.UUID, rel dbgen.Release, ga gitHubAsset) (bool, error) {
+func (s *Service) importAsset(ctx context.Context, ic ghsync.ImportContext, ownerID uuid.UUID, rel dbgen.Release, ga GitHubAsset) (bool, error) {
 	if _, ok, err := ic.Mapped(ctx, s.q, ghsync.MapAsset, ga.ID); err != nil || ok {
 		return false, err
 	}
 	return s.storeGitHubAsset(ctx, ic, ownerID, rel, ga)
 }
 
-func (s *Service) storeGitHubAsset(ctx context.Context, ic ghsync.ImportContext, ownerID uuid.UUID, rel dbgen.Release, ga gitHubAsset) (bool, error) {
-	skip := func(why string) (bool, error) {
-		ic.Log.WarnContext(ctx, "github release asset skipped", "repo", ic.RepoID, "tag", rel.Tag,
-			"asset", ga.Name, "reason", why)
+func (s *Service) storeGitHubAsset(ctx context.Context, ic ghsync.ImportContext, ownerID uuid.UUID, rel dbgen.Release, ga GitHubAsset) (bool, error) {
+	if ga.Size < 0 {
+		ic.Log.WarnContext(ctx, "github release asset skipped", "repo", ic.RepoID, "tag", rel.Tag, "asset", ga.Name,
+			"reason", "negative size")
 		return false, nil
+	}
+	path := ic.Repo() + "/releases/assets/" + strconv.FormatInt(ga.ID, 10)
+	ok, err := s.storeImportedAsset(ctx, ic, ownerID, rel, ga, func(ctx context.Context, fn func(io.Reader, int64) error) error {
+		return ic.API.Download(ctx, path, func(body io.Reader) error { return fn(body, ga.Size) })
+	})
+	if errors.Is(err, ErrAssetSkipped) {
+		ic.Log.WarnContext(ctx, "github release asset skipped", "repo", ic.RepoID, "tag", rel.Tag, "reason", err.Error())
+		return false, nil
+	}
+	return ok, err
+}
+
+// ImportRelease creates the release gr (of GitHub, or of another provider
+// in its shape: GitHubRelease.ID is the key of the import map), or maps it
+// to the local release of its tag; created is false when an earlier
+// attempt imported it. The zero release means gr cannot be imported (an
+// unusable tag) or was deleted since. Its Assets are not read: each one
+// goes through ImportAsset.
+func (s *Service) ImportRelease(ctx context.Context, ic ghsync.ImportContext, gr GitHubRelease) (rel dbgen.Release, created bool, err error) {
+	return s.importRelease(ctx, ic, gr)
+}
+
+// Download streams a file to fn with its size, -1 when the server did not
+// announce it.
+type Download func(ctx context.Context, fn func(body io.Reader, size int64) error) error
+
+// ErrAssetSkipped: an imported asset was left out (invalid name, larger
+// than the asset size limit or of unknown size, beyond the storage quota,
+// name taken); the message says which asset and why.
+var ErrAssetSkipped = errors.New("release asset skipped")
+
+// ImportAsset streams the asset ga of the imported release rel from
+// download into the release storage class, charged to the quota of the
+// repository owner, in one transaction with its import map row. ga.Size
+// < 0 means unknown: the size the download announces counts then. ok is
+// false when an earlier attempt imported it; ErrAssetSkipped (wrapped)
+// when it was left out.
+func (s *Service) ImportAsset(ctx context.Context, ic ghsync.ImportContext, rel dbgen.Release, ga GitHubAsset, download Download) (ok bool, err error) {
+	if _, ok, err := ic.Mapped(ctx, s.q, ghsync.MapAsset, ga.ID); err != nil || ok {
+		return false, err
+	}
+	repo, err := s.q.GetRepo(ctx, rel.RepoID)
+	if err != nil {
+		return false, fmt.Errorf("get repository: %w", err)
+	}
+	return s.storeImportedAsset(ctx, ic, repo.Repo.OwnerID, rel, ga, download)
+}
+
+// errTooLarge stops a download whose announced size is over the limit.
+var errTooLarge = errors.New("larger than the asset size limit")
+
+func (s *Service) storeImportedAsset(ctx context.Context, ic ghsync.ImportContext, ownerID uuid.UUID, rel dbgen.Release, ga GitHubAsset, download Download) (bool, error) {
+	skip := func(why string) (bool, error) {
+		return false, fmt.Errorf("%w: %s of %s: %s", ErrAssetSkipped, ga.Name, rel.Tag, why)
 	}
 	if err := ValidateAssetName(ga.Name); err != nil {
 		return skip(err.Error())
 	}
-	if ga.Size < 0 || ga.Size > s.o.MaxAssetSize {
-		return skip("larger than the asset size limit")
+	if ga.Size > s.o.MaxAssetSize {
+		return skip(errTooLarge.Error())
 	}
 	cl, err := s.class()
 	if err != nil {
@@ -235,16 +289,27 @@ func (s *Service) storeGitHubAsset(ctx context.Context, ic ghsync.ImportContext,
 	}
 	label := ghsync.Clip(ga.Label, 255)
 	ctype := assetType(ga.Name, ga.ContentType)
-	path := ic.Repo() + "/releases/assets/" + strconv.FormatInt(ga.ID, 10)
-	err = ic.API.Download(ctx, path, func(body io.Reader) error {
+	err = download(ctx, func(body io.Reader, announced int64) error {
+		size := ga.Size
+		if size < 0 {
+			size = announced
+		}
+		switch {
+		case size < 0:
+			return errUnknownSize
+		case size > s.o.MaxAssetSize:
+			return errTooLarge
+		}
 		_, err := s.storeAsset(ctx, ownerID, rel.RepoID, rel.ID,
-			UploadInput{Name: ga.Name, Label: label, Size: ga.Size, Body: body}, ctype, cl, uploader,
+			UploadInput{Name: ga.Name, Label: label, Size: size, Body: body}, ctype, cl, uploader,
 			func(q *dbgen.Queries, row dbgen.ReleaseAsset) error {
 				return ic.Remember(ctx, q, ghsync.MapAsset, ga.ID, row.ID)
 			})
 		return err
 	})
 	switch {
+	case errors.Is(err, errUnknownSize), errors.Is(err, errTooLarge):
+		return skip(err.Error())
 	case errors.Is(err, ErrNameTaken):
 		return skip("an asset with this name exists")
 	case quota.IsExceeded(err):
@@ -254,3 +319,6 @@ func (s *Service) storeGitHubAsset(ctx context.Context, ic ghsync.ImportContext,
 	}
 	return true, nil
 }
+
+// errUnknownSize: the server did not announce the size of an asset.
+var errUnknownSize = errors.New("the server did not give its size")

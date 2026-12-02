@@ -125,7 +125,7 @@ func (labelImporter) Name() string { return ghsync.ImportLabels }
 func (im labelImporter) Import(ctx context.Context, ic ghsync.ImportContext) error {
 	n := 0
 	err := ghsync.Each(ctx, ic.API, ic.Repo()+"/labels", func(l GitHubLabel) error {
-		created, err := im.s.importLabel(ctx, ic, l)
+		created, err := im.s.ImportLabel(ctx, ic, l)
 		if created {
 			n++
 		}
@@ -151,15 +151,15 @@ func labelColor(c string) string {
 	return c
 }
 
-// importLabel creates the label l, or maps it to the local label of the
-// same name.
-func (s *Service) importLabel(ctx context.Context, ic ghsync.ImportContext, l GitHubLabel) (bool, error) {
+// ImportLabel creates the label l (of GitHub, or of another provider in
+// its shape), or maps it to the local label of the same name; created is
+// false when it was imported before or the name is empty.
+func (s *Service) ImportLabel(ctx context.Context, ic ghsync.ImportContext, l GitHubLabel) (created bool, err error) {
 	name := strings.TrimSpace(ghsync.Clip(l.Name, maxLabel))
 	if name == "" {
 		return false, nil
 	}
-	created := false
-	err := s.tx(ctx, func(q *dbgen.Queries) error {
+	err = s.tx(ctx, func(q *dbgen.Queries) error {
 		if _, ok, err := ic.Mapped(ctx, q, ghsync.MapLabel, l.ID); err != nil || ok {
 			return err
 		}
@@ -204,7 +204,7 @@ func (milestoneImporter) Name() string { return ghsync.ImportMilestones }
 func (im milestoneImporter) Import(ctx context.Context, ic ghsync.ImportContext) error {
 	n := 0
 	err := ghsync.Each(ctx, ic.API, ic.Repo()+"/milestones?state=all&sort=due_on&direction=asc", func(m GitHubMilestone) error {
-		created, err := im.s.importMilestone(ctx, ic, m)
+		created, err := im.s.ImportMilestone(ctx, ic, m)
 		if created {
 			n++
 		}
@@ -217,13 +217,15 @@ func (im milestoneImporter) Import(ctx context.Context, ic ghsync.ImportContext)
 	return nil
 }
 
-func (s *Service) importMilestone(ctx context.Context, ic ghsync.ImportContext, m GitHubMilestone) (bool, error) {
+// ImportMilestone creates the milestone m (of GitHub, or of another
+// provider in its shape), or maps it to the local milestone of the same
+// title; created is false when it was imported before.
+func (s *Service) ImportMilestone(ctx context.Context, ic ghsync.ImportContext, m GitHubMilestone) (created bool, err error) {
 	title := strings.TrimSpace(ghsync.Clip(m.Title, maxMsTitle))
 	if title == "" {
 		return false, nil
 	}
-	created := false
-	err := s.tx(ctx, func(q *dbgen.Queries) error {
+	err = s.tx(ctx, func(q *dbgen.Queries) error {
 		if _, ok, err := ic.Mapped(ctx, q, ghsync.MapMilestone, m.ID); err != nil || ok {
 			return err
 		}
@@ -283,13 +285,7 @@ func (im issueImporter) Import(ctx context.Context, ic ghsync.ImportContext) err
 		if len(gi.PullRequest) > 0 && string(gi.PullRequest) != "null" {
 			return nil // the pulls importer owns pull requests
 		}
-		var row dbgen.Issue
-		created := false
-		err := s.tx(ctx, func(q *dbgen.Queries) error {
-			var err error
-			row, created, err = ImportGitHubIssue(ctx, q, ic, gi, KindIssue)
-			return err
-		})
+		row, created, err := s.ImportIssue(ctx, ic, gi)
 		if errors.Is(err, ErrNumberTaken) {
 			ic.Log.WarnContext(ctx, "github issue skipped: number taken", "repo", ic.RepoID, "number", gi.Number)
 			return nil
@@ -314,6 +310,38 @@ func (im issueImporter) Import(ctx context.Context, ic ghsync.ImportContext) err
 		return fmt.Errorf("recount issue comments: %w", err)
 	}
 	ic.Log.InfoContext(ctx, "github issues imported", "repo", ic.RepoID, "issues", n, "comments", c)
+	return nil
+}
+
+// ImportIssue creates the issue gi (of GitHub, or of another provider in
+// its shape) in its own transaction; see ImportGitHubIssue.
+func (s *Service) ImportIssue(ctx context.Context, ic ghsync.ImportContext, gi GitHubIssue) (row dbgen.Issue, created bool, err error) {
+	err = s.tx(ctx, func(q *dbgen.Queries) error {
+		var err error
+		row, created, err = ImportGitHubIssue(ctx, q, ic, gi, KindIssue)
+		return err
+	})
+	return row, created, err
+}
+
+// ReserveNumbers raises the issue counter of a repository to n, so that
+// issues opened during an import cannot take an imported number.
+func (s *Service) ReserveNumbers(ctx context.Context, repoID uuid.UUID, n int64) error {
+	if n <= 0 {
+		return nil
+	}
+	if err := s.q.RaiseIssueCounter(ctx, dbgen.RaiseIssueCounterParams{RepoID: repoID, Number: n}); err != nil {
+		return fmt.Errorf("raise issue counter: %w", err)
+	}
+	return nil
+}
+
+// RecountComments recomputes the comment counts of the issues of a
+// repository after an import wrote their comments.
+func (s *Service) RecountComments(ctx context.Context, repoID uuid.UUID) error {
+	if err := s.q.RecountIssueComments(ctx, repoID); err != nil {
+		return fmt.Errorf("recount issue comments: %w", err)
+	}
 	return nil
 }
 
@@ -398,7 +426,7 @@ func ImportGitHubIssue(ctx context.Context, q *dbgen.Queries, ic ghsync.ImportCo
 	}
 	body := str(gi.Body)
 	if len(others) > 0 {
-		body = "_Assigned on GitHub to " + strings.Join(others, ", ") + "._\n\n" + body
+		body = "_Assigned on " + ic.Source() + " to " + strings.Join(others, ", ") + "._\n\n" + body
 	}
 	author, body, err := ic.Author(ctx, gi.User, body, maxBody)
 	if err != nil {
@@ -486,25 +514,39 @@ func ImportGitHubReactions(ctx context.Context, q *dbgen.Queries, ic ghsync.Impo
 		return nil
 	}
 	err := ghsync.Each(ctx, ic.API, path, func(r gitHubReaction) error {
-		if checkContent(r.Content) != nil {
-			return nil
-		}
-		u, err := ic.User(ctx, r.User)
-		if err != nil || !u.Valid {
-			return err
-		}
-		id, err := uuid.NewV7()
-		if err != nil {
-			return fmt.Errorf("reaction id: %w", err)
-		}
-		if err := q.ImportIssueReaction(ctx, dbgen.ImportIssueReactionParams{ID: id, IssueID: issueID,
-			CommentID: commentID, UserID: u.UUID, Content: r.Content, CreatedAt: ghsync.Stamp(r.CreatedAt)}); err != nil {
-			return fmt.Errorf("import reaction: %w", err)
-		}
-		return nil
+		return importReaction(ctx, q, ic, issueID, commentID, r.User, r.Content, r.CreatedAt)
 	})
 	if err != nil {
 		return fmt.Errorf("import reactions: %w", err)
+	}
+	return nil
+}
+
+// ImportReaction adds the reaction content (a GitHub reaction name) of u
+// to an imported issue, or to one of its comments, when u has a local
+// account; the others cannot be represented and are dropped. Reactions
+// are unique per user and content, so a retry adds nothing twice.
+func (s *Service) ImportReaction(ctx context.Context, ic ghsync.ImportContext, issueID uuid.UUID, commentID uuid.NullUUID,
+	u *ghsync.GitHubUser, content string, at time.Time) error {
+	return importReaction(ctx, s.q, ic, issueID, commentID, u, content, at)
+}
+
+func importReaction(ctx context.Context, q *dbgen.Queries, ic ghsync.ImportContext, issueID uuid.UUID, commentID uuid.NullUUID,
+	user *ghsync.GitHubUser, content string, at time.Time) error {
+	if checkContent(content) != nil || issueID == uuid.Nil {
+		return nil
+	}
+	u, err := ic.User(ctx, user)
+	if err != nil || !u.Valid {
+		return err
+	}
+	id, err := uuid.NewV7()
+	if err != nil {
+		return fmt.Errorf("reaction id: %w", err)
+	}
+	if err := q.ImportIssueReaction(ctx, dbgen.ImportIssueReactionParams{ID: id, IssueID: issueID,
+		CommentID: commentID, UserID: u.UUID, Content: content, CreatedAt: ghsync.Stamp(at)}); err != nil {
+		return fmt.Errorf("import reaction: %w", err)
 	}
 	return nil
 }
@@ -518,6 +560,53 @@ func issueNumber(issueURL string) int64 {
 		return 0
 	}
 	return n
+}
+
+// ImportedComment is a comment of an issue or a pull request on the
+// provider of an import.
+type ImportedComment struct {
+	// ID is its id on the provider (the key of the import map).
+	ID                   int64
+	User                 *ghsync.GitHubUser
+	Body                 string
+	CreatedAt, UpdatedAt time.Time
+}
+
+// ImportComment adds the comment c to the imported issue (or pull
+// request) issueID, with its dates and its author (or an "originally by"
+// line), in one transaction with its import map row; created is false
+// when an earlier attempt imported it (id is then the existing comment).
+// RecountComments fixes the comment counts at the end.
+func (s *Service) ImportComment(ctx context.Context, ic ghsync.ImportContext, issueID uuid.UUID, c ImportedComment) (id uuid.UUID, created bool, err error) {
+	err = s.tx(ctx, func(q *dbgen.Queries) error {
+		mapped, ok, err := ic.Mapped(ctx, q, ghsync.MapComment, c.ID)
+		if err != nil || ok {
+			id = mapped
+			return err
+		}
+		author, body, err := ic.Author(ctx, c.User, c.Body, maxBody)
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(body) == "" {
+			body = "_(empty comment)_"
+		}
+		if id, err = uuid.NewV7(); err != nil {
+			return fmt.Errorf("comment id: %w", err)
+		}
+		edited := ghsync.TimePtr(nil)
+		if c.UpdatedAt.After(c.CreatedAt.Add(time.Second)) {
+			edited = ghsync.Time(c.UpdatedAt)
+		}
+		if err := q.ImportIssueComment(ctx, dbgen.ImportIssueCommentParams{ID: id, IssueID: issueID,
+			RepoID: ic.RepoID, AuthorID: author, Body: body, CreatedAt: ghsync.Stamp(c.CreatedAt),
+			UpdatedAt: ghsync.Stamp(c.UpdatedAt), EditedAt: edited}); err != nil {
+			return fmt.Errorf("import comment: %w", err)
+		}
+		created = true
+		return ic.Remember(ctx, q, ghsync.MapComment, c.ID, id)
+	})
+	return id, created, err
 }
 
 // ImportGitHubComments imports the comments of every issue and pull
@@ -549,37 +638,13 @@ func (s *Service) ImportGitHubComments(ctx context.Context, ic ghsync.ImportCont
 		if issueID == uuid.Nil {
 			return nil
 		}
-		var commentID uuid.UUID
-		err := s.tx(ctx, func(q *dbgen.Queries) error {
-			id, ok, err := ic.Mapped(ctx, q, ghsync.MapComment, c.ID)
-			if err != nil || ok {
-				commentID = id
-				return err
-			}
-			author, body, err := ic.Author(ctx, c.User, str(c.Body), maxBody)
-			if err != nil {
-				return err
-			}
-			if strings.TrimSpace(body) == "" {
-				body = "_(empty comment)_"
-			}
-			if commentID, err = uuid.NewV7(); err != nil {
-				return fmt.Errorf("comment id: %w", err)
-			}
-			edited := ghsync.TimePtr(nil)
-			if c.UpdatedAt.After(c.CreatedAt.Add(time.Second)) {
-				edited = ghsync.Time(c.UpdatedAt)
-			}
-			if err := q.ImportIssueComment(ctx, dbgen.ImportIssueCommentParams{ID: commentID, IssueID: issueID,
-				RepoID: ic.RepoID, AuthorID: author, Body: body, CreatedAt: ghsync.Stamp(c.CreatedAt),
-				UpdatedAt: ghsync.Stamp(c.UpdatedAt), EditedAt: edited}); err != nil {
-				return fmt.Errorf("import comment: %w", err)
-			}
-			n++
-			return ic.Remember(ctx, q, ghsync.MapComment, c.ID, commentID)
-		})
+		commentID, created, err := s.ImportComment(ctx, ic, issueID, ImportedComment{ID: c.ID, User: c.User,
+			Body: str(c.Body), CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt})
 		if err != nil {
 			return err
+		}
+		if created {
+			n++
 		}
 		return ImportGitHubReactions(ctx, s.q, ic, c.Reactions,
 			ic.Repo()+"/issues/comments/"+strconv.FormatInt(c.ID, 10)+"/reactions",

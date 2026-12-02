@@ -30,8 +30,8 @@ func (s *Service) SyncGitHubReleases(ctx context.Context, ic ghsync.ImportContex
 	if err != nil {
 		return err
 	}
-	var remote []gitHubRelease
-	err = ghsync.Each(ctx, ic.API, ic.Repo()+"/releases", func(gr gitHubRelease) error {
+	var remote []GitHubRelease
+	err = ghsync.Each(ctx, ic.API, ic.Repo()+"/releases", func(gr GitHubRelease) error {
 		if ic.SyncedTags[gr.TagName] {
 			remote = append(remote, gr)
 		}
@@ -61,7 +61,7 @@ func (s *Service) SyncGitHubReleases(ctx context.Context, ic ghsync.ImportContex
 		}
 	}
 	for tag, rel := range local {
-		if err := s.syncGitHubRelease(ctx, ic, repo.Repo.OwnerID, rel, gitHubRelease{}, assetLinks); err != nil {
+		if err := s.syncGitHubRelease(ctx, ic, repo.Repo.OwnerID, rel, GitHubRelease{}, assetLinks); err != nil {
 			syncErr = errors.Join(syncErr, fmt.Errorf("sync release %q: %w", tag, err))
 		}
 	}
@@ -88,7 +88,7 @@ func (s *Service) localSyncReleases(ctx context.Context, ic ghsync.ImportContext
 	}
 }
 
-func (s *Service) syncGitHubRelease(ctx context.Context, ic ghsync.ImportContext, ownerID uuid.UUID, rel dbgen.Release, gr gitHubRelease, assetLinks map[int64]uuid.UUID) error {
+func (s *Service) syncGitHubRelease(ctx context.Context, ic ghsync.ImportContext, ownerID uuid.UUID, rel dbgen.Release, gr GitHubRelease, assetLinks map[int64]uuid.UUID) error {
 	var metadataErr error
 	switch {
 	case rel.ID != uuid.Nil && (rel.Draft || !rel.PublishedAt.Valid):
@@ -123,7 +123,7 @@ type githubReleaseMetadata struct {
 	MakeLatest string `json:"make_latest,omitempty"`
 }
 
-func (s *Service) syncReleaseMetadata(ctx context.Context, ic ghsync.ImportContext, rel dbgen.Release, gr gitHubRelease) error {
+func (s *Service) syncReleaseMetadata(ctx context.Context, ic ghsync.ImportContext, rel dbgen.Release, gr GitHubRelease) error {
 	meta := githubReleaseMetadata{Name: ghsync.Clip(ptrStr(gr.Name), 255), Body: ghsync.Clip(ptrStr(gr.Body), 125000), Prerelease: gr.Prerelease}
 	local := githubReleaseMetadata{Name: rel.Name, Body: rel.Body, Prerelease: rel.Prerelease}
 	// Older imports may have prefixed an attribution for an unlinked author.
@@ -183,11 +183,11 @@ func (s *Service) applyGitHubReleaseMetadata(ctx context.Context, rel dbgen.Rele
 	})
 }
 
-func githubReleasePath(ic ghsync.ImportContext, gr gitHubRelease) string {
+func githubReleasePath(ic ghsync.ImportContext, gr GitHubRelease) string {
 	return ic.Repo() + "/releases/" + strconv.FormatInt(gr.ID, 10)
 }
 
-func (s *Service) syncReleaseAssets(ctx context.Context, ic ghsync.ImportContext, ownerID uuid.UUID, rel dbgen.Release, gr gitHubRelease, assetLinks map[int64]uuid.UUID) error {
+func (s *Service) syncReleaseAssets(ctx context.Context, ic ghsync.ImportContext, ownerID uuid.UUID, rel dbgen.Release, gr GitHubRelease, assetLinks map[int64]uuid.UUID) error {
 	local, err := s.q.ListReleaseAssets(ctx, []uuid.UUID{rel.ID})
 	if err != nil {
 		return fmt.Errorf("list local release assets: %w", err)
@@ -196,8 +196,8 @@ func (s *Service) syncReleaseAssets(ctx context.Context, ic ghsync.ImportContext
 	for _, asset := range local {
 		localNames[asset.Name] = true
 	}
-	var remote []gitHubAsset
-	err = ghsync.Each(ctx, ic.API, githubReleasePath(ic, gr)+"/assets", func(asset gitHubAsset) error {
+	var remote []GitHubAsset
+	err = ghsync.Each(ctx, ic.API, githubReleasePath(ic, gr)+"/assets", func(asset GitHubAsset) error {
 		remote = append(remote, asset)
 		return nil
 	})
@@ -233,7 +233,7 @@ func (s *Service) syncReleaseAssets(ctx context.Context, ic ghsync.ImportContext
 	return syncErr
 }
 
-func (s *Service) uploadGitHubAsset(ctx context.Context, ic ghsync.ImportContext, gr gitHubRelease, asset dbgen.ReleaseAsset) error {
+func (s *Service) uploadGitHubAsset(ctx context.Context, ic ghsync.ImportContext, gr GitHubRelease, asset dbgen.ReleaseAsset) error {
 	base, _, _ := strings.Cut(gr.UploadURL, "{")
 	if base == "" {
 		return errors.New("GitHub returned no asset upload URL")
@@ -255,7 +255,7 @@ func (s *Service) uploadGitHubAsset(ctx context.Context, ic ghsync.ImportContext
 	}
 	defer func() { _ = reader.Close() }()
 
-	var uploaded gitHubAsset
+	var uploaded GitHubAsset
 	if err := ic.API.Upload(ctx, endpoint.String(), asset.ContentType, asset.Size, reader, &uploaded); err != nil {
 		return err
 	}

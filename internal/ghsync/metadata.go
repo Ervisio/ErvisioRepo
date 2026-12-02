@@ -33,10 +33,15 @@ type MetadataImport struct {
 	// all.
 	Include   []string
 	CreatedBy uuid.UUID
+	// Failed, when set, receives the failure of one kind instead of
+	// ending the import: the next kinds still run. A busy repository and
+	// a cancelled context end it anyway.
+	Failed func(ctx context.Context, kind string, err error)
 }
 
 // ImportMetadata runs the importers of in.Include, in ImportKinds order,
-// under an events.Quiet context. Like the import job of this package it
+// under an events.Quiet context; the first failure ends it unless
+// in.Failed takes it. Like the import job of this package it
 // is idempotent: a retried import skips what was imported.
 func (s *Service) ImportMetadata(ctx context.Context, in MetadataImport) error {
 	if in.BaseURL == "" {
@@ -81,6 +86,10 @@ func (s *Service) ImportMetadata(ctx context.Context, in MetadataImport) error {
 			st: st}); err != nil {
 			if errors.Is(err, gitstore.ErrBusy) {
 				return err
+			}
+			if in.Failed != nil && ctx.Err() == nil {
+				in.Failed(ctx, im.Name(), err)
+				continue
 			}
 			return fmt.Errorf("import %s: %w", im.Name(), err)
 		}

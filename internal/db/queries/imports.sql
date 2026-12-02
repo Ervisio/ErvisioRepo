@@ -108,3 +108,11 @@ LIMIT $1;
 -- Frees a repository from its finished imports, before a new import into it.
 UPDATE imports SET repo_id = NULL
 WHERE repo_id = $1 AND status IN ('done', 'error', 'cancelled');
+
+-- name: GetImportStateValue :one
+-- The value an importer saved under key ('null' when none).
+SELECT COALESCE(state -> sqlc.arg(key)::text, 'null'::jsonb)::jsonb AS value FROM imports WHERE id = @id;
+
+-- name: SetImportStateValue :exec
+UPDATE imports SET state = state || jsonb_build_object(sqlc.arg(key)::text, sqlc.arg(value)::jsonb)
+WHERE id = @id;

@@ -376,7 +376,7 @@ func (s *Service) CheckCredential(ctx context.Context, who auth.Principal, id uu
 		return false, SafeError(err), nil
 	}
 	api, ok := r.API()
-	if !ok {
+	if !ok || r.Provider == ProviderSourceForge {
 		return false, "this credential can only be checked against a repository URL", nil
 	}
 	if err := api.CheckAuth(ctx); err != nil {
