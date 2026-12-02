@@ -6,6 +6,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.26.0] - 2026-12-02
+
 ### Added
 
 - Imports show their live progress. Under the running step the import page shows the phase (labels, milestones, pull request branches, pull requests, reviews, review comments, issues, comments, releases, release files, Actions data, Git LFS objects), a bar with "N of M" (and the bytes of release files and LFS objects), the end of a wait for the rate limit of the provider, and an estimate of the time left from the rate so far; **Your imports** and the repository banner show a percentage, and the Git LFS step appears among the steps. The progress is the new `progress` field of `GET /imports`, `GET /imports/{id}`, `GET /repos/{owner}/{name}/import` and the GitHub import endpoints. It is saved with the import every few seconds, so it survives a restart, and a retried import keeps the counts it reached. An import already running when the server is upgraded resumes as before and shows its progress from its next phase.
