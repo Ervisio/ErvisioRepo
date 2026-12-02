@@ -18,6 +18,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
 	"github.com/Ervisio/ErvisioRepo/internal/git"
 	"github.com/Ervisio/ErvisioRepo/internal/gitstore"
+	"github.com/Ervisio/ErvisioRepo/internal/importprogress"
 )
 
 // Kinds of the github_import_map rows (GitHub id -> local id), which make
@@ -86,6 +87,24 @@ func (ic ImportContext) Remember(ctx context.Context, q *dbgen.Queries, kind str
 		return fmt.Errorf("record import map: %w", err)
 	}
 	return nil
+}
+
+// Count returns the number of elements of the list endpoint path of the
+// GitHub API (one request), for the total of a phase of the progress;
+// false when the import reports no progress or the count failed (the
+// total stays unknown).
+func (ic ImportContext) Count(ctx context.Context, path string) (int64, bool) {
+	if importprogress.From(ctx) == nil || ic.API == nil {
+		return 0, false
+	}
+	n, err := ic.API.Count(ctx, path)
+	if err != nil {
+		if ctx.Err() == nil {
+			ic.Log.WarnContext(ctx, "count for the import progress", "repo", ic.RepoID, "error", safeError(err))
+		}
+		return 0, false
+	}
+	return n, true
 }
 
 // Time converts a GitHub timestamp; the zero time is NULL.

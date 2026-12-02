@@ -17,6 +17,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/ghsync"
 	"github.com/Ervisio/ErvisioRepo/internal/git"
 	"github.com/Ervisio/ErvisioRepo/internal/gitstore"
+	"github.com/Ervisio/ErvisioRepo/internal/importprogress"
 	"github.com/Ervisio/ErvisioRepo/internal/jobs"
 	"github.com/Ervisio/ErvisioRepo/internal/remotes"
 )
@@ -99,6 +100,17 @@ func (s *Service) run(ctx context.Context, id uuid.UUID) error {
 	if err := s.setStatus(ctx, id, StatusRunning, ""); err != nil {
 		return err
 	}
+	tr := importprogress.New(ctx, importprogress.Decode(imp.Progress), func(ctx context.Context, st importprogress.State) error {
+		raw, err := json.Marshal(st)
+		if err != nil {
+			return fmt.Errorf("encode import progress: %w", err)
+		}
+		if err := s.q.SetImportProgress(ctx, dbgen.SetImportProgressParams{ID: id, Progress: raw}); err != nil {
+			return fmt.Errorf("set import progress: %w", err)
+		}
+		return nil
+	}, s.o.Log.With("import", id))
+	ctx = importprogress.With(ctx, tr)
 	steps := []struct {
 		name string
 		run  func(context.Context, dbgen.Import) error
@@ -122,6 +134,7 @@ func (s *Service) run(ctx context.Context, id uuid.UUID) error {
 			}
 			return err
 		}
+		tr.Step(st.name)
 		if err := st.run(ctx, imp); err != nil {
 			if errors.Is(err, gitstore.ErrBusy) {
 				return err

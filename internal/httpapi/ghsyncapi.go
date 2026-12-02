@@ -193,7 +193,8 @@ func connectionDTO(c ghsync.Connection) v1gen.GitHubConnection {
 func importDTO(i ghsync.Import) v1gen.GitHubImport {
 	d := v1gen.GitHubImport{Id: i.ID, RepoId: i.RepoID, RepoFullName: i.RepoFullName,
 		RemoteOwner: i.RemoteOwner, RemoteName: i.RemoteName, Status: v1gen.GitHubImportStatus(i.Status),
-		LastError: i.LastError, CreatedAt: i.CreatedAt, StartedAt: i.StartedAt, FinishedAt: i.FinishedAt}
+		LastError: i.LastError, Progress: importProgressDTO(i.Progress), CreatedAt: i.CreatedAt,
+		StartedAt: i.StartedAt, FinishedAt: i.FinishedAt}
 	if len(i.Include) > 0 {
 		inc := make([]v1gen.GitHubImportKind, len(i.Include))
 		for n, k := range i.Include {

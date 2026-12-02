@@ -1191,7 +1191,9 @@ type Querier interface {
 	SetErvisioCodeRemotePresence(ctx context.Context, arg SetErvisioCodeRemotePresenceParams) (int64, error)
 	SetForkNetworkMemberPooled(ctx context.Context, arg SetForkNetworkMemberPooledParams) error
 	SetGitHubImportInclude(ctx context.Context, arg SetGitHubImportIncludeParams) error
+	SetGitHubImportProgress(ctx context.Context, arg SetGitHubImportProgressParams) error
 	SetGitHubImportStatus(ctx context.Context, arg SetGitHubImportStatusParams) error
+	SetImportProgress(ctx context.Context, arg SetImportProgressParams) error
 	SetImportStateValue(ctx context.Context, arg SetImportStateValueParams) error
 	SetImportStatus(ctx context.Context, arg SetImportStatusParams) error
 	SetImportStep(ctx context.Context, arg SetImportStepParams) error

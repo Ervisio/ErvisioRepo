@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/Ervisio/ErvisioRepo/internal/ghsync"
+	"github.com/Ervisio/ErvisioRepo/internal/importprogress"
 	"github.com/Ervisio/ErvisioRepo/internal/imports"
 	"github.com/Ervisio/ErvisioRepo/internal/imports/kit"
 	"github.com/Ervisio/ErvisioRepo/internal/issues"
@@ -357,16 +358,21 @@ func dueDate(s string) *time.Time {
 
 func (r *run) issues(ctx context.Context) error {
 	var skipped kit.Skipped
+	progress := importprogress.From(ctx)
+	var total int64
+	for _, tr := range r.trackers {
+		total += int64(len(tr.nums))
+	}
+	progress.Total(total)
 	for _, tr := range r.trackers {
 		lim := r.limit(tr)
 		for _, n := range tr.nums {
 			if lim > 0 && n > lim {
 				skipped.Add(fmt.Sprintf("%s #%d: created after the first attempt of the import", tr.label, n))
-				continue
-			}
-			if err := r.ticket(ctx, tr, n, &skipped); err != nil {
+			} else if err := r.ticket(ctx, tr, n, &skipped); err != nil {
 				return fmt.Errorf("%s #%d: %w", tr.label, n, err)
 			}
+			progress.Add(1)
 		}
 	}
 	skipped.Note(ctx, r.c, "SourceForge tickets were")

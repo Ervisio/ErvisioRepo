@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Ervisio/ErvisioRepo/internal/importprogress"
 )
 
 const (
@@ -157,24 +159,30 @@ var nextLink = regexp.MustCompile(`<([^>]+)>;\s*rel="next"`)
 // next page ("" on the last one), from the Link header GitHub, GitLab and
 // Gitea send.
 func (a *API) GetPage(ctx context.Context, path string, out any) (string, error) {
+	next, _, err := a.getPage(ctx, path, out)
+	return next, err
+}
+
+// getPage is GetPage that also returns the headers of the answer.
+func (a *API) getPage(ctx context.Context, path string, out any) (string, http.Header, error) {
 	data, hdr, err := a.get(ctx, path)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if out != nil {
 		if err := json.Unmarshal(data, out); err != nil {
-			return "", fmt.Errorf("remote API response: %w", err)
+			return "", nil, fmt.Errorf("remote API response: %w", err)
 		}
 	}
 	m := nextLink.FindStringSubmatch(hdr.Get("Link"))
 	if m == nil {
-		return "", nil
+		return "", hdr, nil
 	}
 	next, ok := strings.CutPrefix(m[1], a.Root)
 	if !ok {
-		return "", errors.New("remote API: the next page is on another server")
+		return "", nil, errors.New("remote API: the next page is on another server")
 	}
-	return next, nil
+	return next, hdr, nil
 }
 
 // get sends a GET of path and returns the body of the 2xx answer and its
@@ -198,10 +206,19 @@ func (a *API) get(ctx context.Context, path string) ([]byte, http.Header, error)
 			return nil, nil, &APIError{Status: status, Message: "rate limit exceeded until " +
 				time.Now().Add(wait).UTC().Format(time.RFC3339)}
 		}
-		if err := a.sleep(ctx, wait); err != nil {
+		if err := waitFor(ctx, a.sleep, a.Provider, status, wait); err != nil {
 			return nil, nil, fmt.Errorf("remote API: %w", err)
 		}
 	}
+}
+
+// waitFor sleeps d before a request is sent again; a wait for a rate
+// limit (429, 403) is shown in the progress of the import that waits.
+func waitFor(ctx context.Context, sleep func(context.Context, time.Duration) error, provider string, status int, d time.Duration) error {
+	if status == http.StatusTooManyRequests || status == http.StatusForbidden {
+		defer importprogress.From(ctx).Wait(provider, time.Now().Add(d))()
+	}
+	return sleep(ctx, d)
 }
 
 // once sends one GET of path.
@@ -311,6 +328,35 @@ func retryHeader(hdr http.Header) (time.Duration, bool) {
 // the provider is added when path sets none (per_page for GitHub and
 // GitLab, limit for Gitea).
 func Each[T any](ctx context.Context, a *API, path string, fn func(T) error) error {
+	return each(ctx, a, path, nil, fn)
+}
+
+// EachProgress is Each for the main list of a phase of an import: the
+// count the provider announces with the first page (X-Total on GitLab,
+// X-Total-Count on Gitea) is the total of the phase, and every element
+// counts as done once fn returned.
+func EachProgress[T any](ctx context.Context, a *API, path string, fn func(T) error) error {
+	tr := importprogress.From(ctx)
+	first := true
+	return each(ctx, a, path, func(hdr http.Header) {
+		if !first {
+			return
+		}
+		first = false
+		for _, h := range []string{"X-Total", "X-Total-Count"} {
+			if n, err := strconv.ParseInt(hdr.Get(h), 10, 64); err == nil && n >= 0 {
+				tr.Total(n)
+				return
+			}
+		}
+	}, func(v T) error {
+		defer tr.Add(1)
+		return fn(v)
+	})
+}
+
+// each runs Each, with page called on the headers of every page.
+func each[T any](ctx context.Context, a *API, path string, page func(http.Header), fn func(T) error) error {
 	next := path
 	param := "per_page=100"
 	if a.Provider == ProviderGitea {
@@ -324,12 +370,16 @@ func Each[T any](ctx context.Context, a *API, path string, fn func(T) error) err
 		next = path + sep + param
 	}
 	for next != "" {
-		var page []T
+		var items []T
+		var hdr http.Header
 		var err error
-		if next, err = a.GetPage(ctx, next, &page); err != nil {
+		if next, hdr, err = a.getPage(ctx, next, &items); err != nil {
 			return err
 		}
-		for _, v := range page {
+		if page != nil {
+			page(hdr)
+		}
+		for _, v := range items {
 			if err := fn(v); err != nil {
 				return err
 			}

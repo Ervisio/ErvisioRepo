@@ -8721,6 +8721,7 @@ export interface components {
             lastError: string;
             /** @description Kinds of non-git data imported; empty means all */
             include?: components["schemas"]["GitHubImportKind"][];
+            progress?: components["schemas"]["ImportProgress"];
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -8999,12 +9000,82 @@ export interface components {
             lastError: string;
             /** @description Remarks, such as kinds of data that were skipped */
             notes: string[];
+            progress?: components["schemas"]["ImportProgress"];
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
             startedAt?: string;
             /** Format: date-time */
             finishedAt?: string;
+        };
+        /**
+         * @description Part of a step being imported: labels, milestones, the fetch of the pull request heads (pull_heads), pull requests, reviews, review comments, issues, issue and pull request comments (issue_comments), releases, release assets, Actions data, Git LFS objects
+         * @enum {string}
+         */
+        ImportPhase: "labels" | "milestones" | "pull_heads" | "pulls" | "reviews" | "review_comments" | "issues" | "issue_comments" | "releases" | "release_assets" | "actions" | "lfs";
+        ImportPhaseCount: {
+            phase: components["schemas"]["ImportPhase"];
+            /**
+             * Format: int64
+             * @description Items of the phase processed
+             */
+            done: number;
+            /**
+             * Format: int64
+             * @description Items of the phase; absent when unknown
+             */
+            total?: number;
+            /**
+             * Format: int64
+             * @description Bytes downloaded (release assets, LFS objects)
+             */
+            bytesDone?: number;
+            /**
+             * Format: int64
+             * @description Bytes to download; absent when unknown
+             */
+            bytesTotal?: number;
+        };
+        /** @description Live progress of the running step of an import, saved every few seconds. A retried import keeps the counts of the phases it runs again until it passes them. */
+        ImportProgress: {
+            /** @description Step the progress belongs to */
+            step: string;
+            phase?: components["schemas"]["ImportPhase"];
+            /**
+             * Format: int64
+             * @description Items of the phase processed
+             */
+            done: number;
+            /**
+             * Format: int64
+             * @description Items of the phase; absent when unknown
+             */
+            total?: number;
+            /**
+             * Format: int64
+             * @description Bytes downloaded (release assets, LFS objects)
+             */
+            bytesDone?: number;
+            /**
+             * Format: int64
+             * @description Bytes to download; absent when unknown
+             */
+            bytesTotal?: number;
+            waitingFor?: components["schemas"]["RemoteProvider"];
+            /**
+             * Format: date-time
+             * @description The import waits for the rate limit of waitingFor until then
+             */
+            waitUntil?: string;
+            /**
+             * Format: int64
+             * @description Estimated seconds left in the phase, from its rate so far
+             */
+            etaSeconds?: number;
+            /** @description Phases of the step finished before the current one, in order */
+            phases: components["schemas"]["ImportPhaseCount"][];
+            /** Format: date-time */
+            updatedAt: string;
         };
         UpstreamBranchResult: {
             branch: string;

@@ -129,6 +129,9 @@ SET status = $2, last_error = $3,
     finished_at = CASE WHEN $2::text IN ('done', 'error') THEN now() ELSE finished_at END
 WHERE id = $1;
 
+-- name: SetGitHubImportProgress :exec
+UPDATE github_imports SET progress = @progress WHERE id = @id;
+
 -- name: ListGitHubImportsByCreator :many
 -- The imports a user started, the most recent first.
 SELECT sqlc.embed(i), n.name AS owner_name, r.name AS repo_name

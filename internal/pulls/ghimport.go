@@ -15,6 +15,7 @@ import (
 
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
 	"github.com/Ervisio/ErvisioRepo/internal/ghsync"
+	"github.com/Ervisio/ErvisioRepo/internal/importprogress"
 	"github.com/Ervisio/ErvisioRepo/internal/issues"
 )
 
@@ -108,15 +109,22 @@ func (pullImporter) Name() string { return ghsync.ImportPulls }
 
 func (im pullImporter) Import(ctx context.Context, ic ghsync.ImportContext) error {
 	s := im.s
+	tr := importprogress.From(ctx)
 	if err := issues.ReserveGitHubNumbers(ctx, s.q, ic); err != nil {
 		return err
 	}
+	tr.Phase(importprogress.PullHeads)
 	heads, err := ic.FetchPullHeads(ctx)
 	if err != nil {
 		return err
 	}
+	tr.Phase(importprogress.Pulls)
+	if total, ok := ic.Count(ctx, ic.Repo()+"/pulls?state=all"); ok {
+		tr.Total(total)
+	}
 	n, r := 0, 0
 	err = ghsync.Each(ctx, ic.API, ic.Repo()+"/pulls?state=all&sort=created&direction=asc", func(gp GitHubPull) error {
+		defer tr.Add(1)
 		p, created, err := s.ImportPull(ctx, ic, gp, heads)
 		if errors.Is(err, issues.ErrNumberTaken) || errors.Is(err, ErrBadPull) {
 			ic.Log.WarnContext(ctx, "github pull request skipped", "repo", ic.RepoID, "number", gp.Number, "err", err)
@@ -134,6 +142,10 @@ func (im pullImporter) Import(ctx context.Context, ic ghsync.ImportContext) erro
 	})
 	if err != nil {
 		return fmt.Errorf("import pull requests: %w", err)
+	}
+	tr.Phase(importprogress.ReviewComments)
+	if total, ok := ic.Count(ctx, ic.Repo()+"/pulls/comments"); ok {
+		tr.Total(total)
 	}
 	c, err := s.importReviewComments(ctx, ic)
 	if err != nil {
@@ -314,7 +326,9 @@ func pullNumber(u string) int64 {
 func (s *Service) importReviewComments(ctx context.Context, ic ghsync.ImportContext) (int, error) {
 	n := 0
 	pulls := map[int64]*dbgen.PullRequest{}
+	tr := importprogress.From(ctx)
 	err := ghsync.Each(ctx, ic.API, ic.Repo()+"/pulls/comments?sort=created&direction=asc", func(gc GitHubReviewComment) error {
+		defer tr.Add(1)
 		num := pullNumber(gc.PullURL)
 		if num == 0 {
 			return nil

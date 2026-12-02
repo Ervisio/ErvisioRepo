@@ -187,7 +187,7 @@ func (c *LFSClient) Batch(ctx context.Context, objs []LFSObject) ([]LFSResult, e
 		if !again || attempt+1 >= apiRetries || wait > maxRateWait {
 			return nil, fmt.Errorf("LFS batch: HTTP %d", status)
 		}
-		if err := sleep(ctx, wait); err != nil {
+		if err := waitFor(ctx, sleep, c.r.Provider, status, wait); err != nil {
 			return nil, fmt.Errorf("LFS batch: %w", err)
 		}
 	}

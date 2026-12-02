@@ -185,14 +185,14 @@ type run struct {
 }
 
 func (r *run) labels(ctx context.Context) error {
-	return remotes.Each(ctx, r.api, r.repo+"/labels", func(l issues.GitHubLabel) error {
+	return remotes.EachProgress(ctx, r.api, r.repo+"/labels", func(l issues.GitHubLabel) error {
 		_, err := r.s.Issues.ImportLabel(ctx, r.ic, l)
 		return err
 	})
 }
 
 func (r *run) milestones(ctx context.Context) error {
-	return remotes.Each(ctx, r.api, r.repo+"/milestones?state=all", func(m milestone) error {
+	return remotes.EachProgress(ctx, r.api, r.repo+"/milestones?state=all", func(m milestone) error {
 		_, err := r.s.Issues.ImportMilestone(ctx, r.ic, *m.gh())
 		return err
 	})
@@ -219,7 +219,7 @@ func (r *run) issues(ctx context.Context) error {
 		return err
 	}
 	var skipped kit.Skipped
-	err := remotes.Each(ctx, r.api, r.repo+"/issues?state=all&type=issues", func(gi issue) error {
+	err := remotes.EachProgress(ctx, r.api, r.repo+"/issues?state=all&type=issues", func(gi issue) error {
 		if gi.PullRequest != nil {
 			return nil
 		}
@@ -359,7 +359,7 @@ func (r *run) pulls(ctx context.Context) error {
 		return err
 	}
 	var skipped kit.Skipped
-	err = remotes.Each(ctx, r.api, r.repo+"/pulls?state=all&sort=oldest", func(gp pull) error {
+	err = remotes.EachProgress(ctx, r.api, r.repo+"/pulls?state=all&sort=oldest", func(gp pull) error {
 		if err := r.pull(ctx, gp, heads); err != nil {
 			if errors.Is(err, issues.ErrNumberTaken) || errors.Is(err, pulls.ErrBadPull) {
 				skipped.Add("#" + strconv.FormatInt(gp.Number, 10) + ": " + err.Error())
@@ -474,7 +474,7 @@ type release struct {
 
 func (r *run) releases(ctx context.Context) error {
 	var skipped kit.Skipped
-	err := remotes.Each(ctx, r.api, r.repo+"/releases", func(gr release) error {
+	err := remotes.EachProgress(ctx, r.api, r.repo+"/releases", func(gr release) error {
 		rel, _, err := r.s.Releases.ImportRelease(ctx, r.ic, releases.GitHubRelease{ID: gr.ID, TagName: gr.TagName,
 			Target: gr.Target, Name: gr.Name, Body: gr.Body, Draft: gr.Draft, Prerelease: gr.Prerelease,
 			Author: gr.Author.gh(), CreatedAt: gr.CreatedAt, UpdatedAt: gr.CreatedAt, PublishedAt: gr.PublishedAt})

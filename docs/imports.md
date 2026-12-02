@@ -71,6 +71,20 @@ offsets are in the import notes. `[#N]` and `[tracker:#N]` links are
 rewritten. Merge requests are not in the SourceForge API and the "Files"
 area is not a Git release: neither is imported.
 
+## Progress
+
+While an import runs, the import page shows under the running step what it
+is doing (labels, milestones, pull request branches, pull requests, reviews,
+review comments, issues, comments, releases, release files, Actions data,
+Git LFS objects), how many items are done out of how many when the provider
+says it, the bytes of the release files and LFS objects, an estimate of the
+time left from the rate so far, and the end of a wait for the rate limit of
+the provider. **Your imports** and the banner of the repository show a
+percentage. The same data is the `progress` field of `GET /imports`,
+`GET /imports/{id}` and `GET /repos/{owner}/{name}/import`. It is saved
+every few seconds, so it survives a restart; a retried import keeps the
+counts it reached and goes on from there.
+
 ## Git LFS
 
 With `lfs`, after the git data the server lists the LFS pointers reachable

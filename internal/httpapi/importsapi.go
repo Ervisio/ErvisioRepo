@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
 	"github.com/Ervisio/ErvisioRepo/internal/ghsync"
 	"github.com/Ervisio/ErvisioRepo/internal/httpapi/v1gen"
+	"github.com/Ervisio/ErvisioRepo/internal/importprogress"
 	"github.com/Ervisio/ErvisioRepo/internal/imports"
 	"github.com/Ervisio/ErvisioRepo/internal/remotes"
 	"github.com/Ervisio/ErvisioRepo/internal/repos"
@@ -243,7 +245,45 @@ func genericImportDTO(i imports.Import) v1gen.Import {
 		GithubConnectionId: optID(i.GitHubConnectionID), Mode: v1gen.ImportMode(i.Mode),
 		ParentRepoId: optID(i.ParentRepoID), Link: v1gen.ImportLink(i.Link), Include: kindsOut(i.Include), Lfs: i.LFS,
 		Source: v1gen.ImportSource(i.Source), Status: v1gen.ImportStatus(i.Status), Step: i.Step,
-		LastError: i.LastError, Notes: notes, CreatedAt: i.CreatedAt, StartedAt: i.StartedAt, FinishedAt: i.FinishedAt}
+		LastError: i.LastError, Notes: notes, Progress: importProgressDTO(i.Progress), CreatedAt: i.CreatedAt,
+		StartedAt: i.StartedAt, FinishedAt: i.FinishedAt}
+}
+
+// importProgressDTO is the progress of an import; nil when none was
+// recorded.
+func importProgressDTO(p importprogress.State) *v1gen.ImportProgress {
+	if p.Empty() {
+		return nil
+	}
+	now := time.Now()
+	out := &v1gen.ImportProgress{Step: p.Step, Done: p.Done, Total: optCount(p.Total), BytesDone: optCount(p.Bytes),
+		BytesTotal: optCount(p.BytesTotal), Phases: make([]v1gen.ImportPhaseCount, 0, len(p.Phases)),
+		UpdatedAt: p.UpdatedAt}
+	if p.Phase != "" {
+		ph := v1gen.ImportPhase(p.Phase)
+		out.Phase = &ph
+	}
+	if provider, until, ok := p.Waiting(now); ok {
+		rp := v1gen.RemoteProvider(provider)
+		out.WaitingFor, out.WaitUntil = &rp, &until
+	}
+	if left, ok := p.Left(now); ok {
+		secs := int64(left.Round(time.Second) / time.Second)
+		out.EtaSeconds = &secs
+	}
+	for _, c := range p.Phases {
+		out.Phases = append(out.Phases, v1gen.ImportPhaseCount{Phase: v1gen.ImportPhase(c.Phase), Done: c.Done,
+			Total: optCount(c.Total), BytesDone: optCount(c.Bytes), BytesTotal: optCount(c.BytesTotal)})
+	}
+	return out
+}
+
+// optCount is a count that is absent when zero (unknown).
+func optCount(n int64) *int64 {
+	if n <= 0 {
+		return nil
+	}
+	return &n
 }
 
 func importPreviewDTO(p imports.Preview) v1gen.ImportPreview {

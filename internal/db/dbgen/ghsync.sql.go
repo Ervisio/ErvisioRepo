@@ -126,7 +126,7 @@ func (q *Queries) GetGitHubConnection(ctx context.Context, id uuid.UUID) (GetGit
 }
 
 const getGitHubImport = `-- name: GetGitHubImport :one
-SELECT id, repo_id, connection_id, remote_owner, remote_name, status, last_error, created_by, created_at, started_at, finished_at, include FROM github_imports WHERE id = $1
+SELECT id, repo_id, connection_id, remote_owner, remote_name, status, last_error, created_by, created_at, started_at, finished_at, include, progress FROM github_imports WHERE id = $1
 `
 
 func (q *Queries) GetGitHubImport(ctx context.Context, id uuid.UUID) (GithubImport, error) {
@@ -145,12 +145,13 @@ func (q *Queries) GetGitHubImport(ctx context.Context, id uuid.UUID) (GithubImpo
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.Include,
+		&i.Progress,
 	)
 	return i, err
 }
 
 const getGitHubImportByRepo = `-- name: GetGitHubImportByRepo :one
-SELECT id, repo_id, connection_id, remote_owner, remote_name, status, last_error, created_by, created_at, started_at, finished_at, include FROM github_imports WHERE repo_id = $1
+SELECT id, repo_id, connection_id, remote_owner, remote_name, status, last_error, created_by, created_at, started_at, finished_at, include, progress FROM github_imports WHERE repo_id = $1
 `
 
 func (q *Queries) GetGitHubImportByRepo(ctx context.Context, repoID uuid.UUID) (GithubImport, error) {
@@ -169,6 +170,7 @@ func (q *Queries) GetGitHubImportByRepo(ctx context.Context, repoID uuid.UUID) (
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.Include,
+		&i.Progress,
 	)
 	return i, err
 }
@@ -335,7 +337,7 @@ func (q *Queries) InsertGitHubConnection(ctx context.Context, arg InsertGitHubCo
 const insertGitHubImport = `-- name: InsertGitHubImport :one
 INSERT INTO github_imports (id, repo_id, connection_id, remote_owner, remote_name, created_by)
 VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, repo_id, connection_id, remote_owner, remote_name, status, last_error, created_by, created_at, started_at, finished_at, include
+RETURNING id, repo_id, connection_id, remote_owner, remote_name, status, last_error, created_by, created_at, started_at, finished_at, include, progress
 `
 
 type InsertGitHubImportParams struct {
@@ -370,6 +372,7 @@ func (q *Queries) InsertGitHubImport(ctx context.Context, arg InsertGitHubImport
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.Include,
+		&i.Progress,
 	)
 	return i, err
 }
@@ -535,7 +538,7 @@ func (q *Queries) ListGitHubConnections(ctx context.Context, ownerID uuid.UUID) 
 }
 
 const listGitHubImportsByCreator = `-- name: ListGitHubImportsByCreator :many
-SELECT i.id, i.repo_id, i.connection_id, i.remote_owner, i.remote_name, i.status, i.last_error, i.created_by, i.created_at, i.started_at, i.finished_at, i.include, n.name AS owner_name, r.name AS repo_name
+SELECT i.id, i.repo_id, i.connection_id, i.remote_owner, i.remote_name, i.status, i.last_error, i.created_by, i.created_at, i.started_at, i.finished_at, i.include, i.progress, n.name AS owner_name, r.name AS repo_name
 FROM github_imports i
 JOIN repos r ON r.id = i.repo_id
 JOIN namespaces n ON n.id = r.owner_id
@@ -579,6 +582,7 @@ func (q *Queries) ListGitHubImportsByCreator(ctx context.Context, arg ListGitHub
 			&i.GithubImport.StartedAt,
 			&i.GithubImport.FinishedAt,
 			&i.GithubImport.Include,
+			&i.GithubImport.Progress,
 			&i.OwnerName,
 			&i.RepoName,
 		); err != nil {
@@ -701,6 +705,20 @@ DELETE FROM github_sync_refs WHERE link_id = $1
 // A new remote or mode makes the stored per-ref state meaningless.
 func (q *Queries) ResetGitHubSyncRefsOnModeChange(ctx context.Context, linkID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, resetGitHubSyncRefsOnModeChange, linkID)
+	return err
+}
+
+const setGitHubImportProgress = `-- name: SetGitHubImportProgress :exec
+UPDATE github_imports SET progress = $1 WHERE id = $2
+`
+
+type SetGitHubImportProgressParams struct {
+	Progress []byte
+	ID       uuid.UUID
+}
+
+func (q *Queries) SetGitHubImportProgress(ctx context.Context, arg SetGitHubImportProgressParams) error {
+	_, err := q.db.Exec(ctx, setGitHubImportProgress, arg.Progress, arg.ID)
 	return err
 }
 

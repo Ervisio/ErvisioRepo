@@ -28,6 +28,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/ghsync"
 	"github.com/Ervisio/ErvisioRepo/internal/git"
 	"github.com/Ervisio/ErvisioRepo/internal/gitstore"
+	"github.com/Ervisio/ErvisioRepo/internal/importprogress"
 	"github.com/Ervisio/ErvisioRepo/internal/imports"
 	"github.com/Ervisio/ErvisioRepo/internal/issues"
 	"github.com/Ervisio/ErvisioRepo/internal/pulls"
@@ -72,6 +73,7 @@ func Run(ctx context.Context, c imports.Context, source string, kinds []Kind) er
 			continue
 		}
 		c.Log.InfoContext(ctx, "importing", "import", c.ImportID, "kind", k.Name)
+		importprogress.From(ctx).Phase(k.Name)
 		if err := k.Run(ctx); err != nil {
 			if errors.Is(err, gitstore.ErrBusy) || ctx.Err() != nil {
 				return err
@@ -96,11 +98,15 @@ const scratchHeads = "refs/sync/import-heads/"
 // refs/pull/<n>/head, n being number(what the "*" matched); refs whose
 // number is not ok are left out. The write goes through a hook session
 // with ghsync.ImportProtocol (journal, no push). It returns the head
-// commits by local number.
+// commits by local number. It runs as the phase pull_heads of the
+// progress, then gives the phase back to pulls.
 func (s Services) FetchHeads(ctx context.Context, c imports.Context, src string, number func(string) (int64, bool)) (map[int64]string, error) {
 	if strings.Count(src, "*") != 1 || !strings.HasPrefix(src, "refs/") {
 		return nil, errors.New("invalid head pattern")
 	}
+	tr := importprogress.From(ctx)
+	tr.Phase(importprogress.PullHeads)
+	defer tr.Phase(importprogress.Pulls)
 	env, err := c.Remote.GitEnv(ctx)
 	if err != nil {
 		return nil, err

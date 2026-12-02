@@ -15,6 +15,7 @@ import (
 
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
 	"github.com/Ervisio/ErvisioRepo/internal/ghsync"
+	"github.com/Ervisio/ErvisioRepo/internal/importprogress"
 )
 
 // Import of the labels, milestones, issues and issue comments of a GitHub
@@ -124,7 +125,10 @@ func (labelImporter) Name() string { return ghsync.ImportLabels }
 
 func (im labelImporter) Import(ctx context.Context, ic ghsync.ImportContext) error {
 	n := 0
+	tr := importprogress.From(ctx)
+	tr.Phase(importprogress.Labels)
 	err := ghsync.Each(ctx, ic.API, ic.Repo()+"/labels", func(l GitHubLabel) error {
+		defer tr.Add(1)
 		created, err := im.s.ImportLabel(ctx, ic, l)
 		if created {
 			n++
@@ -203,7 +207,10 @@ func (milestoneImporter) Name() string { return ghsync.ImportMilestones }
 
 func (im milestoneImporter) Import(ctx context.Context, ic ghsync.ImportContext) error {
 	n := 0
+	tr := importprogress.From(ctx)
+	tr.Phase(importprogress.Milestones)
 	err := ghsync.Each(ctx, ic.API, ic.Repo()+"/milestones?state=all&sort=due_on&direction=asc", func(m GitHubMilestone) error {
+		defer tr.Add(1)
 		created, err := im.s.ImportMilestone(ctx, ic, m)
 		if created {
 			n++
@@ -280,11 +287,20 @@ func (im issueImporter) Import(ctx context.Context, ic ghsync.ImportContext) err
 	if err := ReserveGitHubNumbers(ctx, s.q, ic); err != nil {
 		return err
 	}
+	tr := importprogress.From(ctx)
+	tr.Phase(importprogress.Issues)
+	// The issue list holds the pull requests too.
+	if all, ok := ic.Count(ctx, ic.Repo()+"/issues?state=all"); ok {
+		if pulls, ok := ic.Count(ctx, ic.Repo()+"/pulls?state=all"); ok {
+			tr.Total(all - pulls)
+		}
+	}
 	n := 0
 	err := ghsync.Each(ctx, ic.API, ic.Repo()+"/issues?state=all&sort=created&direction=asc", func(gi GitHubIssue) error {
 		if len(gi.PullRequest) > 0 && string(gi.PullRequest) != "null" {
 			return nil // the pulls importer owns pull requests
 		}
+		defer tr.Add(1)
 		row, created, err := s.ImportIssue(ctx, ic, gi)
 		if errors.Is(err, ErrNumberTaken) {
 			ic.Log.WarnContext(ctx, "github issue skipped: number taken", "repo", ic.RepoID, "number", gi.Number)
@@ -617,8 +633,14 @@ func (s *Service) ImportComment(ctx context.Context, ic ghsync.ImportContext, is
 // imported.
 func (s *Service) ImportGitHubComments(ctx context.Context, ic ghsync.ImportContext) (int, error) {
 	n := 0
+	tr := importprogress.From(ctx)
+	tr.Phase(importprogress.Comments)
+	if total, ok := ic.Count(ctx, ic.Repo()+"/issues/comments"); ok {
+		tr.Total(total)
+	}
 	issueByNumber := map[int64]uuid.UUID{}
 	err := ghsync.Each(ctx, ic.API, ic.Repo()+"/issues/comments?sort=created&direction=asc", func(c gitHubComment) error {
+		defer tr.Add(1)
 		num := issueNumber(c.IssueURL)
 		if num == 0 {
 			return nil

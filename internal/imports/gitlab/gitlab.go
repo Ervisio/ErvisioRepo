@@ -321,7 +321,7 @@ func (r *run) linked(ctx context.Context) (bool, error) { return r.ic.AnyLinkedU
 // ---- labels and milestones ----
 
 func (r *run) labels(ctx context.Context) error {
-	return remotes.Each(ctx, r.api, r.base+"/labels?include_ancestor_groups=true", func(l label) error {
+	return remotes.EachProgress(ctx, r.api, r.base+"/labels?include_ancestor_groups=true", func(l label) error {
 		_, err := r.s.Issues.ImportLabel(ctx, r.ic, issues.GitHubLabel{ID: l.ID, Name: l.Name, Color: l.Color,
 			Description: l.Description})
 		return err
@@ -329,7 +329,7 @@ func (r *run) labels(ctx context.Context) error {
 }
 
 func (r *run) milestones(ctx context.Context) error {
-	return remotes.Each(ctx, r.api, r.base+"/milestones", func(m milestone) error {
+	return remotes.EachProgress(ctx, r.api, r.base+"/milestones", func(m milestone) error {
 		_, err := r.s.Issues.ImportMilestone(ctx, r.ic, *m.gh())
 		return err
 	})
@@ -381,7 +381,7 @@ func (r *run) issues(ctx context.Context) error {
 		}
 	}
 	var skipped, confidential kit.Skipped
-	err := remotes.Each(ctx, r.api, r.base+"/issues?scope=all&order_by=created_at&sort=asc&with_labels_details=true", func(gi issue) error {
+	err := remotes.EachProgress(ctx, r.api, r.base+"/issues?scope=all&order_by=created_at&sort=asc&with_labels_details=true", func(gi issue) error {
 		if gi.Confidential {
 			confidential.Add("#" + strconv.FormatInt(gi.IID, 10))
 			return nil
@@ -481,7 +481,7 @@ func (r *run) mergeRequests(ctx context.Context) error {
 		return err
 	}
 	var skipped kit.Skipped
-	err = remotes.Each(ctx, r.api, r.base+"/merge_requests?scope=all&state=all&order_by=created_at&sort=asc&with_labels_details=true", func(m mergeRequest) error {
+	err = remotes.EachProgress(ctx, r.api, r.base+"/merge_requests?scope=all&state=all&order_by=created_at&sort=asc&with_labels_details=true", func(m mergeRequest) error {
 		if err := r.mergeRequest(ctx, nb, m, heads); err != nil {
 			if errors.Is(err, issues.ErrNumberTaken) || errors.Is(err, pulls.ErrBadPull) {
 				skipped.Add("!" + strconv.FormatInt(m.IID, 10) + ": " + err.Error())
@@ -696,7 +696,7 @@ type release struct {
 
 func (r *run) releases(ctx context.Context) error {
 	var skipped kit.Skipped
-	err := remotes.Each(ctx, r.api, r.base+"/releases", func(gr release) error {
+	err := remotes.EachProgress(ctx, r.api, r.base+"/releases", func(gr release) error {
 		desc := str(gr.Description)
 		body, err := r.text(ctx, desc)
 		if err != nil {

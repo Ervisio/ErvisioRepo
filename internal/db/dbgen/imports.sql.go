@@ -179,7 +179,7 @@ func (q *Queries) FinishRepoUpstreamSync(ctx context.Context, arg FinishRepoUpst
 }
 
 const getImport = `-- name: GetImport :one
-SELECT id, repo_id, repo_owner, repo_name, url, url_key, provider, credential_id, github_connection_id, mode, parent_repo_id, reparent_repo_id, link, include, lfs, source, status, step, last_error, notes, created_by, created_at, started_at, finished_at, state FROM imports WHERE id = $1
+SELECT id, repo_id, repo_owner, repo_name, url, url_key, provider, credential_id, github_connection_id, mode, parent_repo_id, reparent_repo_id, link, include, lfs, source, status, step, last_error, notes, created_by, created_at, started_at, finished_at, state, progress FROM imports WHERE id = $1
 `
 
 func (q *Queries) GetImport(ctx context.Context, id uuid.UUID) (Import, error) {
@@ -211,12 +211,13 @@ func (q *Queries) GetImport(ctx context.Context, id uuid.UUID) (Import, error) {
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.State,
+		&i.Progress,
 	)
 	return i, err
 }
 
 const getImportByRepo = `-- name: GetImportByRepo :one
-SELECT id, repo_id, repo_owner, repo_name, url, url_key, provider, credential_id, github_connection_id, mode, parent_repo_id, reparent_repo_id, link, include, lfs, source, status, step, last_error, notes, created_by, created_at, started_at, finished_at, state FROM imports WHERE repo_id = $1
+SELECT id, repo_id, repo_owner, repo_name, url, url_key, provider, credential_id, github_connection_id, mode, parent_repo_id, reparent_repo_id, link, include, lfs, source, status, step, last_error, notes, created_by, created_at, started_at, finished_at, state, progress FROM imports WHERE repo_id = $1
 `
 
 func (q *Queries) GetImportByRepo(ctx context.Context, repoID uuid.NullUUID) (Import, error) {
@@ -248,6 +249,7 @@ func (q *Queries) GetImportByRepo(ctx context.Context, repoID uuid.NullUUID) (Im
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.State,
+		&i.Progress,
 	)
 	return i, err
 }
@@ -304,7 +306,7 @@ const insertImport = `-- name: InsertImport :one
 INSERT INTO imports (id, repo_id, repo_owner, repo_name, url, url_key, provider, credential_id,
     github_connection_id, mode, parent_repo_id, reparent_repo_id, link, include, lfs, source, created_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
-RETURNING id, repo_id, repo_owner, repo_name, url, url_key, provider, credential_id, github_connection_id, mode, parent_repo_id, reparent_repo_id, link, include, lfs, source, status, step, last_error, notes, created_by, created_at, started_at, finished_at, state
+RETURNING id, repo_id, repo_owner, repo_name, url, url_key, provider, credential_id, github_connection_id, mode, parent_repo_id, reparent_repo_id, link, include, lfs, source, status, step, last_error, notes, created_by, created_at, started_at, finished_at, state, progress
 `
 
 type InsertImportParams struct {
@@ -375,6 +377,7 @@ func (q *Queries) InsertImport(ctx context.Context, arg InsertImportParams) (Imp
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.State,
+		&i.Progress,
 	)
 	return i, err
 }
@@ -412,7 +415,7 @@ func (q *Queries) ListDueRepoUpstreams(ctx context.Context, limit int32) ([]uuid
 }
 
 const listImportsByCreator = `-- name: ListImportsByCreator :many
-SELECT id, repo_id, repo_owner, repo_name, url, url_key, provider, credential_id, github_connection_id, mode, parent_repo_id, reparent_repo_id, link, include, lfs, source, status, step, last_error, notes, created_by, created_at, started_at, finished_at, state FROM imports
+SELECT id, repo_id, repo_owner, repo_name, url, url_key, provider, credential_id, github_connection_id, mode, parent_repo_id, reparent_repo_id, link, include, lfs, source, status, step, last_error, notes, created_by, created_at, started_at, finished_at, state, progress FROM imports
 WHERE created_by = $1
 ORDER BY created_at DESC, id DESC
 LIMIT $3 OFFSET $2
@@ -460,6 +463,7 @@ func (q *Queries) ListImportsByCreator(ctx context.Context, arg ListImportsByCre
 			&i.StartedAt,
 			&i.FinishedAt,
 			&i.State,
+			&i.Progress,
 		); err != nil {
 			return nil, err
 		}
@@ -469,6 +473,20 @@ func (q *Queries) ListImportsByCreator(ctx context.Context, arg ListImportsByCre
 		return nil, err
 	}
 	return items, nil
+}
+
+const setImportProgress = `-- name: SetImportProgress :exec
+UPDATE imports SET progress = $1 WHERE id = $2
+`
+
+type SetImportProgressParams struct {
+	Progress []byte
+	ID       uuid.UUID
+}
+
+func (q *Queries) SetImportProgress(ctx context.Context, arg SetImportProgressParams) error {
+	_, err := q.db.Exec(ctx, setImportProgress, arg.Progress, arg.ID)
+	return err
 }
 
 const setImportStateValue = `-- name: SetImportStateValue :exec

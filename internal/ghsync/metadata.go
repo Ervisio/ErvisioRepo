@@ -13,6 +13,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
 	"github.com/Ervisio/ErvisioRepo/internal/events"
 	"github.com/Ervisio/ErvisioRepo/internal/gitstore"
+	"github.com/Ervisio/ErvisioRepo/internal/importprogress"
 )
 
 // MetadataImport runs the importers of the non-git data of a GitHub
@@ -79,7 +80,9 @@ func (s *Service) ImportMetadata(ctx context.Context, in MetadataImport) error {
 	}
 	st := &importState{s: s, imp: imp, issuers: issuersOf(r.base), users: map[int64]uuid.NullUUID{}, open: open}
 	qctx := events.Quiet(ctx)
+	tr := importprogress.From(ctx)
 	for _, im := range run {
+		tr.Phase(im.Name())
 		if err := im.Import(qctx, ImportContext{ImportID: imp.ID, RepoID: imp.RepoID,
 			RemoteOwner: imp.RemoteOwner, RemoteName: imp.RemoteName, API: r.api,
 			CreatedBy: in.CreatedBy, BaseURL: r.base, Log: s.o.Log.With("importer", im.Name()),

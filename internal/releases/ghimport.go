@@ -16,6 +16,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/ghsync"
 	"github.com/Ervisio/ErvisioRepo/internal/git"
 	"github.com/Ervisio/ErvisioRepo/internal/gitstore"
+	"github.com/Ervisio/ErvisioRepo/internal/importprogress"
 	"github.com/Ervisio/ErvisioRepo/internal/quota"
 )
 
@@ -60,38 +61,98 @@ type releaseImporter struct{ s *Service }
 
 func (releaseImporter) Name() string { return ghsync.ImportReleases }
 
+// releaseAsset is an asset to import and its release.
+type releaseAsset struct {
+	rel dbgen.Release
+	ga  GitHubAsset
+}
+
 func (im releaseImporter) Import(ctx context.Context, ic ghsync.ImportContext) error {
 	s := im.s
 	repo, err := s.q.GetRepo(ctx, ic.RepoID)
 	if err != nil {
 		return fmt.Errorf("get repository: %w", err)
 	}
-	n, a := 0, 0
-	err = ghsync.Each(ctx, ic.API, ic.Repo()+"/releases", func(gr GitHubRelease) error {
+	tr := importprogress.From(ctx)
+	tr.Phase(importprogress.Releases)
+	var all []GitHubRelease
+	if err := ghsync.Each(ctx, ic.API, ic.Repo()+"/releases", func(gr GitHubRelease) error {
+		all = append(all, gr)
+		return nil
+	}); err != nil {
+		return fmt.Errorf("import releases: %w", err)
+	}
+	tr.Total(int64(len(all)))
+	n := 0
+	var assets []releaseAsset
+	for _, gr := range all {
 		rel, created, err := s.importRelease(ctx, ic, gr)
-		if err != nil || rel.ID == uuid.Nil {
-			return err
+		tr.Add(1)
+		if err != nil {
+			return fmt.Errorf("import releases: %w", err)
+		}
+		if rel.ID == uuid.Nil {
+			continue
 		}
 		if created {
 			n++
 		}
 		if len(gr.Assets) == 0 {
-			return nil
+			continue
 		}
 		path := ic.Repo() + "/releases/" + strconv.FormatInt(gr.ID, 10) + "/assets"
-		return ghsync.Each(ctx, ic.API, path, func(ga GitHubAsset) error {
-			ok, err := s.importAsset(ctx, ic, repo.Repo.OwnerID, rel, ga)
-			if ok {
-				a++
-			}
-			return err
-		})
-	})
+		if err := ghsync.Each(ctx, ic.API, path, func(ga GitHubAsset) error {
+			assets = append(assets, releaseAsset{rel: rel, ga: ga})
+			return nil
+		}); err != nil {
+			return fmt.Errorf("import releases: %w", err)
+		}
+	}
+	a, err := s.importAssets(ctx, ic, repo.Repo.OwnerID, assets)
 	if err != nil {
 		return fmt.Errorf("import releases: %w", err)
 	}
 	ic.Log.InfoContext(ctx, "github releases imported", "repo", ic.RepoID, "releases", n, "assets", a)
 	return nil
+}
+
+// importAssets downloads the assets; it returns how many were imported.
+func (s *Service) importAssets(ctx context.Context, ic ghsync.ImportContext, ownerID uuid.UUID, assets []releaseAsset) (int, error) {
+	tr := importprogress.From(ctx)
+	tr.Phase(importprogress.Assets)
+	var size int64
+	for _, x := range assets {
+		size += max(x.ga.Size, 0)
+	}
+	tr.Total(int64(len(assets)))
+	tr.BytesTotal(size)
+	// Those an earlier attempt imported count as done at once.
+	todo := make([]releaseAsset, 0, len(assets))
+	for _, x := range assets {
+		_, ok, err := ic.Mapped(ctx, s.q, ghsync.MapAsset, x.ga.ID)
+		if err != nil {
+			return 0, err
+		}
+		if !ok {
+			todo = append(todo, x)
+			continue
+		}
+		tr.Add(1)
+		tr.AddBytes(max(x.ga.Size, 0))
+	}
+	tr.Rebase()
+	imported := 0
+	for _, x := range todo {
+		ok, err := s.importAsset(ctx, ic, ownerID, x.rel, x.ga)
+		tr.Add(1)
+		if err != nil {
+			return imported, err
+		}
+		if ok {
+			imported++
+		}
+	}
+	return imported, nil
 }
 
 // tagCommit returns the commit of refs/tags/<tag>, or "" when the tag does
@@ -257,6 +318,9 @@ var ErrAssetSkipped = errors.New("release asset skipped")
 // when it was left out.
 func (s *Service) ImportAsset(ctx context.Context, ic ghsync.ImportContext, rel dbgen.Release, ga GitHubAsset, download Download) (ok bool, err error) {
 	if _, ok, err := ic.Mapped(ctx, s.q, ghsync.MapAsset, ga.ID); err != nil || ok {
+		if ok {
+			importprogress.From(ctx).AddBytes(max(ga.Size, 0))
+		}
 		return false, err
 	}
 	repo, err := s.q.GetRepo(ctx, rel.RepoID)
@@ -270,7 +334,13 @@ func (s *Service) ImportAsset(ctx context.Context, ic ghsync.ImportContext, rel 
 var errTooLarge = errors.New("larger than the asset size limit")
 
 func (s *Service) storeImportedAsset(ctx context.Context, ic ghsync.ImportContext, ownerID uuid.UUID, rel dbgen.Release, ga GitHubAsset, download Download) (bool, error) {
+	// The bytes count in the progress of the import as they arrive; once
+	// the asset is done with, imported or skipped, the rest of its size
+	// does too. A failed download takes its bytes back.
+	tr := importprogress.From(ctx)
+	var read int64
 	skip := func(why string) (bool, error) {
+		tr.AddBytes(max(ga.Size, read) - read)
 		return false, fmt.Errorf("%w: %s of %s: %s", ErrAssetSkipped, ga.Name, rel.Tag, why)
 	}
 	if err := ValidateAssetName(ga.Name); err != nil {
@@ -300,6 +370,9 @@ func (s *Service) storeImportedAsset(ctx context.Context, ic ghsync.ImportContex
 		case size > s.o.MaxAssetSize:
 			return errTooLarge
 		}
+		if tr != nil {
+			body = &countingReader{r: body, tr: tr, n: &read}
+		}
 		_, err := s.storeAsset(ctx, ownerID, rel.RepoID, rel.ID,
 			UploadInput{Name: ga.Name, Label: label, Size: size, Body: body}, ctype, cl, uploader,
 			func(q *dbgen.Queries, row dbgen.ReleaseAsset) error {
@@ -315,10 +388,28 @@ func (s *Service) storeImportedAsset(ctx context.Context, ic ghsync.ImportContex
 	case quota.IsExceeded(err):
 		return skip("storage quota exceeded")
 	case err != nil:
+		tr.AddBytes(-read)
 		return false, fmt.Errorf("import asset %s: %w", ga.Name, err)
 	}
+	tr.AddBytes(max(ga.Size, read) - read)
 	return true, nil
 }
 
 // errUnknownSize: the server did not announce the size of an asset.
 var errUnknownSize = errors.New("the server did not give its size")
+
+// countingReader reports the bytes read to the progress of the import.
+type countingReader struct {
+	r  io.Reader
+	tr *importprogress.Tracker
+	n  *int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	if n > 0 {
+		*c.n += int64(n)
+		c.tr.AddBytes(int64(n))
+	}
+	return n, err
+}

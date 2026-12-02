@@ -2,6 +2,7 @@ package ghsync
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -18,6 +19,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/events"
 	"github.com/Ervisio/ErvisioRepo/internal/gitstore"
 	"github.com/Ervisio/ErvisioRepo/internal/identity"
+	"github.com/Ervisio/ErvisioRepo/internal/importprogress"
 	"github.com/Ervisio/ErvisioRepo/internal/repos"
 )
 
@@ -104,15 +106,18 @@ type Import struct {
 	RemoteOwner, RemoteName string
 	Status, LastError       string
 	// Include is the kinds of non-git data imported; empty means all.
-	Include               []string
+	Include []string
+	// Progress is the live progress of the running step.
+	Progress              importprogress.State
 	CreatedAt             time.Time
 	StartedAt, FinishedAt *time.Time
 }
 
 func toImport(r dbgen.GithubImport, fullName string) Import {
 	return Import{ID: r.ID, RepoID: r.RepoID, RepoFullName: fullName, RemoteOwner: r.RemoteOwner,
-		RemoteName: r.RemoteName, Status: r.Status, LastError: r.LastError, Include: r.Include, CreatedAt: r.CreatedAt.Time,
-		StartedAt: ts(r.StartedAt), FinishedAt: ts(r.FinishedAt)}
+		RemoteName: r.RemoteName, Status: r.Status, LastError: r.LastError, Include: r.Include,
+		Progress: importprogress.Decode(r.Progress), CreatedAt: r.CreatedAt.Time, StartedAt: ts(r.StartedAt),
+		FinishedAt: ts(r.FinishedAt)}
 }
 
 // checkRemote validates a GitHub owner and repository name.
@@ -297,6 +302,18 @@ func (s *Service) runImport(ctx context.Context, id uuid.UUID) error {
 	if err := s.setImport(ctx, id, "running", ""); err != nil {
 		return err
 	}
+	tr := importprogress.New(ctx, importprogress.Decode(imp.Progress), func(ctx context.Context, st importprogress.State) error {
+		raw, err := json.Marshal(st)
+		if err != nil {
+			return fmt.Errorf("encode import progress: %w", err)
+		}
+		if err := s.q.SetGitHubImportProgress(ctx, dbgen.SetGitHubImportProgressParams{ID: id, Progress: raw}); err != nil {
+			return fmt.Errorf("set import progress: %w", err)
+		}
+		return nil
+	}, s.o.Log.With("github_import", id))
+	ctx = importprogress.With(ctx, tr)
+	tr.Step("git")
 	if err := s.importGit(ctx, imp); err != nil {
 		if errors.Is(err, gitstore.ErrBusy) {
 			return err
@@ -322,7 +339,9 @@ func (s *Service) runImport(ctx context.Context, id uuid.UUID) error {
 		st := &importState{s: s, imp: imp, issuers: issuersOf(base), users: map[int64]uuid.NullUUID{},
 			open: func(ctx context.Context) (remote, error) { return s.open(ctx, conn, imp.RemoteOwner, imp.RemoteName) }}
 		qctx := events.Quiet(ctx)
+		tr.Step("metadata")
 		for _, im := range run {
+			tr.Phase(im.Name())
 			if err := im.Import(qctx, ImportContext{ImportID: imp.ID, RepoID: imp.RepoID,
 				RemoteOwner: imp.RemoteOwner, RemoteName: imp.RemoteName, API: r.api,
 				CreatedBy: imp.CreatedBy.UUID, BaseURL: base, Log: s.o.Log.With("importer", im.Name()),

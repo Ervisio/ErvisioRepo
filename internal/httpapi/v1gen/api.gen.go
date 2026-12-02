@@ -1446,6 +1446,54 @@ func (e ImportMode) Valid() bool {
 	}
 }
 
+// Defines values for ImportPhase.
+const (
+	ImportPhaseActions        ImportPhase = "actions"
+	ImportPhaseIssueComments  ImportPhase = "issue_comments"
+	ImportPhaseIssues         ImportPhase = "issues"
+	ImportPhaseLabels         ImportPhase = "labels"
+	ImportPhaseLfs            ImportPhase = "lfs"
+	ImportPhaseMilestones     ImportPhase = "milestones"
+	ImportPhasePullHeads      ImportPhase = "pull_heads"
+	ImportPhasePulls          ImportPhase = "pulls"
+	ImportPhaseReleaseAssets  ImportPhase = "release_assets"
+	ImportPhaseReleases       ImportPhase = "releases"
+	ImportPhaseReviewComments ImportPhase = "review_comments"
+	ImportPhaseReviews        ImportPhase = "reviews"
+)
+
+// Valid indicates whether the value is a known member of the ImportPhase enum.
+func (e ImportPhase) Valid() bool {
+	switch e {
+	case ImportPhaseActions:
+		return true
+	case ImportPhaseIssueComments:
+		return true
+	case ImportPhaseIssues:
+		return true
+	case ImportPhaseLabels:
+		return true
+	case ImportPhaseLfs:
+		return true
+	case ImportPhaseMilestones:
+		return true
+	case ImportPhasePullHeads:
+		return true
+	case ImportPhasePulls:
+		return true
+	case ImportPhaseReleaseAssets:
+		return true
+	case ImportPhaseReleases:
+		return true
+	case ImportPhaseReviewComments:
+		return true
+	case ImportPhaseReviews:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InstanceSettingSource.
 const (
 	InstanceSettingSourceDb      InstanceSettingSource = "db"
@@ -5740,14 +5788,17 @@ type GitHubImport struct {
 	Id         openapi_types.UUID `json:"id"`
 
 	// Include Kinds of non-git data imported; empty means all
-	Include      *[]GitHubImportKind `json:"include,omitempty"`
-	LastError    string              `json:"lastError"`
-	RemoteName   string              `json:"remoteName"`
-	RemoteOwner  string              `json:"remoteOwner"`
-	RepoFullName string              `json:"repoFullName"`
-	RepoId       openapi_types.UUID  `json:"repoId"`
-	StartedAt    *time.Time          `json:"startedAt,omitempty"`
-	Status       GitHubImportStatus  `json:"status"`
+	Include   *[]GitHubImportKind `json:"include,omitempty"`
+	LastError string              `json:"lastError"`
+
+	// Progress Live progress of the running step of an import, saved every few seconds. A retried import keeps the counts of the phases it runs again until it passes them.
+	Progress     *ImportProgress    `json:"progress,omitempty"`
+	RemoteName   string             `json:"remoteName"`
+	RemoteOwner  string             `json:"remoteOwner"`
+	RepoFullName string             `json:"repoFullName"`
+	RepoId       openapi_types.UUID `json:"repoId"`
+	StartedAt    *time.Time         `json:"startedAt,omitempty"`
+	Status       GitHubImportStatus `json:"status"`
 }
 
 // GitHubImportStatus defines model for GitHubImport.Status.
@@ -6053,6 +6104,9 @@ type Import struct {
 	Notes        []string            `json:"notes"`
 	ParentRepoId *openapi_types.UUID `json:"parentRepoId,omitempty"`
 
+	// Progress Live progress of the running step of an import, saved every few seconds. A retried import keeps the counts of the phases it runs again until it passes them.
+	Progress *ImportProgress `json:"progress,omitempty"`
+
 	// Provider Kind of server a remote is on; git is any other Git server (git data only)
 	Provider     RemoteProvider `json:"provider"`
 	RepoFullName string         `json:"repoFullName"`
@@ -6135,6 +6189,27 @@ type ImportLocalRepoVia string
 // upstream: keeps following the remote as its upstream
 type ImportMode string
 
+// ImportPhase Part of a step being imported: labels, milestones, the fetch of the pull request heads (pull_heads), pull requests, reviews, review comments, issues, issue and pull request comments (issue_comments), releases, release assets, Actions data, Git LFS objects
+type ImportPhase string
+
+// ImportPhaseCount defines model for ImportPhaseCount.
+type ImportPhaseCount struct {
+	// BytesDone Bytes downloaded (release assets, LFS objects)
+	BytesDone *int64 `json:"bytesDone,omitempty"`
+
+	// BytesTotal Bytes to download; absent when unknown
+	BytesTotal *int64 `json:"bytesTotal,omitempty"`
+
+	// Done Items of the phase processed
+	Done int64 `json:"done"`
+
+	// Phase Part of a step being imported: labels, milestones, the fetch of the pull request heads (pull_heads), pull requests, reviews, review comments, issues, issue and pull request comments (issue_comments), releases, release assets, Actions data, Git LFS objects
+	Phase ImportPhase `json:"phase"`
+
+	// Total Items of the phase; absent when unknown
+	Total *int64 `json:"total,omitempty"`
+}
+
 // ImportPreview defines model for ImportPreview.
 type ImportPreview struct {
 	Archived      bool   `json:"archived"`
@@ -6184,6 +6259,40 @@ type ImportPreviewRequest struct {
 
 	// Url https or ssh URL (git@host:owner/repo too)
 	Url string `json:"url"`
+}
+
+// ImportProgress Live progress of the running step of an import, saved every few seconds. A retried import keeps the counts of the phases it runs again until it passes them.
+type ImportProgress struct {
+	// BytesDone Bytes downloaded (release assets, LFS objects)
+	BytesDone *int64 `json:"bytesDone,omitempty"`
+
+	// BytesTotal Bytes to download; absent when unknown
+	BytesTotal *int64 `json:"bytesTotal,omitempty"`
+
+	// Done Items of the phase processed
+	Done int64 `json:"done"`
+
+	// EtaSeconds Estimated seconds left in the phase, from its rate so far
+	EtaSeconds *int64 `json:"etaSeconds,omitempty"`
+
+	// Phase Part of a step being imported: labels, milestones, the fetch of the pull request heads (pull_heads), pull requests, reviews, review comments, issues, issue and pull request comments (issue_comments), releases, release assets, Actions data, Git LFS objects
+	Phase *ImportPhase `json:"phase,omitempty"`
+
+	// Phases Phases of the step finished before the current one, in order
+	Phases []ImportPhaseCount `json:"phases"`
+
+	// Step Step the progress belongs to
+	Step string `json:"step"`
+
+	// Total Items of the phase; absent when unknown
+	Total     *int64    `json:"total,omitempty"`
+	UpdatedAt time.Time `json:"updatedAt"`
+
+	// WaitUntil The import waits for the rate limit of waitingFor until then
+	WaitUntil *time.Time `json:"waitUntil,omitempty"`
+
+	// WaitingFor Kind of server a remote is on; git is any other Git server (git data only)
+	WaitingFor *RemoteProvider `json:"waitingFor,omitempty"`
 }
 
 // InstanceSetting defines model for InstanceSetting.

@@ -634,6 +634,7 @@ type GithubImport struct {
 	StartedAt    pgtype.Timestamptz
 	FinishedAt   pgtype.Timestamptz
 	Include      []string
+	Progress     []byte
 }
 
 type GithubImportMap struct {
@@ -719,6 +720,7 @@ type Import struct {
 	StartedAt          pgtype.Timestamptz
 	FinishedAt         pgtype.Timestamptz
 	State              []byte
+	Progress           []byte
 }
 
 type InstanceSetting struct {

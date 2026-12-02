@@ -42,6 +42,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/ghsync"
 	"github.com/Ervisio/ErvisioRepo/internal/gitstore"
 	"github.com/Ervisio/ErvisioRepo/internal/identity"
+	"github.com/Ervisio/ErvisioRepo/internal/importprogress"
 	"github.com/Ervisio/ErvisioRepo/internal/remotes"
 	"github.com/Ervisio/ErvisioRepo/internal/repos"
 )
@@ -227,7 +228,10 @@ type Import struct {
 	Source                           string
 	Status, Step, LastError          string
 	// Notes are remarks for the user: kinds of data that were skipped.
-	Notes                 []string
+	Notes []string
+	// Progress is the live progress of the running step (empty until the
+	// job reports one).
+	Progress              importprogress.State
 	CreatedBy             uuid.UUID
 	CreatedAt             time.Time
 	StartedAt, FinishedAt *time.Time
@@ -245,8 +249,8 @@ func toImport(r dbgen.Import) Import {
 		Provider: r.Provider, CredentialID: r.CredentialID.UUID, GitHubConnectionID: r.GithubConnectionID.UUID,
 		Mode: r.Mode, ParentRepoID: r.ParentRepoID.UUID, ReparentRepoID: r.ReparentRepoID.UUID, Link: r.Link,
 		Include: include, LFS: r.Lfs, Source: r.Source, Status: r.Status, Step: r.Step, LastError: r.LastError,
-		Notes: notes, CreatedBy: r.CreatedBy.UUID, CreatedAt: r.CreatedAt.Time, StartedAt: ts(r.StartedAt),
-		FinishedAt: ts(r.FinishedAt)}
+		Notes: notes, Progress: importprogress.Decode(r.Progress), CreatedBy: r.CreatedBy.UUID,
+		CreatedAt: r.CreatedAt.Time, StartedAt: ts(r.StartedAt), FinishedAt: ts(r.FinishedAt)}
 }
 
 // ---- preview ----

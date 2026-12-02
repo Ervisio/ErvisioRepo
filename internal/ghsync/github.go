@@ -21,6 +21,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/Ervisio/ErvisioRepo/internal/importprogress"
 )
 
 // DefaultBaseURL is the web URL of github.com.
@@ -178,13 +180,23 @@ func (a *API) send(ctx context.Context, c *http.Client, method, path string, pay
 			return nil, &APIError{Status: resp.StatusCode, Message: "rate limit exceeded until " +
 				time.Now().Add(wait).UTC().Format(time.RFC3339)}
 		}
-		t := time.NewTimer(wait)
-		select {
-		case <-ctx.Done():
-			t.Stop()
-			return nil, fmt.Errorf("github request: %w", ctx.Err())
-		case <-t.C:
+		if err := rateWait(ctx, wait); err != nil {
+			return nil, err
 		}
+	}
+}
+
+// rateWait sleeps until a rate limit of GitHub resets; the import that
+// waits shows it in its progress.
+func rateWait(ctx context.Context, wait time.Duration) error {
+	defer importprogress.From(ctx).Wait("github", time.Now().Add(wait))()
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return fmt.Errorf("github request: %w", ctx.Err())
+	case <-t.C:
+		return nil
 	}
 }
 
@@ -241,6 +253,37 @@ func Each[T any](ctx context.Context, a *API, path string, fn func(T) error) err
 		}
 	}
 	return nil
+}
+
+// Count returns the number of elements of the list endpoint path (which
+// sets no page size) with one request of a single element: the page
+// number of its rel="last" link, or the length of the only page.
+func (a *API) Count(ctx context.Context, path string) (int64, error) {
+	sep := "?"
+	if strings.Contains(path, "?") {
+		sep = "&"
+	}
+	var page []json.RawMessage
+	hdr, err := a.do(ctx, http.MethodGet, path+sep+"per_page=1", nil, &page)
+	if err != nil {
+		return 0, err
+	}
+	for part := range strings.SplitSeq(hdr.Get("Link"), ",") {
+		target, params, ok := strings.Cut(strings.TrimSpace(part), ";")
+		if !ok || !strings.Contains(params, `rel="last"`) {
+			continue
+		}
+		u, err := url.Parse(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(target), "<"), ">"))
+		if err != nil {
+			return 0, fmt.Errorf("github pagination: %w", err)
+		}
+		n, err := strconv.ParseInt(u.Query().Get("page"), 10, 64)
+		if err != nil || n < 0 {
+			return 0, errors.New("github pagination: no last page number")
+		}
+		return n, nil
+	}
+	return int64(len(page)), nil
 }
 
 // nextPage returns the API path of the rel="next" link of a Link header,

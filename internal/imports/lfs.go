@@ -12,6 +12,7 @@ import (
 
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
 	"github.com/Ervisio/ErvisioRepo/internal/gitstore"
+	"github.com/Ervisio/ErvisioRepo/internal/importprogress"
 	"github.com/Ervisio/ErvisioRepo/internal/lfs"
 	"github.com/Ervisio/ErvisioRepo/internal/quota"
 	"github.com/Ervisio/ErvisioRepo/internal/remotes"
@@ -99,13 +100,26 @@ func (s *Service) importLFS(ctx context.Context, imp dbgen.Import, store LFSStor
 	}
 	t := &lfsTally{alreadyHad: len(oids) - len(missing)}
 	var want []remotes.LFSObject
+	var size, wanted int64
+	for _, oid := range oids {
+		size += max(ptrs[oid], 0)
+	}
 	for _, oid := range missing {
-		if size := ptrs[oid]; size >= 0 {
-			want = append(want, remotes.LFSObject{OID: oid, Size: size})
+		if n := ptrs[oid]; n >= 0 {
+			want = append(want, remotes.LFSObject{OID: oid, Size: n})
+			wanted += n
 		} else {
 			t.invalid++
 		}
 	}
+	// Every object of the repository counts: those it has are done.
+	tr := importprogress.From(ctx)
+	tr.Phase(importprogress.LFS)
+	tr.Total(int64(len(oids)))
+	tr.BytesTotal(size)
+	tr.Add(int64(len(oids) - len(want)))
+	tr.AddBytes(size - wanted)
+	tr.Rebase()
 	if len(want) == 0 {
 		return nil
 	}
@@ -164,6 +178,13 @@ func (s *Service) downloadLFS(ctx context.Context, c *remotes.LFSClient, store L
 		}
 	}
 	t.add(func(t *lfsTally) { t.missing += len(asked) - len(todo) })
+	tr := importprogress.From(ctx)
+	tr.Add(int64(len(asked) - len(todo)))
+	for _, o := range asked {
+		if !seen[o.OID] {
+			tr.AddBytes(o.Size)
+		}
+	}
 	for _, r := range todo {
 		stop := false
 		t.add(func(t *lfsTally) { stop = t.quotaFull })
@@ -178,6 +199,14 @@ func (s *Service) downloadLFS(ctx context.Context, c *remotes.LFSClient, store L
 
 func (s *Service) downloadOne(ctx context.Context, c *remotes.LFSClient, store LFSStore, repoID uuid.UUID, size int64,
 	r remotes.LFSResult, t *lfsTally) {
+	// The bytes count in the progress as they arrive, the rest of the
+	// object once it is done with, whatever the outcome.
+	tr := importprogress.From(ctx)
+	var read int64
+	defer func() {
+		tr.Add(1)
+		tr.AddBytes(max(size, read) - read)
+	}()
 	if r.Error != nil {
 		t.add(func(t *lfsTally) {
 			if r.Error.Code == 404 || r.Error.Code == 410 {
@@ -192,7 +221,7 @@ func (s *Service) downloadOne(ctx context.Context, c *remotes.LFSClient, store L
 		return
 	}
 	err := c.Download(ctx, r, func(body io.Reader) error {
-		return store.ImportObject(ctx, repoID, r.OID, size, body)
+		return store.ImportObject(ctx, repoID, r.OID, size, &progressReader{r: body, tr: tr, n: &read})
 	})
 	t.add(func(t *lfsTally) {
 		switch {
@@ -208,6 +237,22 @@ func (s *Service) downloadOne(ctx context.Context, c *remotes.LFSClient, store L
 			}
 		}
 	})
+}
+
+// progressReader reports the bytes read to the progress of the import.
+type progressReader struct {
+	r  io.Reader
+	tr *importprogress.Tracker
+	n  *int64
+}
+
+func (p *progressReader) Read(b []byte) (int, error) {
+	n, err := p.r.Read(b)
+	if n > 0 {
+		*p.n += int64(n)
+		p.tr.AddBytes(int64(n))
+	}
+	return n, err
 }
 
 // noteLFS records the outcome of the import of the LFS objects.

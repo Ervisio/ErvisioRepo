@@ -116,3 +116,6 @@ SELECT COALESCE(state -> sqlc.arg(key)::text, 'null'::jsonb)::jsonb AS value FRO
 -- name: SetImportStateValue :exec
 UPDATE imports SET state = state || jsonb_build_object(sqlc.arg(key)::text, sqlc.arg(value)::jsonb)
 WHERE id = @id;
+
+-- name: SetImportProgress :exec
+UPDATE imports SET progress = @progress WHERE id = @id;
