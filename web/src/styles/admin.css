@@ -107,6 +107,12 @@ button.as-miss:hover { background: var(--warn-s); }
 .as-bar i.err { background: var(--err); }
 .as-act { display: flex; gap: 4px; justify-content: flex-end; }
 .as-more { margin: 0 4px 12px; padding: 8px 10px; border-radius: 12px; background: var(--surface); display: flex; flex-direction: column; gap: 6px; }
+.as-steps { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.as-rls { list-style: none; margin: 0; padding: 0 14px 14px; display: flex; flex-direction: column; gap: 14px; }
+.as-rl { display: flex; flex-direction: column; gap: 6px; }
+.as-rl-h { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.as-rl-s { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; }
+.as-rl p { margin: 0; }
 
 @media (max-width: 1100px) {
   .ao-chs { grid-template-columns: minmax(0, 1fr); }

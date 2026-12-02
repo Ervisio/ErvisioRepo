@@ -152,6 +152,29 @@ export function useResyncPolicy() {
   });
 }
 
+export type StoragePromoteInput = components["schemas"]["StoragePromoteInput"];
+export type StorageRelocation = components["schemas"]["StorageRelocation"];
+export type StorageRelocationPolicy = components["schemas"]["StorageRelocationPolicy"];
+
+/** Makes a replica the primary of some data types, even with objects stored (POST /admin/storage/promote); applies after a restart. Throws ApiError with field errors on 422. */
+export function usePromoteStorageTarget() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: StoragePromoteInput) => request<StorageConfig>("POST", "/admin/storage/promote", input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: STORAGE_KEY }),
+  });
+}
+
+/** Progress of the moves from an old primary to a new one (GET /admin/storage/relocation); polls only while a move is not finished. */
+export function useStorageRelocation() {
+  return useQuery({
+    queryKey: [...STORAGE_KEY, "relocation"],
+    queryFn: () => request<StorageRelocation>("GET", "/admin/storage/relocation"),
+    refetchInterval: (q) =>
+      q.state.data?.policies.some((p) => p.state === "running" || p.state === "pending_restart") ? 15_000 : false,
+  });
+}
+
 /** Verifies every stored object on every copy, in the background (POST /admin/storage/verify). */
 export const useVerifyStorage = () =>
   useMutation({ mutationFn: () => request<StorageJobStarted>("POST", "/admin/storage/verify") });

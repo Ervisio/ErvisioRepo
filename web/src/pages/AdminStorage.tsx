@@ -1,6 +1,6 @@
 import { useState } from "react";
 import {
-  useDeleteStorageTarget, useResyncPolicy, useStorageConfig, useStorageDraftTest, useStorageStatus, useStorageTest, useVerifyStorage,
+  useDeleteStorageTarget, useResyncPolicy, useStorageConfig, useStorageDraftTest, useStorageRelocation, useStorageStatus, useStorageTest, useVerifyStorage,
   type StorageConfig, type StorageStatus, type StorageTargetConfig, type StorageTargetInput,
 } from "../api/useStorage.ts";
 import { useT } from "../i18n/useT.ts";
@@ -8,7 +8,9 @@ import { AdminPane } from "./admin/AdminFrame.tsx";
 import { formatBytes } from "./code/common.tsx";
 import { AvatarStorageCard } from "./admin/AvatarStorageCard.tsx";
 import { HotCacheCard } from "./admin/HotCacheCard.tsx";
+import { PromoteTargetDialog } from "./admin/PromoteTargetDialog.tsx";
 import { StoragePolicyDialog } from "./admin/StoragePolicyDialog.tsx";
+import { StorageRelocationCard } from "./admin/StorageRelocationCard.tsx";
 import { StorageTargetDialog } from "./admin/StorageTargetDialog.tsx";
 import { TestResult } from "./admin/StorageTestResult.tsx";
 import { useNotify } from "./account/common.tsx";
@@ -42,7 +44,9 @@ function DestRow({ target, running, secretsAvailable, onEdit }: {
   const draft = useStorageDraftTest();
   const del = useDeleteStorageTarget();
   const [deleting, setDeleting] = useState(false);
+  const [promoting, setPromoting] = useState(false);
   const [open, setOpen] = useState(false);
+  const replicaOf = target.usedBy.filter((r) => r.startsWith("replica:")).map((r) => r.slice("replica:".length));
   const own = target.source === "database";
   const test = own ? draft : named;
   const caps = running
@@ -126,6 +130,12 @@ function DestRow({ target, running, secretsAvailable, onEdit }: {
             )}
           </dl>
           {own && !secretsAvailable && <p className="ui-note">{t("storage.target.nokey")}</p>}
+          {replicaOf.length > 0 && (
+            <div className="acc-inline">
+              <Button size="sm" icon="layers" title={t("storage.promote.hint", { name: target.name })} onClick={() => setPromoting(true)}>{t("storage.promote")}</Button>
+              <PromoteTargetDialog target={target.name} policies={replicaOf} open={promoting} onOpenChange={setPromoting} />
+            </div>
+          )}
           {own && !target.removedAfterRestart && (
             <div className="acc-inline">
               <Button size="sm" icon="edit" onClick={() => onEdit(target)}>{t("storage.edit")}</Button>
@@ -166,6 +176,7 @@ export function AdminStorage() {
   const [policyName, setPolicyName] = useState<string | undefined>();
   const resync = useResyncPolicy();
   const verify = useVerifyStorage();
+  const relocation = useStorageRelocation().data?.policies ?? [];
   const title = t("storage.title");
 
   if (status.isPending || config.isPending) {
@@ -221,6 +232,7 @@ export function AdminStorage() {
           </div>
         </div>
       )}
+      {relocation.length > 0 && <StorageRelocationCard items={relocation} />}
       {s.warnings.map((w) => (
         <div key={w.code + (w.policy ?? "")} className="ao-note" role="alert">
           <Icon name="alert" />
@@ -256,6 +268,7 @@ export function AdminStorage() {
                   <ol className="as-ch" aria-label={t("storage.chain", { policy: p.name })}>
                     <li className="as-nd">{primary} <small>{t("storage.role.primary")}</small></li>
                     {replicas.map((r) => <li key={r} className="as-nd">{r} <small>{t("storage.role.replica")}</small></li>)}
+                    {(next?.draining ?? []).map((d) => <li key={`d-${d}`} className="as-nd">{d} <small>{t("storage.role.draining")}</small></li>)}
                     {replicas.length === 0 && (
                       <li>
                         {next ? (
