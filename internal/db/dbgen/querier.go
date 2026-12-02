@@ -69,6 +69,9 @@ type Querier interface {
 	// Counts a committed ref update; returns what the refs event carries.
 	BumpRepoRefs(ctx context.Context, id uuid.UUID) (BumpRepoRefsRow, error)
 	CancelImport(ctx context.Context, id uuid.UUID) (int64, error)
+	// ---- commit author addresses ----
+	// The addresses already asked to the provider at host.
+	CheckedExternalAccountEmails(ctx context.Context, arg CheckedExternalAccountEmailsParams) ([]string, error)
 	// Takes the oldest queued job a runner can run: every runs-on label among
 	// the runner labels, the repository inside the runner scope and the matrix
 	// max-parallel not reached.
@@ -303,6 +306,9 @@ type Querier interface {
 	// description fragment (LIKE metacharacters escaped). sort is updated, name
 	// or stars.
 	ExploreRepos(ctx context.Context, arg ExploreReposParams) ([]ExploreReposRow, error)
+	// The accounts resolved for commit addresses, github.com first, then the
+	// most recent resolution.
+	ExternalAccountsByEmails(ctx context.Context, emails []string) ([]ExternalAccountsByEmailsRow, error)
 	// The runner could not update to the pending version.
 	FailActionsRunnerUpdate(ctx context.Context, arg FailActionsRunnerUpdateParams) error
 	FailMFAChallenge(ctx context.Context, id uuid.UUID) (int32, error)
@@ -329,6 +335,9 @@ type Querier interface {
 	FinishRepoUpstreamSync(ctx context.Context, arg FinishRepoUpstreamSyncParams) error
 	// Sets the state unconditionally (restore only, nothing else runs).
 	ForceRepoStorageState(ctx context.Context, arg ForceRepoStorageStateParams) error
+	// The login moved to another account of the provider (renamed accounts):
+	// the stale row keeps a suffixed login, so the login stays unique.
+	FreeExternalLogin(ctx context.Context, arg FreeExternalLoginParams) error
 	GPGKeyFingerprintTaken(ctx context.Context, fingerprint string) (bool, error)
 	GetActionsArtifact(ctx context.Context, id int64) (ActionsArtifact, error)
 	GetActionsArtifactByName(ctx context.Context, arg GetActionsArtifactByNameParams) (ActionsArtifact, error)
@@ -369,6 +378,7 @@ type Querier interface {
 	GetCheckRunForUpdate(ctx context.Context, arg GetCheckRunForUpdateParams) (CheckRun, error)
 	GetCheckSuite(ctx context.Context, arg GetCheckSuiteParams) (CheckSuite, error)
 	GetCheckSuiteForUpdate(ctx context.Context, id uuid.UUID) (CheckSuite, error)
+	GetCommitAuthorScan(ctx context.Context, repoID uuid.UUID) (pgtype.Timestamptz, error)
 	GetDeviceCodeByHashForUpdate(ctx context.Context, deviceCodeHash []byte) (OauthDeviceCode, error)
 	// Quotas per user and organization, and their usage counters (PLAN §8.2).
 	// Limits of a namespace (override, else instance default; -1 = unlimited)
@@ -381,6 +391,8 @@ type Querier interface {
 	GetErvisioCodeDirectoryRole(ctx context.Context, id uuid.UUID) (string, error)
 	GetErvisioCodeHubSession(ctx context.Context, arg GetErvisioCodeHubSessionParams) (string, error)
 	GetErvisioCodeRemoteMetadata(ctx context.Context, arg GetErvisioCodeRemoteMetadataParams) ([]byte, error)
+	GetExternalAccountByExternalID(ctx context.Context, arg GetExternalAccountByExternalIDParams) (ExternalAccount, error)
+	GetExternalAccountByLogin(ctx context.Context, arg GetExternalAccountByLoginParams) (ExternalAccount, error)
 	// ---- fork networks ----
 	GetForkNetworkMember(ctx context.Context, repoID uuid.UUID) (ForkNetworkMember, error)
 	GetGitAuthorAlias(ctx context.Context, emailLower string) (uuid.NullUUID, error)
@@ -586,6 +598,7 @@ type Querier interface {
 	InsertCommitStatus(ctx context.Context, arg InsertCommitStatusParams) (CommitStatus, error)
 	InsertDeviceCode(ctx context.Context, arg InsertDeviceCodeParams) error
 	InsertEmail(ctx context.Context, arg InsertEmailParams) error
+	InsertExternalAccount(ctx context.Context, arg InsertExternalAccountParams) (uuid.UUID, error)
 	InsertForkNetwork(ctx context.Context, arg InsertForkNetworkParams) error
 	InsertGPGKey(ctx context.Context, arg InsertGPGKeyParams) error
 	// GitHub code sync (internal/ghsync).
@@ -742,6 +755,11 @@ type Querier interface {
 	ListAppInstallations(ctx context.Context, arg ListAppInstallationsParams) ([]ListAppInstallationsRow, error)
 	ListAppKeys(ctx context.Context, appID uuid.UUID) ([]ListAppKeysRow, error)
 	ListAppsByOwner(ctx context.Context, ownerID uuid.UUID) ([]ListAppsByOwnerRow, error)
+	ListAttributedIssueComments(ctx context.Context, arg ListAttributedIssueCommentsParams) ([]ListAttributedIssueCommentsRow, error)
+	ListAttributedIssues(ctx context.Context, arg ListAttributedIssuesParams) ([]ListAttributedIssuesRow, error)
+	ListAttributedPullReviewComments(ctx context.Context, arg ListAttributedPullReviewCommentsParams) ([]ListAttributedPullReviewCommentsRow, error)
+	ListAttributedPullReviews(ctx context.Context, arg ListAttributedPullReviewsParams) ([]ListAttributedPullReviewsRow, error)
+	ListAttributedReleases(ctx context.Context, arg ListAttributedReleasesParams) ([]ListAttributedReleasesRow, error)
 	// Newest first; pass the last id of a page as before to get the next one.
 	// action matches exactly, or a whole prefix when it ends with ".".
 	ListAuditEvents(ctx context.Context, arg ListAuditEventsParams) ([]ListAuditEventsRow, error)
@@ -771,6 +789,9 @@ type Querier interface {
 	// Complete entries unused since used_before and uploads abandoned before
 	// stale_before.
 	ListExpiredActionsCaches(ctx context.Context, arg ListExpiredActionsCachesParams) ([]ActionsCache, error)
+	// People known by their account on another forge (internal/extaccounts).
+	// ---- accounts ----
+	ListExternalAccounts(ctx context.Context, ids []uuid.UUID) ([]ExternalAccount, error)
 	// Locks on one ref held by users other than sqlc.arg(user_id) (push check).
 	ListForeignRefLocks(ctx context.Context, arg ListForeignRefLocksParams) ([]ListForeignRefLocksRow, error)
 	ListGitHubAPIIDs(ctx context.Context, uuids []uuid.UUID) ([]GhapiID, error)
@@ -796,6 +817,11 @@ type Querier interface {
 	ListHotCacheRepos(ctx context.Context, arg ListHotCacheReposParams) ([]ListHotCacheReposRow, error)
 	// Watermark eviction candidates; the caller weights age by size.
 	ListHotUnpinnedRepos(ctx context.Context, lim int32) ([]ListHotUnpinnedReposRow, error)
+	// ---- attribution backfill ----
+	// Imported content written before external_author_id existed starts with
+	// "_Originally by @login on <Source>._" and has no external author.
+	// Repositories that received an import, after the id after.
+	ListImportedRepos(ctx context.Context, arg ListImportedReposParams) ([]uuid.UUID, error)
 	// The imports a user started, the most recent first.
 	ListImportsByCreator(ctx context.Context, arg ListImportsByCreatorParams) ([]Import, error)
 	ListInstallationGrants(ctx context.Context, appID uuid.UUID) ([]ListInstallationGrantsRow, error)
@@ -879,10 +905,16 @@ type Querier interface {
 	ListRepoCollaborators(ctx context.Context, repoID uuid.UUID) ([]ListRepoCollaboratorsRow, error)
 	// ---- service additions ----
 	ListRepoForks(ctx context.Context, arg ListRepoForksParams) ([]uuid.UUID, error)
+	// ---- commit authors of GitHub repositories ----
+	// Where a repository comes from on GitHub (import, upstream, links) and
+	// what reads it: a GitHub connection, a saved credential or nothing.
+	ListRepoGitHubSources(ctx context.Context, repoID uuid.NullUUID) ([]ListRepoGitHubSourcesRow, error)
 	// Keyset pagination over every repository for the default branch sweep.
 	ListRepoHeadsAfter(ctx context.Context, arg ListRepoHeadsAfterParams) ([]ListRepoHeadsAfterRow, error)
 	// Keyset pagination over every repository, for the garbage collector.
 	ListRepoIDsAfter(ctx context.Context, arg ListRepoIDsAfterParams) ([]uuid.UUID, error)
+	// The remote URL and provider of the imports of a repository.
+	ListRepoImportSources(ctx context.Context, repoID uuid.NullUUID) ([]ListRepoImportSourcesRow, error)
 	ListRepoLFSObjects(ctx context.Context, repoID uuid.UUID) ([]ListRepoLFSObjectsRow, error)
 	ListRepoRedirects(ctx context.Context, repoID uuid.UUID) ([]ListRepoRedirectsRow, error)
 	// Every asset of a repository, to clean up its objects.
@@ -930,6 +962,8 @@ type Querier interface {
 	// Completed jobs with a log, finished before completed_before, of runs not
 	// tied to a release (same rule as ListUnreleasedActionsArtifacts).
 	ListUnreleasedActionsJobLogs(ctx context.Context, arg ListUnreleasedActionsJobLogsParams) ([]ListUnreleasedActionsJobLogsRow, error)
+	// Repositories from GitHub whose commit authors were never resolved.
+	ListUnscannedGitHubRepos(ctx context.Context, lim int32) ([]uuid.UUID, error)
 	// Repositories a user can reach without public or internal visibility: his
 	// own, those of organizations he owns or administers or whose base
 	// permission he receives, and those granted through teams or directly.
@@ -1014,6 +1048,7 @@ type Querier interface {
 	// After a disaster recovery the hot tier is empty: every repository must be
 	// hydrated again from the remote journal.
 	MarkAllReposCold(ctx context.Context) (int64, error)
+	MarkCommitAuthorScan(ctx context.Context, repoID uuid.UUID) error
 	MarkEmailVerified(ctx context.Context, arg MarkEmailVerifiedParams) (int64, error)
 	MarkNotificationEmailed(ctx context.Context, id uuid.UUID) error
 	MarkNotificationThreadDone(ctx context.Context, arg MarkNotificationThreadDoneParams) (int64, error)
@@ -1189,6 +1224,7 @@ type Querier interface {
 	SetErvisioCodeHubSession(ctx context.Context, arg SetErvisioCodeHubSessionParams) (int64, error)
 	SetErvisioCodeRemoteMetadata(ctx context.Context, arg SetErvisioCodeRemoteMetadataParams) error
 	SetErvisioCodeRemotePresence(ctx context.Context, arg SetErvisioCodeRemotePresenceParams) (int64, error)
+	SetExternalAccountEmail(ctx context.Context, arg SetExternalAccountEmailParams) error
 	SetForkNetworkMemberPooled(ctx context.Context, arg SetForkNetworkMemberPooledParams) error
 	SetGitHubImportInclude(ctx context.Context, arg SetGitHubImportIncludeParams) error
 	SetGitHubImportProgress(ctx context.Context, arg SetGitHubImportProgressParams) error
@@ -1199,6 +1235,8 @@ type Querier interface {
 	SetImportStep(ctx context.Context, arg SetImportStepParams) error
 	SetInstallationGrants(ctx context.Context, arg SetInstallationGrantsParams) error
 	SetInstallationSuspended(ctx context.Context, arg SetInstallationSuspendedParams) error
+	SetIssueCommentExternalAuthor(ctx context.Context, arg SetIssueCommentExternalAuthorParams) error
+	SetIssueExternalAuthor(ctx context.Context, arg SetIssueExternalAuthorParams) error
 	SetIssueLock(ctx context.Context, arg SetIssueLockParams) (Issue, error)
 	SetIssueMilestone(ctx context.Context, arg SetIssueMilestoneParams) (Issue, error)
 	SetIssueState(ctx context.Context, arg SetIssueStateParams) (Issue, error)
@@ -1218,9 +1256,12 @@ type Querier interface {
 	// head or base moved in the meantime is left alone (no row returned).
 	SetPullMergeability(ctx context.Context, arg SetPullMergeabilityParams) (PullRequest, error)
 	SetPullMerged(ctx context.Context, arg SetPullMergedParams) (PullRequest, error)
+	SetPullReviewCommentExternalAuthor(ctx context.Context, arg SetPullReviewCommentExternalAuthorParams) error
+	SetPullReviewExternalAuthor(ctx context.Context, arg SetPullReviewExternalAuthorParams) error
 	SetPullThreadResolved(ctx context.Context, arg SetPullThreadResolvedParams) (int64, error)
 	SetQuotaDefault(ctx context.Context, arg SetQuotaDefaultParams) (int64, error)
 	SetQuotaOverride(ctx context.Context, arg SetQuotaOverrideParams) error
+	SetReleaseExternalAuthor(ctx context.Context, arg SetReleaseExternalAuthorParams) error
 	SetRemoteCredentialCheck(ctx context.Context, arg SetRemoteCredentialCheckParams) error
 	SetRepoAvatar(ctx context.Context, arg SetRepoAvatarParams) error
 	SetRepoDefaultBranch(ctx context.Context, arg SetRepoDefaultBranchParams) error
@@ -1296,6 +1337,9 @@ type Querier interface {
 	UpdateBranchProtection(ctx context.Context, arg UpdateBranchProtectionParams) (BranchProtection, error)
 	UpdateCheckRun(ctx context.Context, arg UpdateCheckRunParams) error
 	UpdateCheckSuiteState(ctx context.Context, arg UpdateCheckSuiteStateParams) error
+	// Empty values keep what is known: a payload without the display name
+	// (or an attribution line with only the login) does not erase it.
+	UpdateExternalAccount(ctx context.Context, arg UpdateExternalAccountParams) error
 	UpdateGitHubConnection(ctx context.Context, arg UpdateGitHubConnectionParams) (GithubConnection, error)
 	UpdateInstallationSelection(ctx context.Context, arg UpdateInstallationSelectionParams) error
 	UpdateIssueCommentBody(ctx context.Context, arg UpdateIssueCommentBodyParams) (IssueComment, error)
@@ -1357,6 +1401,8 @@ type Querier interface {
 	UpsertUserProfileDetails(ctx context.Context, arg UpsertUserProfileDetailsParams) error
 	UseOAuthCode(ctx context.Context, codeHash []byte) error
 	UseRecoveryCode(ctx context.Context, arg UseRecoveryCodeParams) (int64, error)
+	// ---- people shown as authors ----
+	UserCardsByIDs(ctx context.Context, ids []uuid.UUID) ([]UserCardsByIDsRow, error)
 	// Whether the address belongs to the user, and whether it is verified.
 	UserHasEmail(ctx context.Context, arg UserHasEmailParams) (UserHasEmailRow, error)
 	UserHasPassword(ctx context.Context, userID uuid.UUID) (bool, error)

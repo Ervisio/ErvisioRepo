@@ -141,8 +141,12 @@ func (s *Service) run(ctx context.Context, id uuid.UUID) error {
 			}
 			return s.fail(ctx, imp, err)
 		}
+		if st.name == StepGit {
+			s.o.GitHub.ResolveCommitAuthors(ctx, imp.RepoID.UUID, true)
+		}
 	}
 	s.o.Log.InfoContext(ctx, "import done", "import", imp.ID, "repo", imp.RepoID.UUID)
+	s.o.GitHub.AfterImport(ctx, imp.RepoID.UUID)
 	return s.setStatus(ctx, id, StatusDone, "")
 }
 
@@ -173,6 +177,9 @@ func (s *Service) setStatus(ctx context.Context, id uuid.UUID, status, msg strin
 func (s *Service) fail(ctx context.Context, imp dbgen.Import, err error) error {
 	msg := remotes.SafeError(err)
 	s.o.Log.WarnContext(ctx, "import failed", "import", imp.ID, "repo", imp.RepoID.UUID, "error", msg)
+	if imp.RepoID.Valid {
+		s.o.GitHub.AfterImport(ctx, imp.RepoID.UUID)
+	}
 	return s.setStatus(ctx, imp.ID, StatusError, msg)
 }
 

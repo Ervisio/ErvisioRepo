@@ -235,7 +235,7 @@ func (s *Service) createImportedRelease(ctx context.Context, ic ghsync.ImportCon
 	if sync && sha == "" {
 		return dbgen.Release{}, false, nil
 	}
-	author, body, err := ic.Author(ctx, gr.Author, ptrStr(gr.Body), 125000)
+	author, ext, body, err := ic.Author(ctx, gr.Author, ptrStr(gr.Body), 125000)
 	if err != nil {
 		return dbgen.Release{}, false, err
 	}
@@ -268,7 +268,7 @@ func (s *Service) createImportedRelease(ctx context.Context, ic ghsync.ImportCon
 		var err error
 		rel, err = q.ImportRelease(ctx, dbgen.ImportReleaseParams{ID: id, RepoID: ic.RepoID, Tag: tag,
 			Name: ghsync.Clip(ptrStr(gr.Name), 255), Body: body, Draft: gr.Draft, Prerelease: gr.Prerelease,
-			Target: ghsync.Clip(gr.Target, 255), CommitSha: sha, AuthorID: author,
+			Target: ghsync.Clip(gr.Target, 255), CommitSha: sha, AuthorID: author, ExternalAuthorID: ext,
 			CreatedAt: createdStamp, UpdatedAt: updated, PublishedAt: published})
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):

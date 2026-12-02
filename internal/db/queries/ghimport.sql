@@ -49,15 +49,15 @@ SELECT * FROM milestones WHERE repo_id = @repo_id AND lower(title) = lower(@titl
 -- name: ImportIssue :one
 -- No row when the number is already taken.
 INSERT INTO issues (id, repo_id, number, kind, title, body, state, state_reason, locked, lock_reason,
-  author_id, milestone_id, closed_at, closed_by, created_at, updated_at)
+  author_id, external_author_id, milestone_id, closed_at, closed_by, created_at, updated_at)
 VALUES (@id, @repo_id, @number, @kind, @title, @body, @state, @state_reason, @locked, @lock_reason,
-  @author_id, @milestone_id, @closed_at, @closed_by, @created_at, @updated_at)
+  @author_id, @external_author_id, @milestone_id, @closed_at, @closed_by, @created_at, @updated_at)
 ON CONFLICT (repo_id, number) DO NOTHING
 RETURNING *;
 
 -- name: ImportIssueComment :exec
-INSERT INTO issue_comments (id, issue_id, repo_id, author_id, body, created_at, updated_at, edited_at)
-VALUES (@id, @issue_id, @repo_id, @author_id, @body, @created_at, @updated_at, @edited_at);
+INSERT INTO issue_comments (id, issue_id, repo_id, author_id, external_author_id, body, created_at, updated_at, edited_at)
+VALUES (@id, @issue_id, @repo_id, @author_id, @external_author_id, @body, @created_at, @updated_at, @edited_at);
 
 -- name: ImportIssueReaction :exec
 INSERT INTO issue_reactions (id, issue_id, comment_id, user_id, content, created_at)
@@ -78,23 +78,27 @@ VALUES (@issue_id, @repo_id, @number, @head_repo_id, @head_ref, @head_sha, @base
 ON CONFLICT DO NOTHING;
 
 -- name: ImportPullReview :exec
-INSERT INTO pull_reviews (id, pull_id, repo_id, reviewer_id, state, body, commit_sha, submitted_at, created_at, updated_at)
-VALUES (@id, @pull_id, @repo_id, @reviewer_id, @state, @body, @commit_sha, @submitted_at, @created_at, @updated_at);
+INSERT INTO pull_reviews (id, pull_id, repo_id, reviewer_id, external_author_id, state, body, commit_sha, submitted_at,
+  created_at, updated_at)
+VALUES (@id, @pull_id, @repo_id, @reviewer_id, @external_author_id, @state, @body, @commit_sha, @submitted_at,
+  @created_at, @updated_at);
 
 -- name: ImportPullReviewComment :exec
-INSERT INTO pull_review_comments (id, pull_id, repo_id, review_id, author_id, in_reply_to, path, side, line, start_line,
-  original_line, original_start_line, original_commit_sha, commit_sha, diff_hunk, body, outdated, created_at, updated_at)
-VALUES (@id, @pull_id, @repo_id, @review_id, @author_id, @in_reply_to, @path, @side, @line, @start_line,
-  @original_line, @original_start_line, @original_commit_sha, @commit_sha, @diff_hunk, @body, @outdated, @created_at, @updated_at);
+INSERT INTO pull_review_comments (id, pull_id, repo_id, review_id, author_id, external_author_id, in_reply_to, path, side,
+  line, start_line, original_line, original_start_line, original_commit_sha, commit_sha, diff_hunk, body, outdated,
+  created_at, updated_at)
+VALUES (@id, @pull_id, @repo_id, @review_id, @author_id, @external_author_id, @in_reply_to, @path, @side,
+  @line, @start_line, @original_line, @original_start_line, @original_commit_sha, @commit_sha, @diff_hunk, @body, @outdated,
+  @created_at, @updated_at);
 
 -- ---- releases ----
 
 -- name: ImportRelease :one
 -- No row when a release of the tag exists already.
 INSERT INTO releases (id, repo_id, tag, name, body, draft, prerelease, target, commit_sha, author_id,
-  created_at, updated_at, published_at)
+  external_author_id, created_at, updated_at, published_at)
 VALUES (@id, @repo_id, @tag, @name, @body, @draft, @prerelease, @target, @commit_sha, @author_id,
-  @created_at, @updated_at, @published_at)
+  @external_author_id, @created_at, @updated_at, @published_at)
 ON CONFLICT DO NOTHING
 RETURNING *;
 

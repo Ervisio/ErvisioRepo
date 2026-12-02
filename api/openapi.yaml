@@ -17749,9 +17749,18 @@ components:
       type: object
       required: [username, displayName, avatarUrl]
       properties:
-        username: {type: string}
+        username: {type: string, description: "The local username, or the login on the provider of an external account"}
         displayName: {type: string}
         avatarUrl: {type: string, description: Absolute https URL of the avatar; empty when unset}
+        source: {$ref: "#/components/schemas/AccountSource"}
+        profileUrl: {type: string, description: Profile page on the provider of an external account; empty for a local user}
+    AccountSource:
+      type: string
+      enum: [ervisio, github, gitlab, gitea, forgejo, codeberg, sourceforge, other]
+      description: |
+        Where the account lives: ervisio for a user of this instance, or the
+        provider of an external account (the author of imported content, or
+        a commit author resolved there) without a local account.
     UserProfile:
       type: object
       required: [username, kind, displayName, avatarUrl, createdAt]
@@ -18174,6 +18183,10 @@ components:
         target: {type: string, description: Branch or commit the tag was or will be created from; empty means the default branch}
         commit: {type: string, description: Commit of the tag once published; empty for drafts}
         author: {type: string, description: Username of the author; empty when unknown}
+        authorUser:
+          description: Who published it, as shown; an external account for a release imported from another provider
+          allOf:
+            - $ref: "#/components/schemas/UserSummary"
         createdAt: {type: string, format: date-time}
         publishedAt: {type: string, format: date-time, nullable: true}
         assets:
@@ -18212,11 +18225,16 @@ components:
       type: object
       description: |
         An account linked to a commit address for display, not verification
-        of authorship. Only the username and avatar are given.
+        of authorship: a local user, or an account on another provider
+        (GitHub...) that the address resolves to there. The address itself
+        is never part of it.
       required: [username, avatarUrl]
       properties:
-        username: {type: string}
+        username: {type: string, description: "The local username, or the login on the provider"}
         avatarUrl: {type: string, description: Absolute https URL of the avatar; empty when unset}
+        displayName: {type: string}
+        source: {$ref: "#/components/schemas/AccountSource"}
+        profileUrl: {type: string, description: Profile page on the provider; empty for a local user}
     GitPerson:
       type: object
       required: [name, email, date]
@@ -18326,8 +18344,10 @@ components:
       properties:
         name: {type: string, description: Most recent author name}
         commits: {type: integer}
-        username: {type: string, description: Set when a verified address of a user matches}
+        username: {type: string, description: "Set when a verified address of a user matches, or the login of the account on another provider the address resolves to"}
         avatarUrl: {type: string, description: Absolute https URL of the avatar of that user}
+        source: {$ref: "#/components/schemas/AccountSource"}
+        profileUrl: {type: string, description: Profile page on the provider; empty for a local user}
     ContributorList:
       type: object
       required: [total, items]
@@ -18505,6 +18525,10 @@ components:
         locked: {type: boolean}
         lockReason: {type: string, description: "off-topic, too heated, resolved, spam or empty"}
         author: {type: string, description: Username; empty when the account is gone}
+        authorUser:
+          description: Who wrote it, as shown; an external account for content imported from another provider
+          allOf:
+            - $ref: "#/components/schemas/UserSummary"
         labels:
           type: array
           items:
@@ -18611,6 +18635,10 @@ components:
         id: {type: string, format: uuid}
         issueNumber: {type: integer, format: int64}
         author: {type: string}
+        authorUser:
+          description: Who wrote it, as shown; an external account for content imported from another provider
+          allOf:
+            - $ref: "#/components/schemas/UserSummary"
         body: {type: string, description: Markdown}
         createdAt: {type: string, format: date-time}
         updatedAt: {type: string, format: date-time}
@@ -18917,6 +18945,10 @@ components:
       properties:
         id: {type: string, format: uuid}
         reviewer: {type: string}
+        reviewerUser:
+          description: Who wrote it, as shown; an external account for a review imported from another provider
+          allOf:
+            - $ref: "#/components/schemas/UserSummary"
         state: {type: string, enum: [pending, commented, approved, changes_requested, dismissed]}
         body: {type: string}
         commitSha: {type: string, description: Head commit the review was given on}
@@ -18965,6 +18997,10 @@ components:
         pending: {type: boolean, description: Part of the caller's pending review}
         inReplyTo: {type: string, description: First comment of the thread; empty for the first one}
         author: {type: string}
+        authorUser:
+          description: Who wrote it, as shown; an external account for content imported from another provider
+          allOf:
+            - $ref: "#/components/schemas/UserSummary"
         path: {type: string}
         side: {type: string, enum: [LEFT, RIGHT]}
         line: {type: integer, nullable: true, description: Line at the current head; null when outdated}

@@ -491,7 +491,7 @@ func (q *Queries) UpdateWebhook(ctx context.Context, arg UpdateWebhookParams) (W
 }
 
 const webhookIssue = `-- name: WebhookIssue :one
-SELECT id, repo_id, number, kind, title, body, state, state_reason, locked, lock_reason, author_id, milestone_id, comment_count, closed_at, closed_by, edited_at, edited_by, created_at, updated_at FROM issues WHERE id = $1
+SELECT id, repo_id, number, kind, title, body, state, state_reason, locked, lock_reason, author_id, milestone_id, comment_count, closed_at, closed_by, edited_at, edited_by, created_at, updated_at, external_author_id FROM issues WHERE id = $1
 `
 
 func (q *Queries) WebhookIssue(ctx context.Context, id uuid.UUID) (Issue, error) {
@@ -517,6 +517,7 @@ func (q *Queries) WebhookIssue(ctx context.Context, id uuid.UUID) (Issue, error)
 		&i.EditedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }
@@ -546,7 +547,7 @@ func (q *Queries) WebhookIssueAssignees(ctx context.Context, issueID uuid.UUID) 
 }
 
 const webhookIssueByNumber = `-- name: WebhookIssueByNumber :one
-SELECT id, repo_id, number, kind, title, body, state, state_reason, locked, lock_reason, author_id, milestone_id, comment_count, closed_at, closed_by, edited_at, edited_by, created_at, updated_at FROM issues WHERE repo_id = $1 AND number = $2
+SELECT id, repo_id, number, kind, title, body, state, state_reason, locked, lock_reason, author_id, milestone_id, comment_count, closed_at, closed_by, edited_at, edited_by, created_at, updated_at, external_author_id FROM issues WHERE repo_id = $1 AND number = $2
 `
 
 type WebhookIssueByNumberParams struct {
@@ -577,12 +578,13 @@ func (q *Queries) WebhookIssueByNumber(ctx context.Context, arg WebhookIssueByNu
 		&i.EditedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }
 
 const webhookIssueComment = `-- name: WebhookIssueComment :one
-SELECT id, issue_id, repo_id, author_id, body, created_at, updated_at, edited_at, edited_by FROM issue_comments WHERE id = $1
+SELECT id, issue_id, repo_id, author_id, body, created_at, updated_at, edited_at, edited_by, external_author_id FROM issue_comments WHERE id = $1
 `
 
 func (q *Queries) WebhookIssueComment(ctx context.Context, id uuid.UUID) (IssueComment, error) {
@@ -598,6 +600,7 @@ func (q *Queries) WebhookIssueComment(ctx context.Context, id uuid.UUID) (IssueC
 		&i.UpdatedAt,
 		&i.EditedAt,
 		&i.EditedBy,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }
@@ -721,7 +724,7 @@ func (q *Queries) WebhookOrgRole(ctx context.Context, arg WebhookOrgRoleParams) 
 }
 
 const webhookRelease = `-- name: WebhookRelease :one
-SELECT id, repo_id, tag, name, body, draft, prerelease, target, commit_sha, author_id, created_at, updated_at, published_at, make_latest FROM releases WHERE id = $1
+SELECT id, repo_id, tag, name, body, draft, prerelease, target, commit_sha, author_id, created_at, updated_at, published_at, make_latest, external_author_id FROM releases WHERE id = $1
 `
 
 func (q *Queries) WebhookRelease(ctx context.Context, id uuid.UUID) (Release, error) {
@@ -742,6 +745,7 @@ func (q *Queries) WebhookRelease(ctx context.Context, id uuid.UUID) (Release, er
 		&i.UpdatedAt,
 		&i.PublishedAt,
 		&i.MakeLatest,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }

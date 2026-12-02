@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
+	"github.com/Ervisio/ErvisioRepo/internal/extaccounts"
 	"github.com/Ervisio/ErvisioRepo/internal/git"
 	"github.com/Ervisio/ErvisioRepo/internal/gitstore"
 	"github.com/Ervisio/ErvisioRepo/internal/importprogress"
@@ -35,10 +36,16 @@ const (
 	MapAsset         = "asset"
 )
 
-// GitHubUser is the user object of the GitHub API.
+// GitHubUser is the user object of the GitHub API. Name, AvatarURL and
+// HTMLURL are what a payload tells of the account, when it does (the REST
+// user objects carry the avatar and the page; the name comes with GraphQL
+// and from other providers).
 type GitHubUser struct {
-	ID    int64  `json:"id"`
-	Login string `json:"login"`
+	ID        int64  `json:"id"`
+	Login     string `json:"login"`
+	Name      string `json:"name,omitempty"`
+	AvatarURL string `json:"avatar_url,omitempty"`
+	HTMLURL   string `json:"html_url,omitempty"`
 }
 
 // Repo is the API path of the GitHub repository ("/repos/o/n").
@@ -137,13 +144,15 @@ type importState struct {
 	// open opens the GitHub repository for git (FetchPullHeads); nil for
 	// another provider.
 	open func(ctx context.Context) (remote, error)
-	// source names the provider in attributions; prefix namespaces its
+	// source names the provider (external accounts); prefix namespaces its
 	// import map kinds ("" for GitHub).
 	source, prefix string
 
 	mu     sync.Mutex
 	users  map[int64]uuid.NullUUID
 	linked *bool
+	// external caches the external accounts by lower-case login.
+	external map[string]uuid.UUID
 }
 
 // ExternalImport describes an import of the non-git data of a repository
@@ -151,14 +160,15 @@ type importState struct {
 // importers convert the records of the provider to the GitHub shapes the
 // GitHub importers of issues, pulls and releases write, and pass them an
 // ImportContext from NewImportContext: the same write paths, the same
-// rules (numbers and dates kept, "originally by" attributions, idempotent
-// retries).
+// rules (numbers and dates kept, external accounts for the authors
+// without a local user, idempotent retries).
 type ExternalImport struct {
 	ImportID, RepoID uuid.UUID
 	// CreatedBy is the author of what was written by an account without a
 	// local user.
 	CreatedBy uuid.UUID
-	// Source names the provider in attributions ("GitLab").
+	// Source names the provider ("GitLab", "Forgejo"...): the provider of
+	// the external accounts of the import (extaccounts.ProviderOf).
 	Source string
 	// Prefix namespaces the import map kinds of the provider ("gitlab").
 	Prefix string
@@ -258,28 +268,74 @@ func (ic ImportContext) AnyLinkedUser(ctx context.Context) (bool, error) {
 	return *st.linked, nil
 }
 
-// Author returns the local author of something u wrote on GitHub: the
-// linked user (see User) with body unchanged, or else the user who
-// started the import with body prefixed by an attribution line naming u.
-// The result is clipped to limit characters.
-func (ic ImportContext) Author(ctx context.Context, u *GitHubUser, body string, limit int) (uuid.NullUUID, string, error) {
+// Author returns the local author of something u wrote on the provider of
+// the import, with body clipped to limit characters: the linked user (see
+// User), or else the user who started the import, with ext naming u (its
+// external account, see External).
+func (ic ImportContext) Author(ctx context.Context, u *GitHubUser, body string, limit int) (author, ext uuid.NullUUID, out string, err error) {
 	id, err := ic.User(ctx, u)
 	if err != nil {
-		return uuid.NullUUID{}, "", err
+		return uuid.NullUUID{}, uuid.NullUUID{}, "", err
 	}
 	if id.Valid {
-		return id, Clip(body, limit), nil
+		return id, uuid.NullUUID{}, Clip(body, limit), nil
 	}
-	return nullUser(ic.CreatedBy), Clip(ic.Attribution(u)+body, limit), nil
+	ext, err = ic.External(ctx, u)
+	if err != nil {
+		return uuid.NullUUID{}, uuid.NullUUID{}, "", err
+	}
+	return nullUser(ic.CreatedBy), ext, Clip(body, limit), nil
 }
 
-// Attribution is the line that credits the GitHub author u of imported
-// content without a local account.
-func Attribution(u *GitHubUser) string { return attribution(u, "GitHub") }
+// External returns the external account of u on the provider of the
+// import (recorded or brought up to date once per import), for content
+// whose author has no local account; a deleted account (nil u) is the
+// "ghost" of the provider. Not valid when u cannot be represented.
+func (ic ImportContext) External(ctx context.Context, u *GitHubUser) (uuid.NullUUID, error) {
+	if ic.st == nil {
+		return uuid.NullUUID{}, nil
+	}
+	gu := GitHubUser{Login: "ghost"}
+	if u != nil && u.Login != "" {
+		gu = *u
+	}
+	id := ""
+	if gu.ID > 0 {
+		id = strconv.FormatInt(gu.ID, 10)
+	}
+	provider := extaccounts.ProviderOf(ic.Source())
+	if provider == "" {
+		provider = extaccounts.SourceOther
+	}
+	a, ok := extaccounts.New(provider, ic.BaseURL, id, gu.Login, gu.Name, gu.AvatarURL, gu.HTMLURL)
+	if !ok {
+		return uuid.NullUUID{}, nil
+	}
+	key := strings.ToLower(a.Login)
+	st := ic.st
+	st.mu.Lock()
+	cached, hit := st.external[key]
+	st.mu.Unlock()
+	if hit {
+		return uuid.NullUUID{UUID: cached, Valid: true}, nil
+	}
+	got, err := extaccounts.Ensure(ctx, st.s.q, a)
+	if err != nil {
+		return uuid.NullUUID{}, err
+	}
+	st.mu.Lock()
+	if st.external == nil {
+		st.external = map[string]uuid.UUID{}
+	}
+	st.external[key] = got
+	st.mu.Unlock()
+	return uuid.NullUUID{UUID: got, Valid: true}, nil
+}
 
-// Attribution is the line that credits the author u, on the provider of
-// the import, of imported content without a local account.
-func (ic ImportContext) Attribution(u *GitHubUser) string { return attribution(u, ic.Source()) }
+// Attribution is the line that older imports put before content of a
+// GitHub author u without a local account (external_author_id names the
+// author now; the line goes away with the backfill of the import).
+func Attribution(u *GitHubUser) string { return attribution(u, "GitHub") }
 
 func attribution(u *GitHubUser, source string) string {
 	login := "ghost"

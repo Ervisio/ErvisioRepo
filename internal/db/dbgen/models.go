@@ -546,6 +546,25 @@ type EventsOutbox struct {
 	DispatchedAt pgtype.Timestamptz
 }
 
+type ExternalAccount struct {
+	ID          uuid.UUID
+	Provider    string
+	Host        string
+	ExternalID  string
+	Login       string
+	DisplayName string
+	AvatarUrl   string
+	ProfileUrl  string
+	UpdatedAt   pgtype.Timestamptz
+}
+
+type ExternalAccountEmail struct {
+	Host       string
+	EmailLower string
+	AccountID  uuid.NullUUID
+	CheckedAt  pgtype.Timestamptz
+}
+
 type ForkNetwork struct {
 	ID         uuid.UUID
 	RootRepoID uuid.NullUUID
@@ -742,25 +761,26 @@ type Invite struct {
 }
 
 type Issue struct {
-	ID           uuid.UUID
-	RepoID       uuid.UUID
-	Number       int64
-	Kind         string
-	Title        string
-	Body         string
-	State        string
-	StateReason  string
-	Locked       bool
-	LockReason   string
-	AuthorID     uuid.NullUUID
-	MilestoneID  uuid.NullUUID
-	CommentCount int32
-	ClosedAt     pgtype.Timestamptz
-	ClosedBy     uuid.NullUUID
-	EditedAt     pgtype.Timestamptz
-	EditedBy     uuid.NullUUID
-	CreatedAt    pgtype.Timestamptz
-	UpdatedAt    pgtype.Timestamptz
+	ID               uuid.UUID
+	RepoID           uuid.UUID
+	Number           int64
+	Kind             string
+	Title            string
+	Body             string
+	State            string
+	StateReason      string
+	Locked           bool
+	LockReason       string
+	AuthorID         uuid.NullUUID
+	MilestoneID      uuid.NullUUID
+	CommentCount     int32
+	ClosedAt         pgtype.Timestamptz
+	ClosedBy         uuid.NullUUID
+	EditedAt         pgtype.Timestamptz
+	EditedBy         uuid.NullUUID
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+	ExternalAuthorID uuid.NullUUID
 }
 
 type IssueAssignee struct {
@@ -783,15 +803,16 @@ type IssueAttachment struct {
 }
 
 type IssueComment struct {
-	ID        uuid.UUID
-	IssueID   uuid.UUID
-	RepoID    uuid.UUID
-	AuthorID  uuid.NullUUID
-	Body      string
-	CreatedAt pgtype.Timestamptz
-	UpdatedAt pgtype.Timestamptz
-	EditedAt  pgtype.Timestamptz
-	EditedBy  uuid.NullUUID
+	ID               uuid.UUID
+	IssueID          uuid.UUID
+	RepoID           uuid.UUID
+	AuthorID         uuid.NullUUID
+	Body             string
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+	EditedAt         pgtype.Timestamptz
+	EditedBy         uuid.NullUUID
+	ExternalAuthorID uuid.NullUUID
 }
 
 type IssueCounter struct {
@@ -1124,19 +1145,20 @@ type PullRequest struct {
 }
 
 type PullReview struct {
-	ID             uuid.UUID
-	PullID         uuid.UUID
-	RepoID         uuid.UUID
-	ReviewerID     uuid.NullUUID
-	State          string
-	Body           string
-	CommitSha      string
-	SubmittedAt    pgtype.Timestamptz
-	DismissedAt    pgtype.Timestamptz
-	DismissedBy    uuid.NullUUID
-	DismissMessage string
-	CreatedAt      pgtype.Timestamptz
-	UpdatedAt      pgtype.Timestamptz
+	ID               uuid.UUID
+	PullID           uuid.UUID
+	RepoID           uuid.UUID
+	ReviewerID       uuid.NullUUID
+	State            string
+	Body             string
+	CommitSha        string
+	SubmittedAt      pgtype.Timestamptz
+	DismissedAt      pgtype.Timestamptz
+	DismissedBy      uuid.NullUUID
+	DismissMessage   string
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+	ExternalAuthorID uuid.NullUUID
 }
 
 type PullReviewComment struct {
@@ -1161,6 +1183,7 @@ type PullReviewComment struct {
 	ResolvedBy        uuid.NullUUID
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
+	ExternalAuthorID  uuid.NullUUID
 }
 
 type PullReviewRequest struct {
@@ -1184,20 +1207,21 @@ type QuotaDefault struct {
 }
 
 type Release struct {
-	ID          uuid.UUID
-	RepoID      uuid.UUID
-	Tag         string
-	Name        string
-	Body        string
-	Draft       bool
-	Prerelease  bool
-	Target      string
-	CommitSha   string
-	AuthorID    uuid.NullUUID
-	CreatedAt   pgtype.Timestamptz
-	UpdatedAt   pgtype.Timestamptz
-	PublishedAt pgtype.Timestamptz
-	MakeLatest  pgtype.Bool
+	ID               uuid.UUID
+	RepoID           uuid.UUID
+	Tag              string
+	Name             string
+	Body             string
+	Draft            bool
+	Prerelease       bool
+	Target           string
+	CommitSha        string
+	AuthorID         uuid.NullUUID
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+	PublishedAt      pgtype.Timestamptz
+	MakeLatest       pgtype.Bool
+	ExternalAuthorID uuid.NullUUID
 }
 
 type ReleaseAsset struct {
@@ -1307,6 +1331,11 @@ type RepoCollaborator struct {
 	Permission string
 	AddedBy    uuid.NullUUID
 	CreatedAt  pgtype.Timestamptz
+}
+
+type RepoCommitAuthorScan struct {
+	RepoID    uuid.UUID
+	ScannedAt pgtype.Timestamptz
 }
 
 type RepoFork struct {

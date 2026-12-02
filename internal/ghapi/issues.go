@@ -179,7 +179,9 @@ func (c *call) issueObj(i issues.Issue) ghIssue {
 		Comments: i.CommentCount, ClosedAt: tsp(i.ClosedAt), CreatedAt: ts(i.CreatedAt), UpdatedAt: ts(i.UpdatedAt),
 		ClosedBy: c.userByName(i.ClosedBy), AuthorAssociation: "NONE", Reactions: reactions(self+"/reactions", i.Reactions),
 	}
-	if i.Author != "" {
+	if u := externalUser(i.AuthorPerson); u != nil {
+		out.User = u
+	} else if i.Author != "" {
 		out.User = c.userObj(i.AuthorID, "user", i.Author)
 	}
 	if len(out.Assignees) > 0 {
@@ -531,7 +533,9 @@ func (c *call) commentObj(cm issues.Comment) ghComment {
 		IssueURL: c.repoAPI() + "/issues/" + strconv.FormatInt(cm.IssueNumber, 10), Body: cm.Body,
 		CreatedAt: ts(cm.CreatedAt), UpdatedAt: ts(cm.UpdatedAt), AuthorAssociation: "NONE",
 		Reactions: reactions(self+"/reactions", cm.Reactions)}
-	if cm.Author != "" {
+	if u := externalUser(cm.AuthorPerson); u != nil {
+		out.User = u
+	} else if cm.Author != "" {
 		out.User = c.userObj(cm.AuthorID, "user", cm.Author)
 	}
 	return out

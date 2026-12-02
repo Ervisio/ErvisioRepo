@@ -599,13 +599,15 @@ func pullDTO(p pulls.Pull) v1gen.PullRequest {
 }
 
 func pullReviewDTO(r pulls.Review) v1gen.PullReview {
-	return v1gen.PullReview{Id: r.ID, Reviewer: r.Reviewer, State: v1gen.PullReviewState(r.State), Body: r.Body,
+	return v1gen.PullReview{Id: r.ID, Reviewer: r.Reviewer, ReviewerUser: authorDTO(r.ReviewerPerson),
+		State: v1gen.PullReviewState(r.State), Body: r.Body,
 		CommitSha: r.CommitSHA, SubmittedAt: r.SubmittedAt, DismissedAt: r.DismissedAt, DismissedBy: optStr(r.DismissedBy),
 		DismissMessage: optStr(r.DismissMessage), CreatedAt: r.CreatedAt}
 }
 
 func pullCommentDTO(c pulls.Comment) v1gen.PullReviewComment {
-	out := v1gen.PullReviewComment{Id: c.ID, Author: c.Author, Path: c.Path, Side: v1gen.PullReviewCommentSide(c.Side),
+	out := v1gen.PullReviewComment{Id: c.ID, Author: c.Author, AuthorUser: authorDTO(c.AuthorPerson), Path: c.Path,
+		Side: v1gen.PullReviewCommentSide(c.Side),
 		Line: c.Line, StartLine: c.StartLine, OriginalLine: c.OriginalLine, OriginalStartLine: c.OriginalStartLine,
 		OriginalCommitSha: c.OriginalCommitSHA, CommitSha: c.CommitSHA, DiffHunk: c.DiffHunk, Body: c.Body,
 		Outdated: c.Outdated, Resolved: c.Resolved, ResolvedBy: optStr(c.ResolvedBy), CreatedAt: c.CreatedAt,

@@ -87,9 +87,12 @@ func sourceName(ctx context.Context, c imports.Context) string {
 // ---- API shapes ----
 
 type user struct {
-	ID       int64  `json:"id"`
-	Login    string `json:"login"`
-	Username string `json:"username"`
+	ID        int64  `json:"id"`
+	Login     string `json:"login"`
+	Username  string `json:"username"`
+	FullName  string `json:"full_name"`
+	AvatarURL string `json:"avatar_url"`
+	HTMLURL   string `json:"html_url"`
 }
 
 func (u *user) gh() *ghsync.GitHubUser {
@@ -100,7 +103,11 @@ func (u *user) gh() *ghsync.GitHubUser {
 	if login == "" {
 		login = u.Username
 	}
-	return kit.User(u.ID, login)
+	gu := kit.User(u.ID, login)
+	if gu != nil {
+		gu.Name, gu.AvatarURL, gu.HTMLURL = u.FullName, u.AvatarURL, u.HTMLURL
+	}
+	return gu
 }
 
 type milestone struct {

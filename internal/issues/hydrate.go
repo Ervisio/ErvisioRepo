@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
+	"github.com/Ervisio/ErvisioRepo/internal/extaccounts"
 )
 
 // Reaction contents, in display order.
@@ -47,10 +48,13 @@ func (s *Service) hydrate(ctx context.Context, viewer uuid.UUID, rows []dbgen.Is
 	}
 	ids := make([]uuid.UUID, 0, len(rows))
 	users := []uuid.UUID{}
+	var authors, external []uuid.UUID
 	msByRepo := map[uuid.UUID][]uuid.UUID{}
 	for _, r := range rows {
 		ids = append(ids, r.ID)
 		users = append(users, r.AuthorID.UUID, r.ClosedBy.UUID)
+		authors = append(authors, r.AuthorID.UUID)
+		external = append(external, r.ExternalAuthorID.UUID)
 		if r.MilestoneID.Valid {
 			msByRepo[r.RepoID] = append(msByRepo[r.RepoID], r.MilestoneID.UUID)
 		}
@@ -95,11 +99,15 @@ func (s *Service) hydrate(ctx context.Context, viewer uuid.UUID, rows []dbgen.Is
 	if err != nil {
 		return nil, err
 	}
+	people, err := extaccounts.LoadPeople(ctx, s.q, authors, external)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Issue, 0, len(rows))
 	for _, r := range rows {
 		i := Issue{ID: r.ID, RepoID: r.RepoID, Number: r.Number, Kind: r.Kind, Title: r.Title, Body: r.Body, State: r.State,
 			StateReason: r.StateReason, Locked: r.Locked, LockReason: r.LockReason, AuthorID: r.AuthorID.UUID,
-			Author: names[r.AuthorID.UUID], Labels: labels[r.ID], Assignees: assignees[r.ID], CommentCount: int(r.CommentCount),
+			Author: names[r.AuthorID.UUID], AuthorPerson: people.Of(r.AuthorID.UUID, r.ExternalAuthorID.UUID), Labels: labels[r.ID], Assignees: assignees[r.ID], CommentCount: int(r.CommentCount),
 			Reactions: reactions[r.ID], CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time, ClosedAt: tsPtr(r.ClosedAt),
 			ClosedBy: names[r.ClosedBy.UUID], EditedAt: tsPtr(r.EditedAt)}
 		if i.Labels == nil {
@@ -137,10 +145,13 @@ func (s *Service) hydrateComments(ctx context.Context, viewer uuid.UUID, rows []
 	}
 	ids := make([]uuid.UUID, 0, len(rows))
 	users := []uuid.UUID{}
+	var authors, external []uuid.UUID
 	issueIDs := map[uuid.UUID]bool{}
 	for _, c := range rows {
 		ids = append(ids, c.ID)
 		users = append(users, c.AuthorID.UUID, c.EditedBy.UUID)
+		authors = append(authors, c.AuthorID.UUID)
+		external = append(external, c.ExternalAuthorID.UUID)
 		issueIDs[c.IssueID] = true
 	}
 	numbers := map[uuid.UUID]int64{}
@@ -163,6 +174,10 @@ func (s *Service) hydrateComments(ctx context.Context, viewer uuid.UUID, rows []
 	if err != nil {
 		return nil, err
 	}
+	people, err := extaccounts.LoadPeople(ctx, s.q, authors, external)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Comment, 0, len(rows))
 	for _, c := range rows {
 		g := groups[c.ID]
@@ -171,7 +186,7 @@ func (s *Service) hydrateComments(ctx context.Context, viewer uuid.UUID, rows []
 		}
 		sortGroups(g)
 		out = append(out, Comment{ID: c.ID, IssueID: c.IssueID, IssueNumber: numbers[c.IssueID], AuthorID: c.AuthorID.UUID,
-			Author: names[c.AuthorID.UUID], Body: c.Body, CreatedAt: c.CreatedAt.Time, UpdatedAt: c.UpdatedAt.Time,
+			Author: names[c.AuthorID.UUID], AuthorPerson: people.Of(c.AuthorID.UUID, c.ExternalAuthorID.UUID), Body: c.Body, CreatedAt: c.CreatedAt.Time, UpdatedAt: c.UpdatedAt.Time,
 			EditedAt: tsPtr(c.EditedAt), EditedBy: names[c.EditedBy.UUID], Reactions: g})
 	}
 	return out, nil

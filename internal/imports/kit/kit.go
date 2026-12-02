@@ -8,9 +8,9 @@
 // pulls.ImportPull, releases.ImportRelease...): an importer reads its
 // provider, converts each record to the GitHub shape and writes it with
 // the ImportContext of Services.ImportContext. The rules come with them:
-// numbers and dates kept, authors without a local account attributed to
-// the user who started the import with an "originally by" line, no
-// webhook or notification (the import runs under events.Quiet), and an
+// numbers and dates kept, authors without a local account recorded as
+// external accounts (the user who started the import stays the local
+// author, for permissions), no webhook or notification (the import runs under events.Quiet), and an
 // import map row per record, so a retried import skips what was done.
 package kit
 
@@ -48,8 +48,8 @@ type Services struct {
 }
 
 // ImportContext returns the context of the write paths for the import c
-// from a provider named source (in attributions), whose import map kinds
-// carry prefix.
+// from a provider named source (the provider of its external accounts),
+// whose import map kinds carry prefix.
 func (s Services) ImportContext(c imports.Context, source, prefix, baseURL string) ghsync.ImportContext {
 	return s.GitHub.NewImportContext(ghsync.ExternalImport{ImportID: c.ImportID, RepoID: c.RepoID,
 		CreatedBy: c.CreatedBy, Source: source, Prefix: prefix, BaseURL: baseURL, Include: c.Include, Log: c.Log})

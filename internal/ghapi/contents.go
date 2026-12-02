@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/Ervisio/ErvisioRepo/internal/authz"
+	"github.com/Ervisio/ErvisioRepo/internal/extaccounts"
 	"github.com/Ervisio/ErvisioRepo/internal/gitbrowse"
 	"github.com/Ervisio/ErvisioRepo/internal/repos"
 )
@@ -389,13 +390,20 @@ func (c *call) commitObjs(list []gitbrowse.Commit) []ghCommit {
 	}
 	names := make([]string, 0, len(acc))
 	for _, a := range acc {
-		names = append(names, a.Username)
+		if a.Source == "" || a.Source == extaccounts.SourceErvisio {
+			names = append(names, a.Username)
+		}
 	}
 	c.ids.prefetchUsers(names...)
 	account := func(email string) *ghUser {
 		a, ok := acc[strings.ToLower(strings.TrimSpace(email))]
 		if !ok {
 			return nil
+		}
+		if a.Source != "" && a.Source != extaccounts.SourceErvisio {
+			// An account of another provider: its login may be taken
+			// by an unrelated local user.
+			return &ghUser{Login: a.Username, AvatarURL: a.AvatarURL, HTMLURL: a.ProfileURL, Type: "User"}
 		}
 		ns := c.ids.user(a.Username)
 		if ns == nil {

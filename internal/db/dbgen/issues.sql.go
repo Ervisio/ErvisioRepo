@@ -275,7 +275,7 @@ func (q *Queries) GetIssueAttachment(ctx context.Context, arg GetIssueAttachment
 }
 
 const getIssueByID = `-- name: GetIssueByID :one
-SELECT id, repo_id, number, kind, title, body, state, state_reason, locked, lock_reason, author_id, milestone_id, comment_count, closed_at, closed_by, edited_at, edited_by, created_at, updated_at FROM issues WHERE id = $1
+SELECT id, repo_id, number, kind, title, body, state, state_reason, locked, lock_reason, author_id, milestone_id, comment_count, closed_at, closed_by, edited_at, edited_by, created_at, updated_at, external_author_id FROM issues WHERE id = $1
 `
 
 func (q *Queries) GetIssueByID(ctx context.Context, id uuid.UUID) (Issue, error) {
@@ -301,12 +301,13 @@ func (q *Queries) GetIssueByID(ctx context.Context, id uuid.UUID) (Issue, error)
 		&i.EditedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }
 
 const getIssueByNumber = `-- name: GetIssueByNumber :one
-SELECT id, repo_id, number, kind, title, body, state, state_reason, locked, lock_reason, author_id, milestone_id, comment_count, closed_at, closed_by, edited_at, edited_by, created_at, updated_at FROM issues WHERE repo_id = $1 AND number = $2
+SELECT id, repo_id, number, kind, title, body, state, state_reason, locked, lock_reason, author_id, milestone_id, comment_count, closed_at, closed_by, edited_at, edited_by, created_at, updated_at, external_author_id FROM issues WHERE repo_id = $1 AND number = $2
 `
 
 type GetIssueByNumberParams struct {
@@ -337,12 +338,13 @@ func (q *Queries) GetIssueByNumber(ctx context.Context, arg GetIssueByNumberPara
 		&i.EditedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }
 
 const getIssueComment = `-- name: GetIssueComment :one
-SELECT id, issue_id, repo_id, author_id, body, created_at, updated_at, edited_at, edited_by FROM issue_comments WHERE id = $1 AND repo_id = $2
+SELECT id, issue_id, repo_id, author_id, body, created_at, updated_at, edited_at, edited_by, external_author_id FROM issue_comments WHERE id = $1 AND repo_id = $2
 `
 
 type GetIssueCommentParams struct {
@@ -363,12 +365,13 @@ func (q *Queries) GetIssueComment(ctx context.Context, arg GetIssueCommentParams
 		&i.UpdatedAt,
 		&i.EditedAt,
 		&i.EditedBy,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }
 
 const getIssueCommentsByIDs = `-- name: GetIssueCommentsByIDs :many
-SELECT id, issue_id, repo_id, author_id, body, created_at, updated_at, edited_at, edited_by FROM issue_comments WHERE id = ANY($1::uuid[])
+SELECT id, issue_id, repo_id, author_id, body, created_at, updated_at, edited_at, edited_by, external_author_id FROM issue_comments WHERE id = ANY($1::uuid[])
 `
 
 func (q *Queries) GetIssueCommentsByIDs(ctx context.Context, ids []uuid.UUID) ([]IssueComment, error) {
@@ -390,6 +393,7 @@ func (q *Queries) GetIssueCommentsByIDs(ctx context.Context, ids []uuid.UUID) ([
 			&i.UpdatedAt,
 			&i.EditedAt,
 			&i.EditedBy,
+			&i.ExternalAuthorID,
 		); err != nil {
 			return nil, err
 		}
@@ -402,7 +406,7 @@ func (q *Queries) GetIssueCommentsByIDs(ctx context.Context, ids []uuid.UUID) ([
 }
 
 const getIssueForUpdate = `-- name: GetIssueForUpdate :one
-SELECT id, repo_id, number, kind, title, body, state, state_reason, locked, lock_reason, author_id, milestone_id, comment_count, closed_at, closed_by, edited_at, edited_by, created_at, updated_at FROM issues WHERE repo_id = $1 AND number = $2 FOR UPDATE
+SELECT id, repo_id, number, kind, title, body, state, state_reason, locked, lock_reason, author_id, milestone_id, comment_count, closed_at, closed_by, edited_at, edited_by, created_at, updated_at, external_author_id FROM issues WHERE repo_id = $1 AND number = $2 FOR UPDATE
 `
 
 type GetIssueForUpdateParams struct {
@@ -433,12 +437,13 @@ func (q *Queries) GetIssueForUpdate(ctx context.Context, arg GetIssueForUpdatePa
 		&i.EditedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }
 
 const getIssuesByNumbers = `-- name: GetIssuesByNumbers :many
-SELECT id, repo_id, number, kind, title, body, state, state_reason, locked, lock_reason, author_id, milestone_id, comment_count, closed_at, closed_by, edited_at, edited_by, created_at, updated_at FROM issues WHERE repo_id = $1 AND number = ANY($2::bigint[])
+SELECT id, repo_id, number, kind, title, body, state, state_reason, locked, lock_reason, author_id, milestone_id, comment_count, closed_at, closed_by, edited_at, edited_by, created_at, updated_at, external_author_id FROM issues WHERE repo_id = $1 AND number = ANY($2::bigint[])
 `
 
 type GetIssuesByNumbersParams struct {
@@ -475,6 +480,7 @@ func (q *Queries) GetIssuesByNumbers(ctx context.Context, arg GetIssuesByNumbers
 			&i.EditedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ExternalAuthorID,
 		); err != nil {
 			return nil, err
 		}
@@ -573,7 +579,7 @@ const insertIssue = `-- name: InsertIssue :one
 
 INSERT INTO issues (id, repo_id, number, kind, title, body, author_id, milestone_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, repo_id, number, kind, title, body, state, state_reason, locked, lock_reason, author_id, milestone_id, comment_count, closed_at, closed_by, edited_at, edited_by, created_at, updated_at
+RETURNING id, repo_id, number, kind, title, body, state, state_reason, locked, lock_reason, author_id, milestone_id, comment_count, closed_at, closed_by, edited_at, edited_by, created_at, updated_at, external_author_id
 `
 
 type InsertIssueParams struct {
@@ -620,6 +626,7 @@ func (q *Queries) InsertIssue(ctx context.Context, arg InsertIssueParams) (Issue
 		&i.EditedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }
@@ -676,7 +683,7 @@ const insertIssueComment = `-- name: InsertIssueComment :one
 
 INSERT INTO issue_comments (id, issue_id, repo_id, author_id, body)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, issue_id, repo_id, author_id, body, created_at, updated_at, edited_at, edited_by
+RETURNING id, issue_id, repo_id, author_id, body, created_at, updated_at, edited_at, edited_by, external_author_id
 `
 
 type InsertIssueCommentParams struct {
@@ -707,6 +714,7 @@ func (q *Queries) InsertIssueComment(ctx context.Context, arg InsertIssueComment
 		&i.UpdatedAt,
 		&i.EditedAt,
 		&i.EditedBy,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }
@@ -1095,7 +1103,7 @@ func (q *Queries) IssueUsersByNames(ctx context.Context, names []string) ([]Issu
 }
 
 const listIssueComments = `-- name: ListIssueComments :many
-SELECT id, issue_id, repo_id, author_id, body, created_at, updated_at, edited_at, edited_by FROM issue_comments WHERE issue_id = $1 ORDER BY created_at, id LIMIT $3 OFFSET $2
+SELECT id, issue_id, repo_id, author_id, body, created_at, updated_at, edited_at, edited_by, external_author_id FROM issue_comments WHERE issue_id = $1 ORDER BY created_at, id LIMIT $3 OFFSET $2
 `
 
 type ListIssueCommentsParams struct {
@@ -1123,6 +1131,7 @@ func (q *Queries) ListIssueComments(ctx context.Context, arg ListIssueCommentsPa
 			&i.UpdatedAt,
 			&i.EditedAt,
 			&i.EditedBy,
+			&i.ExternalAuthorID,
 		); err != nil {
 			return nil, err
 		}
@@ -1550,7 +1559,7 @@ func (q *Queries) RemoveIssueLabel(ctx context.Context, arg RemoveIssueLabelPara
 }
 
 const searchIssues = `-- name: SearchIssues :many
-SELECT i.id, i.repo_id, i.number, i.kind, i.title, i.body, i.state, i.state_reason, i.locked, i.lock_reason, i.author_id, i.milestone_id, i.comment_count, i.closed_at, i.closed_by, i.edited_at, i.edited_by, i.created_at, i.updated_at FROM issues i
+SELECT i.id, i.repo_id, i.number, i.kind, i.title, i.body, i.state, i.state_reason, i.locked, i.lock_reason, i.author_id, i.milestone_id, i.comment_count, i.closed_at, i.closed_by, i.edited_at, i.edited_by, i.created_at, i.updated_at, i.external_author_id FROM issues i
 WHERE i.repo_id = $1 AND i.kind = $2
   AND ($3::text = '' OR i.state = $3::text)
   AND (cardinality($4::uuid[]) = 0 OR
@@ -1656,6 +1665,7 @@ func (q *Queries) SearchIssues(ctx context.Context, arg SearchIssuesParams) ([]I
 			&i.EditedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ExternalAuthorID,
 		); err != nil {
 			return nil, err
 		}
@@ -1670,7 +1680,7 @@ func (q *Queries) SearchIssues(ctx context.Context, arg SearchIssuesParams) ([]I
 const setIssueLock = `-- name: SetIssueLock :one
 UPDATE issues SET locked = $1, lock_reason = $2, updated_at = now()
 WHERE id = $3
-RETURNING id, repo_id, number, kind, title, body, state, state_reason, locked, lock_reason, author_id, milestone_id, comment_count, closed_at, closed_by, edited_at, edited_by, created_at, updated_at
+RETURNING id, repo_id, number, kind, title, body, state, state_reason, locked, lock_reason, author_id, milestone_id, comment_count, closed_at, closed_by, edited_at, edited_by, created_at, updated_at, external_author_id
 `
 
 type SetIssueLockParams struct {
@@ -1702,6 +1712,7 @@ func (q *Queries) SetIssueLock(ctx context.Context, arg SetIssueLockParams) (Iss
 		&i.EditedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }
@@ -1709,7 +1720,7 @@ func (q *Queries) SetIssueLock(ctx context.Context, arg SetIssueLockParams) (Iss
 const setIssueMilestone = `-- name: SetIssueMilestone :one
 UPDATE issues SET milestone_id = $1, updated_at = now()
 WHERE id = $2
-RETURNING id, repo_id, number, kind, title, body, state, state_reason, locked, lock_reason, author_id, milestone_id, comment_count, closed_at, closed_by, edited_at, edited_by, created_at, updated_at
+RETURNING id, repo_id, number, kind, title, body, state, state_reason, locked, lock_reason, author_id, milestone_id, comment_count, closed_at, closed_by, edited_at, edited_by, created_at, updated_at, external_author_id
 `
 
 type SetIssueMilestoneParams struct {
@@ -1740,6 +1751,7 @@ func (q *Queries) SetIssueMilestone(ctx context.Context, arg SetIssueMilestonePa
 		&i.EditedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }
@@ -1747,7 +1759,7 @@ func (q *Queries) SetIssueMilestone(ctx context.Context, arg SetIssueMilestonePa
 const setIssueState = `-- name: SetIssueState :one
 UPDATE issues SET state = $1, state_reason = $2, closed_at = $3, closed_by = $4, updated_at = now()
 WHERE id = $5
-RETURNING id, repo_id, number, kind, title, body, state, state_reason, locked, lock_reason, author_id, milestone_id, comment_count, closed_at, closed_by, edited_at, edited_by, created_at, updated_at
+RETURNING id, repo_id, number, kind, title, body, state, state_reason, locked, lock_reason, author_id, milestone_id, comment_count, closed_at, closed_by, edited_at, edited_by, created_at, updated_at, external_author_id
 `
 
 type SetIssueStateParams struct {
@@ -1787,6 +1799,7 @@ func (q *Queries) SetIssueState(ctx context.Context, arg SetIssueStateParams) (I
 		&i.EditedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }
@@ -1816,7 +1829,7 @@ func (q *Queries) TouchIssue(ctx context.Context, id uuid.UUID) error {
 const updateIssueCommentBody = `-- name: UpdateIssueCommentBody :one
 UPDATE issue_comments SET body = $1, edited_at = now(), edited_by = $2, updated_at = now()
 WHERE id = $3
-RETURNING id, issue_id, repo_id, author_id, body, created_at, updated_at, edited_at, edited_by
+RETURNING id, issue_id, repo_id, author_id, body, created_at, updated_at, edited_at, edited_by, external_author_id
 `
 
 type UpdateIssueCommentBodyParams struct {
@@ -1838,6 +1851,7 @@ func (q *Queries) UpdateIssueCommentBody(ctx context.Context, arg UpdateIssueCom
 		&i.UpdatedAt,
 		&i.EditedAt,
 		&i.EditedBy,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }
@@ -1845,7 +1859,7 @@ func (q *Queries) UpdateIssueCommentBody(ctx context.Context, arg UpdateIssueCom
 const updateIssueContent = `-- name: UpdateIssueContent :one
 UPDATE issues SET title = $1, body = $2, edited_at = $3, edited_by = $4, updated_at = now()
 WHERE id = $5
-RETURNING id, repo_id, number, kind, title, body, state, state_reason, locked, lock_reason, author_id, milestone_id, comment_count, closed_at, closed_by, edited_at, edited_by, created_at, updated_at
+RETURNING id, repo_id, number, kind, title, body, state, state_reason, locked, lock_reason, author_id, milestone_id, comment_count, closed_at, closed_by, edited_at, edited_by, created_at, updated_at, external_author_id
 `
 
 type UpdateIssueContentParams struct {
@@ -1885,6 +1899,7 @@ func (q *Queries) UpdateIssueContent(ctx context.Context, arg UpdateIssueContent
 		&i.EditedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }

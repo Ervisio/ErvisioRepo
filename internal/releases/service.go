@@ -29,6 +29,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/authz"
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
 	"github.com/Ervisio/ErvisioRepo/internal/events"
+	"github.com/Ervisio/ErvisioRepo/internal/extaccounts"
 	"github.com/Ervisio/ErvisioRepo/internal/git"
 	"github.com/Ervisio/ErvisioRepo/internal/gitstore"
 	"github.com/Ervisio/ErvisioRepo/internal/identity"
@@ -131,20 +132,23 @@ func New(o Options) *Service {
 
 // Release is a release with its assets.
 type Release struct {
-	ID          uuid.UUID
-	RepoID      uuid.UUID
-	Tag         string
-	Name        string
-	Body        string // markdown
-	Draft       bool
-	Prerelease  bool
-	Latest      bool
-	Target      string
-	Commit      string
-	Author      string
-	CreatedAt   time.Time
-	PublishedAt *time.Time
-	Assets      []Asset
+	ID         uuid.UUID
+	RepoID     uuid.UUID
+	Tag        string
+	Name       string
+	Body       string // markdown
+	Draft      bool
+	Prerelease bool
+	Latest     bool
+	Target     string
+	Commit     string
+	Author     string
+	// AuthorPerson is who published it, as shown: the external account of
+	// an imported release, or the local author; nil when unknown.
+	AuthorPerson *extaccounts.Person
+	CreatedAt    time.Time
+	PublishedAt  *time.Time
+	Assets       []Asset
 }
 
 // Asset is a file attached to a release.
@@ -205,11 +209,17 @@ func (s *Service) hydrate(ctx context.Context, repoID uuid.UUID, rows []dbgen.Re
 	}
 	ids := make([]uuid.UUID, 0, len(rows))
 	authors := make([]uuid.UUID, 0, len(rows))
+	external := make([]uuid.UUID, 0, len(rows))
 	for _, r := range rows {
 		ids = append(ids, r.ID)
 		if r.AuthorID.Valid {
 			authors = append(authors, r.AuthorID.UUID)
 		}
+		external = append(external, r.ExternalAuthorID.UUID)
+	}
+	people, err := extaccounts.LoadPeople(ctx, s.q, authors, external)
+	if err != nil {
+		return nil, err
 	}
 	assets, err := s.q.ListReleaseAssets(ctx, ids)
 	if err != nil {
@@ -246,6 +256,7 @@ func (s *Service) hydrate(ctx context.Context, repoID uuid.UUID, rows []dbgen.Re
 		if r.AuthorID.Valid {
 			rel.Author = names[r.AuthorID.UUID]
 		}
+		rel.AuthorPerson = people.Of(r.AuthorID.UUID, r.ExternalAuthorID.UUID)
 		out = append(out, rel)
 	}
 	return out, nil

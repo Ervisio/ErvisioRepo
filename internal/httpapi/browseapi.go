@@ -17,6 +17,7 @@ import (
 
 	"github.com/Ervisio/ErvisioRepo/internal/auth"
 	"github.com/Ervisio/ErvisioRepo/internal/authz"
+	"github.com/Ervisio/ErvisioRepo/internal/extaccounts"
 	"github.com/Ervisio/ErvisioRepo/internal/git"
 	"github.com/Ervisio/ErvisioRepo/internal/gitbrowse"
 	"github.com/Ervisio/ErvisioRepo/internal/gitstore"
@@ -257,6 +258,10 @@ func (s *v1Server) ListContributors(ctx context.Context, req v1gen.ListContribut
 			if c.AvatarURL != "" {
 				item.AvatarUrl = &c.AvatarURL
 			}
+			item.Source = accountSource(c.Source)
+			if c.ProfileURL != "" {
+				item.ProfileUrl = &c.ProfileURL
+			}
 		}
 		out.Items = append(out.Items, item)
 	}
@@ -458,7 +463,23 @@ func commitUser(acc map[string]gitbrowse.Account, email string) *v1gen.CommitUse
 	if !ok {
 		return nil
 	}
-	return &v1gen.CommitUser{Username: a.Username, AvatarUrl: a.AvatarURL}
+	out := &v1gen.CommitUser{Username: a.Username, AvatarUrl: a.AvatarURL, Source: accountSource(a.Source)}
+	if a.DisplayName != "" {
+		out.DisplayName = &a.DisplayName
+	}
+	if a.ProfileURL != "" {
+		out.ProfileUrl = &a.ProfileURL
+	}
+	return out
+}
+
+// accountSource is the source of an account, ervisio when unset.
+func accountSource(s string) *v1gen.AccountSource {
+	if s == "" {
+		s = extaccounts.SourceErvisio
+	}
+	src := v1gen.AccountSource(s)
+	return &src
 }
 
 func (s *v1Server) linkCommits(ctx context.Context, list []gitbrowse.Commit) []v1gen.GitCommit {

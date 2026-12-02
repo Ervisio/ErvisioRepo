@@ -172,7 +172,7 @@ const dismissPullReview = `-- name: DismissPullReview :one
 UPDATE pull_reviews SET state = 'dismissed', dismissed_at = now(), dismissed_by = $1,
   dismiss_message = $2, updated_at = now()
 WHERE id = $3 AND state IN ('approved', 'changes_requested')
-RETURNING id, pull_id, repo_id, reviewer_id, state, body, commit_sha, submitted_at, dismissed_at, dismissed_by, dismiss_message, created_at, updated_at
+RETURNING id, pull_id, repo_id, reviewer_id, state, body, commit_sha, submitted_at, dismissed_at, dismissed_by, dismiss_message, created_at, updated_at, external_author_id
 `
 
 type DismissPullReviewParams struct {
@@ -198,6 +198,7 @@ func (q *Queries) DismissPullReview(ctx context.Context, arg DismissPullReviewPa
 		&i.DismissMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }
@@ -221,7 +222,7 @@ func (q *Queries) GetForkNetworkMember(ctx context.Context, repoID uuid.UUID) (F
 }
 
 const getPendingPullReview = `-- name: GetPendingPullReview :one
-SELECT id, pull_id, repo_id, reviewer_id, state, body, commit_sha, submitted_at, dismissed_at, dismissed_by, dismiss_message, created_at, updated_at FROM pull_reviews WHERE pull_id = $1 AND reviewer_id = $2 AND state = 'pending'
+SELECT id, pull_id, repo_id, reviewer_id, state, body, commit_sha, submitted_at, dismissed_at, dismissed_by, dismiss_message, created_at, updated_at, external_author_id FROM pull_reviews WHERE pull_id = $1 AND reviewer_id = $2 AND state = 'pending'
 `
 
 type GetPendingPullReviewParams struct {
@@ -246,6 +247,7 @@ func (q *Queries) GetPendingPullReview(ctx context.Context, arg GetPendingPullRe
 		&i.DismissMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }
@@ -418,7 +420,7 @@ func (q *Queries) GetPullRequestsByIDs(ctx context.Context, ids []uuid.UUID) ([]
 }
 
 const getPullReview = `-- name: GetPullReview :one
-SELECT id, pull_id, repo_id, reviewer_id, state, body, commit_sha, submitted_at, dismissed_at, dismissed_by, dismiss_message, created_at, updated_at FROM pull_reviews WHERE id = $1 AND pull_id = $2
+SELECT id, pull_id, repo_id, reviewer_id, state, body, commit_sha, submitted_at, dismissed_at, dismissed_by, dismiss_message, created_at, updated_at, external_author_id FROM pull_reviews WHERE id = $1 AND pull_id = $2
 `
 
 type GetPullReviewParams struct {
@@ -443,12 +445,13 @@ func (q *Queries) GetPullReview(ctx context.Context, arg GetPullReviewParams) (P
 		&i.DismissMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }
 
 const getPullReviewComment = `-- name: GetPullReviewComment :one
-SELECT c.id, c.pull_id, c.repo_id, c.review_id, c.author_id, c.in_reply_to, c.path, c.side, c.line, c.start_line, c.original_line, c.original_start_line, c.original_commit_sha, c.commit_sha, c.diff_hunk, c.body, c.outdated, c.resolved_at, c.resolved_by, c.created_at, c.updated_at FROM pull_review_comments c
+SELECT c.id, c.pull_id, c.repo_id, c.review_id, c.author_id, c.in_reply_to, c.path, c.side, c.line, c.start_line, c.original_line, c.original_start_line, c.original_commit_sha, c.commit_sha, c.diff_hunk, c.body, c.outdated, c.resolved_at, c.resolved_by, c.created_at, c.updated_at, c.external_author_id FROM pull_review_comments c
 WHERE c.id = $1 AND c.pull_id = $2
 `
 
@@ -482,12 +485,13 @@ func (q *Queries) GetPullReviewComment(ctx context.Context, arg GetPullReviewCom
 		&i.ResolvedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }
 
 const getPullReviewCommentInRepo = `-- name: GetPullReviewCommentInRepo :one
-SELECT id, pull_id, repo_id, review_id, author_id, in_reply_to, path, side, line, start_line, original_line, original_start_line, original_commit_sha, commit_sha, diff_hunk, body, outdated, resolved_at, resolved_by, created_at, updated_at FROM pull_review_comments WHERE id = $1 AND repo_id = $2
+SELECT id, pull_id, repo_id, review_id, author_id, in_reply_to, path, side, line, start_line, original_line, original_start_line, original_commit_sha, commit_sha, diff_hunk, body, outdated, resolved_at, resolved_by, created_at, updated_at, external_author_id FROM pull_review_comments WHERE id = $1 AND repo_id = $2
 `
 
 type GetPullReviewCommentInRepoParams struct {
@@ -520,6 +524,7 @@ func (q *Queries) GetPullReviewCommentInRepo(ctx context.Context, arg GetPullRev
 		&i.ResolvedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }
@@ -617,7 +622,7 @@ const insertPullReview = `-- name: InsertPullReview :one
 
 INSERT INTO pull_reviews (id, pull_id, repo_id, reviewer_id, state, body, commit_sha, submitted_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, pull_id, repo_id, reviewer_id, state, body, commit_sha, submitted_at, dismissed_at, dismissed_by, dismiss_message, created_at, updated_at
+RETURNING id, pull_id, repo_id, reviewer_id, state, body, commit_sha, submitted_at, dismissed_at, dismissed_by, dismiss_message, created_at, updated_at, external_author_id
 `
 
 type InsertPullReviewParams struct {
@@ -658,6 +663,7 @@ func (q *Queries) InsertPullReview(ctx context.Context, arg InsertPullReviewPara
 		&i.DismissMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }
@@ -668,7 +674,7 @@ INSERT INTO pull_review_comments (id, pull_id, repo_id, review_id, author_id, in
   original_line, original_start_line, original_commit_sha, commit_sha, diff_hunk, body)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
   $11, $12, $13, $14, $15, $16)
-RETURNING id, pull_id, repo_id, review_id, author_id, in_reply_to, path, side, line, start_line, original_line, original_start_line, original_commit_sha, commit_sha, diff_hunk, body, outdated, resolved_at, resolved_by, created_at, updated_at
+RETURNING id, pull_id, repo_id, review_id, author_id, in_reply_to, path, side, line, start_line, original_line, original_start_line, original_commit_sha, commit_sha, diff_hunk, body, outdated, resolved_at, resolved_by, created_at, updated_at, external_author_id
 `
 
 type InsertPullReviewCommentParams struct {
@@ -733,6 +739,7 @@ func (q *Queries) InsertPullReviewComment(ctx context.Context, arg InsertPullRev
 		&i.ResolvedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }
@@ -789,7 +796,7 @@ func (q *Queries) LatestPullReviews(ctx context.Context, pullID uuid.UUID) ([]La
 }
 
 const linkedPullsOfIssue = `-- name: LinkedPullsOfIssue :many
-SELECT i.id, i.repo_id, i.number, i.kind, i.title, i.body, i.state, i.state_reason, i.locked, i.lock_reason, i.author_id, i.milestone_id, i.comment_count, i.closed_at, i.closed_by, i.edited_at, i.edited_by, i.created_at, i.updated_at, p.merged_at, p.draft FROM issues i JOIN pull_requests p ON p.issue_id = i.id
+SELECT i.id, i.repo_id, i.number, i.kind, i.title, i.body, i.state, i.state_reason, i.locked, i.lock_reason, i.author_id, i.milestone_id, i.comment_count, i.closed_at, i.closed_by, i.edited_at, i.edited_by, i.created_at, i.updated_at, i.external_author_id, p.merged_at, p.draft FROM issues i JOIN pull_requests p ON p.issue_id = i.id
 WHERE i.kind = 'pull' AND EXISTS (
   SELECT 1 FROM issue_references r WHERE r.source_issue_id = i.id AND r.target_issue_id = $1)
 ORDER BY i.created_at DESC, i.id DESC
@@ -832,6 +839,7 @@ func (q *Queries) LinkedPullsOfIssue(ctx context.Context, issueID uuid.NullUUID)
 			&i.Issue.EditedBy,
 			&i.Issue.CreatedAt,
 			&i.Issue.UpdatedAt,
+			&i.Issue.ExternalAuthorID,
 			&i.MergedAt,
 			&i.Draft,
 		); err != nil {
@@ -846,7 +854,7 @@ func (q *Queries) LinkedPullsOfIssue(ctx context.Context, issueID uuid.NullUUID)
 }
 
 const listPullReviewComments = `-- name: ListPullReviewComments :many
-SELECT c.id, c.pull_id, c.repo_id, c.review_id, c.author_id, c.in_reply_to, c.path, c.side, c.line, c.start_line, c.original_line, c.original_start_line, c.original_commit_sha, c.commit_sha, c.diff_hunk, c.body, c.outdated, c.resolved_at, c.resolved_by, c.created_at, c.updated_at FROM pull_review_comments c
+SELECT c.id, c.pull_id, c.repo_id, c.review_id, c.author_id, c.in_reply_to, c.path, c.side, c.line, c.start_line, c.original_line, c.original_start_line, c.original_commit_sha, c.commit_sha, c.diff_hunk, c.body, c.outdated, c.resolved_at, c.resolved_by, c.created_at, c.updated_at, c.external_author_id FROM pull_review_comments c
 LEFT JOIN pull_reviews r ON r.id = c.review_id
 WHERE c.pull_id = $1 AND (r.id IS NULL OR r.state <> 'pending' OR r.reviewer_id = $2)
   AND ($3::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR c.review_id = $3::uuid)
@@ -901,6 +909,7 @@ func (q *Queries) ListPullReviewComments(ctx context.Context, arg ListPullReview
 			&i.ResolvedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ExternalAuthorID,
 		); err != nil {
 			return nil, err
 		}
@@ -913,7 +922,7 @@ func (q *Queries) ListPullReviewComments(ctx context.Context, arg ListPullReview
 }
 
 const listPullReviews = `-- name: ListPullReviews :many
-SELECT r.id, r.pull_id, r.repo_id, r.reviewer_id, r.state, r.body, r.commit_sha, r.submitted_at, r.dismissed_at, r.dismissed_by, r.dismiss_message, r.created_at, r.updated_at FROM pull_reviews r
+SELECT r.id, r.pull_id, r.repo_id, r.reviewer_id, r.state, r.body, r.commit_sha, r.submitted_at, r.dismissed_at, r.dismissed_by, r.dismiss_message, r.created_at, r.updated_at, r.external_author_id FROM pull_reviews r
 WHERE r.pull_id = $1 AND (r.state <> 'pending' OR r.reviewer_id = $2)
 ORDER BY r.created_at, r.id
 LIMIT $4 OFFSET $3
@@ -955,6 +964,7 @@ func (q *Queries) ListPullReviews(ctx context.Context, arg ListPullReviewsParams
 			&i.DismissMessage,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ExternalAuthorID,
 		); err != nil {
 			return nil, err
 		}
@@ -1321,7 +1331,7 @@ func (q *Queries) RemovePullReviewRequest(ctx context.Context, arg RemovePullRev
 }
 
 const searchPullRequests = `-- name: SearchPullRequests :many
-SELECT i.id, i.repo_id, i.number, i.kind, i.title, i.body, i.state, i.state_reason, i.locked, i.lock_reason, i.author_id, i.milestone_id, i.comment_count, i.closed_at, i.closed_by, i.edited_at, i.edited_by, i.created_at, i.updated_at FROM issues i
+SELECT i.id, i.repo_id, i.number, i.kind, i.title, i.body, i.state, i.state_reason, i.locked, i.lock_reason, i.author_id, i.milestone_id, i.comment_count, i.closed_at, i.closed_by, i.edited_at, i.edited_by, i.created_at, i.updated_at, i.external_author_id FROM issues i
 JOIN pull_requests p ON p.issue_id = i.id
 WHERE i.repo_id = $1 AND i.kind = 'pull'
   AND (CASE $2::text
@@ -1408,6 +1418,7 @@ func (q *Queries) SearchPullRequests(ctx context.Context, arg SearchPullRequests
 			&i.EditedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ExternalAuthorID,
 		); err != nil {
 			return nil, err
 		}
@@ -1758,7 +1769,7 @@ func (q *Queries) SetPullThreadResolved(ctx context.Context, arg SetPullThreadRe
 const submitPullReview = `-- name: SubmitPullReview :one
 UPDATE pull_reviews SET state = $1, body = $2, submitted_at = now(), updated_at = now()
 WHERE id = $3 AND state = 'pending'
-RETURNING id, pull_id, repo_id, reviewer_id, state, body, commit_sha, submitted_at, dismissed_at, dismissed_by, dismiss_message, created_at, updated_at
+RETURNING id, pull_id, repo_id, reviewer_id, state, body, commit_sha, submitted_at, dismissed_at, dismissed_by, dismiss_message, created_at, updated_at, external_author_id
 `
 
 type SubmitPullReviewParams struct {
@@ -1784,12 +1795,13 @@ func (q *Queries) SubmitPullReview(ctx context.Context, arg SubmitPullReviewPara
 		&i.DismissMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }
 
 const threadCommentsOfPull = `-- name: ThreadCommentsOfPull :many
-SELECT id, pull_id, repo_id, review_id, author_id, in_reply_to, path, side, line, start_line, original_line, original_start_line, original_commit_sha, commit_sha, diff_hunk, body, outdated, resolved_at, resolved_by, created_at, updated_at FROM pull_review_comments WHERE pull_id = $1 AND in_reply_to IS NULL AND NOT outdated
+SELECT id, pull_id, repo_id, review_id, author_id, in_reply_to, path, side, line, start_line, original_line, original_start_line, original_commit_sha, commit_sha, diff_hunk, body, outdated, resolved_at, resolved_by, created_at, updated_at, external_author_id FROM pull_review_comments WHERE pull_id = $1 AND in_reply_to IS NULL AND NOT outdated
 `
 
 // Root comments (not replies) of a pull request, for re-anchoring.
@@ -1824,6 +1836,7 @@ func (q *Queries) ThreadCommentsOfPull(ctx context.Context, pullID uuid.UUID) ([
 			&i.ResolvedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ExternalAuthorID,
 		); err != nil {
 			return nil, err
 		}
@@ -1838,7 +1851,7 @@ func (q *Queries) ThreadCommentsOfPull(ctx context.Context, pullID uuid.UUID) ([
 const updatePullReviewCommentBody = `-- name: UpdatePullReviewCommentBody :one
 UPDATE pull_review_comments SET body = $1, updated_at = now()
 WHERE id = $2
-RETURNING id, pull_id, repo_id, review_id, author_id, in_reply_to, path, side, line, start_line, original_line, original_start_line, original_commit_sha, commit_sha, diff_hunk, body, outdated, resolved_at, resolved_by, created_at, updated_at
+RETURNING id, pull_id, repo_id, review_id, author_id, in_reply_to, path, side, line, start_line, original_line, original_start_line, original_commit_sha, commit_sha, diff_hunk, body, outdated, resolved_at, resolved_by, created_at, updated_at, external_author_id
 `
 
 type UpdatePullReviewCommentBodyParams struct {
@@ -1871,6 +1884,7 @@ func (q *Queries) UpdatePullReviewCommentBody(ctx context.Context, arg UpdatePul
 		&i.ResolvedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }

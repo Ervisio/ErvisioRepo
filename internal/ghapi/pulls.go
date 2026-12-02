@@ -156,7 +156,9 @@ func (c *call) pullObj(p pulls.Pull) ghPull {
 	if out.State == pulls.StateMerged {
 		out.State = pulls.StateClosed
 	}
-	if i.Author != "" {
+	if u := externalUser(i.AuthorPerson); u != nil {
+		out.User = u
+	} else if i.Author != "" {
 		out.User = c.userObj(i.AuthorID, "user", i.Author)
 	}
 	if len(out.Assignees) > 0 {
@@ -465,7 +467,9 @@ func (c *call) reviewObj(n int64, r pulls.Review) ghReview {
 	out := ghReview{ID: id, NodeID: nodeID("PullRequestReview", r.ID), Body: r.Body, State: strings.ToUpper(r.State),
 		HTMLURL: html, PullRequestURL: pr, AuthorAssociation: "NONE",
 		Links: map[string]ghHref{"html": {html}, "pull_request": {pr}}, SubmittedAt: tsp(r.SubmittedAt), CommitID: r.CommitSHA}
-	if r.Reviewer != "" {
+	if u := externalUser(r.ReviewerPerson); u != nil {
+		out.User = u
+	} else if r.Reviewer != "" {
 		out.User = c.userObj(r.ReviewerID, "user", r.Reviewer)
 	}
 	return out
@@ -709,7 +713,9 @@ func (c *call) reviewCommentObj(n int64, cm pulls.Comment) ghReviewComment {
 		r := c.ids.of(cm.InReplyTo)
 		out.InReplyToID = &r
 	}
-	if cm.Author != "" {
+	if u := externalUser(cm.AuthorPerson); u != nil {
+		out.User = u
+	} else if cm.Author != "" {
 		out.User = c.userObj(cm.AuthorID, "user", cm.Author)
 	}
 	return out

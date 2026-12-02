@@ -72,7 +72,7 @@ func (q *Queries) DeleteReleaseAsset(ctx context.Context, arg DeleteReleaseAsset
 }
 
 const getLatestRelease = `-- name: GetLatestRelease :one
-SELECT id, repo_id, tag, name, body, draft, prerelease, target, commit_sha, author_id, created_at, updated_at, published_at, make_latest FROM releases
+SELECT id, repo_id, tag, name, body, draft, prerelease, target, commit_sha, author_id, created_at, updated_at, published_at, make_latest, external_author_id FROM releases
 WHERE repo_id = $1 AND NOT draft AND NOT prerelease AND make_latest IS DISTINCT FROM false
 ORDER BY (make_latest IS TRUE) DESC, published_at DESC NULLS LAST, id DESC
 LIMIT 1
@@ -98,12 +98,13 @@ func (q *Queries) GetLatestRelease(ctx context.Context, repoID uuid.UUID) (Relea
 		&i.UpdatedAt,
 		&i.PublishedAt,
 		&i.MakeLatest,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }
 
 const getRelease = `-- name: GetRelease :one
-SELECT id, repo_id, tag, name, body, draft, prerelease, target, commit_sha, author_id, created_at, updated_at, published_at, make_latest FROM releases WHERE id = $1 AND repo_id = $2
+SELECT id, repo_id, tag, name, body, draft, prerelease, target, commit_sha, author_id, created_at, updated_at, published_at, make_latest, external_author_id FROM releases WHERE id = $1 AND repo_id = $2
 `
 
 type GetReleaseParams struct {
@@ -129,6 +130,7 @@ func (q *Queries) GetRelease(ctx context.Context, arg GetReleaseParams) (Release
 		&i.UpdatedAt,
 		&i.PublishedAt,
 		&i.MakeLatest,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }
@@ -166,7 +168,7 @@ func (q *Queries) GetReleaseAsset(ctx context.Context, arg GetReleaseAssetParams
 }
 
 const getReleaseForUpdate = `-- name: GetReleaseForUpdate :one
-SELECT id, repo_id, tag, name, body, draft, prerelease, target, commit_sha, author_id, created_at, updated_at, published_at, make_latest FROM releases WHERE id = $1 AND repo_id = $2 FOR UPDATE
+SELECT id, repo_id, tag, name, body, draft, prerelease, target, commit_sha, author_id, created_at, updated_at, published_at, make_latest, external_author_id FROM releases WHERE id = $1 AND repo_id = $2 FOR UPDATE
 `
 
 type GetReleaseForUpdateParams struct {
@@ -192,6 +194,7 @@ func (q *Queries) GetReleaseForUpdate(ctx context.Context, arg GetReleaseForUpda
 		&i.UpdatedAt,
 		&i.PublishedAt,
 		&i.MakeLatest,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }
@@ -200,7 +203,7 @@ const insertRelease = `-- name: InsertRelease :one
 
 INSERT INTO releases (id, repo_id, tag, name, body, draft, prerelease, target, commit_sha, author_id, published_at, make_latest)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-RETURNING id, repo_id, tag, name, body, draft, prerelease, target, commit_sha, author_id, created_at, updated_at, published_at, make_latest
+RETURNING id, repo_id, tag, name, body, draft, prerelease, target, commit_sha, author_id, created_at, updated_at, published_at, make_latest, external_author_id
 `
 
 type InsertReleaseParams struct {
@@ -251,6 +254,7 @@ func (q *Queries) InsertRelease(ctx context.Context, arg InsertReleaseParams) (R
 		&i.UpdatedAt,
 		&i.PublishedAt,
 		&i.MakeLatest,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }
@@ -436,7 +440,7 @@ func (q *Queries) ListReleaseAssets(ctx context.Context, releaseIds []uuid.UUID)
 }
 
 const listReleases = `-- name: ListReleases :many
-SELECT id, repo_id, tag, name, body, draft, prerelease, target, commit_sha, author_id, created_at, updated_at, published_at, make_latest FROM releases
+SELECT id, repo_id, tag, name, body, draft, prerelease, target, commit_sha, author_id, created_at, updated_at, published_at, make_latest, external_author_id FROM releases
 WHERE repo_id = $1
   AND ($2::bool OR NOT draft)
   AND ($3::text = '' OR tag = $3::text)
@@ -483,6 +487,7 @@ func (q *Queries) ListReleases(ctx context.Context, arg ListReleasesParams) ([]R
 			&i.UpdatedAt,
 			&i.PublishedAt,
 			&i.MakeLatest,
+			&i.ExternalAuthorID,
 		); err != nil {
 			return nil, err
 		}
@@ -580,7 +585,7 @@ const updateRelease = `-- name: UpdateRelease :one
 UPDATE releases SET tag = $1, name = $2, body = $3, draft = $4, prerelease = $5,
     target = $6, commit_sha = $7, published_at = $8, make_latest = $9, updated_at = now()
 WHERE id = $10 AND repo_id = $11
-RETURNING id, repo_id, tag, name, body, draft, prerelease, target, commit_sha, author_id, created_at, updated_at, published_at, make_latest
+RETURNING id, repo_id, tag, name, body, draft, prerelease, target, commit_sha, author_id, created_at, updated_at, published_at, make_latest, external_author_id
 `
 
 type UpdateReleaseParams struct {
@@ -627,6 +632,7 @@ func (q *Queries) UpdateRelease(ctx context.Context, arg UpdateReleaseParams) (R
 		&i.UpdatedAt,
 		&i.PublishedAt,
 		&i.MakeLatest,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }

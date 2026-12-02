@@ -6,6 +6,12 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Imported content shows its real authors. Issues, pull requests, comments, reviews, review comments and releases imported from GitHub, GitLab, Gitea, Forgejo, Codeberg or SourceForge show the author's login, name and photo from the provider, link to the profile there and carry a small provider icon; local people carry a small Ervisio icon and link to their Ervisio profile. A local account that signs in with the provider still wins, and the user who started the import still owns the content for permissions. Imports no longer write an "_Originally by @login on Provider._" line: a background job (at startup, daily and after every import) turns the lines of earlier imports into the same attribution and removes them, without calling any provider.
+- Commit authors of repositories from GitHub are recognised. Commits, the commit page, blame, pull request commits and contributors show a local account for an address it verified, the account named by a GitHub, GitLab or Codeberg noreply address, and otherwise the GitHub account of the address, asked once per address after the Git step of an import, after upstream and mirror syncs, and through a daily pass over older repositories (50 addresses per GraphQL request with the import's or link's credential, else 50 anonymous requests an hour). The answers are stored and reused; pages never call a provider and e-mail addresses are never exposed.
+- API: `UserSummary`, commit users and contributors gain optional `source` and `profileUrl`; issues, comments, pull request review comments and releases gain `authorUser`, reviews `reviewerUser`. The GitHub-compatible `/api/v3` returns the provider login, avatar and `html_url` for external authors. Migration `00600_external_accounts` adds the `external_accounts` table and an `external_author_id` column to imported content.
+
 ## [1.26.0] - 2026-12-02
 
 ### Added

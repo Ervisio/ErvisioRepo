@@ -320,6 +320,7 @@ func (s *Service) runImport(ctx context.Context, id uuid.UUID) error {
 		}
 		return s.failImport(ctx, imp, err)
 	}
+	s.ResolveCommitAuthors(ctx, imp.RepoID, true)
 	var run []Importer
 	for _, im := range s.importers() {
 		if len(imp.Include) == 0 || slices.Contains(imp.Include, im.Name()) {
@@ -354,6 +355,7 @@ func (s *Service) runImport(ctx context.Context, id uuid.UUID) error {
 		}
 	}
 	s.o.Log.InfoContext(ctx, "github import done", "repo", imp.RepoID)
+	s.AfterImport(ctx, imp.RepoID)
 	return s.setImport(ctx, id, "done", "")
 }
 
@@ -369,6 +371,7 @@ func (s *Service) setImport(ctx context.Context, id uuid.UUID, status, msg strin
 func (s *Service) failImport(ctx context.Context, imp dbgen.GithubImport, err error) error {
 	msg := safeError(err)
 	s.o.Log.WarnContext(ctx, "github import failed", "repo", imp.RepoID, "error", msg)
+	s.AfterImport(ctx, imp.RepoID)
 	return s.setImport(ctx, imp.ID, "error", msg)
 }
 

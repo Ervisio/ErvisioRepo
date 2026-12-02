@@ -103,6 +103,9 @@ func (c *call) releaseObj(r releases.Release, cache map[uuid.UUID]*ghUser) ghRel
 		CreatedAt: ts(r.CreatedAt), PublishedAt: tsp(r.PublishedAt), Author: c.userByName(r.Author),
 		Assets: make([]ghAsset, 0, len(r.Assets)),
 	}
+	if u := externalUser(r.AuthorPerson); u != nil {
+		out.Author = u
+	}
 	if !r.Draft {
 		tar := c.s.base + "/api/v1/repos/" + esc(c.owner) + "/" + esc(c.repo) + "/archive?ref=" +
 			url.QueryEscape(r.Tag) + "&format=tar.gz"

@@ -12,6 +12,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/auth"
 	"github.com/Ervisio/ErvisioRepo/internal/authz"
 	"github.com/Ervisio/ErvisioRepo/internal/bots"
+	"github.com/Ervisio/ErvisioRepo/internal/extaccounts"
 	"github.com/Ervisio/ErvisioRepo/internal/gitbrowse"
 	"github.com/Ervisio/ErvisioRepo/internal/repoinit"
 	"github.com/Ervisio/ErvisioRepo/internal/repos"
@@ -59,6 +60,16 @@ func (c *call) userObj(id uuid.UUID, kind, name string) *ghUser {
 		ReposURL: api + "/repos", EventsURL: api + "/events{/privacy}",
 		ReceivedEventsURL: api + "/received_events", Type: typ,
 	}
+}
+
+// externalUser is the user object of the external account that wrote
+// imported content (its login, avatar and page on the provider, id 0);
+// nil for a local author.
+func externalUser(p *extaccounts.Person) *ghUser {
+	if p == nil || !p.External() {
+		return nil
+	}
+	return &ghUser{Login: p.Username, AvatarURL: p.AvatarURL, HTMLURL: p.ProfileURL, Type: "User"}
 }
 
 // userByName builds the user object of a user known by name only: nil

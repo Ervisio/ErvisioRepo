@@ -27,6 +27,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/authz"
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
 	"github.com/Ervisio/ErvisioRepo/internal/events"
+	"github.com/Ervisio/ErvisioRepo/internal/extaccounts"
 	"github.com/Ervisio/ErvisioRepo/internal/gitbrowse"
 	"github.com/Ervisio/ErvisioRepo/internal/identity"
 	"github.com/Ervisio/ErvisioRepo/internal/repos"
@@ -187,18 +188,21 @@ type ReactionGroup struct {
 
 // Issue is an issue (or the issue part of a pull request).
 type Issue struct {
-	ID           uuid.UUID
-	RepoID       uuid.UUID
-	Number       int64
-	Kind         string
-	Title        string
-	Body         string
-	State        string
-	StateReason  string
-	Locked       bool
-	LockReason   string
-	AuthorID     uuid.UUID
-	Author       string
+	ID          uuid.UUID
+	RepoID      uuid.UUID
+	Number      int64
+	Kind        string
+	Title       string
+	Body        string
+	State       string
+	StateReason string
+	Locked      bool
+	LockReason  string
+	AuthorID    uuid.UUID
+	Author      string
+	// AuthorPerson is who wrote it, as shown: the external account of
+	// imported content, or the local author; nil when the account is gone.
+	AuthorPerson *extaccounts.Person
 	Labels       []Label
 	Assignees    []string
 	Milestone    *Milestone
@@ -218,12 +222,14 @@ type Comment struct {
 	IssueNumber int64
 	AuthorID    uuid.UUID
 	Author      string
-	Body        string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	EditedAt    *time.Time
-	EditedBy    string
-	Reactions   []ReactionGroup
+	// AuthorPerson is who wrote it, as shown (see Issue.AuthorPerson).
+	AuthorPerson *extaccounts.Person
+	Body         string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	EditedAt     *time.Time
+	EditedBy     string
+	Reactions    []ReactionGroup
 }
 
 // BodyEdit is a previous body of an issue or comment.

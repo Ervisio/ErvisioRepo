@@ -120,7 +120,7 @@ func (q *Queries) GetMilestoneByTitle(ctx context.Context, arg GetMilestoneByTit
 }
 
 const getReleaseByTag = `-- name: GetReleaseByTag :one
-SELECT id, repo_id, tag, name, body, draft, prerelease, target, commit_sha, author_id, created_at, updated_at, published_at, make_latest FROM releases WHERE repo_id = $1 AND tag = $2
+SELECT id, repo_id, tag, name, body, draft, prerelease, target, commit_sha, author_id, created_at, updated_at, published_at, make_latest, external_author_id FROM releases WHERE repo_id = $1 AND tag = $2
 `
 
 type GetReleaseByTagParams struct {
@@ -146,36 +146,38 @@ func (q *Queries) GetReleaseByTag(ctx context.Context, arg GetReleaseByTagParams
 		&i.UpdatedAt,
 		&i.PublishedAt,
 		&i.MakeLatest,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }
 
 const importIssue = `-- name: ImportIssue :one
 INSERT INTO issues (id, repo_id, number, kind, title, body, state, state_reason, locked, lock_reason,
-  author_id, milestone_id, closed_at, closed_by, created_at, updated_at)
+  author_id, external_author_id, milestone_id, closed_at, closed_by, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-  $11, $12, $13, $14, $15, $16)
+  $11, $12, $13, $14, $15, $16, $17)
 ON CONFLICT (repo_id, number) DO NOTHING
-RETURNING id, repo_id, number, kind, title, body, state, state_reason, locked, lock_reason, author_id, milestone_id, comment_count, closed_at, closed_by, edited_at, edited_by, created_at, updated_at
+RETURNING id, repo_id, number, kind, title, body, state, state_reason, locked, lock_reason, author_id, milestone_id, comment_count, closed_at, closed_by, edited_at, edited_by, created_at, updated_at, external_author_id
 `
 
 type ImportIssueParams struct {
-	ID          uuid.UUID
-	RepoID      uuid.UUID
-	Number      int64
-	Kind        string
-	Title       string
-	Body        string
-	State       string
-	StateReason string
-	Locked      bool
-	LockReason  string
-	AuthorID    uuid.NullUUID
-	MilestoneID uuid.NullUUID
-	ClosedAt    pgtype.Timestamptz
-	ClosedBy    uuid.NullUUID
-	CreatedAt   pgtype.Timestamptz
-	UpdatedAt   pgtype.Timestamptz
+	ID               uuid.UUID
+	RepoID           uuid.UUID
+	Number           int64
+	Kind             string
+	Title            string
+	Body             string
+	State            string
+	StateReason      string
+	Locked           bool
+	LockReason       string
+	AuthorID         uuid.NullUUID
+	ExternalAuthorID uuid.NullUUID
+	MilestoneID      uuid.NullUUID
+	ClosedAt         pgtype.Timestamptz
+	ClosedBy         uuid.NullUUID
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
 }
 
 // No row when the number is already taken.
@@ -192,6 +194,7 @@ func (q *Queries) ImportIssue(ctx context.Context, arg ImportIssueParams) (Issue
 		arg.Locked,
 		arg.LockReason,
 		arg.AuthorID,
+		arg.ExternalAuthorID,
 		arg.MilestoneID,
 		arg.ClosedAt,
 		arg.ClosedBy,
@@ -219,24 +222,26 @@ func (q *Queries) ImportIssue(ctx context.Context, arg ImportIssueParams) (Issue
 		&i.EditedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }
 
 const importIssueComment = `-- name: ImportIssueComment :exec
-INSERT INTO issue_comments (id, issue_id, repo_id, author_id, body, created_at, updated_at, edited_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO issue_comments (id, issue_id, repo_id, author_id, external_author_id, body, created_at, updated_at, edited_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 `
 
 type ImportIssueCommentParams struct {
-	ID        uuid.UUID
-	IssueID   uuid.UUID
-	RepoID    uuid.UUID
-	AuthorID  uuid.NullUUID
-	Body      string
-	CreatedAt pgtype.Timestamptz
-	UpdatedAt pgtype.Timestamptz
-	EditedAt  pgtype.Timestamptz
+	ID               uuid.UUID
+	IssueID          uuid.UUID
+	RepoID           uuid.UUID
+	AuthorID         uuid.NullUUID
+	ExternalAuthorID uuid.NullUUID
+	Body             string
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+	EditedAt         pgtype.Timestamptz
 }
 
 func (q *Queries) ImportIssueComment(ctx context.Context, arg ImportIssueCommentParams) error {
@@ -245,6 +250,7 @@ func (q *Queries) ImportIssueComment(ctx context.Context, arg ImportIssueComment
 		arg.IssueID,
 		arg.RepoID,
 		arg.AuthorID,
+		arg.ExternalAuthorID,
 		arg.Body,
 		arg.CreatedAt,
 		arg.UpdatedAt,
@@ -408,21 +414,24 @@ func (q *Queries) ImportPullRequest(ctx context.Context, arg ImportPullRequestPa
 }
 
 const importPullReview = `-- name: ImportPullReview :exec
-INSERT INTO pull_reviews (id, pull_id, repo_id, reviewer_id, state, body, commit_sha, submitted_at, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+INSERT INTO pull_reviews (id, pull_id, repo_id, reviewer_id, external_author_id, state, body, commit_sha, submitted_at,
+  created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
+  $10, $11)
 `
 
 type ImportPullReviewParams struct {
-	ID          uuid.UUID
-	PullID      uuid.UUID
-	RepoID      uuid.UUID
-	ReviewerID  uuid.NullUUID
-	State       string
-	Body        string
-	CommitSha   string
-	SubmittedAt pgtype.Timestamptz
-	CreatedAt   pgtype.Timestamptz
-	UpdatedAt   pgtype.Timestamptz
+	ID               uuid.UUID
+	PullID           uuid.UUID
+	RepoID           uuid.UUID
+	ReviewerID       uuid.NullUUID
+	ExternalAuthorID uuid.NullUUID
+	State            string
+	Body             string
+	CommitSha        string
+	SubmittedAt      pgtype.Timestamptz
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
 }
 
 func (q *Queries) ImportPullReview(ctx context.Context, arg ImportPullReviewParams) error {
@@ -431,6 +440,7 @@ func (q *Queries) ImportPullReview(ctx context.Context, arg ImportPullReviewPara
 		arg.PullID,
 		arg.RepoID,
 		arg.ReviewerID,
+		arg.ExternalAuthorID,
 		arg.State,
 		arg.Body,
 		arg.CommitSha,
@@ -442,10 +452,12 @@ func (q *Queries) ImportPullReview(ctx context.Context, arg ImportPullReviewPara
 }
 
 const importPullReviewComment = `-- name: ImportPullReviewComment :exec
-INSERT INTO pull_review_comments (id, pull_id, repo_id, review_id, author_id, in_reply_to, path, side, line, start_line,
-  original_line, original_start_line, original_commit_sha, commit_sha, diff_hunk, body, outdated, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-  $11, $12, $13, $14, $15, $16, $17, $18, $19)
+INSERT INTO pull_review_comments (id, pull_id, repo_id, review_id, author_id, external_author_id, in_reply_to, path, side,
+  line, start_line, original_line, original_start_line, original_commit_sha, commit_sha, diff_hunk, body, outdated,
+  created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
+  $10, $11, $12, $13, $14, $15, $16, $17, $18,
+  $19, $20)
 `
 
 type ImportPullReviewCommentParams struct {
@@ -454,6 +466,7 @@ type ImportPullReviewCommentParams struct {
 	RepoID            uuid.UUID
 	ReviewID          uuid.NullUUID
 	AuthorID          uuid.NullUUID
+	ExternalAuthorID  uuid.NullUUID
 	InReplyTo         uuid.NullUUID
 	Path              string
 	Side              string
@@ -477,6 +490,7 @@ func (q *Queries) ImportPullReviewComment(ctx context.Context, arg ImportPullRev
 		arg.RepoID,
 		arg.ReviewID,
 		arg.AuthorID,
+		arg.ExternalAuthorID,
 		arg.InReplyTo,
 		arg.Path,
 		arg.Side,
@@ -498,27 +512,28 @@ func (q *Queries) ImportPullReviewComment(ctx context.Context, arg ImportPullRev
 const importRelease = `-- name: ImportRelease :one
 
 INSERT INTO releases (id, repo_id, tag, name, body, draft, prerelease, target, commit_sha, author_id,
-  created_at, updated_at, published_at)
+  external_author_id, created_at, updated_at, published_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-  $11, $12, $13)
+  $11, $12, $13, $14)
 ON CONFLICT DO NOTHING
-RETURNING id, repo_id, tag, name, body, draft, prerelease, target, commit_sha, author_id, created_at, updated_at, published_at, make_latest
+RETURNING id, repo_id, tag, name, body, draft, prerelease, target, commit_sha, author_id, created_at, updated_at, published_at, make_latest, external_author_id
 `
 
 type ImportReleaseParams struct {
-	ID          uuid.UUID
-	RepoID      uuid.UUID
-	Tag         string
-	Name        string
-	Body        string
-	Draft       bool
-	Prerelease  bool
-	Target      string
-	CommitSha   string
-	AuthorID    uuid.NullUUID
-	CreatedAt   pgtype.Timestamptz
-	UpdatedAt   pgtype.Timestamptz
-	PublishedAt pgtype.Timestamptz
+	ID               uuid.UUID
+	RepoID           uuid.UUID
+	Tag              string
+	Name             string
+	Body             string
+	Draft            bool
+	Prerelease       bool
+	Target           string
+	CommitSha        string
+	AuthorID         uuid.NullUUID
+	ExternalAuthorID uuid.NullUUID
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+	PublishedAt      pgtype.Timestamptz
 }
 
 // ---- releases ----
@@ -535,6 +550,7 @@ func (q *Queries) ImportRelease(ctx context.Context, arg ImportReleaseParams) (R
 		arg.Target,
 		arg.CommitSha,
 		arg.AuthorID,
+		arg.ExternalAuthorID,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 		arg.PublishedAt,
@@ -555,6 +571,7 @@ func (q *Queries) ImportRelease(ctx context.Context, arg ImportReleaseParams) (R
 		&i.UpdatedAt,
 		&i.PublishedAt,
 		&i.MakeLatest,
+		&i.ExternalAuthorID,
 	)
 	return i, err
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Ervisio/ErvisioRepo/internal/auth"
+	"github.com/Ervisio/ErvisioRepo/internal/extaccounts"
 	"github.com/Ervisio/ErvisioRepo/internal/httpapi/v1gen"
 	"github.com/Ervisio/ErvisioRepo/internal/identity"
 	"github.com/Ervisio/ErvisioRepo/internal/issues"
@@ -190,7 +191,8 @@ func issueDTO(i issues.Issue) v1gen.Issue {
 	out := v1gen.Issue{Id: i.ID, Number: i.Number, Title: i.Title, Body: i.Body, State: v1gen.IssueState(i.State),
 		StateReason: i.StateReason, Locked: i.Locked, LockReason: i.LockReason, Author: i.Author, Labels: labels,
 		Assignees: nonNilStrings(i.Assignees), CommentCount: i.CommentCount, Reactions: groupsDTO(i.Reactions),
-		CreatedAt: i.CreatedAt, UpdatedAt: i.UpdatedAt, ClosedAt: i.ClosedAt, ClosedBy: optStr(i.ClosedBy), EditedAt: i.EditedAt}
+		CreatedAt: i.CreatedAt, UpdatedAt: i.UpdatedAt, ClosedAt: i.ClosedAt, ClosedBy: optStr(i.ClosedBy), EditedAt: i.EditedAt,
+		AuthorUser: authorDTO(i.AuthorPerson)}
 	if i.Milestone != nil {
 		m := milestoneDTO(*i.Milestone)
 		out.Milestone = &m
@@ -199,8 +201,23 @@ func issueDTO(i issues.Issue) v1gen.Issue {
 }
 
 func commentDTO(c issues.Comment) v1gen.IssueComment {
-	return v1gen.IssueComment{Id: c.ID, IssueNumber: c.IssueNumber, Author: c.Author, Body: c.Body, CreatedAt: c.CreatedAt,
-		UpdatedAt: c.UpdatedAt, EditedAt: c.EditedAt, EditedBy: optStr(c.EditedBy), Reactions: groupsDTO(c.Reactions)}
+	return v1gen.IssueComment{Id: c.ID, IssueNumber: c.IssueNumber, Author: c.Author, AuthorUser: authorDTO(c.AuthorPerson),
+		Body: c.Body, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, EditedAt: c.EditedAt, EditedBy: optStr(c.EditedBy),
+		Reactions: groupsDTO(c.Reactions)}
+}
+
+// authorDTO is who is shown as the author of something: a local user, or
+// the external account of imported content; nil when unknown.
+func authorDTO(p *extaccounts.Person) *v1gen.UserSummary {
+	if p == nil {
+		return nil
+	}
+	src := v1gen.AccountSource(p.Source)
+	out := &v1gen.UserSummary{Username: p.Username, DisplayName: p.DisplayName, AvatarUrl: p.AvatarURL, Source: &src}
+	if p.ProfileURL != "" {
+		out.ProfileUrl = &p.ProfileURL
+	}
+	return out
 }
 
 func editsDTO(es []issues.BodyEdit) []v1gen.BodyEdit {

@@ -16,9 +16,13 @@ const contributorScan = 50000
 type Contributor struct {
 	Name    string
 	Commits int
-	// Username and AvatarURL are set when the author's address resolves.
-	Username  string
-	AvatarURL string
+	// Username and AvatarURL are set when the author's address resolves
+	// (to a local user, or to an account of another provider: Source and
+	// ProfileURL tell which).
+	Username   string
+	AvatarURL  string
+	Source     string
+	ProfileURL string
 }
 
 // Contributors is the authors of a ref, most commits first.
@@ -91,7 +95,7 @@ func (s *Service) Contributors(ctx context.Context, repo Repo, ref string, limit
 	for _, t := range selected {
 		account := accounts[t.email]
 		res.Items = append(res.Items, Contributor{Name: t.name, Commits: t.commits,
-			Username: account.Username, AvatarURL: account.AvatarURL})
+			Username: account.Username, AvatarURL: account.AvatarURL, Source: account.Source, ProfileURL: account.ProfileURL})
 	}
 	return res, nil
 }

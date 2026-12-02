@@ -12,6 +12,7 @@ import (
 
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
 	"github.com/Ervisio/ErvisioRepo/internal/gitstore"
+	"github.com/Ervisio/ErvisioRepo/internal/remotes"
 )
 
 // errSkip ends a run without recording it (repository cold or gone);
@@ -181,7 +182,8 @@ func (s *Service) runRow(ctx context.Context, link linkRow, force bool) error {
 	if errors.Is(err, gitstore.ErrBusy) {
 		return err
 	}
-	if errors.Is(err, errUnchanged) {
+	changed := !errors.Is(err, errUnchanged)
+	if !changed {
 		err = nil
 	}
 	if err == nil && states != nil {
@@ -200,6 +202,10 @@ func (s *Service) runRow(ctx context.Context, link linkRow, force bool) error {
 	}
 	if fn := s.after.Load(); fn != nil && err == nil && link.kind == linkGitHub {
 		(*fn)(ctx, link.repoID)
+	}
+	fromGitHub := link.kind == linkGitHub || link.rl.Provider == remotes.ProviderGitHub
+	if err == nil && changed && link.mode != ModeBackup && fromGitHub {
+		s.ResolveCommitAuthors(ctx, link.repoID, false) // new commits may bring new authors
 	}
 	return nil
 }

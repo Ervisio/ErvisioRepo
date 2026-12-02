@@ -404,6 +404,9 @@ func (s *Service) finishSync(ctx context.Context, repoID uuid.UUID, failures int
 		LastError: msg, Failures: failures, NextAttemptAt: next, LastResult: data}); err != nil {
 		return fmt.Errorf("finish upstream sync: %w", err)
 	}
+	if runErr == nil {
+		s.o.GitHub.ResolveCommitAuthors(ctx, repoID, false) // an upstream on GitHub may bring new authors
+	}
 	return nil
 }
 

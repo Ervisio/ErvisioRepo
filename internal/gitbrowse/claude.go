@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
+	"github.com/Ervisio/ErvisioRepo/internal/extaccounts"
 )
 
 const (
@@ -94,5 +95,5 @@ func (s *Service) claudeAccount(ctx context.Context) (Account, error) {
 	if avatar == "" {
 		avatar = claudeAvatarURL
 	}
-	return Account{Username: u.Username, AvatarURL: avatar}, nil
+	return Account{Username: u.Username, AvatarURL: avatar, Source: extaccounts.SourceErvisio}, nil
 }

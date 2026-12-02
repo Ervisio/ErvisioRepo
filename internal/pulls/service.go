@@ -29,6 +29,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/authz"
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
 	"github.com/Ervisio/ErvisioRepo/internal/events"
+	"github.com/Ervisio/ErvisioRepo/internal/extaccounts"
 	"github.com/Ervisio/ErvisioRepo/internal/gitbrowse"
 	"github.com/Ervisio/ErvisioRepo/internal/githooks"
 	"github.com/Ervisio/ErvisioRepo/internal/gitstore"
@@ -238,9 +239,12 @@ type Pull struct {
 
 // Review is a review of a pull request.
 type Review struct {
-	ID             uuid.UUID
-	Reviewer       string
-	ReviewerID     uuid.UUID
+	ID         uuid.UUID
+	Reviewer   string
+	ReviewerID uuid.UUID
+	// ReviewerPerson is who wrote it, as shown: the external account of an
+	// imported review, or the local reviewer; nil when unknown.
+	ReviewerPerson *extaccounts.Person
 	State          string
 	Body           string
 	CommitSHA      string
@@ -253,12 +257,14 @@ type Review struct {
 
 // Comment is an inline review comment.
 type Comment struct {
-	ID                uuid.UUID
-	ReviewID          uuid.UUID // uuid.Nil outside a review
-	Pending           bool
-	InReplyTo         uuid.UUID // uuid.Nil for the first comment of a thread
-	Author            string
-	AuthorID          uuid.UUID
+	ID        uuid.UUID
+	ReviewID  uuid.UUID // uuid.Nil outside a review
+	Pending   bool
+	InReplyTo uuid.UUID // uuid.Nil for the first comment of a thread
+	Author    string
+	AuthorID  uuid.UUID
+	// AuthorPerson is who wrote it, as shown (see Review.ReviewerPerson).
+	AuthorPerson      *extaccounts.Person
 	Path              string
 	Side              string
 	Line              *int

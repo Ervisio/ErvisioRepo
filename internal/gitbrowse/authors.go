@@ -6,13 +6,28 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Ervisio/ErvisioRepo/internal/extaccounts"
 )
 
 // Account is the user a commit address belongs to: only what may be shown
-// publicly, never the address itself.
+// publicly, never the address itself. It is a local user, or an account
+// on another provider (Source) that the address resolves to there.
 type Account struct {
-	Username  string
-	AvatarURL string
+	Username    string
+	AvatarURL   string
+	DisplayName string
+	// Source is extaccounts.SourceErvisio for a local user, else the
+	// provider of the account.
+	Source string
+	// ProfileURL is the page of an external account; empty for a local
+	// user.
+	ProfileURL string
+}
+
+func externalAccount(a extaccounts.Account) Account {
+	return Account{Username: a.Login, AvatarURL: a.AvatarURL, DisplayName: a.DisplayName, Source: a.Provider,
+		ProfileURL: a.ProfileURL}
 }
 
 const (
@@ -33,6 +48,10 @@ type authorEntry struct {
 
 // Authors maps commit addresses to active users for display only, using verified
 // addresses, local no-reply addresses or the instance's pinned Claude alias.
+// The addresses no user has map to the account of another provider when
+// they name one (GitHub and GitLab no-reply addresses) or a provider
+// resolved them (extaccounts, filled by the imports and links): a local
+// user always wins. Providers are never called here.
 func (s *Service) Authors(ctx context.Context, emails []string) (map[string]Account, error) {
 	out := map[string]Account{}
 	if s.q == nil || len(emails) == 0 {
@@ -92,7 +111,29 @@ func (s *Service) Authors(ctx context.Context, emails []string) (map[string]Acco
 			return out, fmt.Errorf("list users by email: %w", err)
 		}
 		for _, r := range rows {
-			found[r.Email] = Account{Username: r.Username, AvatarURL: r.AvatarUrl}
+			found[r.Email] = Account{Username: r.Username, AvatarURL: r.AvatarUrl, Source: extaccounts.SourceErvisio}
+		}
+		var ask []string
+		for _, k := range verified {
+			if _, ok := found[k]; ok {
+				continue
+			}
+			if a, ok := extaccounts.FromNoreply(k); ok {
+				found[k] = externalAccount(a)
+				continue
+			}
+			ask = append(ask, k)
+		}
+		if len(ask) > 0 {
+			ext, err := s.q.ExternalAccountsByEmails(ctx, ask)
+			if err != nil {
+				return out, fmt.Errorf("list external accounts by email: %w", err)
+			}
+			for _, r := range ext {
+				if _, ok := found[r.EmailLower]; !ok {
+					found[r.EmailLower] = externalAccount(extaccounts.FromRow(r.ExternalAccount))
+				}
+			}
 		}
 	}
 	if len(names) > 0 {
@@ -102,7 +143,7 @@ func (s *Service) Authors(ctx context.Context, emails []string) (map[string]Acco
 		}
 		for _, r := range rows {
 			for _, k := range byName[r.NameLower] {
-				found[k] = Account{Username: r.Username, AvatarURL: r.AvatarUrl}
+				found[k] = Account{Username: r.Username, AvatarURL: r.AvatarUrl, Source: extaccounts.SourceErvisio}
 			}
 		}
 	}

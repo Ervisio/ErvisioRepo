@@ -46,7 +46,7 @@ const reviewsQuery = `query($owner: String!, $name: String!, $first: Int!, $afte
             body
             submittedAt
             commit { oid }
-            author { __typename login ... on User { databaseId } ... on Bot { databaseId } }
+            author { __typename login avatarUrl url ... on User { databaseId name } ... on Bot { databaseId } }
           }
         }
       }
@@ -66,6 +66,9 @@ type gqlReview struct {
 		Typename   string `json:"__typename"`
 		Login      string `json:"login"`
 		DatabaseID int64  `json:"databaseId"`
+		Name       string `json:"name"`
+		AvatarURL  string `json:"avatarUrl"`
+		URL        string `json:"url"`
 	} `json:"author"`
 }
 
@@ -105,14 +108,14 @@ func restReview(g gqlReview) (GitHubReview, bool) {
 	if a := g.Author; a != nil {
 		switch a.Typename {
 		case "User":
-			gr.User = &ghsync.GitHubUser{ID: a.DatabaseID, Login: a.Login}
+			gr.User = &ghsync.GitHubUser{ID: a.DatabaseID, Login: a.Login, Name: a.Name, AvatarURL: a.AvatarURL, HTMLURL: a.URL}
 		case "Bot":
 			// REST names bots with their [bot] suffix, GraphQL without.
 			login := a.Login
 			if !strings.HasSuffix(login, "[bot]") {
 				login += "[bot]"
 			}
-			gr.User = &ghsync.GitHubUser{ID: a.DatabaseID, Login: login}
+			gr.User = &ghsync.GitHubUser{ID: a.DatabaseID, Login: login, AvatarURL: a.AvatarURL, HTMLURL: a.URL}
 		default:
 			return GitHubReview{}, false
 		}

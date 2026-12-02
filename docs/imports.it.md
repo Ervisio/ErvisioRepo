@@ -36,8 +36,9 @@ Le regole sono le stesse per tutti i provider:
 
 - numeri e date restano quelli della sorgente;
 - un autore corrisponde a un account locale quando quell'account accede con il
-  provider (stesso issuer OIDC); altrimenti il contenuto è attribuito a chi ha
-  avviato l'import, con una riga «Originally by @login on Provider»;
+  provider (stesso issuer OIDC); altrimenti resta un account del provider
+  (vedi [Autori](#autori)) e il contenuto appartiene a chi ha avviato
+  l'import;
 - le reazioni restano solo per gli utenti con un account locale;
 - non partono webhook né notifiche;
 - un import ripreso salta ciò che un tentativo precedente ha già importato;
@@ -83,6 +84,53 @@ richiesta, invece di una richiesta REST per ogni pull request; una pull
 request con molte review, o tutte se GraphQL fallisce, passa da REST con lo
 stesso risultato. Le reazioni si chiedono solo se un utente locale accede con
 GitHub. Gli asset delle release si scaricano tre alla volta.
+
+## Autori
+
+Issue, pull request, commenti, revisioni, commenti di revisione e release
+importati mostrano chi li ha scritti sulla sorgente. Un autore con un account
+locale che accede con il provider appare come quell'account, con il link al
+suo profilo Ervisio. Tutti gli altri restano account del provider: login,
+nome e foto che hanno lì, un link al loro profilo sul provider e una piccola
+icona del provider (GitHub, GitLab, Gitea, Forgejo, Codeberg, SourceForge)
+accanto al nome. Le persone locali hanno una piccola icona Ervisio. Il
+contenuto resta di chi ha avviato l'import, quindi i permessi (modifica,
+eliminazione) seguono quell'utente.
+
+Gli import fatti prima di questa versione scrivevano in cima al testo una
+riga «_Originally by @login on Provider._». Un job in background legge
+quelle righe, registra l'account del provider, gli attribuisce il contenuto e
+toglie la riga. Gira su tutti i repository importati all'avvio, poi ogni
+giorno (finito il lavoro non trova più nulla), e alla fine di ogni import.
+Non chiama nessun provider.
+
+Gli autori dei commit si riconoscono dall'indirizzo e-mail del commit:
+
+1. un indirizzo verificato da un account locale mostra quell'account;
+2. un indirizzo noreply di GitHub, GitLab o Codeberg
+   (`12345+login@users.noreply.github.com`,
+   `12345-login@users.noreply.gitlab.com`) indica direttamente l'account;
+3. per i repository importati da GitHub o sincronizzati con GitHub (upstream,
+   mirror, collegamento, sincronizzazione GitHub), ogni altro indirizzo si
+   chiede a GitHub una volta sola: l'account che GitHub mostra per un commit
+   di quell'indirizzo. La risposta, trovata o no, si salva e vale per tutti i
+   repository. Con una connessione GitHub o una credenziale salvata (quella
+   dell'import o del collegamento) vanno 50 indirizzi per richiesta GraphQL,
+   fino a 1.000 l'ora; senza, 50 richieste anonime l'ora, entro il limite
+   anonimo di GitHub.
+
+La ricerca parte dopo il passo Git di un import, dopo una sincronizzazione
+upstream o mirror che ha portato commit e, per i repository già esistenti,
+una volta con un passaggio giornaliero. Legge solo i repository già sul disco
+locale. Le pagine non chiamano mai un provider e gli indirizzi e-mail non
+vengono mai mostrati né restituiti.
+
+Nell'API REST `author` resta l'account locale; issue, commenti, commenti di
+revisione e release aggiungono `authorUser` (`reviewerUser` nelle revisioni)
+con `source` (`ervisio`, `github`, `gitlab`, `gitea`, `forgejo`, `codeberg`,
+`sourceforge`, `other`) e `profileUrl`. Autori dei commit e contributori
+hanno gli stessi due campi. L'API compatibile con GitHub `/api/v3`
+restituisce login, avatar e `html_url` del provider.
 
 ## Avanzamento
 

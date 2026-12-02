@@ -14,6 +14,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/auth"
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
 	"github.com/Ervisio/ErvisioRepo/internal/events"
+	"github.com/Ervisio/ErvisioRepo/internal/extaccounts"
 	"github.com/Ervisio/ErvisioRepo/internal/git"
 	"github.com/Ervisio/ErvisioRepo/internal/gitbrowse"
 	"github.com/Ervisio/ErvisioRepo/internal/gitstore"
@@ -50,18 +51,25 @@ func (s *Service) comments(ctx context.Context, viewer uuid.UUID, pullID uuid.UU
 			return nil, fmt.Errorf("get pending review: %w", err)
 		}
 	}
-	var ids []uuid.UUID
+	var ids, authors, external []uuid.UUID
 	for _, c := range rows {
 		ids = append(ids, c.AuthorID.UUID, c.ResolvedBy.UUID)
+		authors = append(authors, c.AuthorID.UUID)
+		external = append(external, c.ExternalAuthorID.UUID)
 	}
 	names, err := s.names(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	people, err := extaccounts.LoadPeople(ctx, s.q, authors, external)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]Comment, 0, len(rows))
 	for _, c := range rows {
 		out = append(out, Comment{ID: c.ID, ReviewID: c.ReviewID.UUID, Pending: pending != uuid.Nil && c.ReviewID.UUID == pending,
-			InReplyTo: c.InReplyTo.UUID, Author: names[c.AuthorID.UUID], AuthorID: c.AuthorID.UUID, Path: c.Path, Side: c.Side,
+			InReplyTo: c.InReplyTo.UUID, Author: names[c.AuthorID.UUID], AuthorID: c.AuthorID.UUID,
+			AuthorPerson: people.Of(c.AuthorID.UUID, c.ExternalAuthorID.UUID), Path: c.Path, Side: c.Side,
 			Line: intPtr(c.Line), StartLine: intPtr(c.StartLine), OriginalLine: int(c.OriginalLine),
 			OriginalStartLine: intPtr(c.OriginalStartLine), OriginalCommitSHA: c.OriginalCommitSha, CommitSHA: c.CommitSha,
 			DiffHunk: c.DiffHunk, Body: c.Body, Outdated: c.Outdated, Resolved: c.ResolvedAt.Valid,

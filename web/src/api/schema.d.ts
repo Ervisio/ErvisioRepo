@@ -11060,11 +11060,22 @@ export interface components {
             newName?: string;
         };
         UserSummary: {
+            /** @description The local username, or the login on the provider of an external account */
             username: string;
             displayName: string;
             /** @description Absolute https URL of the avatar; empty when unset */
             avatarUrl: string;
+            source?: components["schemas"]["AccountSource"];
+            /** @description Profile page on the provider of an external account; empty for a local user */
+            profileUrl?: string;
         };
+        /**
+         * @description Where the account lives: ervisio for a user of this instance, or the
+         *     provider of an external account (the author of imported content, or
+         *     a commit author resolved there) without a local account.
+         * @enum {string}
+         */
+        AccountSource: "ervisio" | "github" | "gitlab" | "gitea" | "forgejo" | "codeberg" | "sourceforge" | "other";
         UserProfile: {
             username: string;
             /**
@@ -11352,6 +11363,8 @@ export interface components {
             commit: string;
             /** @description Username of the author; empty when unknown */
             author: string;
+            /** @description Who published it, as shown; an external account for a release imported from another provider */
+            authorUser?: components["schemas"]["UserSummary"];
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -11386,12 +11399,19 @@ export interface components {
         };
         /**
          * @description An account linked to a commit address for display, not verification
-         *     of authorship. Only the username and avatar are given.
+         *     of authorship: a local user, or an account on another provider
+         *     (GitHub...) that the address resolves to there. The address itself
+         *     is never part of it.
          */
         CommitUser: {
+            /** @description The local username, or the login on the provider */
             username: string;
             /** @description Absolute https URL of the avatar; empty when unset */
             avatarUrl: string;
+            displayName?: string;
+            source?: components["schemas"]["AccountSource"];
+            /** @description Profile page on the provider; empty for a local user */
+            profileUrl?: string;
         };
         GitPerson: {
             name: string;
@@ -11485,10 +11505,13 @@ export interface components {
             /** @description Most recent author name */
             name: string;
             commits: number;
-            /** @description Set when a verified address of a user matches */
+            /** @description Set when a verified address of a user matches, or the login of the account on another provider the address resolves to */
             username?: string;
             /** @description Absolute https URL of the avatar of that user */
             avatarUrl?: string;
+            source?: components["schemas"]["AccountSource"];
+            /** @description Profile page on the provider; empty for a local user */
+            profileUrl?: string;
         };
         ContributorList: {
             /** @description Distinct contributors found */
@@ -11648,6 +11671,8 @@ export interface components {
             lockReason: string;
             /** @description Username; empty when the account is gone */
             author: string;
+            /** @description Who wrote it, as shown; an external account for content imported from another provider */
+            authorUser?: components["schemas"]["UserSummary"];
             labels: components["schemas"]["Label"][];
             assignees: string[];
             milestone?: components["schemas"]["Milestone"];
@@ -11746,6 +11771,8 @@ export interface components {
             /** Format: int64 */
             issueNumber: number;
             author: string;
+            /** @description Who wrote it, as shown; an external account for content imported from another provider */
+            authorUser?: components["schemas"]["UserSummary"];
             /** @description Markdown */
             body: string;
             /** Format: date-time */
@@ -12023,6 +12050,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             reviewer: string;
+            /** @description Who wrote it, as shown; an external account for a review imported from another provider */
+            reviewerUser?: components["schemas"]["UserSummary"];
             /** @enum {string} */
             state: "pending" | "commented" | "approved" | "changes_requested" | "dismissed";
             body: string;
@@ -12079,6 +12108,8 @@ export interface components {
             /** @description First comment of the thread; empty for the first one */
             inReplyTo?: string;
             author: string;
+            /** @description Who wrote it, as shown; an external account for content imported from another provider */
+            authorUser?: components["schemas"]["UserSummary"];
             path: string;
             /** @enum {string} */
             side: "LEFT" | "RIGHT";

@@ -12,6 +12,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/auth"
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
 	"github.com/Ervisio/ErvisioRepo/internal/events"
+	"github.com/Ervisio/ErvisioRepo/internal/extaccounts"
 	"github.com/Ervisio/ErvisioRepo/internal/issues"
 	"github.com/Ervisio/ErvisioRepo/internal/protection"
 	"github.com/Ervisio/ErvisioRepo/internal/repos"
@@ -77,17 +78,24 @@ var _ protection.ReviewSource = (*Service)(nil)
 // ---- conversions ----
 
 func (s *Service) reviews(ctx context.Context, rows []dbgen.PullReview) ([]Review, error) {
-	var ids []uuid.UUID
+	var ids, reviewers, external []uuid.UUID
 	for _, r := range rows {
 		ids = append(ids, r.ReviewerID.UUID, r.DismissedBy.UUID)
+		reviewers = append(reviewers, r.ReviewerID.UUID)
+		external = append(external, r.ExternalAuthorID.UUID)
 	}
 	names, err := s.names(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
+	people, err := extaccounts.LoadPeople(ctx, s.q, reviewers, external)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Review, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, Review{ID: r.ID, Reviewer: names[r.ReviewerID.UUID], ReviewerID: r.ReviewerID.UUID, State: r.State,
+		out = append(out, Review{ID: r.ID, Reviewer: names[r.ReviewerID.UUID], ReviewerID: r.ReviewerID.UUID,
+			ReviewerPerson: people.Of(r.ReviewerID.UUID, r.ExternalAuthorID.UUID), State: r.State,
 			Body: r.Body, CommitSHA: r.CommitSha, SubmittedAt: tsPtr(r.SubmittedAt), DismissedAt: tsPtr(r.DismissedAt),
 			DismissedBy: names[r.DismissedBy.UUID], DismissMessage: r.DismissMessage, CreatedAt: r.CreatedAt.Time})
 	}

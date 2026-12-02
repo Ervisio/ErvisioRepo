@@ -99,7 +99,16 @@ func (s *Service) JobsOption() jobs.Option {
 		river.AddWorker(r.Workers, &importWorker{s: s})
 		river.AddWorker(r.Workers, &dueWorker{s: s})
 		river.AddWorker(r.Workers, &nightlyWorker{s: s})
+		river.AddWorker(r.Workers, &attributionWorker{s: s})
+		river.AddWorker(r.Workers, &commitAuthorsWorker{s: s})
+		river.AddWorker(r.Workers, &commitAuthorsDueWorker{s: s})
 		r.Periodic = append(r.Periodic,
+			river.NewPeriodicJob(river.PeriodicInterval(AuthorsScanInterval),
+				func() (river.JobArgs, *river.InsertOpts) { return AttributionArgs{}, nil },
+				&river.PeriodicJobOpts{RunOnStart: true}),
+			river.NewPeriodicJob(river.PeriodicInterval(AuthorsScanInterval),
+				func() (river.JobArgs, *river.InsertOpts) { return CommitAuthorsDueArgs{}, nil },
+				&river.PeriodicJobOpts{RunOnStart: true}),
 			river.NewPeriodicJob(river.PeriodicInterval(DueScanInterval),
 				func() (river.JobArgs, *river.InsertOpts) { return DueArgs{}, nil },
 				&river.PeriodicJobOpts{RunOnStart: true}),

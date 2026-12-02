@@ -95,15 +95,22 @@ type project struct {
 }
 
 type user struct {
-	ID       int64  `json:"id"`
-	Username string `json:"username"`
+	ID        int64  `json:"id"`
+	Username  string `json:"username"`
+	Name      string `json:"name"`
+	AvatarURL string `json:"avatar_url"`
+	WebURL    string `json:"web_url"`
 }
 
 func (u *user) gh() *ghsync.GitHubUser {
 	if u == nil {
 		return nil
 	}
-	return kit.User(u.ID, u.Username)
+	gu := kit.User(u.ID, u.Username)
+	if gu != nil {
+		gu.Name, gu.AvatarURL, gu.HTMLURL = u.Name, u.AvatarURL, u.WebURL
+	}
+	return gu
 }
 
 type label struct {

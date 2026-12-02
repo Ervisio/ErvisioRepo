@@ -60,6 +60,42 @@ func (e AccessTokenCreateScopes) Valid() bool {
 	}
 }
 
+// Defines values for AccountSource.
+const (
+	AccountSourceCodeberg    AccountSource = "codeberg"
+	AccountSourceErvisio     AccountSource = "ervisio"
+	AccountSourceForgejo     AccountSource = "forgejo"
+	AccountSourceGitea       AccountSource = "gitea"
+	AccountSourceGithub      AccountSource = "github"
+	AccountSourceGitlab      AccountSource = "gitlab"
+	AccountSourceOther       AccountSource = "other"
+	AccountSourceSourceforge AccountSource = "sourceforge"
+)
+
+// Valid indicates whether the value is a known member of the AccountSource enum.
+func (e AccountSource) Valid() bool {
+	switch e {
+	case AccountSourceCodeberg:
+		return true
+	case AccountSourceErvisio:
+		return true
+	case AccountSourceForgejo:
+		return true
+	case AccountSourceGitea:
+		return true
+	case AccountSourceGithub:
+		return true
+	case AccountSourceGitlab:
+		return true
+	case AccountSourceOther:
+		return true
+	case AccountSourceSourceforge:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ActionsJobStatus.
 const (
 	ActionsJobStatusBlocked    ActionsJobStatus = "blocked"
@@ -3774,6 +3810,11 @@ type AccessTokenCreate struct {
 // AccessTokenCreateScopes defines model for AccessTokenCreate.Scopes.
 type AccessTokenCreateScopes string
 
+// AccountSource Where the account lives: ervisio for a user of this instance, or the
+// provider of an external account (the author of imported content, or
+// a commit author resolved there) without a local account.
+type AccountSource string
+
 // ActionsDeploymentReview defines model for ActionsDeploymentReview.
 type ActionsDeploymentReview struct {
 	// Approve false rejects (cancels) the job
@@ -5031,11 +5072,24 @@ type CommitStatusCreate struct {
 type CommitStatusCreateState string
 
 // CommitUser An account linked to a commit address for display, not verification
-// of authorship. Only the username and avatar are given.
+// of authorship: a local user, or an account on another provider
+// (GitHub...) that the address resolves to there. The address itself
+// is never part of it.
 type CommitUser struct {
 	// AvatarUrl Absolute https URL of the avatar; empty when unset
-	AvatarUrl string `json:"avatarUrl"`
-	Username  string `json:"username"`
+	AvatarUrl   string  `json:"avatarUrl"`
+	DisplayName *string `json:"displayName,omitempty"`
+
+	// ProfileUrl Profile page on the provider; empty for a local user
+	ProfileUrl *string `json:"profileUrl,omitempty"`
+
+	// Source Where the account lives: ervisio for a user of this instance, or the
+	// provider of an external account (the author of imported content, or
+	// a commit author resolved there) without a local account.
+	Source *AccountSource `json:"source,omitempty"`
+
+	// Username The local username, or the login on the provider
+	Username string `json:"username"`
 }
 
 // Comparison defines model for Comparison.
@@ -5081,7 +5135,15 @@ type Contributor struct {
 	// Name Most recent author name
 	Name string `json:"name"`
 
-	// Username Set when a verified address of a user matches
+	// ProfileUrl Profile page on the provider; empty for a local user
+	ProfileUrl *string `json:"profileUrl,omitempty"`
+
+	// Source Where the account lives: ervisio for a user of this instance, or the
+	// provider of an external account (the author of imported content, or
+	// a commit author resolved there) without a local account.
+	Source *AccountSource `json:"source,omitempty"`
+
+	// Username Set when a verified address of a user matches, or the login of the account on another provider the address resolves to
 	Username *string `json:"username,omitempty"`
 }
 
@@ -5705,7 +5767,9 @@ type GitCommitSummary struct {
 	Author string `json:"author"`
 
 	// AuthorUser An account linked to a commit address for display, not verification
-	// of authorship. Only the username and avatar are given.
+	// of authorship: a local user, or an account on another provider
+	// (GitHub...) that the address resolves to there. The address itself
+	// is never part of it.
 	AuthorUser *CommitUser `json:"authorUser,omitempty"`
 	Date       time.Time   `json:"date"`
 	Sha        string      `json:"sha"`
@@ -5921,7 +5985,9 @@ type GitPerson struct {
 	Name  string    `json:"name"`
 
 	// User An account linked to a commit address for display, not verification
-	// of authorship. Only the username and avatar are given.
+	// of authorship: a local user, or an account on another provider
+	// (GitHub...) that the address resolves to there. The address itself
+	// is never part of it.
 	User *CommitUser `json:"user,omitempty"`
 }
 
@@ -6349,6 +6415,9 @@ type Issue struct {
 	// Author Username; empty when the account is gone
 	Author string `json:"author"`
 
+	// AuthorUser Who wrote it, as shown; an external account for content imported from another provider
+	AuthorUser *UserSummary `json:"authorUser,omitempty"`
+
 	// Body Markdown
 	Body     string     `json:"body"`
 	ClosedAt *time.Time `json:"closedAt,omitempty"`
@@ -6383,6 +6452,9 @@ type IssueState string
 // IssueComment defines model for IssueComment.
 type IssueComment struct {
 	Author string `json:"author"`
+
+	// AuthorUser Who wrote it, as shown; an external account for content imported from another provider
+	AuthorUser *UserSummary `json:"authorUser,omitempty"`
 
 	// Body Markdown
 	Body        string             `json:"body"`
@@ -7343,8 +7415,11 @@ type PullReview struct {
 	DismissedBy    *string            `json:"dismissedBy,omitempty"`
 	Id             openapi_types.UUID `json:"id"`
 	Reviewer       string             `json:"reviewer"`
-	State          PullReviewState    `json:"state"`
-	SubmittedAt    *time.Time         `json:"submittedAt,omitempty"`
+
+	// ReviewerUser Who wrote it, as shown; an external account for a review imported from another provider
+	ReviewerUser *UserSummary    `json:"reviewerUser,omitempty"`
+	State        PullReviewState `json:"state"`
+	SubmittedAt  *time.Time      `json:"submittedAt,omitempty"`
 }
 
 // PullReviewState defines model for PullReview.State.
@@ -7353,7 +7428,10 @@ type PullReviewState string
 // PullReviewComment defines model for PullReviewComment.
 type PullReviewComment struct {
 	Author string `json:"author"`
-	Body   string `json:"body"`
+
+	// AuthorUser Who wrote it, as shown; an external account for content imported from another provider
+	AuthorUser *UserSummary `json:"authorUser,omitempty"`
+	Body       string       `json:"body"`
 
 	// CommitSha Head commit line refers to
 	CommitSha string    `json:"commitSha"`
@@ -7621,6 +7699,9 @@ type Release struct {
 
 	// Author Username of the author; empty when unknown
 	Author string `json:"author"`
+
+	// AuthorUser Who published it, as shown; an external account for a release imported from another provider
+	AuthorUser *UserSummary `json:"authorUser,omitempty"`
 
 	// Body Markdown release notes
 	Body string `json:"body"`
@@ -9064,7 +9145,17 @@ type UserSummary struct {
 	// AvatarUrl Absolute https URL of the avatar; empty when unset
 	AvatarUrl   string `json:"avatarUrl"`
 	DisplayName string `json:"displayName"`
-	Username    string `json:"username"`
+
+	// ProfileUrl Profile page on the provider of an external account; empty for a local user
+	ProfileUrl *string `json:"profileUrl,omitempty"`
+
+	// Source Where the account lives: ervisio for a user of this instance, or the
+	// provider of an external account (the author of imported content, or
+	// a commit author resolved there) without a local account.
+	Source *AccountSource `json:"source,omitempty"`
+
+	// Username The local username, or the login on the provider of an external account
+	Username string `json:"username"`
 }
 
 // ValidationProblem defines model for ValidationProblem.

@@ -251,8 +251,8 @@ func gitHubReviewState(s string) string {
 }
 
 // importReviews imports the submitted reviews of p. A review of a GitHub
-// user without a local account has no reviewer and names the user in the
-// body; its approval or change request becomes a comment, so it cannot
+// user without a local account has no reviewer and names the account as
+// its external author; its approval or change request becomes a comment, so it cannot
 // satisfy (or block) a branch protection rule here.
 func (s *Service) importReviews(ctx context.Context, ic ghsync.ImportContext, p dbgen.PullRequest) (int, error) {
 	n := 0
@@ -270,7 +270,7 @@ func (s *Service) importReviews(ctx context.Context, ic ghsync.ImportContext, p 
 // ImportReview creates the submitted review gr of the imported pull
 // request p (pending reviews are skipped), in one transaction with its
 // import map row. A review of an account without a local user has no
-// reviewer and names the account in the body; its approval or change
+// reviewer and names the account as its external author; its approval or change
 // request becomes a comment, so it cannot satisfy (or block) a branch
 // protection rule here.
 func (s *Service) ImportReview(ctx context.Context, ic ghsync.ImportContext, p dbgen.PullRequest, gr GitHubReview) (created bool, err error) {
@@ -287,6 +287,7 @@ func (s *Service) ImportReview(ctx context.Context, ic ghsync.ImportContext, p d
 			return err
 		}
 		body := ptr(gr.Body)
+		ext := uuid.NullUUID{}
 		if !reviewer.Valid {
 			switch state {
 			case "approved":
@@ -296,7 +297,9 @@ func (s *Service) ImportReview(ctx context.Context, ic ghsync.ImportContext, p d
 				body = "_Requested changes on " + ic.Source() + "._\n\n" + body
 				state = "commented"
 			}
-			body = ic.Attribution(gr.User) + body
+			if ext, err = ic.External(ctx, gr.User); err != nil {
+				return err
+			}
 		}
 		sha := strings.ToLower(gr.CommitID)
 		if !hexSHA.MatchString(sha) {
@@ -309,7 +312,7 @@ func (s *Service) ImportReview(ctx context.Context, ic ghsync.ImportContext, p d
 		submitted := ghsync.TimePtr(gr.SubmittedAt)
 		at := ghsync.Stamp(ptr(gr.SubmittedAt))
 		if err := q.ImportPullReview(ctx, dbgen.ImportPullReviewParams{ID: id, PullID: p.IssueID, RepoID: p.RepoID,
-			ReviewerID: reviewer, State: state, Body: ghsync.Clip(body, maxBodyLen), CommitSha: sha,
+			ReviewerID: reviewer, ExternalAuthorID: ext, State: state, Body: ghsync.Clip(body, maxBodyLen), CommitSha: sha,
 			SubmittedAt: submitted, CreatedAt: at, UpdatedAt: at}); err != nil {
 			return fmt.Errorf("import review: %w", err)
 		}
@@ -387,7 +390,7 @@ func (s *Service) ImportReviewComment(ctx context.Context, ic ghsync.ImportConte
 		if _, ok, err := ic.Mapped(ctx, q, ghsync.MapReviewComment, gc.ID); err != nil || ok {
 			return err
 		}
-		author, body, err := ic.Author(ctx, gc.User, ptr(gc.Body), maxBodyLen)
+		author, ext, body, err := ic.Author(ctx, gc.User, ptr(gc.Body), maxBodyLen)
 		if err != nil {
 			return err
 		}
@@ -434,7 +437,7 @@ func (s *Service) ImportReviewComment(ctx context.Context, ic ghsync.ImportConte
 			return fmt.Errorf("review comment id: %w", err)
 		}
 		if err := q.ImportPullReviewComment(ctx, dbgen.ImportPullReviewCommentParams{ID: id, PullID: p.IssueID,
-			RepoID: p.RepoID, ReviewID: review, AuthorID: author, InReplyTo: reply, Path: path, Side: side,
+			RepoID: p.RepoID, ReviewID: review, AuthorID: author, ExternalAuthorID: ext, InReplyTo: reply, Path: path, Side: side,
 			Line: line, StartLine: posLine(gc.StartLine), OriginalLine: origLine.Int32,
 			OriginalStartLine: posLine(gc.OriginalStartLine), OriginalCommitSha: orig, CommitSha: commit,
 			DiffHunk: ghsync.Clip(gc.DiffHunk, maxBodyLen), Body: body, Outdated: !line.Valid,

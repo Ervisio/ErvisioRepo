@@ -99,7 +99,8 @@ func releaseDTO(r releases.Release) v1gen.Release {
 		assets = append(assets, assetDTO(a))
 	}
 	return v1gen.Release{Id: r.ID, Tag: r.Tag, Name: r.Name, Body: r.Body, Draft: r.Draft, Prerelease: r.Prerelease,
-		Latest: r.Latest, Target: r.Target, Commit: r.Commit, Author: r.Author, CreatedAt: r.CreatedAt,
+		Latest: r.Latest, Target: r.Target, Commit: r.Commit, Author: r.Author, AuthorUser: authorDTO(r.AuthorPerson),
+		CreatedAt:   r.CreatedAt,
 		PublishedAt: r.PublishedAt, Assets: assets}
 }
 

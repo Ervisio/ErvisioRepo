@@ -444,7 +444,7 @@ func ImportGitHubIssue(ctx context.Context, q *dbgen.Queries, ic ghsync.ImportCo
 	if len(others) > 0 {
 		body = "_Assigned on " + ic.Source() + " to " + strings.Join(others, ", ") + "._\n\n" + body
 	}
-	author, body, err := ic.Author(ctx, gi.User, body, maxBody)
+	author, ext, body, err := ic.Author(ctx, gi.User, body, maxBody)
 	if err != nil {
 		return row, false, err
 	}
@@ -486,7 +486,7 @@ func ImportGitHubIssue(ctx context.Context, q *dbgen.Queries, ic ghsync.ImportCo
 	row, err = q.ImportIssue(ctx, dbgen.ImportIssueParams{ID: id, RepoID: ic.RepoID, Number: gi.Number, Kind: kind,
 		Title: title, Body: body, State: state, StateReason: stateReason(state, gi.StateReason),
 		Locked: gi.Locked, LockReason: lockReason(gi.Locked, gi.ActiveLockReason), AuthorID: author,
-		MilestoneID: milestone, ClosedAt: closedAt, ClosedBy: closedBy,
+		ExternalAuthorID: ext, MilestoneID: milestone, ClosedAt: closedAt, ClosedBy: closedBy,
 		CreatedAt: ghsync.Stamp(gi.CreatedAt), UpdatedAt: ghsync.Stamp(gi.UpdatedAt)})
 	if isNoRows(err) {
 		return row, false, fmt.Errorf("github issue %d: %w", gi.Number, ErrNumberTaken)
@@ -594,8 +594,8 @@ type ImportedComment struct {
 }
 
 // ImportComment adds the comment c to the imported issue (or pull
-// request) issueID, with its dates and its author (or an "originally by"
-// line), in one transaction with its import map row; created is false
+// request) issueID, with its dates and its author (or the external
+// account of its author), in one transaction with its import map row; created is false
 // when an earlier attempt imported it (id is then the existing comment).
 // RecountComments fixes the comment counts at the end.
 func (s *Service) ImportComment(ctx context.Context, ic ghsync.ImportContext, issueID uuid.UUID, c ImportedComment) (id uuid.UUID, created bool, err error) {
@@ -605,7 +605,7 @@ func (s *Service) ImportComment(ctx context.Context, ic ghsync.ImportContext, is
 			id = mapped
 			return err
 		}
-		author, body, err := ic.Author(ctx, c.User, c.Body, maxBody)
+		author, ext, body, err := ic.Author(ctx, c.User, c.Body, maxBody)
 		if err != nil {
 			return err
 		}
@@ -620,7 +620,7 @@ func (s *Service) ImportComment(ctx context.Context, ic ghsync.ImportContext, is
 			edited = ghsync.Time(c.UpdatedAt)
 		}
 		if err := q.ImportIssueComment(ctx, dbgen.ImportIssueCommentParams{ID: id, IssueID: issueID,
-			RepoID: ic.RepoID, AuthorID: author, Body: body, CreatedAt: ghsync.Stamp(c.CreatedAt),
+			RepoID: ic.RepoID, AuthorID: author, ExternalAuthorID: ext, Body: body, CreatedAt: ghsync.Stamp(c.CreatedAt),
 			UpdatedAt: ghsync.Stamp(c.UpdatedAt), EditedAt: edited}); err != nil {
 			return fmt.Errorf("import comment: %w", err)
 		}
