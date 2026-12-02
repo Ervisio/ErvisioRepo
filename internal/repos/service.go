@@ -75,6 +75,9 @@ type Repo struct {
 	StorageState  string
 	SizeBytes     int64
 	StarsCount    int
+	// RefsSeq counts the ref updates; RefsUpdatedAt is the time of the last.
+	RefsSeq       int64
+	RefsUpdatedAt time.Time
 	// AvatarURL is the repository image; OwnerAvatarURL the avatar of the
 	// owner, set only by MarkOwnerAvatars. Both are empty when unset.
 	AvatarURL      string
@@ -168,7 +171,8 @@ func New(o Options) *Service {
 func repoFrom(r dbgen.Repo, owner, kind string, p authz.Permission) Repo {
 	return Repo{ID: r.ID, OwnerID: r.OwnerID, Owner: owner, OwnerKind: kind, Name: r.Name, Description: r.Description,
 		Visibility: authz.Visibility(r.Visibility), DefaultBranch: r.DefaultBranch, StorageState: r.StorageState,
-		SizeBytes: r.SizeBytes, StarsCount: int(r.StarsCount), AvatarURL: r.AvatarUrl, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time, Permission: p}
+		SizeBytes: r.SizeBytes, StarsCount: int(r.StarsCount), AvatarURL: r.AvatarUrl, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time, Permission: p,
+		RefsSeq: r.RefsSeq, RefsUpdatedAt: r.RefsUpdatedAt.Time}
 }
 
 // Facts loads what the permission of who on repo depends on.

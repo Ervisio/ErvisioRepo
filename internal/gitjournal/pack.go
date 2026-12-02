@@ -300,16 +300,17 @@ func (j *Journal) putFile(ctx context.Context, path, key, sum string) error {
 }
 
 // uploadSegment packs include --not exclude and stores it as segment seq.
-// It returns nil when there is nothing to pack. check, if set, sees the
-// pack size before the upload and can refuse it.
+// It returns nil when there is nothing to pack, and the index of the pack
+// when it is small enough to keep for the snapshot facts. check, if set,
+// sees the pack size before the upload and can refuse it.
 func (j *Journal) uploadSegment(ctx context.Context, repo uuid.UUID, path string, env, include, exclude []string, seq int64,
-	check func(size int64) error) (*gitstore.Segment, error) {
+	check func(size int64) error) (*gitstore.Segment, *git.PackIndex, error) {
 	p, dir, err := writePack(ctx, path, env, include, exclude)
 	if dir != "" {
 		defer func() { _ = os.RemoveAll(dir) }()
 	}
 	if err != nil || p == nil {
-		return nil, err
+		return nil, nil, err
 	}
 	seg := &gitstore.Segment{
 		Seq: seq, SHA: p.SHA, Size: p.Size, SHA256: p.SHA256, IdxSHA256: p.IdxSHA256,
@@ -318,11 +319,11 @@ func (j *Journal) uploadSegment(ctx context.Context, repo uuid.UUID, path string
 	}
 	if check != nil {
 		if err := check(seg.Size); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	if err := j.upload(ctx, p, seg.Pack, seg.Idx); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return seg, nil
+	return seg, readIndex(p), nil
 }

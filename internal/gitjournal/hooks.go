@@ -109,17 +109,18 @@ func (j *Journal) PreReceive(ctx context.Context, s *githooks.Session, updates [
 	}
 	include := slices.Concat(curTips, newTips)
 	_, _ = fmt.Fprintln(out, "Storing objects in the journal...")
-	seg, err := j.uploadSegment(ctx, s.RepoID, s.RepoPath, env, include, exclude, h.m.RefsSeq+1, checkSize)
+	seg, idx, err := j.uploadSegment(ctx, s.RepoID, s.RepoPath, env, include, exclude, h.m.RefsSeq+1, checkSize)
 	if err != nil {
 		return err
 	}
-	st.pre = &pending{baseSeq: h.m.RefsSeq, seg: seg}
+	st.pre = &pending{baseSeq: h.m.RefsSeq, seg: seg, idx: idx}
 	return nil
 }
 
 // Committed records the new refs in the journal: with sync durability the
 // push is answered only after the manifest commit, with async a job does it.
 func (j *Journal) Committed(ctx context.Context, s *githooks.Session, _ []githooks.RefUpdate, out io.Writer) error {
+	defer j.bumpRefs(ctx, s.RepoID)
 	st := state(s)
 	if !st.marked {
 		if err := j.markDirty(ctx, s.RepoID); err != nil {
@@ -138,7 +139,7 @@ func (j *Journal) Committed(ctx context.Context, s *githooks.Session, _ []githoo
 		st.needSync = true
 		return nil
 	}
-	if err := j.flush(ctx, s.RepoID, s.RepoPath, st.pre); err != nil {
+	if _, err := j.flush(ctx, s.RepoID, s.RepoPath, st.pre); err != nil {
 		// The refs are already updated: the push cannot be undone, the
 		// replication is retried by a job.
 		j.log.ErrorContext(ctx, "git journal flush failed", "repo", s.RepoID, "error", err)

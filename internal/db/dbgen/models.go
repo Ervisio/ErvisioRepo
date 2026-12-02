@@ -599,6 +599,13 @@ type GitGenerationsRetired struct {
 	RetiredAt  pgtype.Timestamptz
 }
 
+type GitRefsPeeled struct {
+	RepoID    uuid.UUID
+	Seq       int64
+	Peeled    []byte
+	CreatedAt pgtype.Timestamptz
+}
+
 type GithubConnection struct {
 	ID             uuid.UUID
 	OwnerID        uuid.UUID
@@ -1202,6 +1209,8 @@ type Repo struct {
 	StarsCount             int32
 	AvatarUrl              string
 	PresenceEnabled        bool
+	RefsSeq                int64
+	RefsUpdatedAt          pgtype.Timestamptz
 }
 
 type RepoCollaborator struct {

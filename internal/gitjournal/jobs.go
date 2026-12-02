@@ -173,11 +173,21 @@ func (j *Journal) Sync(ctx context.Context, repo uuid.UUID) error {
 		return err
 	}
 	defer l.Release()
+	// The repository was dirty: its refs changed outside a push (release
+	// tags, mirror syncs) or a push was not yet journaled.
 	if j.store == nil {
-		return j.flushLocal(ctx, repo, l.Path)
+		if err := j.flushLocal(ctx, repo, l.Path); err != nil {
+			return err
+		}
+		j.bumpRefs(ctx, repo)
+		return nil
 	}
-	if err := j.flush(ctx, repo, l.Path, nil); err != nil {
+	committed, err := j.flush(ctx, repo, l.Path, nil)
+	if err != nil {
 		return fmt.Errorf("sync %s: %w", repo, err)
+	}
+	if committed {
+		j.bumpRefs(ctx, repo)
 	}
 	return nil
 }
@@ -221,8 +231,10 @@ func (j *Journal) Compact(ctx context.Context, repo uuid.UUID, force bool) error
 		return err
 	}
 	defer l.Release()
-	if err := j.flush(ctx, repo, l.Path, nil); err != nil {
+	if committed, err := j.flush(ctx, repo, l.Path, nil); err != nil {
 		return fmt.Errorf("compact %s: %w", repo, err)
+	} else if committed {
+		j.bumpRefs(ctx, repo)
 	}
 	h, err := j.loadHead(ctx, repo)
 	if err != nil {
