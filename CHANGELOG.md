@@ -18,6 +18,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 - GitLab imports and links accept the project URL copied from the browser (without `.git`): git no longer stops on the redirect GitLab answers with.
 - GitLab imports without a credential bring in the issues and merge requests even when gitlab.com refuses their comments to anonymous clients; a note says the comments were left out.
 - An import with an empty `include` (git only) no longer fails with an internal error, and an import that cannot be recorded no longer leaves an empty repository behind.
+- SourceForge imports suggest the project name for the new repository instead of the mount point of its Git tool (`code`).
 
 ## [1.23.1] - 2026-11-22
 

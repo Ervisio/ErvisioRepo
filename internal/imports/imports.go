@@ -342,8 +342,7 @@ func (s *Service) Preview(ctx context.Context, who auth.Principal, in PreviewInp
 	if err != nil {
 		return Preview{}, err
 	}
-	_, name := u.OwnerName()
-	p := Preview{URL: u.String(), Provider: r.Provider, RepoPath: u.RepoPath(), SuggestedName: repoName(name)}
+	p := Preview{URL: u.String(), Provider: r.Provider, RepoPath: u.RepoPath(), SuggestedName: defaultName(u)}
 	refs, err := r.LsRemote(ctx)
 	switch {
 	case errors.Is(err, remotes.ErrAuth):
@@ -382,6 +381,26 @@ func (s *Service) Preview(ctx context.Context, who auth.Principal, in PreviewInp
 
 // repoName turns the last path segment of a remote into a repository
 // name.
+// defaultName is the name of a repository imported from u when the
+// caller gives none: the last segment of the path, but the project for
+// SourceForge, whose Git URLs end with the mount point of the tool
+// (/p/<project>/code): "<project>", or "<project>-<mount>" for another
+// mount.
+func defaultName(u remotes.URL) string {
+	owner, name := u.OwnerName()
+	host := strings.ToLower(u.Host)
+	if host == "sf.net" || host == "sourceforge.net" || strings.HasSuffix(host, ".sf.net") || strings.HasSuffix(host, ".sourceforge.net") {
+		if project, ok := strings.CutPrefix(owner, "p/"); ok && project != "" && !strings.Contains(project, "/") {
+			if name == "code" || name == "git" {
+				name = project
+			} else {
+				name = project + "-" + name
+			}
+		}
+	}
+	return repoName(name)
+}
+
 func repoName(s string) string {
 	s = strings.TrimSuffix(s, ".git")
 	var b strings.Builder
@@ -640,10 +659,9 @@ func (s *Service) start(ctx context.Context, who auth.Principal, in StartInput, 
 			return Import{}, fmt.Errorf("detach finished imports: %w", err)
 		}
 	} else {
-		_, last := u.OwnerName()
 		name := in.Name
 		if name == "" {
-			name = repoName(last)
+			name = defaultName(u)
 		}
 		branch := refs.Head
 		if branch == "" {
