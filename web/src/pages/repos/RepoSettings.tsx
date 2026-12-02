@@ -44,10 +44,12 @@ import { Runners } from "../actions/Runners.tsx";
 import { Webhooks } from "../settings/Webhooks.tsx";
 import { Collaborators, Labels, Milestones } from "./RepoAccess.tsx";
 import { GitHubSettings } from "./GitHubSettings.tsx";
+import { RemoteLinkSettings } from "../imports/RemoteLinkSettings.tsx";
+import { UpstreamSettings } from "../imports/UpstreamSettings.tsx";
 import { visibilities } from "./RepoList.tsx";
 import { BranchProtections, TagRules } from "./RulesSettings.tsx";
 
-export const repoSettingsSections = ["collaborators", "labels", "milestones", "protection", "tags", "hooks", "github", "secrets", "variables", "environments", "runners"] as const;
+export const repoSettingsSections = ["collaborators", "labels", "milestones", "protection", "tags", "hooks", "github", "remote", "upstream", "secrets", "variables", "environments", "runners"] as const;
 export type RepoSettingsSection = (typeof repoSettingsSections)[number];
 
 const visibilityIcon: Record<Visibility, SettingsNavItem["icon"]> = { public: "globe", internal: "users", private: "lock" };
@@ -211,7 +213,7 @@ function useGroups(): SettingsNavGroup[] {
   return [
     { title: t("settings.group.repo"), items: [item("general", "gear"), item("collaborators", "users")] },
     { title: t("settings.group.issues"), items: [item("labels", "layers"), item("milestones", "clock")] },
-    { title: t("settings.group.code"), items: [item("protection", "shield"), item("tags", "tag"), item("hooks", "bell"), item("github", "branch")] },
+    { title: t("settings.group.code"), items: [item("protection", "shield"), item("tags", "tag"), item("hooks", "bell"), item("github", "branch"), item("remote", "link"), item("upstream", "fork")] },
     { title: t("settings.group.actions"), items: [item("secrets", "lock"), item("variables", "code"), item("environments", "grid"), item("runners", "cpu")] },
   ];
 }
@@ -267,6 +269,8 @@ export function RepoSettings({ owner, name, section }: { owner: string; name: st
           {section === "tags" && <TagRules owner={r.owner} name={r.name} />}
           {section === "hooks" && <Webhooks base={repoHooks(r.owner, r.name)} scope="repo" />}
           {section === "github" && <GitHubSettings owner={r.owner} name={r.name} />}
+          {section === "remote" && <RemoteLinkSettings owner={r.owner} name={r.name} />}
+          {section === "upstream" && <UpstreamSettings repo={r} />}
           {(section === "secrets" || section === "variables") && <GitHubActionsImport owner={r.owner} name={r.name} />}
           {section === "secrets" && <Entries scope={scope} kind="secrets" />}
           {section === "variables" && <Entries scope={scope} kind="variables" />}

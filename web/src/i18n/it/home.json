@@ -61,5 +61,6 @@
   "dash.ofTotal": "{count} di {total}",
   "dash.jobsRunning": "Job in esecuzione",
   "dash.storage": "Oggetti gestiti nello storage",
-  "dash.used": "{size} usati"
+  "dash.used": "{size} usati",
+  "dash.import": "Importa"
 }

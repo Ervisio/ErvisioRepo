@@ -7,7 +7,7 @@ import type { IconName } from "../Icon.tsx";
 
 export type Section = "code" | "pr" | "issue" | "act" | "pkg";
 
-type GlobalTo = "/" | "/code" | "/explore" | "/repos" | "/orgs" | "/notifications" | "/settings" | "/login";
+type GlobalTo = "/" | "/code" | "/explore" | "/repos" | "/orgs" | "/notifications" | "/settings" | "/login" | "/new/import";
 type AdminTo = "/admin" | "/admin/users" | "/admin/settings" | "/admin/storage" | "/admin/runners" | "/admin/updates" | "/admin/audit";
 
 export type NavItem = { to: GlobalTo | AdminTo; icon: IconName; labelKey: string; section?: Section };
@@ -20,6 +20,8 @@ export const orgsItem: NavItem = { to: "/orgs", icon: "users", labelKey: "nav.or
 export const inboxItem: NavItem = { to: "/notifications", icon: "bell", labelKey: "nav.notifications", section: "issue" };
 export const accountItem: NavItem = { to: "/settings", icon: "gear", labelKey: "nav.account", section: "issue" };
 const signInItem: NavItem = { to: "/login", icon: "lock", labelKey: "nav.signIn", section: "issue" };
+/** Import a repository from another Git server: in the New menu, beside New repository. */
+export const importItem: NavItem = { to: "/new/import", icon: "download", labelKey: "new.import", section: "code" };
 // The flat shells have no room for the whole admin block: one entry, the admin frame has its own sub-navigation.
 const adminItem: NavItem = { to: "/admin", icon: "shield", labelKey: "group.admin", section: "act" };
 
@@ -100,6 +102,7 @@ const globalPages: [prefix: string, labelKey: string][] = [
   ["/orgs", "nav.orgs"],
   ["/settings", "user.settings"],
   ["/admin", "group.admin"],
+  ["/new/import", "nav.import"],
 ];
 
 /** Label key of a global page for the Console breadcrumb; undefined when the page has none (profiles, catalog). */
@@ -116,7 +119,7 @@ export function repoSub(pathname: string): string {
 }
 
 /* Organization context: the org page tabs, opened with ?tab=. */
-export type OrgTab = "repos" | "members" | "teams" | "invites" | "hooks" | "secrets" | "variables" | "runners" | "oauth-apps" | "apps" | "installations" | "settings";
+export type OrgTab = "repos" | "members" | "teams" | "invites" | "hooks" | "secrets" | "variables" | "runners" | "oauth-apps" | "apps" | "installations" | "credentials" | "settings";
 export type OrgNavItem = { tab: OrgTab; icon: IconName; section: Section };
 
 export function orgTabs(canManage: boolean, isOwner: boolean): OrgNavItem[] {
@@ -125,12 +128,12 @@ export function orgTabs(canManage: boolean, isOwner: boolean): OrgNavItem[] {
     { tab: "members", icon: "users", section: "pr" },
     { tab: "teams", icon: "users", section: "pr" },
     ...(canManage ? [{ tab: "invites" as const, icon: "plus" as const, section: "pr" as const }] : []),
-    // Webhooks, secrets, variables, runners, Apps and OAuth apps live under Settings, in its own sub-navigation.
+    // Webhooks, remote credentials, secrets, variables, runners, Apps and OAuth apps live under Settings, in its own sub-navigation.
     ...(isOwner ? [{ tab: "settings" as const, icon: "gear" as const, section: "issue" as const }] : []),
   ];
 }
 
-const orgSettingsTabs = ["settings", "hooks", "secrets", "variables", "runners", "oauth-apps", "apps", "installations"] as const;
+const orgSettingsTabs = ["settings", "hooks", "credentials", "secrets", "variables", "runners", "oauth-apps", "apps", "installations"] as const;
 export type OrgSettingsTab = (typeof orgSettingsTabs)[number];
 export const isOrgSettingsTab = (tab: string): tab is OrgSettingsTab => (orgSettingsTabs as readonly string[]).includes(tab);
 

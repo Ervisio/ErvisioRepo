@@ -48,6 +48,7 @@ import { AdminUsers, type UsersSearch } from "./pages/admin/AdminUsers.tsx";
 import { isSettingSection } from "./pages/admin/settingsCatalog.ts";
 import { USER_ROLES } from "./api/admin.ts";
 import { OrgsPage } from "./pages/OrgsPage.tsx";
+import { ImportPage } from "./pages/imports/ImportPage.tsx";
 import type { OrgTab } from "./ui/shell/nav.tsx";
 
 // The default search parser JSON-decodes values, so "1" arrives as a number: accept both forms.
@@ -203,7 +204,7 @@ const settingsRoute = createRoute({
   },
 });
 const orgInviteRoute = createRoute({ getParentRoute: () => shellRoute, path: "/org-invite", validateSearch: tokenSearch, component: () => guard(<OrgInviteAccept token={orgInviteRoute.useSearch().token} />) });
-const orgTabValues: OrgTab[] = ["repos", "members", "teams", "invites", "hooks", "secrets", "variables", "runners", "oauth-apps", "apps", "installations", "settings"];
+const orgTabValues: OrgTab[] = ["repos", "members", "teams", "invites", "hooks", "secrets", "variables", "runners", "oauth-apps", "apps", "installations", "credentials", "settings"];
 const orgRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: "/orgs/$org",
@@ -221,6 +222,16 @@ const installAppRoute = createRoute({
   component: () => guard(<InstallApp slug={installAppRoute.useParams().slug} />),
 });
 const orgsRoute = createRoute({ getParentRoute: () => shellRoute, path: "/orgs", component: () => guard(<OrgsPage />) });
+// Import a repository from any Git remote; id shows the progress of one import ("new" is a reserved owner name).
+const importRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: "/new/import",
+  validateSearch: (s: Record<string, unknown>): { owner?: string; id?: string } => ({ owner: str(s.owner), id: str(s.id) }),
+  component: function ImportRoute() {
+    const s = importRoute.useSearch();
+    return guard(<ImportPage key={s.id ?? "new"} owner={s.owner} id={s.id} />);
+  },
+});
 const exploreRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: "/explore",
@@ -503,7 +514,7 @@ export const router = createRouter({
   routeTree: rootRoute.addChildren([
     bareRoute.addChildren([loginRoute, twoFactorRoute, deviceRoute, runnerApproveRoute, oauthAuthorizeRoute, registerRoute, verifyRoute, forgotRoute, resetRoute]),
     codeHubRoute,
-    shellRoute.addChildren([homeRoute, adminLayoutRoute.addChildren([adminRoute, adminUsersRoute, adminUserRoute, adminInvitesRoute, adminSettingsIndexRoute, adminSettingsRoute, storageRoute, auditRoute, runnersRoute, updatesRoute]), orgsRoute, settingsRoute, orgInviteRoute, orgRoute, installAppRoute, reposRoute, exploreRoute, profileRoute,
+    shellRoute.addChildren([homeRoute, adminLayoutRoute.addChildren([adminRoute, adminUsersRoute, adminUserRoute, adminInvitesRoute, adminSettingsIndexRoute, adminSettingsRoute, storageRoute, auditRoute, runnersRoute, updatesRoute]), orgsRoute, importRoute, settingsRoute, orgInviteRoute, orgRoute, installAppRoute, reposRoute, exploreRoute, profileRoute,
       repoRoute,
       issuesRoute,
       issueNewRoute,

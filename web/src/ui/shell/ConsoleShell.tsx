@@ -10,7 +10,7 @@ import { BrandMark } from "../BrandMark.tsx";
 import { Icon } from "../Icon.tsx";
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from "../Menu.tsx";
 import {
-  globalPageKey, isOrgSettingsTab, NavLink, orgTabs, repoSub, repoTabs, useNavItems, usePathname, useShellContext, type RepoNavItem,
+  globalPageKey, importItem, isOrgSettingsTab, NavLink, orgTabs, repoSub, repoTabs, useNavItems, usePathname, useShellContext, type RepoNavItem,
 } from "./nav.tsx";
 import { SearchTrigger } from "./SearchPalette.tsx";
 
@@ -238,6 +238,9 @@ function NewMenu({ onCreate, trigger }: { onCreate: Create; trigger: ReactNode }
   return (
     <Menu align="end" label={t("new.menu")} trigger={trigger}>
       <MenuItem icon="book" onSelect={() => onCreate("repo")}>{t("new.repo")}</MenuItem>
+      <MenuItem asChild>
+        <Link to={importItem.to} search={ctx.kind === "org" ? { owner: ctx.org } : {}}><Icon name={importItem.icon} />{t(importItem.labelKey)}</Link>
+      </MenuItem>
       <MenuItem icon="users" onSelect={() => onCreate("org")}>{t("new.org")}</MenuItem>
       {ctx.kind === "repo" && (
         <MenuItem asChild>

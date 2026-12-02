@@ -7,6 +7,7 @@ import { Button, Card, EmptyState, Icon, Menu, MenuItem, MenuSeparator } from ".
 import { useLayout } from "../../ui/shell/layout.ts";
 import { EmptyRepoCard } from "../repos/RepoPage.tsx";
 import { SharedTodo } from "../todo/SharedTodo.tsx";
+import { RepoImportBanner } from "../imports/RepoBits.tsx";
 import { AuthorAvatar, AuthorName, Crumb, dirOf, Gate, RefSwitcher, RepoFrame, shortSha, When } from "./common.tsx";
 import { CodeLayout } from "./FileTree.tsx";
 import { Readme } from "./Readme.tsx";
@@ -87,6 +88,7 @@ function TreeBody({ repo, refName, path }: { repo: Repo; refName: string; path: 
   }
   const content = (
     <>
+      <RepoImportBanner repo={repo} />
       {console_ ? (
         <div className="rp-bar">
           {switcher}

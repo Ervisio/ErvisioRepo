@@ -76,5 +76,7 @@
   "search.pillRepo": "Cerca in {repo} o vai a…",
   "search.keyMove": "spostati",
   "search.keyOpen": "apri",
-  "search.keyClose": "chiudi"
+  "search.keyClose": "chiudi",
+  "new.import": "Importa repository",
+  "nav.import": "Importa"
 }

@@ -231,6 +231,11 @@ export function CreateRepoDialog({ org, open: openProp, onOpenChange }: { org?: 
         </label>
         <div className="acc-actions">
           <Button variant="primary" type="submit" disabled={create.isPending}>{t("create.submit")}</Button>
+          <span className="acc-grow" />
+          <Link to="/new/import" search={org ? { owner: org } : {}} className="ui-btn ui-btn-ghost" onClick={() => setOpen(false)}>
+            <Icon name="download" />
+            {t("create.import")}
+          </Link>
         </div>
       </form>
     </Dialog>

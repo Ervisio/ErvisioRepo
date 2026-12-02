@@ -14,6 +14,7 @@ import { useNotify } from "../account/common.tsx";
 import { usePinToggle } from "../repos/PinButton.tsx";
 import { ForkDialog } from "../repos/RepoList.tsx";
 import { cloneUrls } from "../repos/RepoPage.tsx";
+import { UpstreamLine } from "../imports/RepoBits.tsx";
 
 const count = (n: number) => new Intl.NumberFormat(currentLocale(), { notation: "compact" }).format(n);
 
@@ -53,6 +54,7 @@ export function RepoHead({ repo }: { repo: Repo }) {
         </Link>
       </div>
       <span className="rl-vis">{tr(`visibility.${repo.visibility}`)}</span>
+      <UpstreamLine repo={repo} />
       <div className="rh-act">
         <PinAction repo={repo} />
         <WatchAction repo={repo} />
