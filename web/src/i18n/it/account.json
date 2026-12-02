@@ -225,5 +225,6 @@
   "orgs.members": "{count} membri",
   "orgs.noDescription": "Nessuna descrizione",
   "orgs.newTitle": "Crea un’organizzazione",
-  "orgs.newHint": "Raggruppa repository e persone sotto un unico nome."
+  "orgs.newHint": "Raggruppa repository e persone sotto un unico nome.",
+  "tab.credentials": "Credenziali Git"
 }

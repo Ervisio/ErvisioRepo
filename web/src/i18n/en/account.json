@@ -225,5 +225,6 @@
   "orgs.members": "{count} members",
   "orgs.noDescription": "No description",
   "orgs.newTitle": "Create an organization",
-  "orgs.newHint": "Group repositories and people under one name."
+  "orgs.newHint": "Group repositories and people under one name.",
+  "tab.credentials": "Git credentials"
 }

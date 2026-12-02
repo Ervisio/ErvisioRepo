@@ -77,6 +77,7 @@ import { useMeta } from "../api/useMeta.ts";
 import { OAuthAppsSection, type AppsNav, type AppTarget } from "./oauth/OAuthApps.tsx";
 import { AppsSection, type AppsNav as GhAppsNav, type AppTarget as GhAppTarget } from "./apps/Apps.tsx";
 import { InstalledApps, type InstalledNav } from "./apps/Installed.tsx";
+import { RemoteCredentials } from "./imports/Credentials.tsx";
 import { isOrgSettingsTab, orgTabs, type OrgSettingsTab, type OrgTab } from "../ui/shell/nav.tsx";
 import { SharedTodo } from "./todo/SharedTodo.tsx";
 
@@ -616,7 +617,7 @@ function OrgSettings({ org, tab, app, installation }: { org: Org; tab: OrgSettin
   const scope = { kind: "org" as const, org: org.name };
   const item = (id: OrgSettingsTab, icon: SettingsNavItem["icon"]): SettingsNavItem => ({ id, icon, label: t(id === "settings" ? "settings.general" : `tab.${id}`) });
   const groups: SettingsNavGroup[] = [
-    { title: t("settings.group.org"), items: [item("settings", "gear"), item("hooks", "bell"), item("installations", "pkg")] },
+    { title: t("settings.group.org"), items: [item("settings", "gear"), item("hooks", "bell"), item("credentials", "link"), item("installations", "pkg")] },
     { title: t("settings.group.developer"), items: [item("apps", "grid"), item("oauth-apps", "cpu")] },
     { title: t("settings.group.actions"), items: [item("secrets", "lock"), item("variables", "code"), item("runners", "cpu")] },
   ];
@@ -635,6 +636,7 @@ function OrgSettings({ org, tab, app, installation }: { org: Org; tab: OrgSettin
     >
       {tab === "settings" && <Settings key={org.updatedAt} org={org} />}
       {tab === "hooks" && <Webhooks base={orgHooks(org.name)} scope="org" />}
+      {tab === "credentials" && <RemoteCredentials org={org.name} />}
       {tab === "secrets" && <Entries scope={scope} kind="secrets" />}
       {tab === "variables" && <Entries scope={scope} kind="variables" />}
       {tab === "runners" && <Runners scope={scope} />}
