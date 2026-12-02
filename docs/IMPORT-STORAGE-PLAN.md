@@ -1,6 +1,6 @@
 # Import, storage e fetch del Desktop: piano
 
-Stato: in corso (2026-12-02). Estende `docs/PLAN.md` §11. Release unica alla fine (v1.24.0) con `eg` e ErvisioGit Desktop allineati.
+Stato: fatto in v1.24.0 (2026-12-02). Il fetch dai segmenti (A3) vale solo per il protocollo v2; i client v0/v1 idratano come prima. Estende `docs/PLAN.md` §11. Release unica alla fine (v1.24.0) con `eg` e ErvisioGit Desktop allineati.
 
 ## Scelte fatte (domande del 2026-12-02)
 
