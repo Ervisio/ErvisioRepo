@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useMyOrgs, useSession } from "../../api/identity.ts";
 import {
   useCancelImport,
@@ -13,6 +13,7 @@ import {
   type ImportLink,
   type ImportMode,
   type ImportPreview,
+  type ImportProgress as Progress,
 } from "../../api/imports.ts";
 import { useMyRepos, type Visibility } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
@@ -38,10 +39,10 @@ import {
   type SettingsNavItem,
 } from "../../ui/index.ts";
 import { formatDate, useNotify } from "../account/common.tsx";
-import { Gate, Pager, When } from "../code/common.tsx";
+import { formatBytes, Gate, Pager, When } from "../code/common.tsx";
 import { useProblemText } from "../auth/useProblemText.ts";
 import { visibilities } from "../repos/RepoList.tsx";
-import { AuthPicker, clampInterval, IntervalRow, parseRemote, RemoteUrl, shortUrl, statusTone, useAuthChoices, useDebounced, type RemoteAuth } from "./common.tsx";
+import { AuthPicker, clampInterval, IntervalRow, parseRemote, progressOf, progressPercent, RemoteUrl, shortUrl, statusTone, useAuthChoices, useDebounced, type RemoteAuth } from "./common.tsx";
 
 const visibilityIcon: Record<Visibility, SettingsNavItem["icon"]> = { public: "globe", internal: "users", private: "lock" };
 const modes: ImportMode[] = ["new", "fork", "upstream"];
@@ -331,12 +332,84 @@ function stepsOf(i: Import): string[] {
     ...(i.link !== "none" ? ["link"] : []),
     ...(i.step === "reparent" ? ["reparent"] : []),
     ...(i.include.length > 0 ? ["metadata"] : []),
+    ...(i.lfs ? ["lfs"] : []),
   ];
 }
 
 function ImportProgress({ id }: { id: string }) {
   const q = useImport(id);
   return <Gate query={q}>{(imp) => <ImportCard imp={imp} />}</Gate>;
+}
+
+const nf = new Intl.NumberFormat();
+
+/** Compact "42%" for a running import, nothing when the percentage is not known. */
+export function Percent({ p }: { p: Progress | undefined }) {
+  const t = useT("imports");
+  const pct = progressPercent(p);
+  return pct === undefined ? null : <span className="ui-note im-pct">{t("progress.percent", { percent: nf.format(pct) })}</span>;
+}
+
+/** Time of day when it is today, else date and time. */
+function formatWhen(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString(undefined, { timeStyle: "short" }) : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+/** The current time, refreshed every ms milliseconds. */
+function useNow(ms: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), ms);
+    return () => clearInterval(timer);
+  }, [ms]);
+  return now;
+}
+
+/** Phase counts, bar, rate-limit wait and time left of the running step. */
+function ProgressBlock({ p }: { p: Progress | undefined }) {
+  const t = useT("imports");
+  const now = useNow(5000);
+  if (!p) return null;
+  const phaseName = p.phase ? t(`phase.${p.phase}`) : t(`step.${p.step}`);
+  const useBytes = (p.bytesTotal ?? 0) > 0;
+  const total = p.total ?? 0;
+  const count = total > 0 ? t("progress.count", { done: nf.format(Math.min(p.done, total)), total: nf.format(total) }) : t("progress.countOnly", { done: nf.format(p.done) });
+  const bytes = useBytes ? t("progress.bytes", { done: formatBytes(Math.min(p.bytesDone ?? 0, p.bytesTotal ?? 0)), total: formatBytes(p.bytesTotal ?? 0) }) : "";
+  const pct = progressPercent(p);
+  const waiting = p.waitingFor && p.waitUntil && new Date(p.waitUntil).getTime() > now;
+  const eta = p.etaSeconds;
+  const minutes = eta === undefined ? 0 : Math.ceil(eta / 60);
+  const etaText =
+    eta === undefined
+      ? ""
+      : eta < 60
+        ? t("progress.etaSoon")
+        : minutes < 60
+          ? t("progress.eta", { minutes: nf.format(minutes) })
+          : t(minutes % 60 === 0 ? "progress.etaHoursOnly" : "progress.etaHours", { hours: nf.format(Math.floor(minutes / 60)), minutes: nf.format(minutes % 60) });
+  const before = p.phases
+    .filter((c) => c.phase !== p.phase && (c.done > 0 || (c.total ?? 0) > 0))
+    .map((c) => `${t(`phase.${c.phase}`)} ${nf.format(c.done)}`)
+    .join(" · ");
+  return (
+    <div className="im-prog" aria-live="polite">
+      <div className="im-prog-h">
+        <span className="im-prog-t">{phaseName}</span>
+        <span className="ui-note">
+          {count}
+          {bytes && ` · ${bytes}`}
+        </span>
+      </div>
+      {pct !== undefined && <progress className="rel-prog" max={100} value={pct} aria-label={phaseName} />}
+      {waiting && p.waitingFor && p.waitUntil && (
+        <p className="ui-note im-warn">{t("progress.waiting", { provider: t(`provider.${p.waitingFor}`), time: formatWhen(p.waitUntil) })}</p>
+      )}
+      {etaText && <p className="ui-note">{etaText}</p>}
+      {before && <p className="ui-note">{before}</p>}
+    </div>
+  );
 }
 
 /** Status of one import: steps, notes, error, cancel and the way to the repository. */
@@ -368,6 +441,7 @@ export function ImportCard({ imp }: { imp: Import }) {
           </li>
         ))}
       </ol>
+      <ProgressBlock p={progressOf(imp)} />
       {imp.lastError && <p className="ui-note wk-dl-err">{imp.lastError}</p>}
       {imp.notes.length > 0 && (
         <ul className="im-notes">
@@ -439,6 +513,7 @@ function RecentImports({ current }: { current?: string }) {
                     </Td>
                     <Td>
                       <Badge tone={statusTone[i.status]}>{t(`status.${i.status}`)}</Badge>
+                      <Percent p={progressOf(i)} />
                     </Td>
                     <Td>
                       <When iso={i.createdAt} />

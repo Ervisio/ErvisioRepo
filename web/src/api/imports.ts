@@ -15,6 +15,9 @@ export type RemoteCredentialCheck = S["RemoteCredentialCheck"];
 export type ImportPreview = S["ImportPreview"];
 export type ImportPreviewRequest = S["ImportPreviewRequest"];
 export type Import = S["Import"];
+export type ImportProgress = S["ImportProgress"];
+export type ImportPhase = S["ImportPhase"];
+export type ImportPhaseCount = S["ImportPhaseCount"];
 export type ImportCreate = S["ImportCreate"];
 export type ImportKind = S["ImportKind"];
 export type ImportMode = S["ImportMode"];
@@ -78,7 +81,7 @@ export const useImports = (page: number) =>
     queryKey: ["imports", "mine", page],
     queryFn: () => pagedHeader<Import>("/imports", page),
     placeholderData: keepPreviousData,
-    refetchInterval: (q) => (q.state.data?.items.some(running) ? 5000 : false),
+    refetchInterval: (q) => (q.state.data?.items.some(running) ? 4000 : false),
   });
 /** One import, polled while it is queued or running. */
 export const useImport = (id: string) =>

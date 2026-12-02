@@ -3,7 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { request } from "../../api/http.ts";
 import { useMyOrgs, useSession } from "../../api/identity.ts";
 import { qs } from "../../api/code.ts";
-import { useCreateCredential, useRemoteCredentials, type RemoteCredential, type RemoteCredentialCreate, type RemoteProvider } from "../../api/imports.ts";
+import { useCreateCredential, useRemoteCredentials, type Import, type ImportProgress, type RemoteCredential, type RemoteCredentialCreate, type RemoteProvider } from "../../api/imports.ts";
 import type { GitHubConnection } from "../../api/settings.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Button, Dialog, DialogClose, Input, Select, SettingRow, type BadgeTone } from "../../ui/index.ts";
@@ -11,6 +11,21 @@ import { Secret, useNotify } from "../account/common.tsx";
 
 export const statusTone: Record<string, BadgeTone> = { ok: "ok", done: "ok", pending: "warn", running: "info", diverged: "warn", error: "err", cancelled: "neutral" };
 export const providers: RemoteProvider[] = ["git", "github", "gitlab", "gitea", "sourceforge"];
+
+/** Live progress of a running import, only while it belongs to the step the import is on. */
+export function progressOf(imp: Import): ImportProgress | undefined {
+  const p = imp.progress;
+  const live = imp.status === "pending" || imp.status === "running";
+  return live && p && p.step === imp.step ? p : undefined;
+}
+
+/** Whole percent (0 to 100, rounded down) of the current phase, from bytes when known, else from the items; undefined when there is no total. */
+export function progressPercent(p: ImportProgress | undefined): number | undefined {
+  if (!p) return undefined;
+  const [done, total] = p.bytesTotal && p.bytesTotal > 0 ? [p.bytesDone ?? 0, p.bytesTotal] : [p.done, p.total ?? 0];
+  if (total <= 0) return undefined;
+  return Math.min(100, Math.max(0, Math.floor((done / total) * 100)));
+}
 
 /** Host and transport of a Git URL (https://host/…, ssh://host/… or git@host:path); undefined when it is not one. */
 export function parseRemote(raw: string): { host: string; ssh: boolean } | undefined {

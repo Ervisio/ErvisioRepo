@@ -388,6 +388,11 @@ p.im-pv { padding: 10px 14px; }
   .im-step-now .im-dot { animation: im-pulse 1.6s ease-in-out infinite; }
 }
 @keyframes im-pulse { 50% { box-shadow: 0 0 0 5px var(--info-s); } }
+.im-prog { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 10px 12px; border-radius: var(--r-ctl); background: var(--bg); }
+.im-prog > .ui-note { margin: 0; }
+.im-prog-h { display: flex; align-items: baseline; justify-content: space-between; gap: 2px 12px; flex-wrap: wrap; }
+.im-prog-t { font-size: 13px; font-weight: 600; color: var(--ink); }
+.im-pct { margin-left: 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .im-notes { display: flex; flex-direction: column; gap: 4px; margin: 0; padding-left: 18px; }
 .im-times { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; }
 .im-times:empty { display: none; }

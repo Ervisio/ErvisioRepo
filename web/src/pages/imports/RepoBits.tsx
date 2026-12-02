@@ -4,7 +4,7 @@ import { useRepoImportState } from "../../api/imports.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Icon } from "../../ui/index.ts";
-import { RemoteUrl } from "./common.tsx";
+import { progressOf, progressPercent, RemoteUrl } from "./common.tsx";
 
 /** "Forked from owner/name" for a local fork, or "fork of <url>" for a repository that follows an external upstream. */
 export function ForkLine({ repo }: { repo: Repo }) {
@@ -44,11 +44,13 @@ export function RepoImportBanner({ repo }: { repo: Repo }) {
   if (live) {
     const d = state.data;
     if (!d) return null;
+    const pct = progressPercent(progressOf(d));
+    const step = t(`step.${d.step || "git"}`) + (pct === undefined ? "" : ` ${t("progress.percent", { percent: pct })}`);
     return (
       <div className="im-banner" role="status">
         <Icon name="download" />
         <span className="im-banner-t">
-          {t("banner.running", { step: t(`step.${d.step || "git"}`) })} <RemoteUrl url={d.url} />
+          {t("banner.running", { step })} <RemoteUrl url={d.url} />
         </span>
         <Link to="/new/import" search={{ id: imp.id }}>
           {t("banner.details")}
