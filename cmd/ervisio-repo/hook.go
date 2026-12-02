@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Ervisio/ErvisioRepo/internal/config"
+	"github.com/Ervisio/ErvisioRepo/internal/defaultbranch"
 	"github.com/Ervisio/ErvisioRepo/internal/events"
 	"github.com/Ervisio/ErvisioRepo/internal/ghsync"
 	"github.com/Ervisio/ErvisioRepo/internal/githooks"
@@ -44,6 +45,8 @@ type gitJournal struct {
 	Jobs       jobs.Option
 	// GitHub is the GitHub sync service; its hooks refuse pushes to mirrors.
 	GitHub *ghsync.Service
+	// Head keeps the default branch on an existing branch.
+	Head *defaultbranch.Service
 	// Remotes and Imports import from any Git URL and follow upstreams.
 	Remotes *remotes.Service
 	Imports *imports.Service
@@ -84,7 +87,14 @@ func setupGitJournal(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool
 	if err != nil {
 		return nil, err
 	}
-	g.Journal, g.Jobs, locks.Next = j, gitjournal.JobsOption(j), j
+	head, err := defaultbranch.New(defaultbranch.Options{Pool: pool, Tier: t, Journal: j, Log: log.With("component", "default-branch")})
+	if err != nil {
+		return nil, err
+	}
+	g.Journal, g.Jobs, g.Head = j, gitjournal.JobsOption(j), head
+	// The default branch is repaired before the journal records the refs,
+	// so that the new HEAD is journaled with them.
+	locks.Next = &defaultbranch.Hooks{Service: head, Next: j}
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, fmt.Errorf("git hooks: locate executable: %w", err)

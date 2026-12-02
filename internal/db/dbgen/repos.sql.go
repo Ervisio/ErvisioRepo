@@ -204,6 +204,17 @@ func (q *Queries) GetRepoByPath(ctx context.Context, arg GetRepoByPathParams) (G
 	return i, err
 }
 
+const getRepoDefaultBranch = `-- name: GetRepoDefaultBranch :one
+SELECT default_branch FROM repos WHERE id = $1
+`
+
+func (q *Queries) GetRepoDefaultBranch(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, getRepoDefaultBranch, id)
+	var default_branch string
+	err := row.Scan(&default_branch)
+	return default_branch, err
+}
+
 const getRepoForUpdate = `-- name: GetRepoForUpdate :one
 SELECT id, owner_id, name, name_lower, description, visibility, default_branch, storage_state, state_changed_at, pinned, size_bytes, last_access_at, manifest_seq, created_by, created_at, updated_at, journal_dirty_since, pushes_since_maintenance, stars_count, avatar_url, presence_enabled, refs_seq, refs_updated_at FROM repos WHERE id = $1 FOR UPDATE
 `
@@ -554,6 +565,51 @@ func (q *Queries) ListRepoCollaborators(ctx context.Context, repoID uuid.UUID) (
 			&i.DisplayName,
 			&i.Permission,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRepoHeadsAfter = `-- name: ListRepoHeadsAfter :many
+SELECT id, default_branch, storage_state, manifest_seq, journal_dirty_since
+FROM repos WHERE id > $1::uuid ORDER BY id LIMIT $2
+`
+
+type ListRepoHeadsAfterParams struct {
+	After uuid.UUID
+	Lim   int32
+}
+
+type ListRepoHeadsAfterRow struct {
+	ID                uuid.UUID
+	DefaultBranch     string
+	StorageState      string
+	ManifestSeq       int64
+	JournalDirtySince pgtype.Timestamptz
+}
+
+// Keyset pagination over every repository for the default branch sweep.
+func (q *Queries) ListRepoHeadsAfter(ctx context.Context, arg ListRepoHeadsAfterParams) ([]ListRepoHeadsAfterRow, error) {
+	rows, err := q.db.Query(ctx, listRepoHeadsAfter, arg.After, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRepoHeadsAfterRow{}
+	for rows.Next() {
+		var i ListRepoHeadsAfterRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.DefaultBranch,
+			&i.StorageState,
+			&i.ManifestSeq,
+			&i.JournalDirtySince,
 		); err != nil {
 			return nil, err
 		}

@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Ervisio/ErvisioRepo/internal/auth"
+	"github.com/Ervisio/ErvisioRepo/internal/gitstore"
 	"github.com/Ervisio/ErvisioRepo/internal/httpapi/v1gen"
 	"github.com/Ervisio/ErvisioRepo/internal/identity"
 	"github.com/Ervisio/ErvisioRepo/internal/quota"
@@ -86,6 +87,11 @@ func reposFail(err error, method, suffix string) (repoResponse, error) {
 		return problemResponse{status: http.StatusForbidden, detail: err.Error()}, nil
 	case errors.Is(err, repos.ErrNameTaken), quota.IsExceeded(err):
 		return problemResponse{status: http.StatusConflict, detail: err.Error()}, nil
+	case errors.Is(err, gitstore.ErrBusy), errors.Is(err, gitstore.ErrCold):
+		return problemResponse{status: http.StatusServiceUnavailable, detail: "repository is being prepared, retry later",
+			retryAfter: retryHydrating}, nil
+	case errors.Is(err, gitstore.ErrDegraded), errors.Is(err, gitstore.ErrHotMissing):
+		return problemResponse{status: http.StatusServiceUnavailable, detail: "repository is temporarily unavailable"}, nil
 	}
 	return nil, err
 }

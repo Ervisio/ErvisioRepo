@@ -7913,6 +7913,7 @@ type RepoTransfer struct {
 
 // RepoUpdate defines model for RepoUpdate.
 type RepoUpdate struct {
+	// DefaultBranch An existing branch; clones, pull requests and the code view start from it.
 	DefaultBranch *string     `json:"defaultBranch,omitempty"`
 	Description   *string     `json:"description,omitempty"`
 	Name          *string     `json:"name,omitempty"`
@@ -49954,6 +49955,20 @@ func (response UpdateRepo409ApplicationProblemPlusJSONResponse) VisitUpdateRepoR
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRepo503ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateRepo503ApplicationProblemPlusJSONResponse) VisitUpdateRepoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }

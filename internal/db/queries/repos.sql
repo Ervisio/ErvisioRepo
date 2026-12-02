@@ -200,3 +200,11 @@ SELECT url, provider FROM repo_upstreams WHERE repo_id = $1;
 SELECT id, status, finished_at FROM imports
 WHERE repo_id = $1
   AND (status IN ('pending', 'running') OR (status = 'error' AND finished_at > now() - interval '3 days'));
+
+-- name: GetRepoDefaultBranch :one
+SELECT default_branch FROM repos WHERE id = $1;
+
+-- name: ListRepoHeadsAfter :many
+-- Keyset pagination over every repository for the default branch sweep.
+SELECT id, default_branch, storage_state, manifest_seq, journal_dirty_since
+FROM repos WHERE id > sqlc.arg(after)::uuid ORDER BY id LIMIT sqlc.arg(lim);

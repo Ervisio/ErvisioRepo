@@ -12,6 +12,7 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
+	"github.com/Ervisio/ErvisioRepo/internal/defaultbranch"
 	"github.com/Ervisio/ErvisioRepo/internal/events"
 	"github.com/Ervisio/ErvisioRepo/internal/ghsync"
 	"github.com/Ervisio/ErvisioRepo/internal/git"
@@ -239,9 +240,10 @@ func (s *Service) stepGit(ctx context.Context, imp dbgen.Import) error {
 }
 
 // pickDefaultBranch keeps the default branch of the repository when the
-// remote has it (the remote HEAD at the start), else takes main, master
-// or the first branch of the remote, in the database and as the HEAD of
-// the leased repository (recorded with the refs by the journal).
+// remote has it (the remote HEAD at the start), else takes the branch
+// defaultbranch.Pick chooses among those of the remote, in the database
+// and as the HEAD of the leased repository (recorded with the refs by the
+// journal).
 func (s *Service) pickDefaultBranch(ctx context.Context, l *gitstore.Lease, rem map[string]string) error {
 	repoID := l.RepoID
 	repo, err := s.q.GetRepo(ctx, repoID)
@@ -251,25 +253,18 @@ func (s *Service) pickDefaultBranch(ctx context.Context, l *gitstore.Lease, rem 
 	if rem[headsPrefix+repo.Repo.DefaultBranch] != "" {
 		return nil
 	}
-	pick := ""
-	for _, b := range []string{"main", "master"} {
-		if rem[headsPrefix+b] != "" {
-			pick = b
-			break
+	var branches []string
+	for ref := range rem {
+		if b, ok := strings.CutPrefix(ref, headsPrefix); ok {
+			branches = append(branches, b)
 		}
 	}
+	pick := defaultbranch.Pick(branches)
 	if pick == "" {
-		for ref := range rem {
-			if b, ok := strings.CutPrefix(ref, headsPrefix); ok && (pick == "" || b < pick) {
-				pick = b
-			}
-		}
-	}
-	if pick == "" || git.ValidateBranchName(pick) != nil {
 		return nil // an empty remote
 	}
-	if err := git.Exec(ctx, git.Cmd{RepoPath: l.Path, Args: []string{"symbolic-ref", "HEAD", headsPrefix + pick}}); err != nil {
-		return fmt.Errorf("set HEAD: %w", err)
+	if err := git.SetHead(ctx, l.Path, pick); err != nil {
+		return err
 	}
 	if err := s.q.SetRepoDefaultBranch(ctx, dbgen.SetRepoDefaultBranchParams{ID: repoID, DefaultBranch: pick}); err != nil {
 		return fmt.Errorf("set default branch: %w", err)

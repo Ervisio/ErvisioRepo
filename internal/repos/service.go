@@ -26,6 +26,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/authz"
 	"github.com/Ervisio/ErvisioRepo/internal/bots"
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
+	"github.com/Ervisio/ErvisioRepo/internal/defaultbranch"
 	"github.com/Ervisio/ErvisioRepo/internal/git"
 	"github.com/Ervisio/ErvisioRepo/internal/gitstore"
 	"github.com/Ervisio/ErvisioRepo/internal/identity"
@@ -108,6 +109,7 @@ type Service struct {
 	pool *pgxpool.Pool
 	q    *dbgen.Queries
 	tier *gitstore.Tier
+	head *defaultbranch.Service
 	jobs identity.Enqueuer
 	log  *slog.Logger
 
@@ -154,6 +156,9 @@ type Options struct {
 	Pool *pgxpool.Pool
 	// Tier creates and trashes the bare repositories; required.
 	Tier *gitstore.Tier
+	// Head moves HEAD and the journal with the default branch; nil changes
+	// only the record (tests).
+	Head *defaultbranch.Service
 	// Jobs enqueues the purge of deleted repositories; nil skips it (tests).
 	Jobs identity.Enqueuer
 	Log  *slog.Logger
@@ -165,7 +170,7 @@ func New(o Options) *Service {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Service{pool: o.Pool, q: dbgen.New(o.Pool), tier: o.Tier, jobs: o.Jobs, log: log}
+	return &Service{pool: o.Pool, q: dbgen.New(o.Pool), tier: o.Tier, head: o.Head, jobs: o.Jobs, log: log}
 }
 
 func repoFrom(r dbgen.Repo, owner, kind string, p authz.Permission) Repo {
@@ -600,48 +605,64 @@ type UpdateInput struct {
 	DefaultBranch *string
 }
 
-// Update changes the settings of a repository.
+// checkUpdate validates in for r and the caller's permission on r.
+func checkUpdate(r Repo, in UpdateInput) error {
+	if !authz.Allowed(r.Permission, authz.ActSettings) {
+		return ErrForbidden
+	}
+	if in.Description != nil {
+		if err := checkDescription(*in.Description); err != nil {
+			return err
+		}
+	}
+	if in.DefaultBranch != nil && git.ValidateBranchName(*in.DefaultBranch) != nil {
+		return invalid("invalid default branch")
+	}
+	if in.Visibility != nil {
+		if _, err := parseVisibility(*in.Visibility); err != nil {
+			return err
+		}
+	}
+	rename := in.Name != nil && *in.Name != r.Name
+	if (in.Visibility != nil || rename) && !authz.Allowed(r.Permission, authz.ActDelete) {
+		return ErrForbidden
+	}
+	if rename && git.ValidateRepoName(*in.Name) != nil {
+		return invalid("invalid repository name")
+	}
+	return nil
+}
+
+// Update changes the settings of a repository. A new default branch must
+// exist (any name while the repository has no branch); HEAD of the git
+// repository and of its journal follow it.
 func (s *Service) Update(ctx context.Context, who auth.Principal, owner, name string, in UpdateInput, c identity.Client) (Repo, error) {
+	if in.DefaultBranch != nil && s.head != nil {
+		if err := s.moveHead(ctx, who, owner, name, in); err != nil {
+			return Repo{}, err
+		}
+	}
 	var out Repo
 	err := s.tx(ctx, func(q *dbgen.Queries) error {
 		r, row, err := s.resolve(ctx, q, who, owner, name)
 		if err != nil {
 			return err
 		}
-		if !authz.Allowed(r.Permission, authz.ActSettings) {
-			return ErrForbidden
+		if err := checkUpdate(r, in); err != nil {
+			return err
 		}
 		changed := []string{}
 		if in.Description != nil {
-			if err := checkDescription(*in.Description); err != nil {
-				return err
-			}
 			row.Description, changed = *in.Description, append(changed, "description")
 		}
 		if in.DefaultBranch != nil {
-			if err := git.ValidateBranchName(*in.DefaultBranch); err != nil {
-				return invalid("invalid default branch")
-			}
 			row.DefaultBranch, changed = *in.DefaultBranch, append(changed, "default_branch")
 		}
 		if in.Visibility != nil {
-			vis, err := parseVisibility(*in.Visibility)
-			if err != nil {
-				return err
-			}
-			if !authz.Allowed(r.Permission, authz.ActDelete) {
-				return ErrForbidden
-			}
-			row.Visibility, changed = string(vis), append(changed, "visibility")
+			row.Visibility, changed = *in.Visibility, append(changed, "visibility")
 		}
 		org := orgOf(r.OwnerKind, r.OwnerID)
 		if in.Name != nil && *in.Name != r.Name {
-			if !authz.Allowed(r.Permission, authz.ActDelete) {
-				return ErrForbidden
-			}
-			if err := git.ValidateRepoName(*in.Name); err != nil {
-				return invalid("invalid repository name")
-			}
 			if err := s.move(ctx, q, r, r.OwnerID, *in.Name); err != nil {
 				return err
 			}
@@ -664,6 +685,27 @@ func (s *Service) Update(ctx context.Context, who auth.Principal, owner, name st
 		return err
 	})
 	return out, err
+}
+
+// moveHead points HEAD at the new default branch before the record is
+// updated, so that a branch that does not exist is refused with nothing
+// changed. It needs the git repository, hydrating a cold one.
+func (s *Service) moveHead(ctx context.Context, who auth.Principal, owner, name string, in UpdateInput) error {
+	r, err := s.Get(ctx, who, owner, name)
+	if err != nil {
+		return err
+	}
+	if err := checkUpdate(r, in); err != nil {
+		return err
+	}
+	if *in.DefaultBranch == r.DefaultBranch {
+		return nil
+	}
+	err = s.head.Set(ctx, r.ID, *in.DefaultBranch)
+	if errors.Is(err, defaultbranch.ErrNoBranch) {
+		return invalid("branch %q does not exist", *in.DefaultBranch)
+	}
+	return err
 }
 
 // move gives r the path newOwner/newName: it waits for running git writes

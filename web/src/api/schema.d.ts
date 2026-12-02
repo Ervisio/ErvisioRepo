@@ -3439,7 +3439,9 @@ export interface paths {
         /**
          * Change the settings of a repository
          * @description Description and default branch need maintain; name and visibility
-         *     need admin. A rename keeps the old path as a redirect.
+         *     need admin. A rename keeps the old path as a redirect. The default
+         *     branch must be an existing branch (any valid name while the
+         *     repository has none); HEAD of the git repository follows it.
          */
         patch: operations["updateRepo"];
         trace?: never;
@@ -10978,6 +10980,7 @@ export interface components {
             name?: string;
             description?: string;
             visibility?: components["schemas"]["Visibility"];
+            /** @description An existing branch; clones, pull requests and the code view start from it. */
             defaultBranch?: string;
         };
         RepoTransfer: {
@@ -18094,6 +18097,7 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

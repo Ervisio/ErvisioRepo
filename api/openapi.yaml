@@ -5103,7 +5103,9 @@ paths:
       summary: Change the settings of a repository
       description: |
         Description and default branch need maintain; name and visibility
-        need admin. A rename keeps the old path as a redirect.
+        need admin. A rename keeps the old path as a redirect. The default
+        branch must be an existing branch (any valid name while the
+        repository has none); HEAD of the git repository follows it.
       security:
         - session: []
         - token: [repo:write]
@@ -5129,6 +5131,8 @@ paths:
         "404":
           $ref: "#/components/responses/Problem"
         "409":
+          $ref: "#/components/responses/Problem"
+        "503":
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
@@ -17686,6 +17690,7 @@ components:
         defaultBranch:
           type: string
           maxLength: 255
+          description: An existing branch; clones, pull requests and the code view start from it.
     RepoTransfer:
       type: object
       required: [newOwner]

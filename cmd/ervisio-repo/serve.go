@@ -28,6 +28,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/dashboard"
 	"github.com/Ervisio/ErvisioRepo/internal/db"
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
+	"github.com/Ervisio/ErvisioRepo/internal/defaultbranch"
 	"github.com/Ervisio/ErvisioRepo/internal/events"
 	"github.com/Ervisio/ErvisioRepo/internal/gitbrowse"
 	"github.com/Ervisio/ErvisioRepo/internal/githooks"
@@ -175,7 +176,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, ln net.Lis
 		jobOpts = append(jobOpts, journal.Jobs)
 	}
 	if journal != nil {
-		jobOpts = append(jobOpts, journal.GitHub.JobsOption(), journal.Imports.JobsOption())
+		jobOpts = append(jobOpts, journal.GitHub.JobsOption(), journal.Imports.JobsOption(), defaultbranch.JobsOption(journal.Head))
 	}
 	actionsSvc, err := setupActions(cfg, pool, storage, log)
 	if err != nil {
@@ -250,7 +251,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, ln net.Lis
 	var git *gitTransports
 	var repoSvc *repos.Service
 	if gitTier != nil {
-		repoSvc = repos.New(repos.Options{Pool: pool, Tier: gitTier, Jobs: runner, Log: log})
+		repoSvc = repos.New(repos.Options{Pool: pool, Tier: gitTier, Head: journal.Head, Jobs: runner, Log: log})
 		if git, err = setupGitTransports(cfg, pool, gitTier, repoSvc, journal.TransportHooks(gitTier), ids, creds, proxies, lfsSrv,
 			actionsJobTokens(actionsSvc), appsSvc, log); err != nil {
 			return err

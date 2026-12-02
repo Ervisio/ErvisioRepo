@@ -478,6 +478,7 @@ type Querier interface {
 	// teams (ListUserTeamRepoPermissions) and the account itself.
 	GetRepoAccess(ctx context.Context, arg GetRepoAccessParams) (GetRepoAccessRow, error)
 	GetRepoByPath(ctx context.Context, arg GetRepoByPathParams) (GetRepoByPathRow, error)
+	GetRepoDefaultBranch(ctx context.Context, id uuid.UUID) (string, error)
 	GetRepoForUpdate(ctx context.Context, id uuid.UUID) (Repo, error)
 	GetRepoFork(ctx context.Context, repoID uuid.UUID) (RepoFork, error)
 	// The import of a repository while it runs, or after a failure in the last
@@ -878,6 +879,8 @@ type Querier interface {
 	ListRepoCollaborators(ctx context.Context, repoID uuid.UUID) ([]ListRepoCollaboratorsRow, error)
 	// ---- service additions ----
 	ListRepoForks(ctx context.Context, arg ListRepoForksParams) ([]uuid.UUID, error)
+	// Keyset pagination over every repository for the default branch sweep.
+	ListRepoHeadsAfter(ctx context.Context, arg ListRepoHeadsAfterParams) ([]ListRepoHeadsAfterRow, error)
 	// Keyset pagination over every repository, for the garbage collector.
 	ListRepoIDsAfter(ctx context.Context, arg ListRepoIDsAfterParams) ([]uuid.UUID, error)
 	ListRepoLFSObjects(ctx context.Context, repoID uuid.UUID) ([]ListRepoLFSObjectsRow, error)

@@ -6,6 +6,11 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A repository whose default branch does not exist no longer opens on a missing `main`. When a push (HTTP or SSH), a web edit, a merge, a mirror sync or an import leaves the default branch missing while other branches exist, the default becomes the only branch, else `main`, else `master`, else the first branch by name; HEAD of the git repository and of the journal follow, so clones check out that branch. Existing repositories are repaired by a background sweep at startup and then daily: it reads the journal snapshot without bringing repositories back to the local disk and hydrates only those that need a repair. The sweep also points HEAD at the default branch where an earlier settings change had only updated the record.
+- Changing the default branch (`PATCH /repos/{owner}/{name}` `defaultBranch`, and the GitHub-compatible `PATCH /api/v3/repos/{owner}/{repo}` `default_branch`) now requires an existing branch (any valid name while the repository has none) and moves HEAD of the git repository and of the journal with the record. A repository busy being prepared answers 503 with `Retry-After`.
+
 ## [1.24.1] - 2026-12-02
 
 ### Fixed
