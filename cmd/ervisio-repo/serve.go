@@ -34,6 +34,10 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/gitstore"
 	"github.com/Ervisio/ErvisioRepo/internal/httpapi"
 	"github.com/Ervisio/ErvisioRepo/internal/identity"
+	"github.com/Ervisio/ErvisioRepo/internal/imports/gitea"
+	"github.com/Ervisio/ErvisioRepo/internal/imports/gitlab"
+	"github.com/Ervisio/ErvisioRepo/internal/imports/kit"
+	"github.com/Ervisio/ErvisioRepo/internal/imports/sourceforge"
 	"github.com/Ervisio/ErvisioRepo/internal/instancesettings"
 	"github.com/Ervisio/ErvisioRepo/internal/issues"
 	"github.com/Ervisio/ErvisioRepo/internal/jobs"
@@ -394,6 +398,14 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, ln net.Lis
 			// Imports from any Git URL, upstreams and remote links.
 			journal.Imports.SetRepos(repoSvc)
 			journal.Imports.SetForks(pullSvc)
+			svcs := kit.Services{GitHub: journal.GitHub, Issues: issueSvc, Pulls: pullSvc, Releases: relSvc, Tier: gitTier}
+			reg := journal.Imports.Registry()
+			reg.Register(gitlab.New(svcs))
+			reg.Register(gitea.New(svcs))
+			reg.Register(sourceforge.New(svcs))
+			if lfsSrv != nil {
+				journal.Imports.SetLFS(lfsSrv)
+			}
 			deps.Imports, deps.Remotes = journal.Imports, journal.Remotes
 		}
 	}
