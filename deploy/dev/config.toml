@@ -55,3 +55,9 @@ from = "Ervisio Repo <git@localhost>"
 # allowed_cidrs = ["10.20.0.0/16"]
 # timeout = "10s"
 # max_attempts = 8
+
+# Imports from other Git servers and links to them (mirror, backup, sync,
+# upstream): non-public addresses are refused unless allowed here.
+# [imports]
+# allow_private = false
+# allowed_cidrs = ["10.20.0.0/16"]
