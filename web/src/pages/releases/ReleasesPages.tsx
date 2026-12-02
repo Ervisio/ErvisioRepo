@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useId, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { useId, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
 import { archiveUrl, canWrite, PAGE_SIZE } from "../../api/code.ts";
 import { useSession } from "../../api/identity.ts";
 import { useSetSubjectSubscription, useSubjectSubscription } from "../../api/notifications.ts";
@@ -19,11 +19,10 @@ import {
 } from "../../api/releases.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Markdown } from "../../lib/markdown.tsx";
-import { Button, Dialog, DialogClose, EmptyState, Icon, Input, Menu, MenuItem } from "../../ui/index.ts";
+import { Button, Dialog, DialogClose, EmptyState, Icon, Input, Menu, MenuItem, Person, shownUser, type PersonAccount } from "../../ui/index.ts";
 import { formatDate, useNotify } from "../account/common.tsx";
 import { formatBytes, Gate, Pager, RepoFrame, shortSha, When } from "../code/common.tsx";
 import { useInAppLinks, useMarkdownContext } from "../code/Readme.tsx";
-import { Avatar } from "../work/common.tsx";
 
 /* Releases (redesign 2026-11-17, round 024 B "Ultima in evidenza"): latest release hero, table of the
    others, detail with a sticky info panel, two-column form. Styles: .rel-* in styles/actions.css. */
@@ -35,6 +34,28 @@ function ReleaseBadges({ r }: { r: Release }) {
       {r.latest && <span className="rel-badge rel-latest">{t("badge.latest")}</span>}
       {r.prerelease && <span className="rel-badge rel-pre">{t("badge.prerelease")}</span>}
       {r.draft && <span className="rel-badge rel-draft">{t("badge.draft")}</span>}
+    </>
+  );
+}
+
+/** Who published a release: the original author of an imported one. */
+function Author({ r, empty }: { r: Release; empty?: ReactNode }) {
+  const who = shownUser(r.authorUser, r.author);
+  return who ? <Person user={who} size={18} /> : empty;
+}
+
+/** A translated "{author} published this on…" line with the author's avatar and linked name. */
+function ByLine({ author, text }: { author?: PersonAccount; text: (author: string) => string }) {
+  if (!author) return <>{text("—")}</>;
+  const [before, after = ""] = text("\u0001").split("\u0001");
+  return (
+    <>
+      <Person show="avatar" user={author} size={18} />
+      <span>
+        {before}
+        <Person show="name" user={author} />
+        {after}
+      </span>
     </>
   );
 }
@@ -165,7 +186,7 @@ function ReleaseList({ repo, page }: { repo: Repo; page: number }) {
                           <Link to="/$owner/$name/releases/tag/$tag" params={{ owner, name, tag: r.tag }} className={r.draft ? "rel-v rel-vd" : "rel-v"}>{r.tag}</Link>
                         </th>
                         <td><span className="rel-tt"><span className="rel-ell">{r.name || r.tag}</span><ReleaseBadges r={{ ...r, latest: false }} /></span></td>
-                        <td>{r.author ? <span className="rel-who"><Avatar user={r.author} size={18} />{r.author}</span> : <span className="ui-tm">—</span>}</td>
+                        <td><span className="rel-who"><Author r={r} empty={<span className="ui-tm">—</span>} /></span></td>
                         <td className="rel-r ui-tm">{r.assets.length}</td>
                         <td className="rel-r ui-tm">{r.publishedAt ? <When iso={r.publishedAt} /> : "—"}</td>
                       </tr>
@@ -202,7 +223,7 @@ function Hero({ repo, r }: { repo: Repo; r: Release }) {
           <Link to="/$owner/$name/releases/tag/$tag" params={{ owner, name, tag: r.tag }}>{r.name || r.tag}</Link>
         </h3>
         <p className="rel-by">
-          {r.author && <><Avatar user={r.author} size={18} />{r.author}</>}
+          <Author r={r} />
           {r.commit && <> · <Link to="/$owner/$name/commit/$sha" params={{ owner, name, sha: r.commit }} className="ui-mono">{shortSha(r.commit)}</Link></>}
         </p>
         <Notes repo={repo} r={r} />
@@ -266,10 +287,10 @@ function ReleaseDetail({ repo, id, byTag }: { repo: Repo; id: string; byTag?: bo
                 )}
               </div>
               <p className="rel-sub">
-                {r.author && <Avatar user={r.author} size={18} />}
-                {r.publishedAt
-                  ? t("detail.publishedBy", { author: r.author || "—", when: formatDate(r.publishedAt) })
-                  : t("detail.createdBy", { author: r.author || "—", when: formatDate(r.createdAt) })}
+                <ByLine
+                  author={shownUser(r.authorUser, r.author)}
+                  text={(author) => (r.publishedAt ? t("detail.publishedBy", { author, when: formatDate(r.publishedAt) }) : t("detail.createdBy", { author, when: formatDate(r.createdAt) }))}
+                />
               </p>
               <Notes repo={repo} r={r} />
             </article>

@@ -17,13 +17,13 @@ import {
   type TimelineEvent,
 } from "../../api/issues.ts";
 import { useSetSubjectSubscription, useSubjectSubscription } from "../../api/notifications.ts";
-import { useSession, useUserSearch } from "../../api/identity.ts";
+import { useSession, useUserSearch, type UserSummary } from "../../api/identity.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
-import { BotMark, Button, Icon, Input, Menu, MenuItem, MenuLabel, MenuSeparator } from "../../ui/index.ts";
+import { BotMark, Button, Icon, InitialsAvatar, Input, Menu, MenuItem, MenuLabel, MenuSeparator, Person, personKey, shownUser, type PersonAccount } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
 import { CopyButton, Gate, shortSha, When } from "../code/common.tsx";
-import { Avatar, Body, CommentBox, Composer, EventRow, IconTrigger, LabelChip, Reactions, SideBlock, SideDetails, type WorkState } from "./common.tsx";
+import { Body, CommentBox, Composer, EventRow, IconTrigger, LabelChip, Reactions, SideBlock, SideDetails, type WorkState } from "./common.tsx";
 
 export const canTriage = (p: Repo["permission"] | undefined) => p === "triage" || p === "write" || p === "maintain" || p === "admin";
 
@@ -57,9 +57,10 @@ function groupEvents(items: TimelineExtra[]): ReactNode[] {
   return out;
 }
 
-function EditableBody({ repo, author, body, canEdit, onSave, onDelete, saving, head, footer }: {
+function EditableBody({ repo, author, authorUser, body, canEdit, onSave, onDelete, saving, head, footer }: {
   repo: Repo;
   author: string;
+  authorUser?: UserSummary;
   body: string;
   canEdit: boolean;
   onSave: (body: string, done: () => void) => void;
@@ -73,6 +74,7 @@ function EditableBody({ repo, author, body, canEdit, onSave, onDelete, saving, h
   return (
     <CommentBox
       author={author}
+      authorUser={authorUser}
       head={
         <>
           {head}
@@ -117,10 +119,12 @@ function CommentItem({ repo, issue, c, me }: { repo: Repo; issue: Issue; c: Issu
   const react = useReact(repo.owner, repo.name, issue.number);
   const mine = me !== undefined && me === c.author;
   const canEdit = mine || canTriage(repo.permission);
+  const who = shownUser(c.authorUser, c.author);
   return (
     <EditableBody
       repo={repo}
       author={c.author}
+      authorUser={c.authorUser}
       body={c.body}
       canEdit={canEdit}
       saving={edit.isPending}
@@ -130,10 +134,10 @@ function CommentItem({ repo, issue, c, me }: { repo: Repo; issue: Issue; c: Issu
       }}
       head={
         <>
-          <b>{c.author}</b>
-          <BotMark login={c.author} />
+          <Person show="name" user={who} />
+          <BotMark login={who?.username} />
           <When iso={c.createdAt} />
-          {c.author === issue.author && <span className="wk-tag">{t("comment.authorTag")}</span>}
+          {personKey(who) === personKey(shownUser(issue.authorUser, issue.author)) && <span className="wk-tag">{t("comment.authorTag")}</span>}
           {c.editedAt && <span className="ui-note">{t("comment.edited")}</span>}
         </>
       }
@@ -263,6 +267,7 @@ export function Conversation({ repo, issue, extra = [], onState, stateBusy, canC
   const add = useAddComment(repo.owner, repo.name, issue.number);
   const [draft, setDraft] = useState("");
   const canEditBody = (me !== undefined && me === issue.author) || canTriage(repo.permission);
+  const author = shownUser(issue.authorUser, issue.author);
   const canComment = me !== undefined && (!issue.locked || canTriage(repo.permission));
 
   function comment(then?: () => void) {
@@ -284,14 +289,15 @@ export function Conversation({ repo, issue, extra = [], onState, stateBusy, canC
       <EditableBody
         repo={repo}
         author={issue.author}
+        authorUser={issue.authorUser}
         body={issue.body}
         canEdit={canEditBody}
         saving={update.isPending}
         onSave={(body, done) => update.mutate({ body }, { onSuccess: done, onError: notify.fail })}
         head={
           <>
-            <b>{issue.author}</b>
-            <BotMark login={issue.author} />
+            <Person show="name" user={author} />
+            <BotMark login={author?.username} />
             <When iso={issue.createdAt} />
             <span className="wk-tag">{t("comment.authorTag")}</span>
             {issue.editedAt && <span className="ui-note">{t("comment.edited")}</span>}
@@ -449,7 +455,7 @@ export function AssigneesGroup({ repo, assignees, busy, onChange }: { repo: Repo
         <ul className="wk-people">
           {assignees.map((u) => (
             <li key={u}>
-              <Avatar user={u} size={20} />
+              <InitialsAvatar name={u} size={20} />
               {u}
             </li>
           ))}
@@ -475,7 +481,7 @@ export function PeopleSearch({ repo, selected, busy, onToggle, onClose }: { repo
           {(found.data ?? []).map((u) => (
             <li key={u.username}>
               <button type="button" className="wk-linkbtn wk-psearch-hit" disabled={busy} aria-pressed={selected.includes(u.username)} onClick={() => onToggle(u.username)}>
-                <Avatar user={u.username} size={20} />
+                <InitialsAvatar name={u.username} size={20} />
                 <span>{u.username}</span>
                 {u.displayName && <span className="ui-note">{u.displayName}</span>}
                 {selected.includes(u.username) && <Icon name="check" />}
@@ -579,14 +585,19 @@ export function PropsFooter({ repo, number, menu }: { repo: Repo; number?: numbe
 export function ParticipantsBlock({ repo, issue }: { repo: Repo; issue: Issue }) {
   const t = useT("work");
   const timeline = useTimeline(repo.owner, repo.name, issue.number);
-  const people = Array.from(new Set([issue.author, ...(timeline.data ?? []).filter((e) => e.event === "commented").map((e) => e.actor)]));
+  const people = new Map<string, PersonAccount>();
+  const add = (u: PersonAccount | undefined) => {
+    if (u && !people.has(personKey(u))) people.set(personKey(u), u);
+  };
+  add(shownUser(issue.authorUser, issue.author));
+  for (const e of timeline.data ?? []) {
+    if (e.event === "commented") add(e.comment ? shownUser(e.comment.authorUser, e.comment.author) : shownUser(undefined, e.actor));
+  }
   return (
     <SideBlock title={t("side.participantsKey")}>
-      <span className="wk-avatars" aria-label={people.join(", ")}>
-        {people.map((u) => (
-          <span key={u} title={u}>
-            <Avatar user={u} size={20} />
-          </span>
+      <span className="wk-avatars" aria-label={[...people.values()].map((u) => u.username).join(", ")}>
+        {[...people].map(([k, u]) => (
+          <Person key={k} show="avatar" standalone badge={false} user={u} />
         ))}
       </span>
     </SideBlock>
@@ -631,8 +642,7 @@ export function IssueMeta({ repo, issue, reviewers, before, linked, openedLabel,
       <hr className="wk-props-hr" />
       <SideBlock title={openedLabel}>
         <span className="wk-people-one">
-          <Avatar user={issue.author} size={20} />
-          {issue.author} · <When iso={issue.createdAt} />
+          <Person user={shownUser(issue.authorUser, issue.author)} /> · <When iso={issue.createdAt} />
         </span>
       </SideBlock>
       <ParticipantsBlock repo={repo} issue={issue} />

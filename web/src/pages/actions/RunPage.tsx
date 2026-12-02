@@ -11,8 +11,7 @@ import {
 import { canWrite } from "../../api/code.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
-import { BotMark, Button, EmptyState, Icon } from "../../ui/index.ts";
-import { Avatar } from "../work/common.tsx";
+import { BotMark, Button, EmptyState, Icon, InitialsAvatar } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
 import { Gate, RepoFrame, shortSha, When } from "../code/common.tsx";
 import { branchOf, duration, isActive, runState, StatusIcon, StatusPill } from "./common.tsx";
@@ -109,7 +108,7 @@ function RunHeader({ repo, run: r }: { repo: Repo; run: ActionsRun }) {
       <p className="ax-meta">
         <StatusPill status={r.status} conclusion={r.conclusion} />
         <span className="ax-who">
-          <Avatar user={actor} size={18} />
+          <InitialsAvatar name={actor} size={18} />
           {t("run.triggered", { actor, event: r.eventAction ? `${r.event} · ${r.eventAction}` : r.event })} <BotMark login={actor} />
         </span>
         <code className="ax-ref">{branchOf(r.ref)}</code>

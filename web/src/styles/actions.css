@@ -212,6 +212,7 @@ a.rn-job-t:hover { color: var(--accent); }
 .rel-md > :first-child { margin-top: 0; }
 .rel-md > :last-child { margin-bottom: 0; }
 .rel-who { display: inline-flex; align-items: center; gap: 6px; }
+.rel-who .ui-person-n, .rel-by .ui-person-n, .rel-sub .ui-person-n { font-weight: inherit; }
 
 /* Hero */
 .rel-hero { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 6px; padding: 6px; border-radius: 18px; background: var(--surface); }

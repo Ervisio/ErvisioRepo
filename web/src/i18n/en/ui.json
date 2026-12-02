@@ -98,5 +98,13 @@
   "hovercard.updated": "Updated {date}",
   "hovercard.vis.private": "Private",
   "hovercard.vis.internal": "Internal",
-  "hovercard.vis.public": "Public"
+  "hovercard.vis.public": "Public",
+  "person.source.ervisio": "Ervisio account",
+  "person.source.github": "On GitHub",
+  "person.source.gitlab": "On GitLab",
+  "person.source.gitea": "On Gitea",
+  "person.source.forgejo": "On Forgejo",
+  "person.source.codeberg": "On Codeberg",
+  "person.source.sourceforge": "On SourceForge",
+  "person.source.other": "External account"
 }

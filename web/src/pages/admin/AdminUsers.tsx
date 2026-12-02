@@ -3,10 +3,9 @@ import { useState } from "react";
 import { ADMIN_PAGE_SIZE, useAdminUsers, useBulkUpdateAdminUsers, type AdminUser, type UserRole } from "../../api/admin.ts";
 import { useT } from "../../i18n/useT.ts";
 import { AvatarImg } from "../../ui/AvatarImg.tsx";
-import { Badge, BotMark, Button, EmptyState, Icon, Input } from "../../ui/index.ts";
+import { Badge, BotMark, Button, EmptyState, Icon, InitialsAvatar, Input } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
 import { When } from "../code/common.tsx";
-import { Avatar } from "../work/common.tsx";
 import { AdminPane } from "./AdminFrame.tsx";
 
 export type UsersSearch = { q?: string; role?: UserRole; suspended?: boolean; twoFactor?: boolean; bot?: boolean; page?: number };
@@ -49,7 +48,7 @@ function UserIdentity({ user: u }: { user: AdminUser }) {
   const identity = (
     <>
       <AvatarImg src={u.avatarUrl} size={32} radius="50%">
-        <Avatar user={u.username} size={32} />
+        <InitialsAvatar name={u.username} size={32} />
       </AvatarImg>
       <span className="au-n">
         <b>{u.displayName || u.username} <BotMark login={u.username} /></b>

@@ -7,8 +7,7 @@ import {
 } from "../../api/todos.ts";
 import { useT } from "../../i18n/useT.ts";
 import { AvatarImg } from "../../ui/AvatarImg.tsx";
-import { Button, Dialog, DialogClose, Icon, Input, Menu, MenuItem, MenuSeparator, Select } from "../../ui/index.ts";
-import { Avatar } from "../work/common.tsx";
+import { Button, Dialog, DialogClose, Icon, InitialsAvatar, Input, Menu, MenuItem, MenuSeparator, Select } from "../../ui/index.ts";
 import "./todo.css";
 
 type Edit = { kind: "item"; item: TodoItem } | { kind: "category"; category?: TodoCategory };
@@ -284,7 +283,7 @@ function TodoGroup({ title, items, disabled, board, save, onEdit, onDelete, head
                   aria-label={t("completedBy", { name: item.completedBy.displayName || item.completedBy.username })}
                 >
                   <AvatarImg src={item.completedBy.avatarUrl} size={20} radius="50%">
-                    <Avatar user={item.completedBy.username} size={20} />
+                    <InitialsAvatar name={item.completedBy.username} size={20} />
                   </AvatarImg>
                 </Link>
               )}

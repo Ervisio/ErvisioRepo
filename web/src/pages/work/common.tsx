@@ -1,49 +1,12 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import type { UserSummary } from "../../api/identity.ts";
 import { REACTION_EMOJI, REACTIONS, uploadAttachment, type Label, type ReactionGroup } from "../../api/issues.ts";
 import { useT } from "../../i18n/useT.ts";
+import { parseHex } from "../../lib/color.ts";
 import { Markdown } from "../../lib/markdown.tsx";
-import { Button, Icon, Menu, MenuItem, type ButtonProps, type IconName } from "../../ui/index.ts";
+import { Button, Icon, Menu, MenuItem, Person, shownUser, type ButtonProps, type IconName } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
 import { useInAppLinks, useMarkdownContext } from "../code/Readme.tsx";
-
-/* Colour contrast: label chips and avatars pick black or white text, whichever reads best. */
-
-function parseHex(hex: string): [number, number, number] | undefined {
-  let h = hex.trim().replace(/^#/, "");
-  if (h.length === 3) h = h.replace(/./g, (c) => c + c);
-  if (!/^[0-9a-f]{6}$/i.test(h)) return undefined;
-  const n = parseInt(h, 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
-
-function luminance([r, g, b]: [number, number, number]): number {
-  const lin = (c: number) => {
-    const s = c / 255;
-    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
-}
-
-/**
- * Text colour for a solid background: the one of black and white with the higher WCAG contrast.
- * For any sRGB colour the better of the two is at least 4.58:1, above the 4.5:1 AA threshold.
- */
-export function textOn(bg: string): "#000" | "#fff" {
-  const rgb = parseHex(bg);
-  if (!rgb) return "#fff";
-  const l = luminance(rgb);
-  return (l + 0.05) / 0.05 >= 1.05 / (l + 0.05) ? "#000" : "#fff";
-}
-
-function hslToHex(h: number, s: number, l: number): string {
-  const a = s * Math.min(l, 1 - l);
-  const f = (n: number) => {
-    const k = (n + h / 30) % 12;
-    const c = l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
-    return Math.round(c * 255).toString(16).padStart(2, "0");
-  };
-  return `#${f(0)}${f(8)}${f(4)}`;
-}
 
 /** Label pill: the label colour at 18% behind text mixed from it, with a 40% ring (DESIGN 2026-11-17). */
 export function LabelChip({ label }: { label: Pick<Label, "name" | "color" | "description"> }) {
@@ -51,19 +14,6 @@ export function LabelChip({ label }: { label: Pick<Label, "name" | "color" | "de
   return (
     <span className="wk-label" style={{ "--c": c } as CSSProperties} title={label.description || undefined}>
       {label.name}
-    </span>
-  );
-}
-
-/** Initials on a colour derived from the username. */
-export function Avatar({ user, size = 28 }: { user: string; size?: number }) {
-  let h = 0;
-  for (const c of user) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  const bg = hslToHex(h % 360, 0.55, 0.42);
-  const initials = user.replace(/[^a-z0-9]/gi, "").slice(0, 2).toUpperCase() || "?";
-  return (
-    <span className="wk-avatar" aria-hidden="true" style={{ background: bg, color: textOn(bg), width: size, height: size, fontSize: Math.round(size * 0.4) }}>
-      {initials}
     </span>
   );
 }
@@ -411,11 +361,21 @@ export function Reactions({ groups, disabled, onToggle }: { groups: ReactionGrou
   );
 }
 
-/** Post of a conversation: avatar, header line (`head`), body and optional footer, no card (DESIGN 2026-11-17). */
-export function CommentBox({ author, head, children, footer, compact }: { author: string; head: ReactNode; children: ReactNode; footer?: ReactNode; compact?: boolean }) {
+/**
+ * Post of a conversation: avatar, header line (`head`), body and optional footer, no card (DESIGN 2026-11-17).
+ * The avatar is `authorUser` when the server sends it (imported content shows the original author), else `author`.
+ */
+export function CommentBox({ author, authorUser, head, children, footer, compact }: {
+  author: string;
+  authorUser?: UserSummary;
+  head: ReactNode;
+  children: ReactNode;
+  footer?: ReactNode;
+  compact?: boolean;
+}) {
   return (
     <article className={compact ? "wk-post wk-post-sm" : "wk-post"}>
-      <Avatar user={author} size={compact ? 24 : 32} />
+      <Person show="avatar" user={shownUser(authorUser, author)} size={compact ? 24 : 32} />
       <div className="wk-post-m">
         <div className="wk-post-h">{head}</div>
         <div className="wk-post-b">{children}</div>

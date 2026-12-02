@@ -6,11 +6,10 @@ import { useUserActivity, useUserIssues, useUserPins, useUserRuns, type Activity
 import { useMyRepos } from "../api/repos.ts";
 import { useStorageStatus } from "../api/useStorage.ts";
 import { useT } from "../i18n/useT.ts";
-import { Badge, BotMark, Icon, Input, type IconName } from "../ui/index.ts";
+import { Badge, BotMark, Icon, InitialsAvatar, Input, type IconName } from "../ui/index.ts";
 import { formatBytes, When } from "./code/common.tsx";
 import { AvatarImg } from "../ui/AvatarImg.tsx";
 import { CreateRepoDialog } from "./repos/RepoList.tsx";
-import { Avatar } from "./work/common.tsx";
 
 // Dashboard (round 017 C): four tiles that pick the queue below, the activity feed, and on the right the
 // repositories and, for admins, the instance. Built from existing endpoints only; a block whose endpoint
@@ -191,7 +190,7 @@ function Activity() {
           {items.map((a) => (
             <li key={a.id} className="db-ev">
               {/* No actor means the server itself did it: the GitHub sync or an import. */}
-              <Avatar user={a.actor || "ErvisioSync"} size={24} />
+              <InitialsAvatar name={a.actor || "ErvisioSync"} size={24} />
               <span>
                 {a.actor ? <><b>{a.actor}</b> <BotMark login={a.actor} /></> : <><b>ErvisioSync</b> <Badge>{t("dash.act.bot")}</Badge></>} {actionText(a)} <b>{a.fullName}</b>
                 {a.title && (
@@ -251,10 +250,10 @@ function Repos() {
                     <span className={r.ownerKind === "org" ? "db-ra org" : "db-ra"}>
                       {r.avatarUrl || r.ownerAvatarUrl ? (
                         <AvatarImg src={r.avatarUrl || r.ownerAvatarUrl} size={20} radius={r.avatarUrl || r.ownerKind === "org" ? 5 : "50%"}>
-                          <Avatar user={r.owner} size={20} />
+                          <InitialsAvatar name={r.owner} size={20} />
                         </AvatarImg>
                       ) : (
-                        <Avatar user={r.owner} size={20} />
+                        <InitialsAvatar name={r.owner} size={20} />
                       )}
                     </span>
                     <b>{r.fullName}</b>

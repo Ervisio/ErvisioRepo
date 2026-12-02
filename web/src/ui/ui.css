@@ -481,3 +481,16 @@ img[data-zoom]:focus-visible { outline: 2px solid var(--hue); outline-offset: 2p
 .ui-st-fail { color: var(--err); }
 .ui-st-warn { color: var(--warn); }
 .ui-st-info { color: var(--accent); }
+
+/* Person (ui/Person.tsx): avatar, name and the mark of where the account lives. */
+.wk-avatar { display: inline-grid; place-items: center; flex: none; border-radius: 50%; font-family: var(--font); font-weight: 700; line-height: 1; }
+.ui-person { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
+.ui-person-f { vertical-align: middle; }
+.ui-person-a { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.ui-person-n { min-width: 0; white-space: nowrap; }
+a.ui-person-a:hover .ui-person-n { text-decoration: underline; }
+.ui-person-av { position: relative; display: inline-flex; flex: none; border-radius: 50%; }
+.ui-src { display: inline-flex; flex: none; color: var(--ink3); line-height: 0; }
+.ui-src svg { width: 13px; height: 13px; }
+.ui-person-av .ui-src { position: absolute; right: -4px; bottom: -4px; padding: 2px; border-radius: 50%; background: var(--bg); }
+.ui-person-av .ui-src svg { width: 10px; height: 10px; }

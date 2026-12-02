@@ -7,6 +7,7 @@ export { EmptyState } from "./EmptyState.tsx";
 export { Icon, type IconName } from "./Icon.tsx";
 export { Input } from "./Input.tsx";
 export { Menu, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator } from "./Menu.tsx";
+export { InitialsAvatar, Person, personKey, shownUser, SourceMark, type AccountSource, type PersonAccount } from "./Person.tsx";
 export { Select, type SelectOption } from "./Select.tsx";
 export {
   ConfirmDialog, DangerRow, DangerZone, OptionCards, SaveBar, SettingRow, SettingsCard, SettingsGrid, SettingsLayout, SettingsSection, Toggle, useDraft,

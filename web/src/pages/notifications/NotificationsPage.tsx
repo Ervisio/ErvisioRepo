@@ -5,7 +5,7 @@ import { useInbox, useMarkAllRead, useMarkDone, useMarkRead, useThreadIgnore, us
 import { usePull } from "../../api/pulls.ts";
 import { useRepo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
-import { Button, EmptyState, Icon, Input, type IconName } from "../../ui/index.ts";
+import { Button, EmptyState, Icon, Input, Person, shownUser, type IconName } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
 import { Pager, When } from "../code/common.tsx";
 import { Body } from "../work/common.tsx";
@@ -211,7 +211,7 @@ function IssueDetail({ n }: { n: NotificationThread }) {
           {t(`state.${issue.state}`)}
         </span>
         <span>
-          <b>{issue.author || t("ghost")}</b> {t("opened")} <When iso={issue.createdAt} />
+          {issue.author ? <Person show="name" user={shownUser(issue.authorUser, issue.author)} /> : <b>{t("ghost")}</b>} {t("opened")} <When iso={issue.createdAt} />
         </span>
       </div>
       <Summary n={n}>
@@ -235,7 +235,7 @@ function PullDetail({ n }: { n: NotificationThread }) {
           {t(pull.draft && pull.state === "open" ? "state.draft" : `state.${pull.state}`)}
         </span>
         <span>
-          <b>{pull.issue.author || t("ghost")}</b> {t("wantsMerge")} <code className="ui-mono">{pull.base.ref}</code> {t("from")} <code className="ui-mono">{pull.head.ref}</code>
+          {pull.issue.author ? <Person show="name" user={shownUser(pull.issue.authorUser, pull.issue.author)} /> : <b>{t("ghost")}</b>} {t("wantsMerge")} <code className="ui-mono">{pull.base.ref}</code> {t("from")} <code className="ui-mono">{pull.head.ref}</code>
         </span>
       </div>
       <Summary n={n}>

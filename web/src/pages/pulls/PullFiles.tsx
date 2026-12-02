@@ -19,7 +19,7 @@ import {
 } from "../../api/pulls.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
-import { Badge, Button, Dialog, DialogClose, Input, Select } from "../../ui/index.ts";
+import { Badge, Button, Dialog, DialogClose, Input, Person, Select, shownUser } from "../../ui/index.ts";
 import { DiffView, filePath } from "../../ui/code/DiffView.tsx";
 import { useNotify } from "../account/common.tsx";
 import { Gate, When } from "../code/common.tsx";
@@ -275,9 +275,10 @@ function ReviewComment({ repo, pr, c, me, canApply }: { repo: Repo; pr: PullRequ
     <CommentBox
       compact
       author={c.author}
+      authorUser={c.authorUser}
       head={
         <>
-          <b>{c.author}</b>
+          <Person show="name" user={shownUser(c.authorUser, c.author)} />
           <When iso={c.createdAt} />
           {c.updatedAt !== c.createdAt && <span className="ui-note">{t("files.edited")}</span>}
           <span className="acc-grow" />

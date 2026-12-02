@@ -19,6 +19,7 @@
 .cv-ann a { color: var(--ink); flex: none; }
 .cv-ann a:hover { text-decoration: underline; }
 .cv-ann-who { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--font); }
+.cv-ann-who .ui-person-n { overflow: hidden; text-overflow: ellipsis; }
 .cv-ann .rp-when { flex: none; }
 
 /* ---------- diff (round 020): full-height file column + one surface card per file ---------- */
@@ -130,7 +131,7 @@ a.rp-msg:hover { color: var(--ink); text-decoration: underline; }
 .rp-files + .rp-readme, .rp-blob + .rp-readme { margin-top: 24px; }
 .rp-lc { min-width: 0; gap: 10px; }
 .rp-lcm { flex: 1; min-width: 0; display: flex; gap: 6px; overflow: hidden; white-space: nowrap; }
-.rp-lcm b { flex: none; }
+.rp-lcm > .ui-person { flex: none; }
 .rp-lcm a { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink2); }
 .rp-lcm a:hover, .rp-hash:hover { color: var(--accent); text-decoration: underline; }
 .rp-hash { font: 12px var(--mono); color: var(--ink3); }

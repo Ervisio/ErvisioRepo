@@ -5,8 +5,7 @@ import { useReleases } from "../../api/releases.ts";
 import type { Repo } from "../../api/repos.ts";
 import { currentLocale } from "../../i18n/locale.ts";
 import { useT } from "../../i18n/useT.ts";
-import { Badge, Icon, type IconName } from "../../ui/index.ts";
-import { Avatar } from "../../ui/shell/ConsoleShell.tsx";
+import { Badge, Icon, Person, type IconName } from "../../ui/index.ts";
 import { formatBytes, When } from "./common.tsx";
 
 const SHOWN_CONTRIBUTORS = 12;
@@ -136,24 +135,17 @@ function Contributors({ repo, refName }: { repo: Repo; refName: string }) {
   return (
     <Group title={t("side.contributors")} count={String(total)}>
       <ul className="rp-avs">
-        {items.map((c, i) => {
-          const label = c.username && c.username !== c.name ? `${c.name} (@${c.username})` : c.name;
-          return (
-            <li key={i} title={label}>
-              {c.username ? (
-                <Link to="/$owner" params={{ owner: c.username }}>
-                  <Avatar user={{ username: c.name, avatarUrl: c.avatarUrl }} size="md" />
-                  <span className="sr-only">{label}</span>
-                </Link>
-              ) : (
-                <>
-                  <Avatar user={{ username: c.name, avatarUrl: c.avatarUrl }} size="md" />
-                  <span className="sr-only">{label}</span>
-                </>
-              )}
-            </li>
-          );
-        })}
+        {items.map((c, i) => (
+          <li key={i}>
+            <Person
+              show="avatar"
+              standalone
+              size={32}
+              name={c.name}
+              user={c.username ? { username: c.username, avatarUrl: c.avatarUrl, source: c.source, profileUrl: c.profileUrl } : undefined}
+            />
+          </li>
+        ))}
       </ul>
       {rest > 0 && <p className="rp-sd rp-none">{t(rest === 1 ? "side.moreContributors.one" : "side.moreContributors.other", { count: rest })}</p>}
     </Group>

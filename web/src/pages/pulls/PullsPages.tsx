@@ -29,12 +29,12 @@ import {
 } from "../../api/pulls.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
-import { Button, Dialog, DialogClose, EmptyState, Icon, Input, Menu, MenuItem, MenuLabel, Select, type IconName } from "../../ui/index.ts";
+import { Button, Dialog, DialogClose, EmptyState, Icon, Input, Menu, MenuItem, MenuLabel, Person, personKey, Select, shownUser, type IconName, type PersonAccount } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
 import { CommitRow } from "../code/HistoryPages.tsx";
 import { CopyButton, Gate, Pager, RepoFrame, shortSha, When } from "../code/common.tsx";
 import { DetailLayout, WorkHeader } from "../issues/IssuesPages.tsx";
-import { Avatar, Body, CommentBox, Composer, EventRow, FilterChip, IconTrigger, LabelChip, ListFrame, ListSearch, RowGroups, SideBlock, StateIcon, StatePill, StatusBox, WorkRow, type WorkState } from "../work/common.tsx";
+import { Body, CommentBox, Composer, EventRow, FilterChip, IconTrigger, LabelChip, ListFrame, ListSearch, RowGroups, SideBlock, StateIcon, StatePill, StatusBox, WorkRow, type WorkState } from "../work/common.tsx";
 import { canTriage, Conversation, IssueMeta, type TimelineExtra } from "../work/Conversation.tsx";
 import { PullFiles } from "./PullFiles.tsx";
 
@@ -192,11 +192,7 @@ function PullRow({ repo, pr }: { repo: Repo; pr: PullRequest }) {
           </span>
         )
       }
-      people={
-        <span title={i.author}>
-          <Avatar user={i.author} size={20} />
-        </span>
-      }
+      people={<Person show="avatar" standalone link={false} user={shownUser(i.authorUser, i.author)} />}
     />
   );
 }
@@ -369,7 +365,7 @@ function PullMeta({ repo, pr }: { repo: Repo; pr: PullRequest }) {
     <>
       <StatePill kind="pull" state={state} label={t(`state.${state}`)} />
       <span className="wk-dh-who">
-        <b>{merged ? pr.mergedBy : i.author}</b> {t(merged ? "detail.mergedInto" : "detail.wantsInto")} <code className="wk-ref">{pr.base.ref}</code> {t("detail.from")}{" "}
+        {merged ? <b>{pr.mergedBy}</b> : <Person show="name" user={shownUser(i.authorUser, i.author)} />} {t(merged ? "detail.mergedInto" : "detail.wantsInto")} <code className="wk-ref">{pr.base.ref}</code> {t("detail.from")}{" "}
         <code className="wk-ref">{pr.head.repo && pr.head.repo !== `${repo.owner}/${repo.name}` ? `${pr.head.repo}:${pr.head.ref}` : pr.head.ref}</code>
       </span>
       <CopyButton value={pr.head.ref} label={t("detail.copyBranch")} className="wk-ib" />
@@ -484,6 +480,7 @@ function ReviewItem({ repo, pr, r }: { repo: Repo; pr: PullRequest; r: PullRevie
   const [open, setOpen] = useState(false);
   const canDismiss = canWrite(repo.permission) && (r.state === "approved" || r.state === "changes_requested");
   const ic = reviewIcon[r.state];
+  const reviewer = shownUser(r.reviewerUser, r.reviewer);
   const dismissDialog = canDismiss && (
     <Dialog
       open={open}
@@ -524,7 +521,7 @@ function ReviewItem({ repo, pr, r }: { repo: Repo; pr: PullRequest; r: PullRevie
   if (!r.body) {
     return (
       <EventRow icon={ic.icon} tone={ic.tone}>
-        <b>{r.reviewer}</b> {t(`review.${r.state}`)} <When iso={r.submittedAt ?? r.createdAt} />
+        <Person show="name" user={reviewer} /> {t(`review.${r.state}`)} <When iso={r.submittedAt ?? r.createdAt} />
         {notes}
         {dismissDialog}
       </EventRow>
@@ -533,9 +530,10 @@ function ReviewItem({ repo, pr, r }: { repo: Repo; pr: PullRequest; r: PullRevie
   return (
     <CommentBox
       author={r.reviewer}
+      authorUser={r.reviewerUser}
       head={
         <>
-          <b>{r.reviewer}</b>
+          <Person show="name" user={reviewer} />
           <span className={verdictChip[r.state] ?? "ui-chip"}>{t(`review.chip.${r.state}`)}</span>
           <When iso={r.submittedAt ?? r.createdAt} />
           {notes}
@@ -556,14 +554,20 @@ function ReviewersBlock({ repo, pr }: { repo: Repo; pr: PullRequest }) {
   const people = useCollaborators(repo.owner, repo.name, triage);
   const reviews = useReviews(repo.owner, repo.name, pr.issue.number);
   const request = useRequestReviewers(repo.owner, repo.name, pr.issue.number);
-  // Latest submitted verdict of each reviewer.
+  // Latest submitted verdict of each reviewer, by the person shown (imported reviews keep their author).
   const latest = new Map<string, PullReview>();
+  const shown = new Map<string, PersonAccount>();
+  for (const u of pr.requestedReviewers) shown.set(personKey({ username: u }), { username: u });
   for (const r of reviews.data ?? []) {
     if (r.state === "pending" || r.state === "commented") continue;
-    const cur = latest.get(r.reviewer);
-    if (!cur || (r.submittedAt ?? r.createdAt) > (cur.submittedAt ?? cur.createdAt)) latest.set(r.reviewer, r);
+    const who = shownUser(r.reviewerUser, r.reviewer);
+    if (!who) continue;
+    const k = personKey(who);
+    const cur = latest.get(k);
+    if (!cur || (r.submittedAt ?? r.createdAt) > (cur.submittedAt ?? cur.createdAt)) latest.set(k, r);
+    shown.set(k, who);
   }
-  const names = Array.from(new Set([...pr.requestedReviewers, ...latest.keys()])).sort();
+  const names = [...shown].sort(([, a], [, b]) => a.username.localeCompare(b.username));
   const candidates = (people.data ?? []).map((p) => p.username).filter((u) => u !== pr.issue.author);
   return (
     <SideBlock
@@ -589,12 +593,11 @@ function ReviewersBlock({ repo, pr }: { repo: Repo; pr: PullRequest }) {
         <span className="wk-prow-none">{t("side.noReviewers")}</span>
       ) : (
         <ul className="wk-people">
-          {names.map((u) => {
-            const r = latest.get(u);
+          {names.map(([k, u]) => {
+            const r = latest.get(k);
             return (
-              <li key={u}>
-                <Avatar user={u} size={20} />
-                {u}
+              <li key={k}>
+                <Person user={u} />
                 <span className="acc-grow" />
                 <span className={`wk-verdict wk-verdict-${r?.state ?? "pending"}`} role="img" aria-label={r ? t(`review.${r.state}`) : t("side.awaiting")} title={r ? t(`review.${r.state}`) : t("side.awaiting")}>
                   <Icon name={r ? reviewIcon[r.state].icon : "clock"} />

@@ -20,10 +20,10 @@ import { useSession } from "../../api/identity.ts";
 import { useLinkedPulls } from "../../api/pulls.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
-import { Button, ConfirmDialog, EmptyState, Icon, Input, MenuItem, MenuLabel, MenuSeparator, type IconName } from "../../ui/index.ts";
+import { Button, ConfirmDialog, EmptyState, Icon, InitialsAvatar, Input, MenuItem, MenuLabel, MenuSeparator, type IconName } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
 import { Gate, Pager, RepoFrame } from "../code/common.tsx";
-import { Avatar, Composer, FilterChip, IconTrigger, LabelChip, ListFrame, ListSearch, RowGroups, SideBlock, StateIcon, WorkRow, type WorkState } from "../work/common.tsx";
+import { Composer, FilterChip, IconTrigger, LabelChip, ListFrame, ListSearch, RowGroups, SideBlock, StateIcon, WorkRow, type WorkState } from "../work/common.tsx";
 import { AssigneesMenu, canTriage, Conversation, IssueMeta, LabelsMenu, LockMenuItems, MilestoneMenu } from "../work/Conversation.tsx";
 
 export type IssueSearch = {
@@ -268,7 +268,7 @@ export function People({ users }: { users: string[] }) {
     <span className="wk-avatars" aria-label={users.join(", ")}>
       {users.slice(0, 3).map((u) => (
         <span key={u} title={u}>
-          <Avatar user={u} size={20} />
+          <InitialsAvatar name={u} size={20} />
         </span>
       ))}
     </span>

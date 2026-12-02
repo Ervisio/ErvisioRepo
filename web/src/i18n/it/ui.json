@@ -98,5 +98,13 @@
   "hovercard.updated": "Aggiornato il {date}",
   "hovercard.vis.private": "Privato",
   "hovercard.vis.internal": "Interno",
-  "hovercard.vis.public": "Pubblico"
+  "hovercard.vis.public": "Pubblico",
+  "person.source.ervisio": "Account Ervisio",
+  "person.source.github": "Su GitHub",
+  "person.source.gitlab": "Su GitLab",
+  "person.source.gitea": "Su Gitea",
+  "person.source.forgejo": "Su Forgejo",
+  "person.source.codeberg": "Su Codeberg",
+  "person.source.sourceforge": "Su SourceForge",
+  "person.source.other": "Account esterno"
 }
