@@ -73,13 +73,18 @@ func (im *Importer) Import(ctx context.Context, c imports.Context) error {
 	}
 	r := &run{s: im.s, c: c, api: c.API, p: p, base: "/projects/" + strconv.FormatInt(p.ID, 10),
 		ic: im.s.ImportContext(c, source, prefix, c.Remote.URL.WebBase())}
-	return kit.Run(ctx, c, source, []kit.Kind{
+	err := kit.Run(ctx, c, source, []kit.Kind{
 		{Name: ghsync.ImportLabels, Run: r.labels},
 		{Name: ghsync.ImportMilestones, Run: r.milestones},
 		{Name: ghsync.ImportIssues, Run: r.issues},
 		{Name: ghsync.ImportPulls, Run: r.mergeRequests},
 		{Name: ghsync.ImportReleases, Run: r.releases},
 	})
+	if r.notesDenied != nil {
+		c.Note(ctx, fmt.Sprintf("the comments of GitLab issues and merge requests were not imported: "+
+			"the GitLab API refused them without a credential (%v)", r.notesDenied))
+	}
+	return err
 }
 
 // ---- API shapes ----
@@ -217,6 +222,16 @@ type run struct {
 	base string // API path of the project
 
 	nb *numbers
+	// notesDenied is the refusal of the notes endpoints (gitlab.com asks
+	// for a token even on public projects): the issues and merge requests
+	// are then imported without their comments.
+	notesDenied error
+}
+
+// denied reports whether err is a refusal of the API for lack of access.
+func denied(err error) bool {
+	var ae *remotes.APIError
+	return errors.As(err, &ae) && (ae.Status == http.StatusUnauthorized || ae.Status == http.StatusForbidden)
 }
 
 // numbers is the number mapping of the merge requests.
@@ -401,16 +416,24 @@ func (r *run) issues(ctx context.Context) error {
 // comments of the local issue issueID; system notes (label and state
 // changes...) and internal notes are left out.
 func (r *run) notes(ctx context.Context, path string, issueID uuid.UUID) error {
+	if r.notesDenied != nil {
+		return nil
+	}
 	linked, err := r.linked(ctx)
 	if err != nil {
 		return err
 	}
-	return remotes.Each(ctx, r.api, r.base+path+"/notes?sort=asc&order_by=created_at", func(n note) error {
+	err = remotes.Each(ctx, r.api, r.base+path+"/notes?sort=asc&order_by=created_at", func(n note) error {
 		if n.System || n.Internal || n.Confidential {
 			return nil
 		}
 		return r.comment(ctx, path, issueID, n, "", linked)
 	})
+	if denied(err) {
+		r.notesDenied = err
+		return nil
+	}
+	return err
 }
 
 // comment imports one note as a comment, its text after lead.
@@ -574,6 +597,9 @@ func (r *run) approvals(ctx context.Context, path string, m mergeRequest, p dbge
 // of the diff becomes review comments (the first one and its replies),
 // any other note a comment of the conversation.
 func (r *run) discussions(ctx context.Context, path string, p dbgen.PullRequest) error {
+	if r.notesDenied != nil {
+		return nil
+	}
 	linked, err := r.linked(ctx)
 	if err != nil {
 		return err
@@ -581,7 +607,7 @@ func (r *run) discussions(ctx context.Context, path string, p dbgen.PullRequest)
 	type discussion struct {
 		Notes []note `json:"notes"`
 	}
-	return remotes.Each(ctx, r.api, r.base+path+"/discussions", func(d discussion) error {
+	err = remotes.Each(ctx, r.api, r.base+path+"/discussions", func(d discussion) error {
 		var root *note
 		for i := range d.Notes {
 			n := d.Notes[i]
@@ -607,6 +633,11 @@ func (r *run) discussions(ctx context.Context, path string, p dbgen.PullRequest)
 		}
 		return nil
 	})
+	if denied(err) {
+		r.notesDenied = err
+		return nil
+	}
+	return err
 }
 
 // onLine reports whether a note sits on a line of a text diff.
