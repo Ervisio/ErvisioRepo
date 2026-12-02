@@ -10,11 +10,20 @@ const AUTO_CACHE = "__auto__";
 const NO_CACHE = "none";
 const DAY = 86400;
 
-function PolicyForm({ policy, targets, onSaved, onClose }: {
+/** What the note under the primary says: why it is locked, or how to change it. */
+function primaryNote(policy: StoragePolicyConfig): string {
+  const moving = (policy.draining ?? []).length > 0;
+  if (!policy.primaryLocked) return "storage.policy.primary.free";
+  if (policy.primary !== policy.runningPrimary) return moving ? "storage.policy.primary.promoted" : "storage.policy.primary.undo";
+  return moving ? "storage.policy.primary.moving" : "storage.policy.primary.locked";
+}
+
+function PolicyForm({ policy, targets, onSaved, onClose, onPromote }: {
   policy: StoragePolicyConfig;
   targets: StorageTargetConfig[];
   onSaved: () => void;
   onClose: () => void;
+  onPromote: (policy: StoragePolicyConfig) => void;
 }) {
   const t = useT("admin");
   const tu = useT("ui");
@@ -45,6 +54,9 @@ function PolicyForm({ policy, targets, onSaved, onClose }: {
     ...targets.filter((x) => x.kind === "local").map((x) => ({ value: x.name, label: label(x) })),
   ];
   const replicaChoices = targets.filter((x) => x.name !== primary);
+  const note = primaryNote(policy);
+  // Promotion moves the objects of a locked primary to one of the saved replicas.
+  const canPromote = note === "storage.policy.primary.locked";
   const toggle = (name: string, on: boolean) => setReplicas((r) => (on ? [...r.filter((n) => n !== name), name] : r.filter((n) => n !== name)));
 
   return (
@@ -69,10 +81,16 @@ function PolicyForm({ policy, targets, onSaved, onClose }: {
       <div className="ui-field">
         <Select label={t("storage.primary")} value={primary} onValueChange={setPrimary} options={primaryOptions} disabled={policy.primaryLocked && policy.primary === policy.runningPrimary} />
         <p className={fieldMsg("primary") ? "ui-note adm-err" : "ui-note"} role={fieldMsg("primary") ? "alert" : undefined}>
-          {fieldMsg("primary") ?? (policy.primaryLocked
-            ? t(policy.primary === policy.runningPrimary ? "storage.policy.primary.locked" : "storage.policy.primary.undo", { objects: policy.objects, primary: policy.runningPrimary })
-            : t("storage.policy.primary.free"))}
+          {fieldMsg("primary") ?? t(note, { objects: policy.objects, primary: policy.runningPrimary, next: policy.primary })}
         </p>
+        {canPromote && (
+          <div className="acc-inline">
+            <Button size="sm" type="button" icon="layers" disabled={policy.replicas.length === 0} onClick={() => onPromote(policy)}>
+              {t("storage.policy.promote")}
+            </Button>
+            {policy.replicas.length === 0 && <span className="ui-note">{t("storage.policy.promote.noReplica")}</span>}
+          </div>
+        )}
       </div>
       <fieldset className="acc-scopes">
         <legend>{t("storage.replicas")}</legend>
@@ -117,12 +135,17 @@ function PolicyForm({ policy, targets, onSaved, onClose }: {
   );
 }
 
-/** Edit where one data type lives: primary (only while empty), replicas and cache. */
-export function StoragePolicyDialog({ policy, targets, onOpenChange, onSaved }: {
+/**
+ * Edit where one data type lives: primary (directly only while empty, by
+ * promoting a replica otherwise), replicas and cache.
+ */
+export function StoragePolicyDialog({ policy, targets, onOpenChange, onSaved, onPromote }: {
   policy: StoragePolicyConfig | undefined;
   targets: StorageTargetConfig[];
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
+  /** Opens the promotion of one of the policy's replicas. */
+  onPromote: (policy: StoragePolicyConfig) => void;
 }) {
   const t = useT("admin");
   return (
@@ -132,7 +155,7 @@ export function StoragePolicyDialog({ policy, targets, onOpenChange, onSaved }: 
       title={t("storage.policy.edit", { policy: policy?.name ?? "" })}
       description={t("storage.policy.edit.hint")}
     >
-      {policy && <PolicyForm key={policy.name} policy={policy} targets={targets} onSaved={onSaved} onClose={() => onOpenChange(false)} />}
+      {policy && <PolicyForm key={policy.name} policy={policy} targets={targets} onSaved={onSaved} onClose={() => onOpenChange(false)} onPromote={onPromote} />}
     </Dialog>
   );
 }

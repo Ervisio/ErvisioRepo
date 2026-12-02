@@ -1,19 +1,23 @@
 import { useState } from "react";
 import { ApiError } from "../../api/http.ts";
-import { usePromoteStorageTarget } from "../../api/useStorage.ts";
+import { usePromoteStorageTarget, useStorageConfig } from "../../api/useStorage.ts";
 import { useT } from "../../i18n/useT.ts";
-import { Button, Dialog, DialogClose } from "../../ui/index.ts";
+import { Button, Dialog, DialogClose, Select } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
 
 const STEPS = ["restart", "manifests", "move", "readable", "oldPrimary", "cache"] as const;
 
-function PromoteForm({ target, policies, onDone }: { target: string; policies: string[]; onDone: () => void }) {
+function PromoteForm({ targets, policies, onDone }: { targets: string[]; policies: string[]; onDone: () => void }) {
   const t = useT("admin");
   const tu = useT("ui");
   const notify = useNotify();
   const promote = usePromoteStorageTarget();
+  const config = useStorageConfig().data;
+  const [target, setTarget] = useState(targets[0] ?? "");
   const [picked, setPicked] = useState<string[]>(policies);
   const toggle = (name: string, on: boolean) => setPicked((p) => (on ? [...p, name] : p.filter((n) => n !== name)));
+  const kinds = new Map((config?.targets ?? []).map((x) => [x.name, x.kind]));
+  const primaries = new Map((config?.policies ?? []).map((p) => [p.name, p.primary]));
 
   const problems = promote.error instanceof ApiError ? (promote.error.errors ?? []) : [];
   const messages = [
@@ -32,14 +36,30 @@ function PromoteForm({ target, policies, onDone }: { target: string; policies: s
         );
       }}
     >
-      <fieldset className="acc-scopes">
+      {targets.length > 1 && (
+        <Select
+          label={t("storage.promote.target")}
+          value={target}
+          onValueChange={setTarget}
+          options={targets.map((n) => ({ value: n, label: kinds.has(n) ? `${n} (${kinds.get(n)})` : n }))}
+        />
+      )}
+      <fieldset className="as-pick">
         <legend>{t("storage.promote.policies")}</legend>
-        {policies.map((name) => (
-          <label key={name} className="acc-check">
-            <input type="checkbox" checked={picked.includes(name)} onChange={(e) => toggle(name, e.target.checked)} />
-            {name}
-          </label>
-        ))}
+        {policies.map((name) => {
+          const old = primaries.get(name);
+          return (
+            <label key={name} className="acc-check">
+              <input type="checkbox" checked={picked.includes(name)} onChange={(e) => toggle(name, e.target.checked)} />
+              <span>
+                <b className="ui-mono">{name}</b>
+                {old && picked.includes(name) && (
+                  <span className="ui-note"> {t(kinds.get(old) === "local" ? "storage.promote.old.local" : "storage.promote.old.remote", { primary: old })}</span>
+                )}
+              </span>
+            </label>
+          );
+        })}
       </fieldset>
       <ul className="as-steps ui-note">
         {STEPS.map((k) => <li key={k}>{t(`storage.promote.step.${k}`)}</li>)}
@@ -49,29 +69,35 @@ function PromoteForm({ target, policies, onDone }: { target: string; policies: s
       )}
       <div className="ui-dialog-foot">
         <DialogClose asChild><Button variant="ghost" type="button">{tu("dialog.cancel")}</Button></DialogClose>
-        <Button type="submit" variant="primary" disabled={promote.isPending || picked.length === 0}>{t("storage.promote.confirm")}</Button>
+        <Button type="submit" variant="primary" disabled={promote.isPending || picked.length === 0 || target === ""}>{t("storage.promote.confirm")}</Button>
       </div>
     </form>
   );
 }
 
-/** Confirms making a replica the primary of the chosen data types; the objects move in the background after a restart. */
-export function PromoteTargetDialog({ target, policies, open, onOpenChange }: {
-  target: string;
+/**
+ * Confirms making a replica the primary of the chosen data types; the objects
+ * move in the background after a restart. With one target it is fixed (from
+ * the target list); with several (the replicas of one data type) the admin
+ * picks one.
+ */
+export function PromoteTargetDialog({ targets, policies, open, onOpenChange }: {
+  targets: string[];
   /** Data types that hold the target as a replica. */
   policies: string[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
   const t = useT("admin");
+  const fixed = targets.length === 1 ? targets[0] : undefined;
   return (
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title={t("storage.promote.title", { name: target })}
-      description={t("storage.promote.hint", { name: target })}
+      title={fixed ? t("storage.promote.title", { name: fixed }) : t("storage.promote.titlePolicy", { policy: policies.join(", ") })}
+      description={fixed ? t("storage.promote.hint", { name: fixed }) : t("storage.promote.hintPolicy")}
     >
-      {open && <PromoteForm target={target} policies={policies} onDone={() => onOpenChange(false)} />}
+      {open && <PromoteForm targets={targets} policies={policies} onDone={() => onOpenChange(false)} />}
     </Dialog>
   );
 }

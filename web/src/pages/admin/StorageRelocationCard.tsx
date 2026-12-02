@@ -14,6 +14,7 @@ function RelocationRow({ r }: { r: StorageRelocationPolicy }) {
       <div className="as-rl-h">
         <b className="ui-mono">{r.policy}</b>
         <span className="ui-mono ui-tm">{r.from.join(", ")} → {r.to}</span>
+        <span className="ui-tm">{t(r.keep ? "storage.relocation.kept" : "storage.relocation.emptied", { from: r.from.join(", ") })}</span>
         <Badge tone={TONE[r.state]}>{t(`storage.relocation.state.${r.state}`)}</Badge>
       </div>
       <span className="as-bar" role="progressbar" aria-label={r.policy} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>

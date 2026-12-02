@@ -6,6 +6,21 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.24.1] - 2026-12-02
+
+### Fixed
+
+- **Make primary** no longer empties a remote old primary. A remote target (S3, SFTP, WebDAV) that was the primary, such as a Storage Box holding LFS, becomes a replica at once (objects written during and after the move are replicated to it) and the relocation moves its rows without deleting its copies; when the move ends it stays a plain replica. A local old primary is still emptied, with non-git data kept as hot cache when it fits. The choice is stored with the promotion (`keepDraining` in the storage overlay, `keep` in `GET /admin/storage/relocation`); promotions saved by 1.24.0 keep emptying their old primary unless it is ticked again as a replica in the policy dialog.
+- The storage policy dialog no longer says that the primary of a data type with objects cannot change: it points to promotion and opens **Make primary** with a choice among the replicas of that data type. During a promotion it says that the move waits for the restart or is running.
+- A target that is both a replica and the old primary of a move is counted once in the objects it holds, and verification and reads no longer try it twice.
+
+### Changed
+
+- **Make primary** is in the **⋯** menu of each target that is a replica (the menu also shows or hides the details). The promotion dialog says, for each selected data type, what happens to its current primary: a local disk is emptied and freed and stays as cache, a remote target stays a replica.
+- The policy chain shows an old primary kept as a replica as "replica · moving from" during the move, and the relocation card says whether the old primary is emptied or stays a replica. `ervisio-repo storage promote`, `storage relocation` (new OLD PRIMARY column) and `storage overlay show` say the same.
+- **Admin > Storage > Hot cache** warns when the automatic hot cache is off (or turns off at the next restart) while Git has remote storage: every repository then leaves the local disk 2 minutes after its last use and is rebuilt at the next access.
+- The promotion procedure in `docs/install.md` covers remote old primaries and asks to turn the automatic hot cache on when Git leaves the local disk.
+
 ## [1.24.0] - 2026-12-02
 
 ### Added

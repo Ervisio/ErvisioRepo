@@ -14,9 +14,12 @@ import { StorageRelocationCard } from "./admin/StorageRelocationCard.tsx";
 import { StorageTargetDialog } from "./admin/StorageTargetDialog.tsx";
 import { TestResult } from "./admin/StorageTestResult.tsx";
 import { useNotify } from "./account/common.tsx";
-import { Badge, Button, Card, ConfirmDialog, EmptyState, Icon, Table, TableBody, TableHead, Td, Th, Tr } from "../ui/index.ts";
+import { Badge, Button, Card, ConfirmDialog, EmptyState, Icon, Menu, MenuItem, Table, TableBody, TableHead, Td, Th, Tr } from "../ui/index.ts";
 
 type RunningTarget = StorageStatus["targets"][number];
+
+/** A promotion being confirmed: one fixed target, or a choice among the replicas of one data type. */
+type Promotion = { targets: string[]; policies: string[] };
 
 /** The part of a saved target the connection test needs; the server falls back to the stored credentials. */
 function draftOf(c: StorageTargetConfig): StorageTargetInput {
@@ -32,11 +35,13 @@ function location(c: StorageTargetConfig): string {
   return "";
 }
 
-function DestRow({ target, running, secretsAvailable, onEdit }: {
+function DestRow({ target, running, secretsAvailable, onEdit, onPromote }: {
   target: StorageTargetConfig;
   running: RunningTarget | undefined;
   secretsAvailable: boolean;
   onEdit: (t: StorageTargetConfig) => void;
+  /** Makes this target the primary of some of the data types it is a replica of. */
+  onPromote: (policies: string[]) => void;
 }) {
   const t = useT("admin");
   const notify = useNotify();
@@ -44,7 +49,6 @@ function DestRow({ target, running, secretsAvailable, onEdit }: {
   const draft = useStorageDraftTest();
   const del = useDeleteStorageTarget();
   const [deleting, setDeleting] = useState(false);
-  const [promoting, setPromoting] = useState(false);
   const [open, setOpen] = useState(false);
   const replicaOf = target.usedBy.filter((r) => r.startsWith("replica:")).map((r) => r.slice("replica:".length));
   const own = target.source === "database";
@@ -66,7 +70,6 @@ function DestRow({ target, running, secretsAvailable, onEdit }: {
   const pct = disk && disk.total > 0 ? Math.round((disk.used / disk.total) * 100) : undefined;
   const pending = target.restartPending || target.removedAfterRestart;
   const failed = test.isError || (test.data && !test.data.ok);
-  const detailsId = `st-d-${target.name}`;
 
   return (
     <li className="as-dw">
@@ -94,7 +97,13 @@ function DestRow({ target, running, secretsAvailable, onEdit }: {
         </span>
         <span className="as-act">
           <Button size="sm" disabled={test.isPending} onClick={run}>{test.isPending ? t("storage.test.running") : t("storage.test.run")}</Button>
-          <Button size="sm" variant="ghost" icon="dots" aria-label={t("storage.details", { name: target.name })} aria-expanded={open} aria-controls={detailsId} onClick={() => setOpen((o) => !o)} />
+          <Menu align="end" label={t("storage.more", { name: target.name })}
+            trigger={<Button size="sm" variant="ghost" icon="dots" aria-label={t("storage.more", { name: target.name })} title={t("storage.more", { name: target.name })} />}>
+            <MenuItem icon="info" onSelect={() => setOpen((o) => !o)}>{t(open ? "storage.details.hide" : "storage.details.show")}</MenuItem>
+            {replicaOf.length > 0 && (
+              <MenuItem icon="layers" onSelect={() => onPromote(replicaOf)}>{t("storage.promote")}</MenuItem>
+            )}
+          </Menu>
         </span>
       </div>
       {test.isError && (
@@ -104,7 +113,7 @@ function DestRow({ target, running, secretsAvailable, onEdit }: {
       )}
       {test.data && <TestResult result={test.data} name={target.name} />}
       {open && (
-        <div className="as-more" id={detailsId}>
+        <div className="as-more">
           <p className="ui-inline">
             <Badge tone={own ? "info" : "neutral"} icon={own ? undefined : "lock"}>{t(`storage.source.${target.source}`)}</Badge>
             {!own && <span>{t("storage.readonly")}</span>}
@@ -130,12 +139,6 @@ function DestRow({ target, running, secretsAvailable, onEdit }: {
             )}
           </dl>
           {own && !secretsAvailable && <p className="ui-note">{t("storage.target.nokey")}</p>}
-          {replicaOf.length > 0 && (
-            <div className="acc-inline">
-              <Button size="sm" icon="layers" title={t("storage.promote.hint", { name: target.name })} onClick={() => setPromoting(true)}>{t("storage.promote")}</Button>
-              <PromoteTargetDialog target={target.name} policies={replicaOf} open={promoting} onOpenChange={setPromoting} />
-            </div>
-          )}
           {own && !target.removedAfterRestart && (
             <div className="acc-inline">
               <Button size="sm" icon="edit" onClick={() => onEdit(target)}>{t("storage.edit")}</Button>
@@ -174,6 +177,7 @@ export function AdminStorage() {
   const config = useStorageConfig();
   const [targetDialog, setTargetDialog] = useState<{ open: boolean; existing?: StorageTargetConfig }>({ open: false });
   const [policyName, setPolicyName] = useState<string | undefined>();
+  const [promotion, setPromotion] = useState<Promotion | undefined>();
   const resync = useResyncPolicy();
   const verify = useVerifyStorage();
   const relocation = useStorageRelocation().data?.policies ?? [];
@@ -259,6 +263,7 @@ export function AdminStorage() {
               const replicas = next?.replicas ?? p.replicas;
               const cache = next ? next.effectiveCache : p.cache;
               const ttl = next ? next.cacheTtlSeconds : p.cacheTtlSeconds;
+              const draining = next?.draining ?? [];
               return (
                 <li key={p.name} className="as-fl">
                   <span className="as-fl-n">
@@ -267,8 +272,10 @@ export function AdminStorage() {
                   </span>
                   <ol className="as-ch" aria-label={t("storage.chain", { policy: p.name })}>
                     <li className="as-nd">{primary} <small>{t("storage.role.primary")}</small></li>
-                    {replicas.map((r) => <li key={r} className="as-nd">{r} <small>{t("storage.role.replica")}</small></li>)}
-                    {(next?.draining ?? []).map((d) => <li key={`d-${d}`} className="as-nd">{d} <small>{t("storage.role.draining")}</small></li>)}
+                    {replicas.map((r) => (
+                      <li key={r} className="as-nd">{r} <small>{t(draining.includes(r) ? "storage.role.replicaMoving" : "storage.role.replica")}</small></li>
+                    ))}
+                    {draining.filter((d) => !replicas.includes(d)).map((d) => <li key={`d-${d}`} className="as-nd">{d} <small>{t("storage.role.draining")}</small></li>)}
                     {replicas.length === 0 && (
                       <li>
                         {next ? (
@@ -320,6 +327,7 @@ export function AdminStorage() {
               running={running.get(target.name)}
               secretsAvailable={cfg.secretsAvailable}
               onEdit={(x) => setTargetDialog({ open: true, existing: x })}
+              onPromote={(policies) => setPromotion({ targets: [target.name], policies })}
             />
           ))}
         </ul>
@@ -366,6 +374,13 @@ export function AdminStorage() {
         targets={cfg.targets}
         onOpenChange={(o) => { if (!o) setPolicyName(undefined); }}
         onSaved={saved}
+        onPromote={(p) => { setPolicyName(undefined); setPromotion({ targets: p.replicas, policies: [p.name] }); }}
+      />
+      <PromoteTargetDialog
+        targets={promotion?.targets ?? []}
+        policies={promotion?.policies ?? []}
+        open={promotion !== undefined}
+        onOpenChange={(o) => { if (!o) setPromotion(undefined); }}
       />
     </AdminPane>
   );

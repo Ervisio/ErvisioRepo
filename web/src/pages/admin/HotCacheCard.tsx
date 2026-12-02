@@ -5,7 +5,7 @@ import {
   type HotRepo, type StorageHotCache, type StorageStatus,
 } from "../../api/useStorage.ts";
 import { useT } from "../../i18n/useT.ts";
-import { Badge, Button, Card, EmptyState, Input, SettingRow, Table, TableBody, TableHead, Td, Th, Toggle, Tr } from "../../ui/index.ts";
+import { Badge, Button, Card, EmptyState, Icon, Input, SettingRow, Table, TableBody, TableHead, Td, Th, Toggle, Tr } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
 import { formatBytes, Pager, When } from "../code/common.tsx";
 
@@ -182,10 +182,23 @@ export function HotCacheCard({ setting, caches }: { setting: StorageHotCache; ca
   const ofBudget = (used: number, budget: number) =>
     budget > 0 ? t("storage.hot.ofBudget", { used: formatBytes(used), budget: formatBytes(budget) }) : formatBytes(used);
   const searching = query !== "";
+  // Without the hot cache every repository with a remote journal is ephemeral (see gittier.EvictorOptions.NoCache).
+  const ephemeralAll = sum?.remote === true && (!sum.cacheEnabled || !setting.enabled);
 
   return (
     <Card title={t("storage.hot")}>
       <p className="ui-note acc-pad">{t("storage.hot.hint")}</p>
+      {ephemeralAll && (
+        <div className="acc-pad">
+          <div className="adm-notice" role="alert">
+            <Icon name="alert" />
+            <div>
+              <b>{t(sum.cacheEnabled ? "storage.hot.off.pendingTitle" : "storage.hot.off.title")}</b>
+              <p className="ui-note">{t("storage.hot.off.body")}</p>
+            </div>
+          </div>
+        </div>
+      )}
       <HotCacheSettings key={`${setting.enabled}|${setting.ttlSeconds}|${setting.maxBytes}|${setting.largeRepoBytes}`} setting={setting} />
       <dl className="ui-kv">
         {sum && (
