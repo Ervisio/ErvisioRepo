@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -129,6 +130,85 @@ func (s *Service) copyRefs(ctx context.Context, who auth.Principal, parent, fork
 		if err := s.q.SetForkNetworkMemberPooled(ctx, dbgen.SetForkNetworkMemberPooledParams{RepoID: fork.ID, Pooled: true}); err != nil {
 			s.log.WarnContext(ctx, "record pooled fork", "fork", fork.ID, "err", err)
 		}
+	}
+	return nil
+}
+
+// AttachFork records fork, a repository whose content came from elsewhere
+// (an import from another server), as a fork of parent: they join the
+// same fork network, so pull requests go between them, and the object
+// pool of the network is linked to the fork when parent is public, as for
+// CreateFork. The objects the fork already holds stay; the compaction of
+// a pooled fork drops those the pool has. It is idempotent: attaching a
+// fork to its parent again does nothing. The caller checked that it may
+// read parent.
+func (s *Service) AttachFork(ctx context.Context, parentID, forkID uuid.UUID) error {
+	if parentID == forkID {
+		return invalid("a repository cannot be a fork of itself")
+	}
+	chain, err := s.forkChain(ctx, parentID)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(chain, forkID) {
+		return invalid("the repository is an ancestor of the parent in its fork network")
+	}
+	if len(chain) > maxForkDepth {
+		return invalid("the fork network is too deep")
+	}
+	parent, err := s.q.GetRepo(ctx, parentID)
+	if err != nil {
+		return fmt.Errorf("get parent repository: %w", err)
+	}
+	f, err := s.q.GetRepoFork(ctx, forkID)
+	switch {
+	case err == nil && f.ParentID.Valid && f.ParentID.UUID == parentID:
+		// attached by an earlier attempt
+	case err == nil:
+		return invalid("the repository is already a fork of another repository")
+	case errors.Is(err, pgx.ErrNoRows):
+		if err := s.q.InsertRepoFork(ctx, dbgen.InsertRepoForkParams{RepoID: forkID, ParentID: nullID(parentID)}); err != nil {
+			return fmt.Errorf("record fork: %w", err)
+		}
+	default:
+		return fmt.Errorf("get fork: %w", err)
+	}
+	if parent.Repo.Visibility != string(authz.Public) {
+		return nil
+	}
+	network, err := s.joinNetwork(ctx, chain, forkID)
+	if err != nil {
+		s.log.WarnContext(ctx, "fork network unavailable, the fork keeps a full copy", "parent", parentID, "fork", forkID, "err", err)
+		return nil
+	}
+	if err := s.poolFork(ctx, network, parentID, forkID); err != nil {
+		s.log.WarnContext(ctx, "fork not linked to the network pool", "parent", parentID, "fork", forkID, "err", err)
+	}
+	return nil
+}
+
+// poolFork fills the pool of network with the refs of parent and links
+// the fork to it.
+func (s *Service) poolFork(ctx context.Context, network, parentID, forkID uuid.UUID) error {
+	src, err := s.acquire(ctx, parentID, gitstore.Read)
+	if err != nil {
+		return err
+	}
+	err = s.fillPool(ctx, network, parentID, src.Path)
+	src.Release()
+	if err != nil {
+		return err
+	}
+	dst, err := s.acquire(ctx, forkID, gitstore.Write)
+	if err != nil {
+		return err
+	}
+	defer dst.Release()
+	if err := git.SetAlternates(dst.Path, s.o.Tier.PoolPath(network)); err != nil {
+		return err
+	}
+	if err := s.q.SetForkNetworkMemberPooled(ctx, dbgen.SetForkNetworkMemberPooledParams{RepoID: forkID, Pooled: true}); err != nil {
+		return fmt.Errorf("record pooled fork: %w", err)
 	}
 	return nil
 }

@@ -50,6 +50,22 @@ func (a RunArgs) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{MaxAttempts: 5, UniqueOpts: river.UniqueOpts{ByArgs: true, ByPeriod: time.Minute}}
 }
 
+// RemoteRunArgs runs the link of a repository to a Git remote once (the
+// same options as RunArgs).
+type RemoteRunArgs struct {
+	RepoID    uuid.UUID `json:"repo_id"`
+	Debounced bool      `json:"debounced,omitempty"`
+	Force     bool      `json:"force,omitempty"`
+}
+
+// Kind implements river.JobArgs.
+func (RemoteRunArgs) Kind() string { return "ghsync_remote_run" }
+
+// InsertOpts implements river.JobArgsWithInsertOpts (see RunArgs).
+func (a RemoteRunArgs) InsertOpts() river.InsertOpts {
+	return RunArgs(a).InsertOpts()
+}
+
 // ImportArgs runs an import.
 type ImportArgs struct {
 	ImportID uuid.UUID `json:"import_id"`
@@ -79,6 +95,7 @@ func (NightlyArgs) Kind() string { return "ghsync_nightly" }
 func (s *Service) JobsOption() jobs.Option {
 	return func(r *jobs.Registry) {
 		river.AddWorker(r.Workers, &runWorker{s: s})
+		river.AddWorker(r.Workers, &remoteRunWorker{s: s})
 		river.AddWorker(r.Workers, &importWorker{s: s})
 		river.AddWorker(r.Workers, &dueWorker{s: s})
 		river.AddWorker(r.Workers, &nightlyWorker{s: s})
@@ -110,6 +127,17 @@ func (w *runWorker) Work(ctx context.Context, job *river.Job[RunArgs]) error {
 	return busy(w.s.runLink(ctx, job.Args.RepoID, job.Args.Force))
 }
 
+type remoteRunWorker struct {
+	river.WorkerDefaults[RemoteRunArgs]
+	s *Service
+}
+
+func (w *remoteRunWorker) Timeout(*river.Job[RemoteRunArgs]) time.Duration { return runTimeout }
+
+func (w *remoteRunWorker) Work(ctx context.Context, job *river.Job[RemoteRunArgs]) error {
+	return busy(w.s.runRemoteLink(ctx, job.Args.RepoID, job.Args.Force))
+}
+
 type importWorker struct {
 	river.WorkerDefaults[ImportArgs]
 	s *Service
@@ -136,6 +164,15 @@ func (w *dueWorker) Work(ctx context.Context, _ *river.Job[DueArgs]) error {
 			return fmt.Errorf("enqueue github sync: %w", err)
 		}
 	}
+	remote, err := w.s.q.ListDueRemoteLinks(ctx, dueBatch)
+	if err != nil {
+		return fmt.Errorf("list due remote links: %w", err)
+	}
+	for _, l := range remote {
+		if err := w.s.enqueue(ctx, RemoteRunArgs{RepoID: l.RepoID}); err != nil {
+			return fmt.Errorf("enqueue remote link run: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -145,6 +182,26 @@ type nightlyWorker struct {
 }
 
 func (w *nightlyWorker) Work(ctx context.Context, _ *river.Job[NightlyArgs]) error {
+	if err := w.github(ctx); err != nil {
+		return err
+	}
+	for offset := int32(0); ; offset += nightlyPage {
+		links, err := w.s.q.ListRemoteBackupLinks(ctx, dbgen.ListRemoteBackupLinksParams{Limit: nightlyPage, Offset: offset})
+		if err != nil {
+			return fmt.Errorf("list remote backup links: %w", err)
+		}
+		for _, l := range links {
+			if err := w.s.enqueue(ctx, RemoteRunArgs{RepoID: l.RepoID, Force: true}); err != nil {
+				return fmt.Errorf("enqueue remote link run: %w", err)
+			}
+		}
+		if len(links) < nightlyPage {
+			return nil
+		}
+	}
+}
+
+func (w *nightlyWorker) github(ctx context.Context) error {
 	for offset := int32(0); ; offset += nightlyPage {
 		links, err := w.s.q.ListGitHubBackupLinks(ctx, dbgen.ListGitHubBackupLinksParams{Limit: nightlyPage, Offset: offset})
 		if err != nil {

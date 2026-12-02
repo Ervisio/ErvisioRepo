@@ -20,8 +20,6 @@ import (
 // Ref namespaces.
 const (
 	scratchPrefix  = "refs/sync/github/"
-	scratchHeads   = scratchPrefix + "heads/"
-	scratchTags    = scratchPrefix + "tags/"
 	scratchPulls   = scratchPrefix + "pull/"
 	pullsPrefix    = "refs/pull/"
 	headsPrefix    = "refs/heads/"
@@ -107,29 +105,29 @@ func listRefs(ctx context.Context, repo string, prefixes ...string) (map[string]
 	return refs, nil
 }
 
-// fetch copies every branch and tag of the GitHub repository into the
-// scratch namespace of the leased repository. It runs outside any hook
+// fetch copies every branch and tag of the remote into the scratch
+// namespace of p in the leased repository. It runs outside any hook
 // session: the reference-transaction hook ignores it, and the scratch
 // refs are removed (or journaled) by the session that applies the run.
-func fetch(ctx context.Context, repo, url string, env []string) error {
+func fetch(ctx context.Context, repo, url string, env []string, p peer) error {
 	err := git.Exec(ctx, git.Cmd{RepoPath: repo, Env: env, Timeout: fetchTimeout, Args: []string{
 		"fetch", "--quiet", "--prune", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules",
-		url, "+" + headsPrefix + "*:" + scratchHeads + "*", "+" + tagsPrefix + "*:" + scratchTags + "*"}})
+		"--", url, "+" + headsPrefix + "*:" + p.heads() + "*", "+" + tagsPrefix + "*:" + p.tags() + "*"}})
 	if err != nil {
-		return fmt.Errorf("fetch from GitHub: %w", err)
+		return fmt.Errorf("fetch from %s: %w", p.label, err)
 	}
 	return nil
 }
 
-// remoteRefs maps the scratch refs back to their GitHub names.
-func remoteRefs(scratch map[string]string) map[string]string {
+// remoteRefs maps the scratch refs of p back to their remote names.
+func remoteRefs(scratch map[string]string, p peer) map[string]string {
 	out := make(map[string]string, len(scratch))
 	for ref, sha := range scratch {
 		switch {
-		case strings.HasPrefix(ref, scratchHeads):
-			out[headsPrefix+strings.TrimPrefix(ref, scratchHeads)] = sha
-		case strings.HasPrefix(ref, scratchTags):
-			out[tagsPrefix+strings.TrimPrefix(ref, scratchTags)] = sha
+		case strings.HasPrefix(ref, p.heads()):
+			out[headsPrefix+strings.TrimPrefix(ref, p.heads())] = sha
+		case strings.HasPrefix(ref, p.tags()):
+			out[tagsPrefix+strings.TrimPrefix(ref, p.tags())] = sha
 		}
 	}
 	return out
@@ -215,7 +213,7 @@ func (s *Service) apply(ctx context.Context, l *gitstore.Lease, protocol string,
 	failed := map[string]error{}
 	if len(groups) == 0 {
 		if err := updateRefsRaw(ctx, l.Path, scratch.edits); err != nil {
-			s.o.Log.WarnContext(ctx, "drop github scratch refs", "repo", l.RepoID, "error", err)
+			s.o.Log.WarnContext(ctx, "drop sync scratch refs", "repo", l.RepoID, "error", err)
 		}
 		return failed
 	}
@@ -235,7 +233,7 @@ func (s *Service) apply(ctx context.Context, l *gitstore.Lease, protocol string,
 		}
 	}
 	if err := s.updateRefs(ctx, l, scratch.edits); err != nil {
-		s.o.Log.WarnContext(ctx, "drop github scratch refs", "repo", l.RepoID, "error", err)
+		s.o.Log.WarnContext(ctx, "drop sync scratch refs", "repo", l.RepoID, "error", err)
 	}
 	return failed
 }
@@ -272,15 +270,15 @@ func parsePorcelain(out []byte) map[string]pushResult {
 
 // push runs git push --porcelain with args (options and refspecs after the
 // URL) and returns the per-ref results. A failure with no per-ref result
-// is returned as an error.
-func push(ctx context.Context, repo, url string, env, opts, refspecs []string) (map[string]pushResult, error) {
+// is returned as an error; label names the remote in it.
+func push(ctx context.Context, repo, url, label string, env, opts, refspecs []string) (map[string]pushResult, error) {
 	var out bytes.Buffer
-	args := append(append([]string{"push", "--porcelain", "--no-verify"}, opts...), url)
+	args := append(append([]string{"push", "--porcelain", "--no-verify"}, opts...), "--", url)
 	err := git.Exec(ctx, git.Cmd{RepoPath: repo, Env: env, Timeout: pushTimeout, Stdout: &out,
 		Args: append(args, refspecs...)})
 	res := parsePorcelain(out.Bytes())
 	if err != nil && len(res) == 0 {
-		return nil, fmt.Errorf("push to GitHub: %w", err)
+		return nil, fmt.Errorf("push to %s: %w", label, err)
 	}
 	return res, nil
 }
@@ -293,7 +291,7 @@ func refError(err error) string {
 	return msg
 }
 
-// trusted reports whether GitHub wins a divergence of ref.
+// trusted reports whether the remote wins a divergence of ref.
 func trusted(patterns []string, ref string) bool {
 	branch := strings.TrimPrefix(ref, headsPrefix)
 	for _, p := range patterns {
@@ -328,8 +326,8 @@ func union(a, b map[string]string) []string {
 	return sortedKeys(m)
 }
 
-// pushSpec is one ref to send to GitHub: sha "" deletes. expect is the
-// value GitHub must still have (force-with-lease), "" = absent.
+// pushSpec is one ref to send to the remote: sha "" deletes. expect is
+// the value the remote must still have (force-with-lease), "" = absent.
 type pushSpec struct {
 	ref, sha, expect string
 }
@@ -341,9 +339,9 @@ type plan struct {
 	states map[string]refState
 }
 
-// planMirror makes the local repository follow GitHub: every ref takes the
-// GitHub value; local-only refs are deleted only with prune.
-func planMirror(link dbgen.GithubSyncLink, local, remote map[string]string) plan {
+// planMirror makes the local repository follow the remote: every ref
+// takes the remote value; local-only refs are deleted only with prune.
+func planMirror(prune bool, local, remote map[string]string) plan {
 	p := plan{states: map[string]refState{}}
 	for _, ref := range union(local, remote) {
 		l, r := local[ref], remote[ref]
@@ -353,7 +351,7 @@ func planMirror(link dbgen.GithubSyncLink, local, remote map[string]string) plan
 		case r != "":
 			p.groups = append(p.groups, group{ref: ref, edits: []edit{{ref: ref, newSHA: r, oldSHA: l, verify: true}}})
 			p.states[ref] = refState{local: r, remote: r, status: stateOK}
-		case link.Prune:
+		case prune:
 			p.groups = append(p.groups, group{ref: ref, edits: []edit{{ref: ref, oldSHA: l, verify: true}}})
 		default:
 			p.states[ref] = refState{local: l, status: stateOK}
@@ -364,8 +362,8 @@ func planMirror(link dbgen.GithubSyncLink, local, remote map[string]string) plan
 
 // planSync compares both sides of a sync link against the state of the
 // previous run. Only fast-forwards are applied; a real divergence keeps
-// the GitHub commit at refs/heads/sync-conflict/github/<branch>.
-func (s *Service) planSync(ctx context.Context, repo string, link dbgen.GithubSyncLink, local, remote map[string]string, prev map[string]refState) (plan, error) {
+// the remote commit at refs/heads/sync-conflict/<github|remote>/<branch>.
+func (s *Service) planSync(ctx context.Context, repo string, link linkRow, local, remote map[string]string, prev map[string]refState) (plan, error) {
 	p := plan{states: map[string]refState{}}
 	for _, ref := range union(local, remote) {
 		l, r, old := local[ref], remote[ref], prev[ref]
@@ -374,8 +372,8 @@ func (s *Service) planSync(ctx context.Context, repo string, link dbgen.GithubSy
 		case l == r:
 			p.states[ref] = ok
 		case l == "":
-			if link.Prune && old.local != "" && old.remote == r {
-				// Deleted here since the last run: delete on GitHub.
+			if link.prune && old.local != "" && old.remote == r {
+				// Deleted here since the last run: delete on the remote.
 				p.pushes = append(p.pushes, pushSpec{ref: ref, expect: r})
 				p.states[ref] = ok
 				continue
@@ -383,8 +381,8 @@ func (s *Service) planSync(ctx context.Context, repo string, link dbgen.GithubSy
 			p.groups = append(p.groups, group{ref: ref, edits: []edit{{ref: ref, newSHA: r, verify: true}}})
 			p.states[ref] = refState{local: r, remote: r, status: stateOK}
 		case r == "":
-			if link.Prune && old.remote != "" && old.local == l {
-				// Deleted on GitHub since the last run: delete here.
+			if link.prune && old.remote != "" && old.local == l {
+				// Deleted on the remote since the last run: delete here.
 				p.groups = append(p.groups, group{ref: ref, edits: []edit{{ref: ref, oldSHA: l, verify: true}}})
 				p.states[ref] = ok
 				continue
@@ -393,7 +391,7 @@ func (s *Service) planSync(ctx context.Context, repo string, link dbgen.GithubSy
 			p.states[ref] = ok
 		case strings.HasPrefix(ref, tagsPrefix):
 			p.states[ref] = refState{local: l, remote: r, status: stateError,
-				lastError: "the tag points to different objects here and on GitHub", retries: old.retries + 1}
+				lastError: "the tag points to different objects here and on " + link.peer.label, retries: old.retries + 1}
 		case old.status == stateDiverged && old.local == l && old.conflict == r:
 			p.states[ref] = old // still diverged, nothing new on either side
 		default:
@@ -416,7 +414,7 @@ func (s *Service) planSync(ctx context.Context, repo string, link dbgen.GithubSy
 				continue
 			}
 			branch := strings.TrimPrefix(ref, headsPrefix)
-			if trusted(link.TrustGithub, ref) {
+			if trusted(link.trust, ref) {
 				p.groups = append(p.groups, group{ref: ref, edits: []edit{
 					{ref: ConflictErvisio + branch, newSHA: l},
 					{ref: ref, newSHA: r, oldSHA: l, verify: true},
@@ -424,18 +422,18 @@ func (s *Service) planSync(ctx context.Context, repo string, link dbgen.GithubSy
 				p.states[ref] = refState{local: r, remote: r, status: stateOK}
 				continue
 			}
-			p.groups = append(p.groups, group{ref: ref, edits: []edit{{ref: ConflictGitHub + branch, newSHA: r}}})
+			p.groups = append(p.groups, group{ref: ref, edits: []edit{{ref: link.peer.conflict + branch, newSHA: r}}})
 			p.states[ref] = refState{local: l, remote: r, status: stateDiverged, conflict: r,
 				resolution: old.resolution,
-				lastError:  "diverged: the GitHub commit is kept at " + ConflictGitHub + branch}
+				lastError:  "diverged: the commit of " + link.peer.label + " is kept at " + link.peer.conflict + branch}
 		}
 	}
 	return p, nil
 }
 
-// pushSpecs sends specs to GitHub with a lease per ref and records the
-// outcome in states.
-func pushSpecs(ctx context.Context, repo, url string, env []string, specs []pushSpec, states map[string]refState, prev map[string]refState) error {
+// pushSpecs sends specs to the remote with a lease per ref and records
+// the outcome in states.
+func pushSpecs(ctx context.Context, repo, url, label string, env []string, specs []pushSpec, states map[string]refState, prev map[string]refState) error {
 	for start := 0; start < len(specs); start += pushChunk {
 		chunk := specs[start:min(start+pushChunk, len(specs))]
 		var opts, refspecs []string
@@ -443,7 +441,7 @@ func pushSpecs(ctx context.Context, repo, url string, env []string, specs []push
 			opts = append(opts, "--force-with-lease="+sp.ref+":"+sp.expect)
 			refspecs = append(refspecs, sp.sha+":"+sp.ref)
 		}
-		res, err := push(ctx, repo, url, env, opts, refspecs)
+		res, err := push(ctx, repo, url, label, env, opts, refspecs)
 		if err != nil {
 			return err
 		}
@@ -456,7 +454,7 @@ func pushSpecs(ctx context.Context, repo, url string, env []string, specs []push
 			default:
 				msg := "not pushed"
 				if seen && r.summary != "" {
-					msg = "GitHub refused the push: " + r.summary
+					msg = label + " refused the push: " + r.summary
 				}
 				st.remote, st.status, st.lastError, st.retries = sp.expect, stateError, msg, prev[sp.ref].retries+1
 			}
