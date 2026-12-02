@@ -16,8 +16,10 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/ghsync"
 	"github.com/Ervisio/ErvisioRepo/internal/gitbrowse"
 	"github.com/Ervisio/ErvisioRepo/internal/httpapi/v1gen"
+	"github.com/Ervisio/ErvisioRepo/internal/imports"
 	"github.com/Ervisio/ErvisioRepo/internal/monitor"
 	"github.com/Ervisio/ErvisioRepo/internal/notify"
+	"github.com/Ervisio/ErvisioRepo/internal/remotes"
 	"github.com/Ervisio/ErvisioRepo/internal/sso"
 	"github.com/Ervisio/ErvisioRepo/internal/updates"
 	"github.com/Ervisio/ErvisioRepo/internal/webhooks"
@@ -73,6 +75,10 @@ type v1Server struct {
 	presence Presence
 	// updates serves /admin/updates; nil answers 503.
 	updates *updates.Service
+	// imports serves the imports and the upstreams; nil answers 503.
+	imports *imports.Service
+	// remotes serves the saved credentials of the Git remotes; nil answers 503.
+	remotes *remotes.Service
 	// db, jobs, monitor and mailHost feed the admin overview; nil parts are left out.
 	db       dbgen.DBTX
 	jobs     JobsStatus

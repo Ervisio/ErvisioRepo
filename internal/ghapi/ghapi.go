@@ -80,6 +80,8 @@ type Deps struct {
 	// Apps serves the GitHub App endpoints and authenticates App JWTs and
 	// installation tokens; nil answers 404 there.
 	Apps *apps.Service
+	// Imports serves the Source Imports endpoints; nil answers 404 there.
+	Imports Imports
 	// Timeout bounds the non-streaming requests (0 = none).
 	Timeout time.Duration
 }
@@ -218,6 +220,9 @@ func (s *Server) routes(r chi.Router) {
 		r.Get("/forks", s.h((*call).listForks))
 		r.Post("/forks", s.h((*call).createFork))
 		r.Post("/merge-upstream", s.h((*call).mergeUpstream))
+		r.Put("/import", s.h((*call).startSourceImport))
+		r.Get("/import", s.h((*call).getSourceImport))
+		r.Delete("/import", s.h((*call).cancelSourceImport))
 
 		r.Get("/contents", s.h((*call).getContents))
 		r.Get("/contents/*", s.h((*call).getContents))

@@ -469,6 +469,10 @@ type StartInput struct {
 	IntervalMinutes int
 	// Source is the entry point (SourceAPI when empty).
 	Source string
+	// Secret is a credential given with the request instead of a saved
+	// one (the compatibility endpoints): Start saves it as a credential of
+	// the caller first, since every credential is saved.
+	Secret *Secret
 
 	// into imports into this existing empty repository instead of a new
 	// one (the GitHub Source Imports API); reparent makes the repository
@@ -477,10 +481,67 @@ type StartInput struct {
 	reparent uuid.UUID
 }
 
+// Secret is a token, or a user name and a password, for a remote.
+type Secret struct {
+	Username, Password, Token string
+}
+
+func (sec *Secret) empty() bool { return sec == nil || sec.Password == "" && sec.Token == "" }
+
 // Start checks an import, creates its repository and schedules its job.
 // The repository is created with the same rules and quotas as any other;
 // the import runs in the background (GetImport follows it).
 func (s *Service) Start(ctx context.Context, who auth.Principal, in StartInput, c identity.Client) (Import, error) {
+	if in.Secret.empty() {
+		return s.start(ctx, who, in, c)
+	}
+	if in.CredentialID != uuid.Nil || in.GitHubConnectionID != uuid.Nil {
+		return Import{}, invalidf("give a saved credential or a secret, not both")
+	}
+	id, err := s.saveSecret(ctx, who, in.URL, in.Provider, *in.Secret)
+	if err != nil {
+		return Import{}, err
+	}
+	in.CredentialID, in.Secret = id, nil
+	imp, err := s.start(ctx, who, in, c)
+	if err != nil {
+		if derr := s.o.Remotes.DeleteCredential(ctx, who, id); derr != nil {
+			s.o.Log.WarnContext(ctx, "drop the credential of a failed import", "credential", id, "error", derr)
+		}
+	}
+	return imp, err
+}
+
+// saveSecret saves sec as a credential of who for the host of rawURL: a
+// token (a password without a user name is one too) or a user name and a
+// password.
+func (s *Service) saveSecret(ctx context.Context, who auth.Principal, rawURL, provider string, sec Secret) (uuid.UUID, error) {
+	u, err := remotes.ParseURL(rawURL)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	in := remotes.CredentialInput{URL: rawURL, Provider: provider, Username: sec.Username}
+	switch {
+	case sec.Token != "":
+		in.Kind, in.Secret = remotes.KindToken, sec.Token
+	case sec.Username == "":
+		in.Kind, in.Secret = remotes.KindToken, sec.Password
+	default:
+		in.Kind, in.Secret = remotes.KindBasic, sec.Password
+	}
+	key := []rune(u.Key())
+	if len(key) > 80 {
+		key = key[:80]
+	}
+	in.Name = fmt.Sprintf("import %s %s", string(key), uuid.NewString()[:8])
+	c, err := s.o.Remotes.CreateCredential(ctx, who, in)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return c.ID, nil
+}
+
+func (s *Service) start(ctx context.Context, who auth.Principal, in StartInput, c identity.Client) (Import, error) {
 	if who.UserID == uuid.Nil {
 		return Import{}, ErrForbidden
 	}
@@ -617,11 +678,17 @@ func (s *Service) Start(ctx context.Context, who auth.Principal, in StartInput, 
 }
 
 // checkInclude validates the kinds of non-git data of an import: nil
-// means everything the importer of the provider supports.
+// means everything the importer of the provider supports. Without a
+// credential GitHub gives its releases only: the anonymous API limit is
+// too low for issues and pull requests.
 func (s *Service) checkInclude(provider string, ref remotes.Ref, kinds []string) ([]string, error) {
+	anonymousGitHub := provider == remotes.ProviderGitHub && ref.None()
 	for _, k := range kinds {
 		if !slices.Contains(ghsync.ImportKinds, k) {
 			return nil, invalidf("include: unknown kind %q", k)
+		}
+		if anonymousGitHub && k != ghsync.ImportReleases {
+			return nil, invalidf("include: without a credential only the releases of a GitHub repository can be imported")
 		}
 	}
 	if kinds != nil {
@@ -631,7 +698,7 @@ func (s *Service) checkInclude(provider string, ref remotes.Ref, kinds []string)
 	if imp == nil || !imp.Supported() {
 		return []string{}, nil
 	}
-	if provider == remotes.ProviderGitHub && ref.None() {
+	if anonymousGitHub {
 		return []string{ghsync.ImportReleases}, nil
 	}
 	return imp.Kinds(), nil
@@ -639,7 +706,7 @@ func (s *Service) checkInclude(provider string, ref remotes.Ref, kinds []string)
 
 // StartInto imports into an existing empty repository who administers
 // (the GitHub Source Imports API).
-func (s *Service) StartInto(ctx context.Context, who auth.Principal, repo repos.Repo, in StartInput) (Import, error) {
+func (s *Service) StartInto(ctx context.Context, who auth.Principal, repo repos.Repo, in StartInput, c identity.Client) (Import, error) {
 	if !authz.Allowed(repo.Permission, authz.ActSettings) {
 		return Import{}, ErrForbidden
 	}
@@ -657,7 +724,7 @@ func (s *Service) StartInto(ctx context.Context, who auth.Principal, repo repos.
 	}
 	in.into = &repo
 	in.Mode, in.Link = ModeNew, LinkNone
-	return s.Start(ctx, who, in, identity.Client{})
+	return s.Start(ctx, who, in, c)
 }
 
 // empty reports whether a repository has no branch and no tag.
@@ -760,6 +827,9 @@ func (s *Service) ListImports(ctx context.Context, who auth.Principal, offset, l
 // CancelImport stops an import who started (or of a repository who
 // administers): the job stops at its next step; what it wrote stays.
 func (s *Service) CancelImport(ctx context.Context, who auth.Principal, id uuid.UUID) error {
+	if who.UserID == uuid.Nil {
+		return ErrForbidden
+	}
 	row, err := s.q.GetImport(ctx, id)
 	if noRows(err) {
 		return ErrNotFound
@@ -771,7 +841,14 @@ func (s *Service) CancelImport(ctx context.Context, who auth.Principal, id uuid.
 		return err
 	}
 	if row.CreatedBy.UUID != who.UserID && !who.IsAdmin() {
-		return ErrForbidden
+		rs, err := s.repoSvc()
+		if err != nil {
+			return err
+		}
+		repo, err := rs.GetByID(ctx, who, row.RepoID.UUID)
+		if err != nil || !authz.Allowed(repo.Permission, authz.ActSettings) {
+			return ErrForbidden
+		}
 	}
 	n, err := s.q.CancelImport(ctx, id)
 	if err != nil {
@@ -781,4 +858,20 @@ func (s *Service) CancelImport(ctx context.Context, who auth.Principal, id uuid.
 		return ErrFinished
 	}
 	return nil
+}
+
+// CancelRepoImport cancels the running import of a repository (the GitHub
+// Source Imports API).
+func (s *Service) CancelRepoImport(ctx context.Context, who auth.Principal, owner, name string) error {
+	imp, err := s.GetRepoImport(ctx, who, owner, name)
+	if err != nil {
+		return err
+	}
+	return s.CancelImport(ctx, who, imp.ID)
+}
+
+// AuthFailed reports whether the import failed because the remote asked
+// for credentials or refused them.
+func (i Import) AuthFailed() bool {
+	return i.Status == StatusError && strings.Contains(i.LastError, remotes.ErrAuth.Error())
 }

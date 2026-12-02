@@ -1103,28 +1103,28 @@ func (e GitHubImportStatus) Valid() bool {
 
 // Defines values for GitHubImportKind.
 const (
-	Actions    GitHubImportKind = "actions"
-	Issues     GitHubImportKind = "issues"
-	Labels     GitHubImportKind = "labels"
-	Milestones GitHubImportKind = "milestones"
-	Pulls      GitHubImportKind = "pulls"
-	Releases   GitHubImportKind = "releases"
+	GitHubImportKindActions    GitHubImportKind = "actions"
+	GitHubImportKindIssues     GitHubImportKind = "issues"
+	GitHubImportKindLabels     GitHubImportKind = "labels"
+	GitHubImportKindMilestones GitHubImportKind = "milestones"
+	GitHubImportKindPulls      GitHubImportKind = "pulls"
+	GitHubImportKindReleases   GitHubImportKind = "releases"
 )
 
 // Valid indicates whether the value is a known member of the GitHubImportKind enum.
 func (e GitHubImportKind) Valid() bool {
 	switch e {
-	case Actions:
+	case GitHubImportKindActions:
 		return true
-	case Issues:
+	case GitHubImportKindIssues:
 		return true
-	case Labels:
+	case GitHubImportKindLabels:
 		return true
-	case Milestones:
+	case GitHubImportKindMilestones:
 		return true
-	case Pulls:
+	case GitHubImportKindPulls:
 		return true
-	case Releases:
+	case GitHubImportKindReleases:
 		return true
 	default:
 		return false
@@ -1157,19 +1157,19 @@ func (e GitHubSyncLinkStatus) Valid() bool {
 
 // Defines values for GitHubSyncMode.
 const (
-	Backup GitHubSyncMode = "backup"
-	Mirror GitHubSyncMode = "mirror"
-	Sync   GitHubSyncMode = "sync"
+	GitHubSyncModeBackup GitHubSyncMode = "backup"
+	GitHubSyncModeMirror GitHubSyncMode = "mirror"
+	GitHubSyncModeSync   GitHubSyncMode = "sync"
 )
 
 // Valid indicates whether the value is a known member of the GitHubSyncMode enum.
 func (e GitHubSyncMode) Valid() bool {
 	switch e {
-	case Backup:
+	case GitHubSyncModeBackup:
 		return true
-	case Mirror:
+	case GitHubSyncModeMirror:
 		return true
-	case Sync:
+	case GitHubSyncModeSync:
 		return true
 	default:
 		return false
@@ -1236,6 +1236,45 @@ func (e GitHubSyncResolveResolution) Valid() bool {
 	}
 }
 
+// Defines values for GiteaMigrateRepoOptionsService.
+const (
+	GiteaMigrateRepoOptionsServiceCodebase   GiteaMigrateRepoOptionsService = "codebase"
+	GiteaMigrateRepoOptionsServiceCodecommit GiteaMigrateRepoOptionsService = "codecommit"
+	GiteaMigrateRepoOptionsServiceGit        GiteaMigrateRepoOptionsService = "git"
+	GiteaMigrateRepoOptionsServiceGitbucket  GiteaMigrateRepoOptionsService = "gitbucket"
+	GiteaMigrateRepoOptionsServiceGitea      GiteaMigrateRepoOptionsService = "gitea"
+	GiteaMigrateRepoOptionsServiceGithub     GiteaMigrateRepoOptionsService = "github"
+	GiteaMigrateRepoOptionsServiceGitlab     GiteaMigrateRepoOptionsService = "gitlab"
+	GiteaMigrateRepoOptionsServiceGogs       GiteaMigrateRepoOptionsService = "gogs"
+	GiteaMigrateRepoOptionsServiceOnedev     GiteaMigrateRepoOptionsService = "onedev"
+)
+
+// Valid indicates whether the value is a known member of the GiteaMigrateRepoOptionsService enum.
+func (e GiteaMigrateRepoOptionsService) Valid() bool {
+	switch e {
+	case GiteaMigrateRepoOptionsServiceCodebase:
+		return true
+	case GiteaMigrateRepoOptionsServiceCodecommit:
+		return true
+	case GiteaMigrateRepoOptionsServiceGit:
+		return true
+	case GiteaMigrateRepoOptionsServiceGitbucket:
+		return true
+	case GiteaMigrateRepoOptionsServiceGitea:
+		return true
+	case GiteaMigrateRepoOptionsServiceGithub:
+		return true
+	case GiteaMigrateRepoOptionsServiceGitlab:
+		return true
+	case GiteaMigrateRepoOptionsServiceGogs:
+		return true
+	case GiteaMigrateRepoOptionsServiceOnedev:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for HotRepoState.
 const (
 	HotRepoStateCold      HotRepoState = "cold"
@@ -1257,6 +1296,150 @@ func (e HotRepoState) Valid() bool {
 	case HotRepoStateHot:
 		return true
 	case HotRepoStateHydrating:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ImportSource.
+const (
+	ImportSourceApi    ImportSource = "api"
+	ImportSourceGitea  ImportSource = "gitea"
+	ImportSourceGithub ImportSource = "github"
+)
+
+// Valid indicates whether the value is a known member of the ImportSource enum.
+func (e ImportSource) Valid() bool {
+	switch e {
+	case ImportSourceApi:
+		return true
+	case ImportSourceGitea:
+		return true
+	case ImportSourceGithub:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ImportStatus.
+const (
+	ImportStatusCancelled ImportStatus = "cancelled"
+	ImportStatusDone      ImportStatus = "done"
+	ImportStatusError     ImportStatus = "error"
+	ImportStatusPending   ImportStatus = "pending"
+	ImportStatusRunning   ImportStatus = "running"
+)
+
+// Valid indicates whether the value is a known member of the ImportStatus enum.
+func (e ImportStatus) Valid() bool {
+	switch e {
+	case ImportStatusCancelled:
+		return true
+	case ImportStatusDone:
+		return true
+	case ImportStatusError:
+		return true
+	case ImportStatusPending:
+		return true
+	case ImportStatusRunning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ImportKind.
+const (
+	ImportKindActions    ImportKind = "actions"
+	ImportKindIssues     ImportKind = "issues"
+	ImportKindLabels     ImportKind = "labels"
+	ImportKindMilestones ImportKind = "milestones"
+	ImportKindPulls      ImportKind = "pulls"
+	ImportKindReleases   ImportKind = "releases"
+)
+
+// Valid indicates whether the value is a known member of the ImportKind enum.
+func (e ImportKind) Valid() bool {
+	switch e {
+	case ImportKindActions:
+		return true
+	case ImportKindIssues:
+		return true
+	case ImportKindLabels:
+		return true
+	case ImportKindMilestones:
+		return true
+	case ImportKindPulls:
+		return true
+	case ImportKindReleases:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ImportLink.
+const (
+	ImportLinkBackup ImportLink = "backup"
+	ImportLinkMirror ImportLink = "mirror"
+	ImportLinkNone   ImportLink = "none"
+	ImportLinkSync   ImportLink = "sync"
+)
+
+// Valid indicates whether the value is a known member of the ImportLink enum.
+func (e ImportLink) Valid() bool {
+	switch e {
+	case ImportLinkBackup:
+		return true
+	case ImportLinkMirror:
+		return true
+	case ImportLinkNone:
+		return true
+	case ImportLinkSync:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ImportLocalRepoVia.
+const (
+	ImportLocalRepoViaImported ImportLocalRepoVia = "imported"
+	ImportLocalRepoViaLinked   ImportLocalRepoVia = "linked"
+	ImportLocalRepoViaUpstream ImportLocalRepoVia = "upstream"
+)
+
+// Valid indicates whether the value is a known member of the ImportLocalRepoVia enum.
+func (e ImportLocalRepoVia) Valid() bool {
+	switch e {
+	case ImportLocalRepoViaImported:
+		return true
+	case ImportLocalRepoViaLinked:
+		return true
+	case ImportLocalRepoViaUpstream:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ImportMode.
+const (
+	ImportModeFork     ImportMode = "fork"
+	ImportModeNew      ImportMode = "new"
+	ImportModeUpstream ImportMode = "upstream"
+)
+
+// Valid indicates whether the value is a known member of the ImportMode enum.
+func (e ImportMode) Valid() bool {
+	switch e {
+	case ImportModeFork:
+		return true
+	case ImportModeNew:
+		return true
+	case ImportModeUpstream:
 		return true
 	default:
 		return false
@@ -2052,6 +2235,177 @@ func (e RegisterRequestLocale) Valid() bool {
 	}
 }
 
+// Defines values for RemoteCredentialOwnerKind.
+const (
+	RemoteCredentialOwnerKindOrg  RemoteCredentialOwnerKind = "org"
+	RemoteCredentialOwnerKindUser RemoteCredentialOwnerKind = "user"
+)
+
+// Valid indicates whether the value is a known member of the RemoteCredentialOwnerKind enum.
+func (e RemoteCredentialOwnerKind) Valid() bool {
+	switch e {
+	case RemoteCredentialOwnerKindOrg:
+		return true
+	case RemoteCredentialOwnerKindUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RemoteCredentialKind.
+const (
+	RemoteCredentialKindBasic RemoteCredentialKind = "basic"
+	RemoteCredentialKindSsh   RemoteCredentialKind = "ssh"
+	RemoteCredentialKindToken RemoteCredentialKind = "token"
+)
+
+// Valid indicates whether the value is a known member of the RemoteCredentialKind enum.
+func (e RemoteCredentialKind) Valid() bool {
+	switch e {
+	case RemoteCredentialKindBasic:
+		return true
+	case RemoteCredentialKindSsh:
+		return true
+	case RemoteCredentialKindToken:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RemoteLinkStatus.
+const (
+	RemoteLinkStatusDiverged RemoteLinkStatus = "diverged"
+	RemoteLinkStatusError    RemoteLinkStatus = "error"
+	RemoteLinkStatusOk       RemoteLinkStatus = "ok"
+	RemoteLinkStatusPending  RemoteLinkStatus = "pending"
+)
+
+// Valid indicates whether the value is a known member of the RemoteLinkStatus enum.
+func (e RemoteLinkStatus) Valid() bool {
+	switch e {
+	case RemoteLinkStatusDiverged:
+		return true
+	case RemoteLinkStatusError:
+		return true
+	case RemoteLinkStatusOk:
+		return true
+	case RemoteLinkStatusPending:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RemoteLinkMode.
+const (
+	RemoteLinkModeBackup RemoteLinkMode = "backup"
+	RemoteLinkModeMirror RemoteLinkMode = "mirror"
+	RemoteLinkModeSync   RemoteLinkMode = "sync"
+)
+
+// Valid indicates whether the value is a known member of the RemoteLinkMode enum.
+func (e RemoteLinkMode) Valid() bool {
+	switch e {
+	case RemoteLinkModeBackup:
+		return true
+	case RemoteLinkModeMirror:
+		return true
+	case RemoteLinkModeSync:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RemoteLinkRefResolution.
+const (
+	RemoteLinkRefResolutionEmpty        RemoteLinkRefResolution = ""
+	RemoteLinkRefResolutionMergeRequest RemoteLinkRefResolution = "merge_request"
+)
+
+// Valid indicates whether the value is a known member of the RemoteLinkRefResolution enum.
+func (e RemoteLinkRefResolution) Valid() bool {
+	switch e {
+	case RemoteLinkRefResolutionEmpty:
+		return true
+	case RemoteLinkRefResolutionMergeRequest:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RemoteLinkRefStatus.
+const (
+	RemoteLinkRefStatusDiverged RemoteLinkRefStatus = "diverged"
+	RemoteLinkRefStatusError    RemoteLinkRefStatus = "error"
+	RemoteLinkRefStatusOk       RemoteLinkRefStatus = "ok"
+)
+
+// Valid indicates whether the value is a known member of the RemoteLinkRefStatus enum.
+func (e RemoteLinkRefStatus) Valid() bool {
+	switch e {
+	case RemoteLinkRefStatusDiverged:
+		return true
+	case RemoteLinkRefStatusError:
+		return true
+	case RemoteLinkRefStatusOk:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RemoteLinkResolveResolution.
+const (
+	RemoteLinkResolveResolutionKeepErvisio  RemoteLinkResolveResolution = "keep_ervisio"
+	RemoteLinkResolveResolutionKeepRemote   RemoteLinkResolveResolution = "keep_remote"
+	RemoteLinkResolveResolutionMergeRequest RemoteLinkResolveResolution = "merge_request"
+)
+
+// Valid indicates whether the value is a known member of the RemoteLinkResolveResolution enum.
+func (e RemoteLinkResolveResolution) Valid() bool {
+	switch e {
+	case RemoteLinkResolveResolutionKeepErvisio:
+		return true
+	case RemoteLinkResolveResolutionKeepRemote:
+		return true
+	case RemoteLinkResolveResolutionMergeRequest:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RemoteProvider.
+const (
+	RemoteProviderGit         RemoteProvider = "git"
+	RemoteProviderGitea       RemoteProvider = "gitea"
+	RemoteProviderGithub      RemoteProvider = "github"
+	RemoteProviderGitlab      RemoteProvider = "gitlab"
+	RemoteProviderSourceforge RemoteProvider = "sourceforge"
+)
+
+// Valid indicates whether the value is a known member of the RemoteProvider enum.
+func (e RemoteProvider) Valid() bool {
+	switch e {
+	case RemoteProviderGit:
+		return true
+	case RemoteProviderGitea:
+		return true
+	case RemoteProviderGithub:
+		return true
+	case RemoteProviderGitlab:
+		return true
+	case RemoteProviderSourceforge:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RepoOwnerKind.
 const (
 	RepoOwnerKindOrg  RepoOwnerKind = "org"
@@ -2145,6 +2499,30 @@ func (e RepoTieringState) Valid() bool {
 	case RepoTieringStateHot:
 		return true
 	case RepoTieringStateHydrating:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RepoUpstreamStatus.
+const (
+	RepoUpstreamStatusDiverged RepoUpstreamStatus = "diverged"
+	RepoUpstreamStatusError    RepoUpstreamStatus = "error"
+	RepoUpstreamStatusOk       RepoUpstreamStatus = "ok"
+	RepoUpstreamStatusPending  RepoUpstreamStatus = "pending"
+)
+
+// Valid indicates whether the value is a known member of the RepoUpstreamStatus enum.
+func (e RepoUpstreamStatus) Valid() bool {
+	switch e {
+	case RepoUpstreamStatusDiverged:
+		return true
+	case RepoUpstreamStatusError:
+		return true
+	case RepoUpstreamStatusOk:
+		return true
+	case RepoUpstreamStatusPending:
 		return true
 	default:
 		return false
@@ -2511,6 +2889,33 @@ func (e UpdaterState) Valid() bool {
 	case UpdaterStateIdle:
 		return true
 	case UpdaterStateRunning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UpstreamBranchResultResult.
+const (
+	UpstreamBranchResultResultAhead       UpstreamBranchResultResult = "ahead"
+	UpstreamBranchResultResultDiverged    UpstreamBranchResultResult = "diverged"
+	UpstreamBranchResultResultFastForward UpstreamBranchResultResult = "fast_forward"
+	UpstreamBranchResultResultRefused     UpstreamBranchResultResult = "refused"
+	UpstreamBranchResultResultUpToDate    UpstreamBranchResultResult = "up_to_date"
+)
+
+// Valid indicates whether the value is a known member of the UpstreamBranchResultResult enum.
+func (e UpstreamBranchResultResult) Valid() bool {
+	switch e {
+	case UpstreamBranchResultResultAhead:
+		return true
+	case UpstreamBranchResultResultDiverged:
+		return true
+	case UpstreamBranchResultResultFastForward:
+		return true
+	case UpstreamBranchResultResultRefused:
+		return true
+	case UpstreamBranchResultResultUpToDate:
 		return true
 	default:
 		return false
@@ -5393,6 +5798,63 @@ type GitTag struct {
 	Tagger  *GitPerson `json:"tagger,omitempty"`
 }
 
+// GiteaMigrateRepoOptions Gitea's MigrateRepoOptions (snake_case field names)
+type GiteaMigrateRepoOptions struct {
+	AuthPassword *string `json:"auth_password,omitempty"`
+	AuthToken    *string `json:"auth_token,omitempty"`
+	AuthUsername *string `json:"auth_username,omitempty"`
+	CloneAddr    string  `json:"clone_addr"`
+	Description  *string `json:"description,omitempty"`
+	Issues       *bool   `json:"issues,omitempty"`
+	Labels       *bool   `json:"labels,omitempty"`
+	Lfs          *bool   `json:"lfs,omitempty"`
+	Milestones   *bool   `json:"milestones,omitempty"`
+	Mirror       *bool   `json:"mirror,omitempty"`
+	Private      *bool   `json:"private,omitempty"`
+	PullRequests *bool   `json:"pull_requests,omitempty"`
+	Releases     *bool   `json:"releases,omitempty"`
+	RepoName     string  `json:"repo_name"`
+
+	// RepoOwner User or organization; the caller when empty
+	RepoOwner *string                         `json:"repo_owner,omitempty"`
+	Service   *GiteaMigrateRepoOptionsService `json:"service,omitempty"`
+
+	// Wiki Ignored
+	Wiki *bool `json:"wiki,omitempty"`
+}
+
+// GiteaMigrateRepoOptionsService defines model for GiteaMigrateRepoOptions.Service.
+type GiteaMigrateRepoOptionsService string
+
+// GiteaRepository The subset of Gitea's Repository returned by the migration
+type GiteaRepository struct {
+	Archived      bool      `json:"archived"`
+	CloneUrl      string    `json:"clone_url"`
+	CreatedAt     time.Time `json:"created_at"`
+	DefaultBranch string    `json:"default_branch"`
+	Description   string    `json:"description"`
+	Empty         bool      `json:"empty"`
+	Fork          bool      `json:"fork"`
+	FullName      string    `json:"full_name"`
+	HtmlUrl       string    `json:"html_url"`
+	Id            int64     `json:"id"`
+	Mirror        bool      `json:"mirror"`
+	Name          string    `json:"name"`
+	OriginalUrl   string    `json:"original_url"`
+	Owner         GiteaUser `json:"owner"`
+	Private       bool      `json:"private"`
+	SshUrl        string    `json:"ssh_url"`
+	UpdatedAt     time.Time `json:"updated_at"`
+}
+
+// GiteaUser defines model for GiteaUser.
+type GiteaUser struct {
+	AvatarUrl string `json:"avatar_url"`
+	FullName  string `json:"full_name"`
+	Id        int64  `json:"id"`
+	Login     string `json:"login"`
+}
+
 // GpgKey defines model for GpgKey.
 type GpgKey struct {
 	CreatedAt   time.Time          `json:"createdAt"`
@@ -5480,6 +5942,161 @@ type HotRepoSummary struct {
 
 	// TtlSeconds Idle TTL of the repositories, 0 means none
 	TtlSeconds int64 `json:"ttlSeconds"`
+}
+
+// Import defines model for Import.
+type Import struct {
+	CreatedAt          time.Time           `json:"createdAt"`
+	CredentialId       *openapi_types.UUID `json:"credentialId,omitempty"`
+	FinishedAt         *time.Time          `json:"finishedAt,omitempty"`
+	GithubConnectionId *openapi_types.UUID `json:"githubConnectionId,omitempty"`
+	Id                 openapi_types.UUID  `json:"id"`
+	Include            []ImportKind        `json:"include"`
+	LastError          string              `json:"lastError"`
+	Lfs                bool                `json:"lfs"`
+
+	// Link Link left to the remote after the import (none = one-shot)
+	Link ImportLink `json:"link"`
+
+	// Mode new: a plain repository; fork: a fork of a local repository;
+	// upstream: keeps following the remote as its upstream
+	Mode ImportMode `json:"mode"`
+
+	// Notes Remarks, such as kinds of data that were skipped
+	Notes        []string            `json:"notes"`
+	ParentRepoId *openapi_types.UUID `json:"parentRepoId,omitempty"`
+
+	// Provider Kind of server a remote is on; git is any other Git server (git data only)
+	Provider     RemoteProvider `json:"provider"`
+	RepoFullName string         `json:"repoFullName"`
+
+	// RepoId Absent once the repository was deleted
+	RepoId *openapi_types.UUID `json:"repoId,omitempty"`
+
+	// Source Entry point the import was started from
+	Source    ImportSource `json:"source"`
+	StartedAt *time.Time   `json:"startedAt,omitempty"`
+	Status    ImportStatus `json:"status"`
+
+	// Step Step running or reached: git, fork, upstream, link, metadata, reparent
+	Step string `json:"step"`
+	Url  string `json:"url"`
+}
+
+// ImportSource Entry point the import was started from
+type ImportSource string
+
+// ImportStatus defines model for Import.Status.
+type ImportStatus string
+
+// ImportCreate defines model for ImportCreate.
+type ImportCreate struct {
+	// AutoSync upstream mode: sync the upstream periodically
+	AutoSync           *bool               `json:"autoSync,omitempty"`
+	CredentialId       *openapi_types.UUID `json:"credentialId,omitempty"`
+	Description        *string             `json:"description,omitempty"`
+	GithubConnectionId *openapi_types.UUID `json:"githubConnectionId,omitempty"`
+
+	// Include Kinds of non-git data to import; all the provider supports when absent, none when empty
+	Include *[]ImportKind `json:"include,omitempty"`
+
+	// IntervalMinutes upstream mode: period of the automatic sync
+	IntervalMinutes *int `json:"intervalMinutes,omitempty"`
+
+	// Lfs Also import the Git LFS objects
+	Lfs *bool `json:"lfs,omitempty"`
+
+	// Link Link left to the remote after the import (none = one-shot)
+	Link *ImportLink `json:"link,omitempty"`
+
+	// Mode new: a plain repository; fork: a fork of a local repository;
+	// upstream: keeps following the remote as its upstream
+	Mode *ImportMode `json:"mode,omitempty"`
+
+	// Name Name of the new repository; from the URL when empty
+	Name *string `json:"name,omitempty"`
+
+	// Owner Owner of the new repository; the caller when empty
+	Owner *string `json:"owner,omitempty"`
+
+	// Parent owner/name of the local repository a fork import forks
+	Parent *string `json:"parent,omitempty"`
+
+	// Provider Kind of server a remote is on; git is any other Git server (git data only)
+	Provider   *RemoteProvider `json:"provider,omitempty"`
+	Url        string          `json:"url"`
+	Visibility *Visibility     `json:"visibility,omitempty"`
+}
+
+// ImportKind defines model for ImportKind.
+type ImportKind string
+
+// ImportLink Link left to the remote after the import (none = one-shot)
+type ImportLink string
+
+// ImportLocalRepo defines model for ImportLocalRepo.
+type ImportLocalRepo struct {
+	FullName string             `json:"fullName"`
+	Id       openapi_types.UUID `json:"id"`
+	Via      ImportLocalRepoVia `json:"via"`
+}
+
+// ImportLocalRepoVia defines model for ImportLocalRepo.Via.
+type ImportLocalRepoVia string
+
+// ImportMode new: a plain repository; fork: a fork of a local repository;
+// upstream: keeps following the remote as its upstream
+type ImportMode string
+
+// ImportPreview defines model for ImportPreview.
+type ImportPreview struct {
+	Archived      bool   `json:"archived"`
+	Branches      int    `json:"branches"`
+	DefaultBranch string `json:"defaultBranch"`
+	Description   string `json:"description"`
+
+	// Fork The remote is a fork on its provider
+	Fork bool `json:"fork"`
+
+	// ForkOf Local repositories that came from, or follow, the parent; the import can fork one of them
+	ForkOf []ImportLocalRepo `json:"forkOf"`
+
+	// Kinds Non-git data an import can include
+	Kinds []ImportKind `json:"kinds"`
+
+	// NeedsCredential The remote asks for credentials or refused the given ones
+	NeedsCredential bool `json:"needsCredential"`
+
+	// ParentUrl Git URL of the parent of the fork
+	ParentUrl *string `json:"parentUrl,omitempty"`
+	Private   bool    `json:"private"`
+
+	// Provider Kind of server a remote is on; git is any other Git server (git data only)
+	Provider      RemoteProvider `json:"provider"`
+	RepoPath      string         `json:"repoPath"`
+	SuggestedName string         `json:"suggestedName"`
+
+	// Supported The provider has an importer for its non-git data
+	Supported bool `json:"supported"`
+	Tags      int  `json:"tags"`
+
+	// Url Normalized Git URL
+	Url string `json:"url"`
+}
+
+// ImportPreviewRequest defines model for ImportPreviewRequest.
+type ImportPreviewRequest struct {
+	CredentialId       *openapi_types.UUID `json:"credentialId,omitempty"`
+	GithubConnectionId *openapi_types.UUID `json:"githubConnectionId,omitempty"`
+
+	// Owner Namespace of the new repository; the caller when empty
+	Owner *string `json:"owner,omitempty"`
+
+	// Provider Kind of server a remote is on; git is any other Git server (git data only)
+	Provider *RemoteProvider `json:"provider,omitempty"`
+
+	// Url https or ssh URL (git@host:owner/repo too)
+	Url string `json:"url"`
 }
 
 // InstanceSetting defines model for InstanceSetting.
@@ -6816,6 +7433,176 @@ type ReleaseUpdate struct {
 	Target     *string `json:"target,omitempty"`
 }
 
+// RemoteCredential defines model for RemoteCredential.
+type RemoteCredential struct {
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Host The only host the credential is sent to
+	Host string `json:"host"`
+
+	// HostKey SSH host key pinned at the first connection (empty until then)
+	HostKey    string                    `json:"hostKey"`
+	Id         openapi_types.UUID        `json:"id"`
+	Kind       RemoteCredentialKind      `json:"kind"`
+	LastUsedAt *time.Time                `json:"lastUsedAt,omitempty"`
+	Name       string                    `json:"name"`
+	Owner      string                    `json:"owner"`
+	OwnerKind  RemoteCredentialOwnerKind `json:"ownerKind"`
+
+	// Provider Kind of server a remote is on; git is any other Git server (git data only)
+	Provider RemoteProvider `json:"provider"`
+
+	// PublicKey SSH public key to add to the remote (ssh; empty otherwise)
+	PublicKey string    `json:"publicKey"`
+	UpdatedAt time.Time `json:"updatedAt"`
+	Username  string    `json:"username"`
+}
+
+// RemoteCredentialOwnerKind defines model for RemoteCredential.OwnerKind.
+type RemoteCredentialOwnerKind string
+
+// RemoteCredentialCheck defines model for RemoteCredentialCheck.
+type RemoteCredentialCheck struct {
+	// Detail Why the check failed
+	Detail *string `json:"detail,omitempty"`
+	Ok     bool    `json:"ok"`
+}
+
+// RemoteCredentialCheckRequest defines model for RemoteCredentialCheckRequest.
+type RemoteCredentialCheckRequest struct {
+	// Url Repository to list with the credential
+	Url *string `json:"url,omitempty"`
+}
+
+// RemoteCredentialCreate defines model for RemoteCredentialCreate.
+type RemoteCredentialCreate struct {
+	// Host Host the credential is for (or give url)
+	Host *string              `json:"host,omitempty"`
+	Kind RemoteCredentialKind `json:"kind"`
+	Name string               `json:"name"`
+
+	// Owner User or organization; the caller when empty
+	Owner *string `json:"owner,omitempty"`
+
+	// Provider Kind of server a remote is on; git is any other Git server (git data only)
+	Provider *RemoteProvider `json:"provider,omitempty"`
+
+	// Secret Token (token) or password (basic); never for ssh, whose key is generated
+	Secret *string `json:"secret,omitempty"`
+
+	// Url A repository URL on that host
+	Url *string `json:"url,omitempty"`
+
+	// Username Required for basic; git by default for ssh
+	Username *string `json:"username,omitempty"`
+}
+
+// RemoteCredentialKind defines model for RemoteCredentialKind.
+type RemoteCredentialKind string
+
+// RemoteCredentialUpdate defines model for RemoteCredentialUpdate.
+type RemoteCredentialUpdate struct {
+	Name *string `json:"name,omitempty"`
+
+	// RegenerateKey Replace the key pair of an ssh credential
+	RegenerateKey *bool `json:"regenerateKey,omitempty"`
+
+	// ResetHostKey Forget the pinned host key (ssh)
+	ResetHostKey *bool   `json:"resetHostKey,omitempty"`
+	Secret       *string `json:"secret,omitempty"`
+	Username     *string `json:"username,omitempty"`
+}
+
+// RemoteLink defines model for RemoteLink.
+type RemoteLink struct {
+	CreatedAt       time.Time           `json:"createdAt"`
+	CredentialId    *openapi_types.UUID `json:"credentialId,omitempty"`
+	Enabled         bool                `json:"enabled"`
+	Failures        int                 `json:"failures"`
+	IntervalMinutes int                 `json:"intervalMinutes"`
+	LastError       string              `json:"lastError"`
+	LastRunAt       *time.Time          `json:"lastRunAt,omitempty"`
+	LastSuccessAt   *time.Time          `json:"lastSuccessAt,omitempty"`
+
+	// LfsSkipped The repository has Git LFS objects, which are not sent to the remote
+	LfsSkipped    bool           `json:"lfsSkipped"`
+	Mode          RemoteLinkMode `json:"mode"`
+	NextAttemptAt *time.Time     `json:"nextAttemptAt,omitempty"`
+
+	// Provider Kind of server a remote is on; git is any other Git server (git data only)
+	Provider RemoteProvider `json:"provider"`
+	Prune    bool           `json:"prune"`
+
+	// ReadOnly Pushes are refused (mirror)
+	ReadOnly    bool             `json:"readOnly"`
+	RunActions  bool             `json:"runActions"`
+	Status      RemoteLinkStatus `json:"status"`
+	TrustRemote []string         `json:"trustRemote"`
+	UpdatedAt   time.Time        `json:"updatedAt"`
+	Url         string           `json:"url"`
+}
+
+// RemoteLinkStatus defines model for RemoteLink.Status.
+type RemoteLinkStatus string
+
+// RemoteLinkMode defines model for RemoteLinkMode.
+type RemoteLinkMode string
+
+// RemoteLinkPut defines model for RemoteLinkPut.
+type RemoteLinkPut struct {
+	CredentialId    *openapi_types.UUID `json:"credentialId,omitempty"`
+	Enabled         *bool               `json:"enabled,omitempty"`
+	IntervalMinutes *int                `json:"intervalMinutes,omitempty"`
+	Mode            RemoteLinkMode      `json:"mode"`
+
+	// Provider Kind of server a remote is on; git is any other Git server (git data only)
+	Provider *RemoteProvider `json:"provider,omitempty"`
+
+	// Prune Propagate branch and tag deletions
+	Prune *bool `json:"prune,omitempty"`
+
+	// RunActions Run Actions on synced pushes (mirror, sync)
+	RunActions *bool `json:"runActions,omitempty"`
+
+	// TrustRemote Branch patterns (sync) on which the remote wins a divergence
+	TrustRemote *[]string `json:"trustRemote,omitempty"`
+	Url         string    `json:"url"`
+}
+
+// RemoteLinkRef defines model for RemoteLinkRef.
+type RemoteLinkRef struct {
+	// ConflictRef Branch holding the remote commit of a divergence
+	ConflictRef *string                 `json:"conflictRef,omitempty"`
+	ConflictSha *string                 `json:"conflictSha,omitempty"`
+	LastError   string                  `json:"lastError"`
+	LocalSha    string                  `json:"localSha"`
+	Ref         string                  `json:"ref"`
+	RemoteSha   string                  `json:"remoteSha"`
+	Resolution  RemoteLinkRefResolution `json:"resolution"`
+	Retries     int                     `json:"retries"`
+	Status      RemoteLinkRefStatus     `json:"status"`
+	UpdatedAt   time.Time               `json:"updatedAt"`
+}
+
+// RemoteLinkRefResolution defines model for RemoteLinkRef.Resolution.
+type RemoteLinkRefResolution string
+
+// RemoteLinkRefStatus defines model for RemoteLinkRef.Status.
+type RemoteLinkRefStatus string
+
+// RemoteLinkResolve defines model for RemoteLinkResolve.
+type RemoteLinkResolve struct {
+	// Ref Full ref name (refs/heads/...)
+	Ref        string                      `json:"ref"`
+	Resolution RemoteLinkResolveResolution `json:"resolution"`
+}
+
+// RemoteLinkResolveResolution defines model for RemoteLinkResolve.Resolution.
+type RemoteLinkResolveResolution string
+
+// RemoteProvider Kind of server a remote is on; git is any other Git server (git data only)
+type RemoteProvider string
+
 // Repo defines model for Repo.
 type Repo struct {
 	// AvatarUrl Absolute https URL of the repository image; empty when unset
@@ -6954,6 +7741,42 @@ type RepoUpdate struct {
 	Description   *string     `json:"description,omitempty"`
 	Name          *string     `json:"name,omitempty"`
 	Visibility    *Visibility `json:"visibility,omitempty"`
+}
+
+// RepoUpstream defines model for RepoUpstream.
+type RepoUpstream struct {
+	AutoSync           bool                   `json:"autoSync"`
+	CreatedAt          time.Time              `json:"createdAt"`
+	CredentialId       *openapi_types.UUID    `json:"credentialId,omitempty"`
+	Failures           int                    `json:"failures"`
+	GithubConnectionId *openapi_types.UUID    `json:"githubConnectionId,omitempty"`
+	IntervalMinutes    int                    `json:"intervalMinutes"`
+	LastError          string                 `json:"lastError"`
+	LastResult         []UpstreamBranchResult `json:"lastResult"`
+	LastSuccessAt      *time.Time             `json:"lastSuccessAt,omitempty"`
+	LastSyncAt         *time.Time             `json:"lastSyncAt,omitempty"`
+	NextAttemptAt      *time.Time             `json:"nextAttemptAt,omitempty"`
+
+	// Provider Kind of server a remote is on; git is any other Git server (git data only)
+	Provider  RemoteProvider     `json:"provider"`
+	Status    RepoUpstreamStatus `json:"status"`
+	UpdatedAt time.Time          `json:"updatedAt"`
+	Url       string             `json:"url"`
+}
+
+// RepoUpstreamStatus defines model for RepoUpstream.Status.
+type RepoUpstreamStatus string
+
+// RepoUpstreamPut defines model for RepoUpstreamPut.
+type RepoUpstreamPut struct {
+	AutoSync           *bool               `json:"autoSync,omitempty"`
+	CredentialId       *openapi_types.UUID `json:"credentialId,omitempty"`
+	GithubConnectionId *openapi_types.UUID `json:"githubConnectionId,omitempty"`
+	IntervalMinutes    *int                `json:"intervalMinutes,omitempty"`
+
+	// Provider Kind of server a remote is on; git is any other Git server (git data only)
+	Provider *RemoteProvider `json:"provider,omitempty"`
+	Url      string          `json:"url"`
 }
 
 // RepoWatchLevel defines model for RepoWatchLevel.
@@ -7698,6 +8521,45 @@ type Updater struct {
 // UpdaterState Empty when it never ran
 type UpdaterState string
 
+// UpstreamBranchResult defines model for UpstreamBranchResult.
+type UpstreamBranchResult struct {
+	Branch  string                     `json:"branch"`
+	Message *string                    `json:"message,omitempty"`
+	Result  UpstreamBranchResultResult `json:"result"`
+
+	// Sha Local tip after the sync
+	Sha *string `json:"sha,omitempty"`
+}
+
+// UpstreamBranchResultResult defines model for UpstreamBranchResult.Result.
+type UpstreamBranchResultResult string
+
+// UpstreamComparison defines model for UpstreamComparison.
+type UpstreamComparison struct {
+	Ahead  int    `json:"ahead"`
+	Behind int    `json:"behind"`
+	Branch string `json:"branch"`
+
+	// LocalSha Absent when the branch exists upstream only
+	LocalSha *string `json:"localSha,omitempty"`
+
+	// UpstreamSha Absent when the branch exists here only
+	UpstreamSha *string `json:"upstreamSha,omitempty"`
+}
+
+// UpstreamImportCreate defines model for UpstreamImportCreate.
+type UpstreamImportCreate struct {
+	Description *string       `json:"description,omitempty"`
+	Include     *[]ImportKind `json:"include,omitempty"`
+
+	// Name Name of the new repository; from the URL when empty
+	Name *string `json:"name,omitempty"`
+
+	// Owner Owner of the new repository; the caller when empty
+	Owner      *string     `json:"owner,omitempty"`
+	Visibility *Visibility `json:"visibility,omitempty"`
+}
+
 // User defines model for User.
 type User struct {
 	// AvatarUrl Absolute https URL of the avatar; empty when unset
@@ -8250,6 +9112,12 @@ type ListGitHubImportsParams struct {
 	Limit  *PageLimit  `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// ListImportsParams defines parameters for ListImports.
+type ListImportsParams struct {
+	Offset *PageOffset `form:"offset,omitempty" json:"offset,omitempty"`
+	Limit  *PageLimit  `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // ListNotificationsParams defines parameters for ListNotifications.
 type ListNotificationsParams struct {
 	All *bool `form:"all,omitempty" json:"all,omitempty"`
@@ -8328,6 +9196,11 @@ type ListOrgWebhookDeliveriesParams struct {
 type ListOrgReposParams struct {
 	Offset *PageOffset `form:"offset,omitempty" json:"offset,omitempty"`
 	Limit  *PageLimit  `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// ListRemoteCredentialsParams defines parameters for ListRemoteCredentials.
+type ListRemoteCredentialsParams struct {
+	Owner *string `form:"owner,omitempty" json:"owner,omitempty"`
 }
 
 // GetActionsJobLogParams defines parameters for GetActionsJobLog.
@@ -8767,6 +9640,11 @@ type GetTreeParams struct {
 	LastCommits *bool     `form:"lastCommits,omitempty" json:"lastCommits,omitempty"`
 }
 
+// CompareRepoUpstreamParams defines parameters for CompareRepoUpstream.
+type CompareRepoUpstreamParams struct {
+	Branch *string `form:"branch,omitempty" json:"branch,omitempty"`
+}
+
 // SearchReposParams defines parameters for SearchRepos.
 type SearchReposParams struct {
 	Q      string      `form:"q" json:"q"`
@@ -9081,6 +9959,12 @@ type UpdateGitHubConnectionJSONRequestBody = GitHubConnectionUpdate
 // ImportGitHubRepoJSONRequestBody defines body for ImportGitHubRepo for application/json ContentType.
 type ImportGitHubRepoJSONRequestBody = GitHubImportCreate
 
+// CreateImportJSONRequestBody defines body for CreateImport for application/json ContentType.
+type CreateImportJSONRequestBody = ImportCreate
+
+// PreviewImportJSONRequestBody defines body for PreviewImport for application/json ContentType.
+type PreviewImportJSONRequestBody = ImportPreviewRequest
+
 // MarkNotificationsReadJSONRequestBody defines body for MarkNotificationsRead for application/json ContentType.
 type MarkNotificationsReadJSONRequestBody = NotificationsMarkRead
 
@@ -9149,6 +10033,18 @@ type PatchOrgTodoJSONRequestBody = TodoPreference
 
 // PutOrgTodoJSONRequestBody defines body for PutOrgTodo for application/json ContentType.
 type PutOrgTodoJSONRequestBody = TodoBoardWrite
+
+// CreateRemoteCredentialJSONRequestBody defines body for CreateRemoteCredential for application/json ContentType.
+type CreateRemoteCredentialJSONRequestBody = RemoteCredentialCreate
+
+// UpdateRemoteCredentialJSONRequestBody defines body for UpdateRemoteCredential for application/json ContentType.
+type UpdateRemoteCredentialJSONRequestBody = RemoteCredentialUpdate
+
+// CheckRemoteCredentialJSONRequestBody defines body for CheckRemoteCredential for application/json ContentType.
+type CheckRemoteCredentialJSONRequestBody = RemoteCredentialCheckRequest
+
+// MigrateRepoJSONRequestBody defines body for MigrateRepo for application/json ContentType.
+type MigrateRepoJSONRequestBody = GiteaMigrateRepoOptions
 
 // UpdateRepoJSONRequestBody defines body for UpdateRepo for application/json ContentType.
 type UpdateRepoJSONRequestBody = RepoUpdate
@@ -9300,6 +10196,12 @@ type UpdateReleaseJSONRequestBody = ReleaseUpdate
 // UpdateReleaseAssetJSONRequestBody defines body for UpdateReleaseAsset for application/json ContentType.
 type UpdateReleaseAssetJSONRequestBody = ReleaseAssetUpdate
 
+// PutRemoteLinkJSONRequestBody defines body for PutRemoteLink for application/json ContentType.
+type PutRemoteLinkJSONRequestBody = RemoteLinkPut
+
+// ResolveRemoteLinkConflictJSONRequestBody defines body for ResolveRemoteLinkConflict for application/json ContentType.
+type ResolveRemoteLinkConflictJSONRequestBody = RemoteLinkResolve
+
 // CreateCommitStatusJSONRequestBody defines body for CreateCommitStatus for application/json ContentType.
 type CreateCommitStatusJSONRequestBody = CommitStatusCreate
 
@@ -9320,6 +10222,12 @@ type PutRepoTodoJSONRequestBody = TodoBoardWrite
 
 // TransferRepoJSONRequestBody defines body for TransferRepo for application/json ContentType.
 type TransferRepoJSONRequestBody = RepoTransfer
+
+// PutRepoUpstreamJSONRequestBody defines body for PutRepoUpstream for application/json ContentType.
+type PutRepoUpstreamJSONRequestBody = RepoUpstreamPut
+
+// ImportRepoUpstreamJSONRequestBody defines body for ImportRepoUpstream for application/json ContentType.
+type ImportRepoUpstreamJSONRequestBody = UpstreamImportCreate
 
 // CreateMyAppJSONRequestBody defines body for CreateMyApp for application/json ContentType.
 type CreateMyAppJSONRequestBody = AppCreate
@@ -9771,6 +10679,21 @@ type ServerInterface interface {
 	// ImportGitHubRepo Import a GitHub repository into a new repository
 	// (POST /github/imports)
 	ImportGitHubRepo(w http.ResponseWriter, r *http.Request)
+	// ListImports Imports started by the caller, newest first
+	// (GET /imports)
+	ListImports(w http.ResponseWriter, r *http.Request, params ListImportsParams)
+	// CreateImport Import a Git repository from any URL into a new repository
+	// (POST /imports)
+	CreateImport(w http.ResponseWriter, r *http.Request)
+	// PreviewImport Look at a remote before importing it
+	// (POST /imports/preview)
+	PreviewImport(w http.ResponseWriter, r *http.Request)
+	// CancelImport Cancel a pending or running import (what it wrote stays)
+	// (DELETE /imports/{importId})
+	CancelImport(w http.ResponseWriter, r *http.Request, importId openapi_types.UUID)
+	// GetImport An import (its author, or readers of its repository)
+	// (GET /imports/{importId})
+	GetImport(w http.ResponseWriter, r *http.Request, importId openapi_types.UUID)
 	// GetMeta Public information about this instance
 	// (GET /meta)
 	GetMeta(w http.ResponseWriter, r *http.Request)
@@ -9996,6 +10919,27 @@ type ServerInterface interface {
 	// PutOrgTodo Replace the shared Todo contents at the specified revision
 	// (PUT /orgs/{org}/todo)
 	PutOrgTodo(w http.ResponseWriter, r *http.Request, org OrgName)
+	// ListRemoteCredentials Saved credentials of a user or organization for Git remotes
+	// (GET /remote-credentials)
+	ListRemoteCredentials(w http.ResponseWriter, r *http.Request, params ListRemoteCredentialsParams)
+	// CreateRemoteCredential Save a credential for a Git host
+	// (POST /remote-credentials)
+	CreateRemoteCredential(w http.ResponseWriter, r *http.Request)
+	// DeleteRemoteCredential Delete a credential that no upstream or link uses (409 otherwise)
+	// (DELETE /remote-credentials/{credentialId})
+	DeleteRemoteCredential(w http.ResponseWriter, r *http.Request, credentialId openapi_types.UUID)
+	// GetRemoteCredential A saved credential
+	// (GET /remote-credentials/{credentialId})
+	GetRemoteCredential(w http.ResponseWriter, r *http.Request, credentialId openapi_types.UUID)
+	// UpdateRemoteCredential Rename a credential, replace its secret or SSH key, or forget its host key
+	// (PATCH /remote-credentials/{credentialId})
+	UpdateRemoteCredential(w http.ResponseWriter, r *http.Request, credentialId openapi_types.UUID)
+	// CheckRemoteCredential Verify a credential against a repository or its host
+	// (POST /remote-credentials/{credentialId}/check)
+	CheckRemoteCredential(w http.ResponseWriter, r *http.Request, credentialId openapi_types.UUID)
+	// MigrateRepo Gitea-compatible migration of a remote repository
+	// (POST /repos/migrate)
+	MigrateRepo(w http.ResponseWriter, r *http.Request)
 	// DeleteRepo Delete a repository
 	// (DELETE /repos/{owner}/{name})
 	DeleteRepo(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
@@ -10227,6 +11171,9 @@ type ServerInterface interface {
 	// PingRepoWebhook Send a ping event to a webhook of the repository
 	// (POST /repos/{owner}/{name}/hooks/{hookId}/pings)
 	PingRepoWebhook(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, hookId openapi_types.UUID)
+	// GetRepoImport The last import into the repository (404 when none)
+	// (GET /repos/{owner}/{name}/import)
+	GetRepoImport(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
 	// ListIssueTemplates Issue templates of the default branch
 	// (GET /repos/{owner}/{name}/issue-templates)
 	ListIssueTemplates(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
@@ -10464,6 +11411,24 @@ type ServerInterface interface {
 	// UpdateReleaseAsset Rename an asset or change its label
 	// (PATCH /repos/{owner}/{name}/releases/{releaseId}/assets/{assetId})
 	UpdateReleaseAsset(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, releaseId openapi_types.UUID, assetId openapi_types.UUID)
+	// DeleteRemoteLink Remove the link (the remote repository is untouched)
+	// (DELETE /repos/{owner}/{name}/remote-link)
+	DeleteRemoteLink(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
+	// GetRemoteLink The link of a repository to a Git remote (404 when none)
+	// (GET /repos/{owner}/{name}/remote-link)
+	GetRemoteLink(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
+	// PutRemoteLink Create or replace the link of a repository to a Git remote
+	// (PUT /repos/{owner}/{name}/remote-link)
+	PutRemoteLink(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
+	// ListRemoteLinkRefs Per-ref state of the remote link
+	// (GET /repos/{owner}/{name}/remote-link/refs)
+	ListRemoteLinkRefs(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
+	// ResolveRemoteLinkConflict Resolve a diverged branch of a sync link
+	// (POST /repos/{owner}/{name}/remote-link/resolve)
+	ResolveRemoteLinkConflict(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
+	// RunRemoteLink Run the remote link now (clears the backoff)
+	// (POST /repos/{owner}/{name}/remote-link/run)
+	RunRemoteLink(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
 	// SearchCode Search the text files of a ref (git grep)
 	// (GET /repos/{owner}/{name}/search/code)
 	SearchCode(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params SearchCodeParams)
@@ -10521,6 +11486,24 @@ type ServerInterface interface {
 	// GetTree A directory of a ref
 	// (GET /repos/{owner}/{name}/tree)
 	GetTree(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params GetTreeParams)
+	// DeleteRepoUpstream Stop following the upstream (refs/upstream/* are removed)
+	// (DELETE /repos/{owner}/{name}/upstream)
+	DeleteRepoUpstream(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
+	// GetRepoUpstream The external upstream of a repository (404 when none)
+	// (GET /repos/{owner}/{name}/upstream)
+	GetRepoUpstream(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
+	// PutRepoUpstream Follow an external repository as the upstream
+	// (PUT /repos/{owner}/{name}/upstream)
+	PutRepoUpstream(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
+	// CompareRepoUpstream How far each branch is ahead of and behind the upstream (as of the last sync)
+	// (GET /repos/{owner}/{name}/upstream/compare)
+	CompareRepoUpstream(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params CompareRepoUpstreamParams)
+	// ImportRepoUpstream Import the upstream as a local repository and fork from it
+	// (POST /repos/{owner}/{name}/upstream/import)
+	ImportRepoUpstream(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
+	// SyncRepoUpstream Fetch the upstream and fast-forward the local branches
+	// (POST /repos/{owner}/{name}/upstream/sync)
+	SyncRepoUpstream(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
 	// SearchRepos Search the visible repositories by name
 	// (GET /search/repos)
 	SearchRepos(w http.ResponseWriter, r *http.Request, params SearchReposParams)
@@ -11328,6 +12311,36 @@ func (_ Unimplemented) ImportGitHubRepo(w http.ResponseWriter, r *http.Request) 
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListImports Imports started by the caller, newest first
+// (GET /imports)
+func (_ Unimplemented) ListImports(w http.ResponseWriter, r *http.Request, params ListImportsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateImport Import a Git repository from any URL into a new repository
+// (POST /imports)
+func (_ Unimplemented) CreateImport(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// PreviewImport Look at a remote before importing it
+// (POST /imports/preview)
+func (_ Unimplemented) PreviewImport(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CancelImport Cancel a pending or running import (what it wrote stays)
+// (DELETE /imports/{importId})
+func (_ Unimplemented) CancelImport(w http.ResponseWriter, r *http.Request, importId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetImport An import (its author, or readers of its repository)
+// (GET /imports/{importId})
+func (_ Unimplemented) GetImport(w http.ResponseWriter, r *http.Request, importId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetMeta Public information about this instance
 // (GET /meta)
 func (_ Unimplemented) GetMeta(w http.ResponseWriter, r *http.Request) {
@@ -11775,6 +12788,48 @@ func (_ Unimplemented) PatchOrgTodo(w http.ResponseWriter, r *http.Request, org 
 // PutOrgTodo Replace the shared Todo contents at the specified revision
 // (PUT /orgs/{org}/todo)
 func (_ Unimplemented) PutOrgTodo(w http.ResponseWriter, r *http.Request, org OrgName) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListRemoteCredentials Saved credentials of a user or organization for Git remotes
+// (GET /remote-credentials)
+func (_ Unimplemented) ListRemoteCredentials(w http.ResponseWriter, r *http.Request, params ListRemoteCredentialsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateRemoteCredential Save a credential for a Git host
+// (POST /remote-credentials)
+func (_ Unimplemented) CreateRemoteCredential(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteRemoteCredential Delete a credential that no upstream or link uses (409 otherwise)
+// (DELETE /remote-credentials/{credentialId})
+func (_ Unimplemented) DeleteRemoteCredential(w http.ResponseWriter, r *http.Request, credentialId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetRemoteCredential A saved credential
+// (GET /remote-credentials/{credentialId})
+func (_ Unimplemented) GetRemoteCredential(w http.ResponseWriter, r *http.Request, credentialId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateRemoteCredential Rename a credential, replace its secret or SSH key, or forget its host key
+// (PATCH /remote-credentials/{credentialId})
+func (_ Unimplemented) UpdateRemoteCredential(w http.ResponseWriter, r *http.Request, credentialId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CheckRemoteCredential Verify a credential against a repository or its host
+// (POST /remote-credentials/{credentialId}/check)
+func (_ Unimplemented) CheckRemoteCredential(w http.ResponseWriter, r *http.Request, credentialId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// MigrateRepo Gitea-compatible migration of a remote repository
+// (POST /repos/migrate)
+func (_ Unimplemented) MigrateRepo(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -12237,6 +13292,12 @@ func (_ Unimplemented) RedeliverRepoWebhookDelivery(w http.ResponseWriter, r *ht
 // PingRepoWebhook Send a ping event to a webhook of the repository
 // (POST /repos/{owner}/{name}/hooks/{hookId}/pings)
 func (_ Unimplemented) PingRepoWebhook(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, hookId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetRepoImport The last import into the repository (404 when none)
+// (GET /repos/{owner}/{name}/import)
+func (_ Unimplemented) GetRepoImport(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -12714,6 +13775,42 @@ func (_ Unimplemented) UpdateReleaseAsset(w http.ResponseWriter, r *http.Request
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// DeleteRemoteLink Remove the link (the remote repository is untouched)
+// (DELETE /repos/{owner}/{name}/remote-link)
+func (_ Unimplemented) DeleteRemoteLink(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetRemoteLink The link of a repository to a Git remote (404 when none)
+// (GET /repos/{owner}/{name}/remote-link)
+func (_ Unimplemented) GetRemoteLink(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// PutRemoteLink Create or replace the link of a repository to a Git remote
+// (PUT /repos/{owner}/{name}/remote-link)
+func (_ Unimplemented) PutRemoteLink(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListRemoteLinkRefs Per-ref state of the remote link
+// (GET /repos/{owner}/{name}/remote-link/refs)
+func (_ Unimplemented) ListRemoteLinkRefs(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ResolveRemoteLinkConflict Resolve a diverged branch of a sync link
+// (POST /repos/{owner}/{name}/remote-link/resolve)
+func (_ Unimplemented) ResolveRemoteLinkConflict(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RunRemoteLink Run the remote link now (clears the backoff)
+// (POST /repos/{owner}/{name}/remote-link/run)
+func (_ Unimplemented) RunRemoteLink(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // SearchCode Search the text files of a ref (git grep)
 // (GET /repos/{owner}/{name}/search/code)
 func (_ Unimplemented) SearchCode(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params SearchCodeParams) {
@@ -12825,6 +13922,42 @@ func (_ Unimplemented) TransferRepo(w http.ResponseWriter, r *http.Request, owne
 // GetTree A directory of a ref
 // (GET /repos/{owner}/{name}/tree)
 func (_ Unimplemented) GetTree(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params GetTreeParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteRepoUpstream Stop following the upstream (refs/upstream/* are removed)
+// (DELETE /repos/{owner}/{name}/upstream)
+func (_ Unimplemented) DeleteRepoUpstream(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetRepoUpstream The external upstream of a repository (404 when none)
+// (GET /repos/{owner}/{name}/upstream)
+func (_ Unimplemented) GetRepoUpstream(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// PutRepoUpstream Follow an external repository as the upstream
+// (PUT /repos/{owner}/{name}/upstream)
+func (_ Unimplemented) PutRepoUpstream(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CompareRepoUpstream How far each branch is ahead of and behind the upstream (as of the last sync)
+// (GET /repos/{owner}/{name}/upstream/compare)
+func (_ Unimplemented) CompareRepoUpstream(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params CompareRepoUpstreamParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ImportRepoUpstream Import the upstream as a local repository and fork from it
+// (POST /repos/{owner}/{name}/upstream/import)
+func (_ Unimplemented) ImportRepoUpstream(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SyncRepoUpstream Fetch the upstream and fast-forward the local branches
+// (POST /repos/{owner}/{name}/upstream/sync)
+func (_ Unimplemented) SyncRepoUpstream(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -16059,6 +17192,172 @@ func (siw *ServerInterfaceWrapper) ImportGitHubRepo(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// ListImports operation middleware
+func (siw *ServerInterfaceWrapper) ListImports(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:read"})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListImportsParams
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListImports(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateImport operation middleware
+func (siw *ServerInterfaceWrapper) CreateImport(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:write"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateImport(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PreviewImport operation middleware
+func (siw *ServerInterfaceWrapper) PreviewImport(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:write"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PreviewImport(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CancelImport operation middleware
+func (siw *ServerInterfaceWrapper) CancelImport(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "importId" -------------
+	var importId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "importId", chi.URLParam(r, "importId"), &importId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "importId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:write"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CancelImport(w, r, importId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetImport operation middleware
+func (siw *ServerInterfaceWrapper) GetImport(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "importId" -------------
+	var importId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "importId", chi.URLParam(r, "importId"), &importId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "importId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:read"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetImport(w, r, importId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetMeta operation middleware
 func (siw *ServerInterfaceWrapper) GetMeta(w http.ResponseWriter, r *http.Request) {
 
@@ -18936,6 +20235,227 @@ func (siw *ServerInterfaceWrapper) PutOrgTodo(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PutOrgTodo(w, r, org)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListRemoteCredentials operation middleware
+func (siw *ServerInterfaceWrapper) ListRemoteCredentials(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"user:read"})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListRemoteCredentialsParams
+
+	// ------------- Optional query parameter "owner" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "owner", r.URL.Query(), &params.Owner, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "owner"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListRemoteCredentials(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateRemoteCredential operation middleware
+func (siw *ServerInterfaceWrapper) CreateRemoteCredential(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"user:write"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateRemoteCredential(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteRemoteCredential operation middleware
+func (siw *ServerInterfaceWrapper) DeleteRemoteCredential(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "credentialId" -------------
+	var credentialId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "credentialId", chi.URLParam(r, "credentialId"), &credentialId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "credentialId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"user:write"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteRemoteCredential(w, r, credentialId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetRemoteCredential operation middleware
+func (siw *ServerInterfaceWrapper) GetRemoteCredential(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "credentialId" -------------
+	var credentialId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "credentialId", chi.URLParam(r, "credentialId"), &credentialId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "credentialId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"user:read"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRemoteCredential(w, r, credentialId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateRemoteCredential operation middleware
+func (siw *ServerInterfaceWrapper) UpdateRemoteCredential(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "credentialId" -------------
+	var credentialId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "credentialId", chi.URLParam(r, "credentialId"), &credentialId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "credentialId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"user:write"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateRemoteCredential(w, r, credentialId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CheckRemoteCredential operation middleware
+func (siw *ServerInterfaceWrapper) CheckRemoteCredential(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "credentialId" -------------
+	var credentialId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "credentialId", chi.URLParam(r, "credentialId"), &credentialId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "credentialId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"user:write"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CheckRemoteCredential(w, r, credentialId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// MigrateRepo operation middleware
+func (siw *ServerInterfaceWrapper) MigrateRepo(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:write"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MigrateRepo(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -23354,6 +24874,49 @@ func (siw *ServerInterfaceWrapper) PingRepoWebhook(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PingRepoWebhook(w, r, owner, name, hookId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetRepoImport operation middleware
+func (siw *ServerInterfaceWrapper) GetRepoImport(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"anonymous"})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:read"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRepoImport(w, r, owner, name)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -28183,6 +29746,264 @@ func (siw *ServerInterfaceWrapper) UpdateReleaseAsset(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// DeleteRemoteLink operation middleware
+func (siw *ServerInterfaceWrapper) DeleteRemoteLink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:write"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteRemoteLink(w, r, owner, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetRemoteLink operation middleware
+func (siw *ServerInterfaceWrapper) GetRemoteLink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:read"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRemoteLink(w, r, owner, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutRemoteLink operation middleware
+func (siw *ServerInterfaceWrapper) PutRemoteLink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:write"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutRemoteLink(w, r, owner, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListRemoteLinkRefs operation middleware
+func (siw *ServerInterfaceWrapper) ListRemoteLinkRefs(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:read"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListRemoteLinkRefs(w, r, owner, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ResolveRemoteLinkConflict operation middleware
+func (siw *ServerInterfaceWrapper) ResolveRemoteLinkConflict(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:write"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ResolveRemoteLinkConflict(w, r, owner, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RunRemoteLink operation middleware
+func (siw *ServerInterfaceWrapper) RunRemoteLink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:write"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RunRemoteLink(w, r, owner, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SearchCode operation middleware
 func (siw *ServerInterfaceWrapper) SearchCode(w http.ResponseWriter, r *http.Request) {
 
@@ -29246,6 +31067,280 @@ func (siw *ServerInterfaceWrapper) GetTree(w http.ResponseWriter, r *http.Reques
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetTree(w, r, owner, name, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteRepoUpstream operation middleware
+func (siw *ServerInterfaceWrapper) DeleteRepoUpstream(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:write"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteRepoUpstream(w, r, owner, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetRepoUpstream operation middleware
+func (siw *ServerInterfaceWrapper) GetRepoUpstream(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"anonymous"})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:read"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRepoUpstream(w, r, owner, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutRepoUpstream operation middleware
+func (siw *ServerInterfaceWrapper) PutRepoUpstream(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:write"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutRepoUpstream(w, r, owner, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CompareRepoUpstream operation middleware
+func (siw *ServerInterfaceWrapper) CompareRepoUpstream(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"anonymous"})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:read"})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CompareRepoUpstreamParams
+
+	// ------------- Optional query parameter "branch" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "branch", r.URL.Query(), &params.Branch, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "branch"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "branch", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CompareRepoUpstream(w, r, owner, name, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ImportRepoUpstream operation middleware
+func (siw *ServerInterfaceWrapper) ImportRepoUpstream(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:write"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ImportRepoUpstream(w, r, owner, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SyncRepoUpstream operation middleware
+func (siw *ServerInterfaceWrapper) SyncRepoUpstream(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:write"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SyncRepoUpstream(w, r, owner, name)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -33555,6 +35650,81 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/repos/{owner}/{name}/github/sync/resolve", wrapper.ResolveGitHubSyncConflict)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/remote-credentials", wrapper.ListRemoteCredentials)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/remote-credentials", wrapper.CreateRemoteCredential)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/remote-credentials/{credentialId}", wrapper.DeleteRemoteCredential)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/remote-credentials/{credentialId}", wrapper.GetRemoteCredential)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/remote-credentials/{credentialId}", wrapper.UpdateRemoteCredential)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/remote-credentials/{credentialId}/check", wrapper.CheckRemoteCredential)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/imports/preview", wrapper.PreviewImport)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/imports", wrapper.ListImports)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/imports", wrapper.CreateImport)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/imports/{importId}", wrapper.CancelImport)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/imports/{importId}", wrapper.GetImport)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/repos/migrate", wrapper.MigrateRepo)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/repos/{owner}/{name}/import", wrapper.GetRepoImport)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/repos/{owner}/{name}/upstream", wrapper.DeleteRepoUpstream)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/repos/{owner}/{name}/upstream", wrapper.GetRepoUpstream)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/repos/{owner}/{name}/upstream", wrapper.PutRepoUpstream)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/repos/{owner}/{name}/upstream/sync", wrapper.SyncRepoUpstream)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/repos/{owner}/{name}/upstream/compare", wrapper.CompareRepoUpstream)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/repos/{owner}/{name}/upstream/import", wrapper.ImportRepoUpstream)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/repos/{owner}/{name}/remote-link", wrapper.DeleteRemoteLink)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/repos/{owner}/{name}/remote-link", wrapper.GetRemoteLink)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/repos/{owner}/{name}/remote-link", wrapper.PutRemoteLink)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/repos/{owner}/{name}/remote-link/refs", wrapper.ListRemoteLinkRefs)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/repos/{owner}/{name}/remote-link/run", wrapper.RunRemoteLink)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/repos/{owner}/{name}/remote-link/resolve", wrapper.ResolveRemoteLinkConflict)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/webhooks/events", wrapper.ListWebhookEvents)
@@ -40159,6 +42329,451 @@ func (response ImportGitHubRepodefaultApplicationProblemPlusJSONResponse) VisitI
 	return err
 }
 
+type ListImportsRequestObject struct {
+	Params ListImportsParams
+}
+
+type ListImportsResponseObject interface {
+	VisitListImportsResponse(w http.ResponseWriter) error
+}
+
+type ListImports200ResponseHeaders struct {
+	XHasMore string
+}
+
+type ListImports200JSONResponse struct {
+	Body    []Import
+	Headers ListImports200ResponseHeaders
+}
+
+func (response ListImports200JSONResponse) VisitListImportsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Has-More", fmt.Sprint(response.Headers.XHasMore))
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListImports403ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListImports403ApplicationProblemPlusJSONResponse) VisitListImportsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListImports503ApplicationProblemPlusJSONResponse Problem
+
+func (response ListImports503ApplicationProblemPlusJSONResponse) VisitListImportsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListImportsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListImportsdefaultApplicationProblemPlusJSONResponse) VisitListImportsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateImportRequestObject struct {
+	Body *CreateImportJSONRequestBody
+}
+
+type CreateImportResponseObject interface {
+	VisitCreateImportResponse(w http.ResponseWriter) error
+}
+
+type CreateImport202JSONResponse Import
+
+func (response CreateImport202JSONResponse) VisitCreateImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateImport400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response CreateImport400ApplicationProblemPlusJSONResponse) VisitCreateImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateImport403ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateImport403ApplicationProblemPlusJSONResponse) VisitCreateImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateImport404ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateImport404ApplicationProblemPlusJSONResponse) VisitCreateImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateImport409ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateImport409ApplicationProblemPlusJSONResponse) VisitCreateImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateImport503ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateImport503ApplicationProblemPlusJSONResponse) VisitCreateImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateImportdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CreateImportdefaultApplicationProblemPlusJSONResponse) VisitCreateImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewImportRequestObject struct {
+	Body *PreviewImportJSONRequestBody
+}
+
+type PreviewImportResponseObject interface {
+	VisitPreviewImportResponse(w http.ResponseWriter) error
+}
+
+type PreviewImport200JSONResponse ImportPreview
+
+func (response PreviewImport200JSONResponse) VisitPreviewImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewImport400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response PreviewImport400ApplicationProblemPlusJSONResponse) VisitPreviewImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewImport403ApplicationProblemPlusJSONResponse Problem
+
+func (response PreviewImport403ApplicationProblemPlusJSONResponse) VisitPreviewImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewImport404ApplicationProblemPlusJSONResponse Problem
+
+func (response PreviewImport404ApplicationProblemPlusJSONResponse) VisitPreviewImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewImport503ApplicationProblemPlusJSONResponse Problem
+
+func (response PreviewImport503ApplicationProblemPlusJSONResponse) VisitPreviewImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewImportdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response PreviewImportdefaultApplicationProblemPlusJSONResponse) VisitPreviewImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelImportRequestObject struct {
+	ImportId openapi_types.UUID `json:"importId"`
+}
+
+type CancelImportResponseObject interface {
+	VisitCancelImportResponse(w http.ResponseWriter) error
+}
+
+type CancelImport204Response struct {
+}
+
+func (response CancelImport204Response) VisitCancelImportResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type CancelImport403ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response CancelImport403ApplicationProblemPlusJSONResponse) VisitCancelImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelImport404ApplicationProblemPlusJSONResponse Problem
+
+func (response CancelImport404ApplicationProblemPlusJSONResponse) VisitCancelImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelImport409ApplicationProblemPlusJSONResponse Problem
+
+func (response CancelImport409ApplicationProblemPlusJSONResponse) VisitCancelImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelImport503ApplicationProblemPlusJSONResponse Problem
+
+func (response CancelImport503ApplicationProblemPlusJSONResponse) VisitCancelImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelImportdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CancelImportdefaultApplicationProblemPlusJSONResponse) VisitCancelImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetImportRequestObject struct {
+	ImportId openapi_types.UUID `json:"importId"`
+}
+
+type GetImportResponseObject interface {
+	VisitGetImportResponse(w http.ResponseWriter) error
+}
+
+type GetImport200JSONResponse Import
+
+func (response GetImport200JSONResponse) VisitGetImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetImport404ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetImport404ApplicationProblemPlusJSONResponse) VisitGetImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetImport503ApplicationProblemPlusJSONResponse Problem
+
+func (response GetImport503ApplicationProblemPlusJSONResponse) VisitGetImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetImportdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetImportdefaultApplicationProblemPlusJSONResponse) VisitGetImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetMetaRequestObject struct {
 }
 
@@ -45850,6 +48465,639 @@ type PutOrgTododefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response PutOrgTododefaultApplicationProblemPlusJSONResponse) VisitPutOrgTodoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRemoteCredentialsRequestObject struct {
+	Params ListRemoteCredentialsParams
+}
+
+type ListRemoteCredentialsResponseObject interface {
+	VisitListRemoteCredentialsResponse(w http.ResponseWriter) error
+}
+
+type ListRemoteCredentials200JSONResponse []RemoteCredential
+
+func (response ListRemoteCredentials200JSONResponse) VisitListRemoteCredentialsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRemoteCredentials403ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListRemoteCredentials403ApplicationProblemPlusJSONResponse) VisitListRemoteCredentialsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRemoteCredentials404ApplicationProblemPlusJSONResponse Problem
+
+func (response ListRemoteCredentials404ApplicationProblemPlusJSONResponse) VisitListRemoteCredentialsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRemoteCredentials503ApplicationProblemPlusJSONResponse Problem
+
+func (response ListRemoteCredentials503ApplicationProblemPlusJSONResponse) VisitListRemoteCredentialsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRemoteCredentialsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListRemoteCredentialsdefaultApplicationProblemPlusJSONResponse) VisitListRemoteCredentialsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRemoteCredentialRequestObject struct {
+	Body *CreateRemoteCredentialJSONRequestBody
+}
+
+type CreateRemoteCredentialResponseObject interface {
+	VisitCreateRemoteCredentialResponse(w http.ResponseWriter) error
+}
+
+type CreateRemoteCredential201JSONResponse RemoteCredential
+
+func (response CreateRemoteCredential201JSONResponse) VisitCreateRemoteCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRemoteCredential400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response CreateRemoteCredential400ApplicationProblemPlusJSONResponse) VisitCreateRemoteCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRemoteCredential403ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateRemoteCredential403ApplicationProblemPlusJSONResponse) VisitCreateRemoteCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRemoteCredential404ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateRemoteCredential404ApplicationProblemPlusJSONResponse) VisitCreateRemoteCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRemoteCredential409ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateRemoteCredential409ApplicationProblemPlusJSONResponse) VisitCreateRemoteCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRemoteCredential503ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateRemoteCredential503ApplicationProblemPlusJSONResponse) VisitCreateRemoteCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRemoteCredentialdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CreateRemoteCredentialdefaultApplicationProblemPlusJSONResponse) VisitCreateRemoteCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRemoteCredentialRequestObject struct {
+	CredentialId openapi_types.UUID `json:"credentialId"`
+}
+
+type DeleteRemoteCredentialResponseObject interface {
+	VisitDeleteRemoteCredentialResponse(w http.ResponseWriter) error
+}
+
+type DeleteRemoteCredential204Response struct {
+}
+
+func (response DeleteRemoteCredential204Response) VisitDeleteRemoteCredentialResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteRemoteCredential404ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteRemoteCredential404ApplicationProblemPlusJSONResponse) VisitDeleteRemoteCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRemoteCredential409ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteRemoteCredential409ApplicationProblemPlusJSONResponse) VisitDeleteRemoteCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRemoteCredential503ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteRemoteCredential503ApplicationProblemPlusJSONResponse) VisitDeleteRemoteCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRemoteCredentialdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DeleteRemoteCredentialdefaultApplicationProblemPlusJSONResponse) VisitDeleteRemoteCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRemoteCredentialRequestObject struct {
+	CredentialId openapi_types.UUID `json:"credentialId"`
+}
+
+type GetRemoteCredentialResponseObject interface {
+	VisitGetRemoteCredentialResponse(w http.ResponseWriter) error
+}
+
+type GetRemoteCredential200JSONResponse RemoteCredential
+
+func (response GetRemoteCredential200JSONResponse) VisitGetRemoteCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRemoteCredential404ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetRemoteCredential404ApplicationProblemPlusJSONResponse) VisitGetRemoteCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRemoteCredential503ApplicationProblemPlusJSONResponse Problem
+
+func (response GetRemoteCredential503ApplicationProblemPlusJSONResponse) VisitGetRemoteCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRemoteCredentialdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetRemoteCredentialdefaultApplicationProblemPlusJSONResponse) VisitGetRemoteCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRemoteCredentialRequestObject struct {
+	CredentialId openapi_types.UUID `json:"credentialId"`
+	Body         *UpdateRemoteCredentialJSONRequestBody
+}
+
+type UpdateRemoteCredentialResponseObject interface {
+	VisitUpdateRemoteCredentialResponse(w http.ResponseWriter) error
+}
+
+type UpdateRemoteCredential200JSONResponse RemoteCredential
+
+func (response UpdateRemoteCredential200JSONResponse) VisitUpdateRemoteCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRemoteCredential400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateRemoteCredential400ApplicationProblemPlusJSONResponse) VisitUpdateRemoteCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRemoteCredential404ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateRemoteCredential404ApplicationProblemPlusJSONResponse) VisitUpdateRemoteCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRemoteCredential409ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateRemoteCredential409ApplicationProblemPlusJSONResponse) VisitUpdateRemoteCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRemoteCredential503ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateRemoteCredential503ApplicationProblemPlusJSONResponse) VisitUpdateRemoteCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRemoteCredentialdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response UpdateRemoteCredentialdefaultApplicationProblemPlusJSONResponse) VisitUpdateRemoteCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckRemoteCredentialRequestObject struct {
+	CredentialId openapi_types.UUID `json:"credentialId"`
+	Body         *CheckRemoteCredentialJSONRequestBody
+}
+
+type CheckRemoteCredentialResponseObject interface {
+	VisitCheckRemoteCredentialResponse(w http.ResponseWriter) error
+}
+
+type CheckRemoteCredential200JSONResponse RemoteCredentialCheck
+
+func (response CheckRemoteCredential200JSONResponse) VisitCheckRemoteCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckRemoteCredential400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response CheckRemoteCredential400ApplicationProblemPlusJSONResponse) VisitCheckRemoteCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckRemoteCredential404ApplicationProblemPlusJSONResponse Problem
+
+func (response CheckRemoteCredential404ApplicationProblemPlusJSONResponse) VisitCheckRemoteCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckRemoteCredential503ApplicationProblemPlusJSONResponse Problem
+
+func (response CheckRemoteCredential503ApplicationProblemPlusJSONResponse) VisitCheckRemoteCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckRemoteCredentialdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CheckRemoteCredentialdefaultApplicationProblemPlusJSONResponse) VisitCheckRemoteCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MigrateRepoRequestObject struct {
+	Body *MigrateRepoJSONRequestBody
+}
+
+type MigrateRepoResponseObject interface {
+	VisitMigrateRepoResponse(w http.ResponseWriter) error
+}
+
+type MigrateRepo201JSONResponse GiteaRepository
+
+func (response MigrateRepo201JSONResponse) VisitMigrateRepoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MigrateRepo400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response MigrateRepo400ApplicationProblemPlusJSONResponse) VisitMigrateRepoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MigrateRepo403ApplicationProblemPlusJSONResponse Problem
+
+func (response MigrateRepo403ApplicationProblemPlusJSONResponse) VisitMigrateRepoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MigrateRepo409ApplicationProblemPlusJSONResponse Problem
+
+func (response MigrateRepo409ApplicationProblemPlusJSONResponse) VisitMigrateRepoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MigrateRepo422ApplicationProblemPlusJSONResponse Problem
+
+func (response MigrateRepo422ApplicationProblemPlusJSONResponse) VisitMigrateRepoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MigrateRepo503ApplicationProblemPlusJSONResponse Problem
+
+func (response MigrateRepo503ApplicationProblemPlusJSONResponse) VisitMigrateRepoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MigrateRepodefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response MigrateRepodefaultApplicationProblemPlusJSONResponse) VisitMigrateRepoResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -53809,6 +57057,93 @@ func (response PingRepoWebhookdefaultApplicationProblemPlusJSONResponse) VisitPi
 	return err
 }
 
+type GetRepoImportRequestObject struct {
+	Owner RepoOwner `json:"owner"`
+	Name  RepoName  `json:"name"`
+}
+
+type GetRepoImportResponseObject interface {
+	VisitGetRepoImportResponse(w http.ResponseWriter) error
+}
+
+type GetRepoImport200JSONResponse Import
+
+func (response GetRepoImport200JSONResponse) VisitGetRepoImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRepoImport301ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response GetRepoImport301ApplicationProblemPlusJSONResponse) VisitGetRepoImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(301)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRepoImport404ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetRepoImport404ApplicationProblemPlusJSONResponse) VisitGetRepoImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRepoImport503ApplicationProblemPlusJSONResponse Problem
+
+func (response GetRepoImport503ApplicationProblemPlusJSONResponse) VisitGetRepoImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRepoImportdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetRepoImportdefaultApplicationProblemPlusJSONResponse) VisitGetRepoImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListIssueTemplatesRequestObject struct {
 	Owner RepoOwner `json:"owner"`
 	Name  RepoName  `json:"name"`
@@ -61655,6 +64990,630 @@ func (response UpdateReleaseAssetdefaultApplicationProblemPlusJSONResponse) Visi
 	return err
 }
 
+type DeleteRemoteLinkRequestObject struct {
+	Owner RepoOwner `json:"owner"`
+	Name  RepoName  `json:"name"`
+}
+
+type DeleteRemoteLinkResponseObject interface {
+	VisitDeleteRemoteLinkResponse(w http.ResponseWriter) error
+}
+
+type DeleteRemoteLink204Response struct {
+}
+
+func (response DeleteRemoteLink204Response) VisitDeleteRemoteLinkResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteRemoteLink307ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteRemoteLink307ApplicationProblemPlusJSONResponse) VisitDeleteRemoteLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(307)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRemoteLink403ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteRemoteLink403ApplicationProblemPlusJSONResponse) VisitDeleteRemoteLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRemoteLink404ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteRemoteLink404ApplicationProblemPlusJSONResponse) VisitDeleteRemoteLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRemoteLink503ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteRemoteLink503ApplicationProblemPlusJSONResponse) VisitDeleteRemoteLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRemoteLinkdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DeleteRemoteLinkdefaultApplicationProblemPlusJSONResponse) VisitDeleteRemoteLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRemoteLinkRequestObject struct {
+	Owner RepoOwner `json:"owner"`
+	Name  RepoName  `json:"name"`
+}
+
+type GetRemoteLinkResponseObject interface {
+	VisitGetRemoteLinkResponse(w http.ResponseWriter) error
+}
+
+type GetRemoteLink200JSONResponse RemoteLink
+
+func (response GetRemoteLink200JSONResponse) VisitGetRemoteLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRemoteLink301ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response GetRemoteLink301ApplicationProblemPlusJSONResponse) VisitGetRemoteLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(301)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRemoteLink404ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetRemoteLink404ApplicationProblemPlusJSONResponse) VisitGetRemoteLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRemoteLink503ApplicationProblemPlusJSONResponse Problem
+
+func (response GetRemoteLink503ApplicationProblemPlusJSONResponse) VisitGetRemoteLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRemoteLinkdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetRemoteLinkdefaultApplicationProblemPlusJSONResponse) VisitGetRemoteLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutRemoteLinkRequestObject struct {
+	Owner RepoOwner `json:"owner"`
+	Name  RepoName  `json:"name"`
+	Body  *PutRemoteLinkJSONRequestBody
+}
+
+type PutRemoteLinkResponseObject interface {
+	VisitPutRemoteLinkResponse(w http.ResponseWriter) error
+}
+
+type PutRemoteLink200JSONResponse RemoteLink
+
+func (response PutRemoteLink200JSONResponse) VisitPutRemoteLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutRemoteLink307ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response PutRemoteLink307ApplicationProblemPlusJSONResponse) VisitPutRemoteLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(307)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutRemoteLink400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response PutRemoteLink400ApplicationProblemPlusJSONResponse) VisitPutRemoteLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutRemoteLink403ApplicationProblemPlusJSONResponse Problem
+
+func (response PutRemoteLink403ApplicationProblemPlusJSONResponse) VisitPutRemoteLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutRemoteLink404ApplicationProblemPlusJSONResponse Problem
+
+func (response PutRemoteLink404ApplicationProblemPlusJSONResponse) VisitPutRemoteLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutRemoteLink409ApplicationProblemPlusJSONResponse Problem
+
+func (response PutRemoteLink409ApplicationProblemPlusJSONResponse) VisitPutRemoteLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutRemoteLink503ApplicationProblemPlusJSONResponse Problem
+
+func (response PutRemoteLink503ApplicationProblemPlusJSONResponse) VisitPutRemoteLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutRemoteLinkdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response PutRemoteLinkdefaultApplicationProblemPlusJSONResponse) VisitPutRemoteLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRemoteLinkRefsRequestObject struct {
+	Owner RepoOwner `json:"owner"`
+	Name  RepoName  `json:"name"`
+}
+
+type ListRemoteLinkRefsResponseObject interface {
+	VisitListRemoteLinkRefsResponse(w http.ResponseWriter) error
+}
+
+type ListRemoteLinkRefs200JSONResponse []RemoteLinkRef
+
+func (response ListRemoteLinkRefs200JSONResponse) VisitListRemoteLinkRefsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRemoteLinkRefs301ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response ListRemoteLinkRefs301ApplicationProblemPlusJSONResponse) VisitListRemoteLinkRefsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(301)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRemoteLinkRefs404ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListRemoteLinkRefs404ApplicationProblemPlusJSONResponse) VisitListRemoteLinkRefsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRemoteLinkRefs503ApplicationProblemPlusJSONResponse Problem
+
+func (response ListRemoteLinkRefs503ApplicationProblemPlusJSONResponse) VisitListRemoteLinkRefsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRemoteLinkRefsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListRemoteLinkRefsdefaultApplicationProblemPlusJSONResponse) VisitListRemoteLinkRefsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveRemoteLinkConflictRequestObject struct {
+	Owner RepoOwner `json:"owner"`
+	Name  RepoName  `json:"name"`
+	Body  *ResolveRemoteLinkConflictJSONRequestBody
+}
+
+type ResolveRemoteLinkConflictResponseObject interface {
+	VisitResolveRemoteLinkConflictResponse(w http.ResponseWriter) error
+}
+
+type ResolveRemoteLinkConflict200JSONResponse RemoteLinkRef
+
+func (response ResolveRemoteLinkConflict200JSONResponse) VisitResolveRemoteLinkConflictResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveRemoteLinkConflict307ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response ResolveRemoteLinkConflict307ApplicationProblemPlusJSONResponse) VisitResolveRemoteLinkConflictResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(307)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveRemoteLinkConflict400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ResolveRemoteLinkConflict400ApplicationProblemPlusJSONResponse) VisitResolveRemoteLinkConflictResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveRemoteLinkConflict403ApplicationProblemPlusJSONResponse Problem
+
+func (response ResolveRemoteLinkConflict403ApplicationProblemPlusJSONResponse) VisitResolveRemoteLinkConflictResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveRemoteLinkConflict404ApplicationProblemPlusJSONResponse Problem
+
+func (response ResolveRemoteLinkConflict404ApplicationProblemPlusJSONResponse) VisitResolveRemoteLinkConflictResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveRemoteLinkConflict409ApplicationProblemPlusJSONResponse Problem
+
+func (response ResolveRemoteLinkConflict409ApplicationProblemPlusJSONResponse) VisitResolveRemoteLinkConflictResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveRemoteLinkConflict503ApplicationProblemPlusJSONResponse Problem
+
+func (response ResolveRemoteLinkConflict503ApplicationProblemPlusJSONResponse) VisitResolveRemoteLinkConflictResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveRemoteLinkConflictdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ResolveRemoteLinkConflictdefaultApplicationProblemPlusJSONResponse) VisitResolveRemoteLinkConflictResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RunRemoteLinkRequestObject struct {
+	Owner RepoOwner `json:"owner"`
+	Name  RepoName  `json:"name"`
+}
+
+type RunRemoteLinkResponseObject interface {
+	VisitRunRemoteLinkResponse(w http.ResponseWriter) error
+}
+
+type RunRemoteLink202Response struct {
+}
+
+func (response RunRemoteLink202Response) VisitRunRemoteLinkResponse(w http.ResponseWriter) error {
+	w.WriteHeader(202)
+	return nil
+}
+
+type RunRemoteLink307ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response RunRemoteLink307ApplicationProblemPlusJSONResponse) VisitRunRemoteLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(307)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RunRemoteLink403ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response RunRemoteLink403ApplicationProblemPlusJSONResponse) VisitRunRemoteLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RunRemoteLink404ApplicationProblemPlusJSONResponse Problem
+
+func (response RunRemoteLink404ApplicationProblemPlusJSONResponse) VisitRunRemoteLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RunRemoteLink503ApplicationProblemPlusJSONResponse Problem
+
+func (response RunRemoteLink503ApplicationProblemPlusJSONResponse) VisitRunRemoteLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RunRemoteLinkdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response RunRemoteLinkdefaultApplicationProblemPlusJSONResponse) VisitRunRemoteLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SearchCodeRequestObject struct {
 	Owner  RepoOwner `json:"owner"`
 	Name   RepoName  `json:"name"`
@@ -63319,6 +67278,665 @@ type GetTreedefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response GetTreedefaultApplicationProblemPlusJSONResponse) VisitGetTreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRepoUpstreamRequestObject struct {
+	Owner RepoOwner `json:"owner"`
+	Name  RepoName  `json:"name"`
+}
+
+type DeleteRepoUpstreamResponseObject interface {
+	VisitDeleteRepoUpstreamResponse(w http.ResponseWriter) error
+}
+
+type DeleteRepoUpstream204Response struct {
+}
+
+func (response DeleteRepoUpstream204Response) VisitDeleteRepoUpstreamResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteRepoUpstream307ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteRepoUpstream307ApplicationProblemPlusJSONResponse) VisitDeleteRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(307)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRepoUpstream403ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteRepoUpstream403ApplicationProblemPlusJSONResponse) VisitDeleteRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRepoUpstream404ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteRepoUpstream404ApplicationProblemPlusJSONResponse) VisitDeleteRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRepoUpstream503ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteRepoUpstream503ApplicationProblemPlusJSONResponse) VisitDeleteRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRepoUpstreamdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DeleteRepoUpstreamdefaultApplicationProblemPlusJSONResponse) VisitDeleteRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRepoUpstreamRequestObject struct {
+	Owner RepoOwner `json:"owner"`
+	Name  RepoName  `json:"name"`
+}
+
+type GetRepoUpstreamResponseObject interface {
+	VisitGetRepoUpstreamResponse(w http.ResponseWriter) error
+}
+
+type GetRepoUpstream200JSONResponse RepoUpstream
+
+func (response GetRepoUpstream200JSONResponse) VisitGetRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRepoUpstream301ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response GetRepoUpstream301ApplicationProblemPlusJSONResponse) VisitGetRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(301)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRepoUpstream404ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetRepoUpstream404ApplicationProblemPlusJSONResponse) VisitGetRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRepoUpstream503ApplicationProblemPlusJSONResponse Problem
+
+func (response GetRepoUpstream503ApplicationProblemPlusJSONResponse) VisitGetRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRepoUpstreamdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetRepoUpstreamdefaultApplicationProblemPlusJSONResponse) VisitGetRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutRepoUpstreamRequestObject struct {
+	Owner RepoOwner `json:"owner"`
+	Name  RepoName  `json:"name"`
+	Body  *PutRepoUpstreamJSONRequestBody
+}
+
+type PutRepoUpstreamResponseObject interface {
+	VisitPutRepoUpstreamResponse(w http.ResponseWriter) error
+}
+
+type PutRepoUpstream200JSONResponse RepoUpstream
+
+func (response PutRepoUpstream200JSONResponse) VisitPutRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutRepoUpstream307ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response PutRepoUpstream307ApplicationProblemPlusJSONResponse) VisitPutRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(307)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutRepoUpstream400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response PutRepoUpstream400ApplicationProblemPlusJSONResponse) VisitPutRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutRepoUpstream403ApplicationProblemPlusJSONResponse Problem
+
+func (response PutRepoUpstream403ApplicationProblemPlusJSONResponse) VisitPutRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutRepoUpstream404ApplicationProblemPlusJSONResponse Problem
+
+func (response PutRepoUpstream404ApplicationProblemPlusJSONResponse) VisitPutRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutRepoUpstream409ApplicationProblemPlusJSONResponse Problem
+
+func (response PutRepoUpstream409ApplicationProblemPlusJSONResponse) VisitPutRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutRepoUpstream503ApplicationProblemPlusJSONResponse Problem
+
+func (response PutRepoUpstream503ApplicationProblemPlusJSONResponse) VisitPutRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutRepoUpstreamdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response PutRepoUpstreamdefaultApplicationProblemPlusJSONResponse) VisitPutRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompareRepoUpstreamRequestObject struct {
+	Owner  RepoOwner `json:"owner"`
+	Name   RepoName  `json:"name"`
+	Params CompareRepoUpstreamParams
+}
+
+type CompareRepoUpstreamResponseObject interface {
+	VisitCompareRepoUpstreamResponse(w http.ResponseWriter) error
+}
+
+type CompareRepoUpstream200JSONResponse []UpstreamComparison
+
+func (response CompareRepoUpstream200JSONResponse) VisitCompareRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompareRepoUpstream301ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response CompareRepoUpstream301ApplicationProblemPlusJSONResponse) VisitCompareRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(301)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompareRepoUpstream400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response CompareRepoUpstream400ApplicationProblemPlusJSONResponse) VisitCompareRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompareRepoUpstream404ApplicationProblemPlusJSONResponse Problem
+
+func (response CompareRepoUpstream404ApplicationProblemPlusJSONResponse) VisitCompareRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompareRepoUpstream503ApplicationProblemPlusJSONResponse Problem
+
+func (response CompareRepoUpstream503ApplicationProblemPlusJSONResponse) VisitCompareRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompareRepoUpstreamdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CompareRepoUpstreamdefaultApplicationProblemPlusJSONResponse) VisitCompareRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportRepoUpstreamRequestObject struct {
+	Owner RepoOwner `json:"owner"`
+	Name  RepoName  `json:"name"`
+	Body  *ImportRepoUpstreamJSONRequestBody
+}
+
+type ImportRepoUpstreamResponseObject interface {
+	VisitImportRepoUpstreamResponse(w http.ResponseWriter) error
+}
+
+type ImportRepoUpstream202JSONResponse Import
+
+func (response ImportRepoUpstream202JSONResponse) VisitImportRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportRepoUpstream307ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response ImportRepoUpstream307ApplicationProblemPlusJSONResponse) VisitImportRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(307)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportRepoUpstream400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ImportRepoUpstream400ApplicationProblemPlusJSONResponse) VisitImportRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportRepoUpstream403ApplicationProblemPlusJSONResponse Problem
+
+func (response ImportRepoUpstream403ApplicationProblemPlusJSONResponse) VisitImportRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportRepoUpstream404ApplicationProblemPlusJSONResponse Problem
+
+func (response ImportRepoUpstream404ApplicationProblemPlusJSONResponse) VisitImportRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportRepoUpstream409ApplicationProblemPlusJSONResponse Problem
+
+func (response ImportRepoUpstream409ApplicationProblemPlusJSONResponse) VisitImportRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportRepoUpstream503ApplicationProblemPlusJSONResponse Problem
+
+func (response ImportRepoUpstream503ApplicationProblemPlusJSONResponse) VisitImportRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportRepoUpstreamdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ImportRepoUpstreamdefaultApplicationProblemPlusJSONResponse) VisitImportRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncRepoUpstreamRequestObject struct {
+	Owner RepoOwner `json:"owner"`
+	Name  RepoName  `json:"name"`
+}
+
+type SyncRepoUpstreamResponseObject interface {
+	VisitSyncRepoUpstreamResponse(w http.ResponseWriter) error
+}
+
+type SyncRepoUpstream200JSONResponse []UpstreamBranchResult
+
+func (response SyncRepoUpstream200JSONResponse) VisitSyncRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncRepoUpstream307ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response SyncRepoUpstream307ApplicationProblemPlusJSONResponse) VisitSyncRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(307)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncRepoUpstream400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response SyncRepoUpstream400ApplicationProblemPlusJSONResponse) VisitSyncRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncRepoUpstream403ApplicationProblemPlusJSONResponse Problem
+
+func (response SyncRepoUpstream403ApplicationProblemPlusJSONResponse) VisitSyncRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncRepoUpstream404ApplicationProblemPlusJSONResponse Problem
+
+func (response SyncRepoUpstream404ApplicationProblemPlusJSONResponse) VisitSyncRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncRepoUpstream503ApplicationProblemPlusJSONResponse Problem
+
+func (response SyncRepoUpstream503ApplicationProblemPlusJSONResponse) VisitSyncRepoUpstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncRepoUpstreamdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SyncRepoUpstreamdefaultApplicationProblemPlusJSONResponse) VisitSyncRepoUpstreamResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -69719,6 +74337,21 @@ type StrictServerInterface interface {
 	// ImportGitHubRepo Import a GitHub repository into a new repository
 	// (POST /github/imports)
 	ImportGitHubRepo(ctx context.Context, request ImportGitHubRepoRequestObject) (ImportGitHubRepoResponseObject, error)
+	// ListImports Imports started by the caller, newest first
+	// (GET /imports)
+	ListImports(ctx context.Context, request ListImportsRequestObject) (ListImportsResponseObject, error)
+	// CreateImport Import a Git repository from any URL into a new repository
+	// (POST /imports)
+	CreateImport(ctx context.Context, request CreateImportRequestObject) (CreateImportResponseObject, error)
+	// PreviewImport Look at a remote before importing it
+	// (POST /imports/preview)
+	PreviewImport(ctx context.Context, request PreviewImportRequestObject) (PreviewImportResponseObject, error)
+	// CancelImport Cancel a pending or running import (what it wrote stays)
+	// (DELETE /imports/{importId})
+	CancelImport(ctx context.Context, request CancelImportRequestObject) (CancelImportResponseObject, error)
+	// GetImport An import (its author, or readers of its repository)
+	// (GET /imports/{importId})
+	GetImport(ctx context.Context, request GetImportRequestObject) (GetImportResponseObject, error)
 	// GetMeta Public information about this instance
 	// (GET /meta)
 	GetMeta(ctx context.Context, request GetMetaRequestObject) (GetMetaResponseObject, error)
@@ -69944,6 +74577,27 @@ type StrictServerInterface interface {
 	// PutOrgTodo Replace the shared Todo contents at the specified revision
 	// (PUT /orgs/{org}/todo)
 	PutOrgTodo(ctx context.Context, request PutOrgTodoRequestObject) (PutOrgTodoResponseObject, error)
+	// ListRemoteCredentials Saved credentials of a user or organization for Git remotes
+	// (GET /remote-credentials)
+	ListRemoteCredentials(ctx context.Context, request ListRemoteCredentialsRequestObject) (ListRemoteCredentialsResponseObject, error)
+	// CreateRemoteCredential Save a credential for a Git host
+	// (POST /remote-credentials)
+	CreateRemoteCredential(ctx context.Context, request CreateRemoteCredentialRequestObject) (CreateRemoteCredentialResponseObject, error)
+	// DeleteRemoteCredential Delete a credential that no upstream or link uses (409 otherwise)
+	// (DELETE /remote-credentials/{credentialId})
+	DeleteRemoteCredential(ctx context.Context, request DeleteRemoteCredentialRequestObject) (DeleteRemoteCredentialResponseObject, error)
+	// GetRemoteCredential A saved credential
+	// (GET /remote-credentials/{credentialId})
+	GetRemoteCredential(ctx context.Context, request GetRemoteCredentialRequestObject) (GetRemoteCredentialResponseObject, error)
+	// UpdateRemoteCredential Rename a credential, replace its secret or SSH key, or forget its host key
+	// (PATCH /remote-credentials/{credentialId})
+	UpdateRemoteCredential(ctx context.Context, request UpdateRemoteCredentialRequestObject) (UpdateRemoteCredentialResponseObject, error)
+	// CheckRemoteCredential Verify a credential against a repository or its host
+	// (POST /remote-credentials/{credentialId}/check)
+	CheckRemoteCredential(ctx context.Context, request CheckRemoteCredentialRequestObject) (CheckRemoteCredentialResponseObject, error)
+	// MigrateRepo Gitea-compatible migration of a remote repository
+	// (POST /repos/migrate)
+	MigrateRepo(ctx context.Context, request MigrateRepoRequestObject) (MigrateRepoResponseObject, error)
 	// DeleteRepo Delete a repository
 	// (DELETE /repos/{owner}/{name})
 	DeleteRepo(ctx context.Context, request DeleteRepoRequestObject) (DeleteRepoResponseObject, error)
@@ -70175,6 +74829,9 @@ type StrictServerInterface interface {
 	// PingRepoWebhook Send a ping event to a webhook of the repository
 	// (POST /repos/{owner}/{name}/hooks/{hookId}/pings)
 	PingRepoWebhook(ctx context.Context, request PingRepoWebhookRequestObject) (PingRepoWebhookResponseObject, error)
+	// GetRepoImport The last import into the repository (404 when none)
+	// (GET /repos/{owner}/{name}/import)
+	GetRepoImport(ctx context.Context, request GetRepoImportRequestObject) (GetRepoImportResponseObject, error)
 	// ListIssueTemplates Issue templates of the default branch
 	// (GET /repos/{owner}/{name}/issue-templates)
 	ListIssueTemplates(ctx context.Context, request ListIssueTemplatesRequestObject) (ListIssueTemplatesResponseObject, error)
@@ -70412,6 +75069,24 @@ type StrictServerInterface interface {
 	// UpdateReleaseAsset Rename an asset or change its label
 	// (PATCH /repos/{owner}/{name}/releases/{releaseId}/assets/{assetId})
 	UpdateReleaseAsset(ctx context.Context, request UpdateReleaseAssetRequestObject) (UpdateReleaseAssetResponseObject, error)
+	// DeleteRemoteLink Remove the link (the remote repository is untouched)
+	// (DELETE /repos/{owner}/{name}/remote-link)
+	DeleteRemoteLink(ctx context.Context, request DeleteRemoteLinkRequestObject) (DeleteRemoteLinkResponseObject, error)
+	// GetRemoteLink The link of a repository to a Git remote (404 when none)
+	// (GET /repos/{owner}/{name}/remote-link)
+	GetRemoteLink(ctx context.Context, request GetRemoteLinkRequestObject) (GetRemoteLinkResponseObject, error)
+	// PutRemoteLink Create or replace the link of a repository to a Git remote
+	// (PUT /repos/{owner}/{name}/remote-link)
+	PutRemoteLink(ctx context.Context, request PutRemoteLinkRequestObject) (PutRemoteLinkResponseObject, error)
+	// ListRemoteLinkRefs Per-ref state of the remote link
+	// (GET /repos/{owner}/{name}/remote-link/refs)
+	ListRemoteLinkRefs(ctx context.Context, request ListRemoteLinkRefsRequestObject) (ListRemoteLinkRefsResponseObject, error)
+	// ResolveRemoteLinkConflict Resolve a diverged branch of a sync link
+	// (POST /repos/{owner}/{name}/remote-link/resolve)
+	ResolveRemoteLinkConflict(ctx context.Context, request ResolveRemoteLinkConflictRequestObject) (ResolveRemoteLinkConflictResponseObject, error)
+	// RunRemoteLink Run the remote link now (clears the backoff)
+	// (POST /repos/{owner}/{name}/remote-link/run)
+	RunRemoteLink(ctx context.Context, request RunRemoteLinkRequestObject) (RunRemoteLinkResponseObject, error)
 	// SearchCode Search the text files of a ref (git grep)
 	// (GET /repos/{owner}/{name}/search/code)
 	SearchCode(ctx context.Context, request SearchCodeRequestObject) (SearchCodeResponseObject, error)
@@ -70469,6 +75144,24 @@ type StrictServerInterface interface {
 	// GetTree A directory of a ref
 	// (GET /repos/{owner}/{name}/tree)
 	GetTree(ctx context.Context, request GetTreeRequestObject) (GetTreeResponseObject, error)
+	// DeleteRepoUpstream Stop following the upstream (refs/upstream/* are removed)
+	// (DELETE /repos/{owner}/{name}/upstream)
+	DeleteRepoUpstream(ctx context.Context, request DeleteRepoUpstreamRequestObject) (DeleteRepoUpstreamResponseObject, error)
+	// GetRepoUpstream The external upstream of a repository (404 when none)
+	// (GET /repos/{owner}/{name}/upstream)
+	GetRepoUpstream(ctx context.Context, request GetRepoUpstreamRequestObject) (GetRepoUpstreamResponseObject, error)
+	// PutRepoUpstream Follow an external repository as the upstream
+	// (PUT /repos/{owner}/{name}/upstream)
+	PutRepoUpstream(ctx context.Context, request PutRepoUpstreamRequestObject) (PutRepoUpstreamResponseObject, error)
+	// CompareRepoUpstream How far each branch is ahead of and behind the upstream (as of the last sync)
+	// (GET /repos/{owner}/{name}/upstream/compare)
+	CompareRepoUpstream(ctx context.Context, request CompareRepoUpstreamRequestObject) (CompareRepoUpstreamResponseObject, error)
+	// ImportRepoUpstream Import the upstream as a local repository and fork from it
+	// (POST /repos/{owner}/{name}/upstream/import)
+	ImportRepoUpstream(ctx context.Context, request ImportRepoUpstreamRequestObject) (ImportRepoUpstreamResponseObject, error)
+	// SyncRepoUpstream Fetch the upstream and fast-forward the local branches
+	// (POST /repos/{owner}/{name}/upstream/sync)
+	SyncRepoUpstream(ctx context.Context, request SyncRepoUpstreamRequestObject) (SyncRepoUpstreamResponseObject, error)
 	// SearchRepos Search the visible repositories by name
 	// (GET /search/repos)
 	SearchRepos(ctx context.Context, request SearchReposRequestObject) (SearchReposResponseObject, error)
@@ -73219,6 +77912,146 @@ func (sh *strictHandler) ImportGitHubRepo(w http.ResponseWriter, r *http.Request
 	}
 }
 
+// ListImports operation middleware
+func (sh *strictHandler) ListImports(w http.ResponseWriter, r *http.Request, params ListImportsParams) {
+	var request ListImportsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListImports(ctx, request.(ListImportsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListImports")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListImportsResponseObject); ok {
+		if err := validResponse.VisitListImportsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateImport operation middleware
+func (sh *strictHandler) CreateImport(w http.ResponseWriter, r *http.Request) {
+	var request CreateImportRequestObject
+
+	var body CreateImportJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateImport(ctx, request.(CreateImportRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateImport")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateImportResponseObject); ok {
+		if err := validResponse.VisitCreateImportResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PreviewImport operation middleware
+func (sh *strictHandler) PreviewImport(w http.ResponseWriter, r *http.Request) {
+	var request PreviewImportRequestObject
+
+	var body PreviewImportJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PreviewImport(ctx, request.(PreviewImportRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PreviewImport")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PreviewImportResponseObject); ok {
+		if err := validResponse.VisitPreviewImportResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CancelImport operation middleware
+func (sh *strictHandler) CancelImport(w http.ResponseWriter, r *http.Request, importId openapi_types.UUID) {
+	var request CancelImportRequestObject
+
+	request.ImportId = importId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CancelImport(ctx, request.(CancelImportRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CancelImport")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CancelImportResponseObject); ok {
+		if err := validResponse.VisitCancelImportResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetImport operation middleware
+func (sh *strictHandler) GetImport(w http.ResponseWriter, r *http.Request, importId openapi_types.UUID) {
+	var request GetImportRequestObject
+
+	request.ImportId = importId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetImport(ctx, request.(GetImportRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetImport")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetImportResponseObject); ok {
+		if err := validResponse.VisitGetImportResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetMeta operation middleware
 func (sh *strictHandler) GetMeta(w http.ResponseWriter, r *http.Request) {
 	var request GetMetaRequestObject
@@ -75343,6 +80176,215 @@ func (sh *strictHandler) PutOrgTodo(w http.ResponseWriter, r *http.Request, org 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PutOrgTodoResponseObject); ok {
 		if err := validResponse.VisitPutOrgTodoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListRemoteCredentials operation middleware
+func (sh *strictHandler) ListRemoteCredentials(w http.ResponseWriter, r *http.Request, params ListRemoteCredentialsParams) {
+	var request ListRemoteCredentialsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListRemoteCredentials(ctx, request.(ListRemoteCredentialsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListRemoteCredentials")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListRemoteCredentialsResponseObject); ok {
+		if err := validResponse.VisitListRemoteCredentialsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateRemoteCredential operation middleware
+func (sh *strictHandler) CreateRemoteCredential(w http.ResponseWriter, r *http.Request) {
+	var request CreateRemoteCredentialRequestObject
+
+	var body CreateRemoteCredentialJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateRemoteCredential(ctx, request.(CreateRemoteCredentialRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateRemoteCredential")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateRemoteCredentialResponseObject); ok {
+		if err := validResponse.VisitCreateRemoteCredentialResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteRemoteCredential operation middleware
+func (sh *strictHandler) DeleteRemoteCredential(w http.ResponseWriter, r *http.Request, credentialId openapi_types.UUID) {
+	var request DeleteRemoteCredentialRequestObject
+
+	request.CredentialId = credentialId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteRemoteCredential(ctx, request.(DeleteRemoteCredentialRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteRemoteCredential")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteRemoteCredentialResponseObject); ok {
+		if err := validResponse.VisitDeleteRemoteCredentialResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetRemoteCredential operation middleware
+func (sh *strictHandler) GetRemoteCredential(w http.ResponseWriter, r *http.Request, credentialId openapi_types.UUID) {
+	var request GetRemoteCredentialRequestObject
+
+	request.CredentialId = credentialId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetRemoteCredential(ctx, request.(GetRemoteCredentialRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetRemoteCredential")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetRemoteCredentialResponseObject); ok {
+		if err := validResponse.VisitGetRemoteCredentialResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateRemoteCredential operation middleware
+func (sh *strictHandler) UpdateRemoteCredential(w http.ResponseWriter, r *http.Request, credentialId openapi_types.UUID) {
+	var request UpdateRemoteCredentialRequestObject
+
+	request.CredentialId = credentialId
+
+	var body UpdateRemoteCredentialJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateRemoteCredential(ctx, request.(UpdateRemoteCredentialRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateRemoteCredential")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateRemoteCredentialResponseObject); ok {
+		if err := validResponse.VisitUpdateRemoteCredentialResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CheckRemoteCredential operation middleware
+func (sh *strictHandler) CheckRemoteCredential(w http.ResponseWriter, r *http.Request, credentialId openapi_types.UUID) {
+	var request CheckRemoteCredentialRequestObject
+
+	request.CredentialId = credentialId
+
+	var body CheckRemoteCredentialJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CheckRemoteCredential(ctx, request.(CheckRemoteCredentialRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CheckRemoteCredential")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CheckRemoteCredentialResponseObject); ok {
+		if err := validResponse.VisitCheckRemoteCredentialResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// MigrateRepo operation middleware
+func (sh *strictHandler) MigrateRepo(w http.ResponseWriter, r *http.Request) {
+	var request MigrateRepoRequestObject
+
+	var body MigrateRepoJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.MigrateRepo(ctx, request.(MigrateRepoRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "MigrateRepo")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(MigrateRepoResponseObject); ok {
+		if err := validResponse.VisitMigrateRepoResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -77632,6 +82674,33 @@ func (sh *strictHandler) PingRepoWebhook(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PingRepoWebhookResponseObject); ok {
 		if err := validResponse.VisitPingRepoWebhookResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetRepoImport operation middleware
+func (sh *strictHandler) GetRepoImport(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	var request GetRepoImportRequestObject
+
+	request.Owner = owner
+	request.Name = name
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetRepoImport(ctx, request.(GetRepoImportRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetRepoImport")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetRepoImportResponseObject); ok {
+		if err := validResponse.VisitGetRepoImportResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -80074,6 +85143,182 @@ func (sh *strictHandler) UpdateReleaseAsset(w http.ResponseWriter, r *http.Reque
 	}
 }
 
+// DeleteRemoteLink operation middleware
+func (sh *strictHandler) DeleteRemoteLink(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	var request DeleteRemoteLinkRequestObject
+
+	request.Owner = owner
+	request.Name = name
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteRemoteLink(ctx, request.(DeleteRemoteLinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteRemoteLink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteRemoteLinkResponseObject); ok {
+		if err := validResponse.VisitDeleteRemoteLinkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetRemoteLink operation middleware
+func (sh *strictHandler) GetRemoteLink(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	var request GetRemoteLinkRequestObject
+
+	request.Owner = owner
+	request.Name = name
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetRemoteLink(ctx, request.(GetRemoteLinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetRemoteLink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetRemoteLinkResponseObject); ok {
+		if err := validResponse.VisitGetRemoteLinkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutRemoteLink operation middleware
+func (sh *strictHandler) PutRemoteLink(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	var request PutRemoteLinkRequestObject
+
+	request.Owner = owner
+	request.Name = name
+
+	var body PutRemoteLinkJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PutRemoteLink(ctx, request.(PutRemoteLinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutRemoteLink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutRemoteLinkResponseObject); ok {
+		if err := validResponse.VisitPutRemoteLinkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListRemoteLinkRefs operation middleware
+func (sh *strictHandler) ListRemoteLinkRefs(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	var request ListRemoteLinkRefsRequestObject
+
+	request.Owner = owner
+	request.Name = name
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListRemoteLinkRefs(ctx, request.(ListRemoteLinkRefsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListRemoteLinkRefs")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListRemoteLinkRefsResponseObject); ok {
+		if err := validResponse.VisitListRemoteLinkRefsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ResolveRemoteLinkConflict operation middleware
+func (sh *strictHandler) ResolveRemoteLinkConflict(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	var request ResolveRemoteLinkConflictRequestObject
+
+	request.Owner = owner
+	request.Name = name
+
+	var body ResolveRemoteLinkConflictJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ResolveRemoteLinkConflict(ctx, request.(ResolveRemoteLinkConflictRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ResolveRemoteLinkConflict")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ResolveRemoteLinkConflictResponseObject); ok {
+		if err := validResponse.VisitResolveRemoteLinkConflictResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RunRemoteLink operation middleware
+func (sh *strictHandler) RunRemoteLink(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	var request RunRemoteLinkRequestObject
+
+	request.Owner = owner
+	request.Name = name
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RunRemoteLink(ctx, request.(RunRemoteLinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RunRemoteLink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RunRemoteLinkResponseObject); ok {
+		if err := validResponse.VisitRunRemoteLinkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // SearchCode operation middleware
 func (sh *strictHandler) SearchCode(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params SearchCodeParams) {
 	var request SearchCodeRequestObject
@@ -80639,6 +85884,183 @@ func (sh *strictHandler) GetTree(w http.ResponseWriter, r *http.Request, owner R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetTreeResponseObject); ok {
 		if err := validResponse.VisitGetTreeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteRepoUpstream operation middleware
+func (sh *strictHandler) DeleteRepoUpstream(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	var request DeleteRepoUpstreamRequestObject
+
+	request.Owner = owner
+	request.Name = name
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteRepoUpstream(ctx, request.(DeleteRepoUpstreamRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteRepoUpstream")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteRepoUpstreamResponseObject); ok {
+		if err := validResponse.VisitDeleteRepoUpstreamResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetRepoUpstream operation middleware
+func (sh *strictHandler) GetRepoUpstream(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	var request GetRepoUpstreamRequestObject
+
+	request.Owner = owner
+	request.Name = name
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetRepoUpstream(ctx, request.(GetRepoUpstreamRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetRepoUpstream")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetRepoUpstreamResponseObject); ok {
+		if err := validResponse.VisitGetRepoUpstreamResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutRepoUpstream operation middleware
+func (sh *strictHandler) PutRepoUpstream(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	var request PutRepoUpstreamRequestObject
+
+	request.Owner = owner
+	request.Name = name
+
+	var body PutRepoUpstreamJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PutRepoUpstream(ctx, request.(PutRepoUpstreamRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutRepoUpstream")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutRepoUpstreamResponseObject); ok {
+		if err := validResponse.VisitPutRepoUpstreamResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CompareRepoUpstream operation middleware
+func (sh *strictHandler) CompareRepoUpstream(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params CompareRepoUpstreamParams) {
+	var request CompareRepoUpstreamRequestObject
+
+	request.Owner = owner
+	request.Name = name
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CompareRepoUpstream(ctx, request.(CompareRepoUpstreamRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CompareRepoUpstream")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CompareRepoUpstreamResponseObject); ok {
+		if err := validResponse.VisitCompareRepoUpstreamResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ImportRepoUpstream operation middleware
+func (sh *strictHandler) ImportRepoUpstream(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	var request ImportRepoUpstreamRequestObject
+
+	request.Owner = owner
+	request.Name = name
+
+	var body ImportRepoUpstreamJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ImportRepoUpstream(ctx, request.(ImportRepoUpstreamRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ImportRepoUpstream")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ImportRepoUpstreamResponseObject); ok {
+		if err := validResponse.VisitImportRepoUpstreamResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SyncRepoUpstream operation middleware
+func (sh *strictHandler) SyncRepoUpstream(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	var request SyncRepoUpstreamRequestObject
+
+	request.Owner = owner
+	request.Name = name
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SyncRepoUpstream(ctx, request.(SyncRepoUpstreamRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SyncRepoUpstream")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SyncRepoUpstreamResponseObject); ok {
+		if err := validResponse.VisitSyncRepoUpstreamResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
