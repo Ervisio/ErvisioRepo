@@ -13346,7 +13346,8 @@ components:
       type: http
       scheme: bearer
       description: |
-        Personal access token (erp_...) in "Authorization: Bearer". Only the
+        Personal access token (erp_...) in "Authorization: Bearer" (or
+        "Authorization: token", as Gitea and GitHub clients send it). Only the
         operations that list the token scheme accept it, and the token must
         hold every scope listed there. Tokens skip the CSRF check.
   parameters:

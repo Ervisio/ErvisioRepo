@@ -20,6 +20,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 - An import with an empty `include` (git only) no longer fails with an internal error, and an import that cannot be recorded no longer leaves an empty repository behind.
 - SourceForge imports suggest the project name for the new repository instead of the mount point of its Git tool (`code`).
 - An upstream sync that leaves a branch diverged sets the upstream status to `diverged` instead of `ok`.
+- The REST API accepts personal access tokens in `Authorization: token …` as well as `Bearer`, so Gitea clients can call the Gitea-compatible `POST /api/v1/repos/migrate` (they were refused with a CSRF error).
 
 ## [1.23.1] - 2026-11-22
 

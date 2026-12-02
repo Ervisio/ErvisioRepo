@@ -115,11 +115,13 @@ func (m *Middleware) loadSession(next http.Handler, allowErvisioCode bool) http.
 	})
 }
 
-// bearerToken returns the credentials of an "Authorization: Bearer" header.
+// bearerToken returns the credentials of an "Authorization: Bearer"
+// header, or of the "token" scheme the Gitea and GitHub clients send (the
+// Gitea-compatible POST /api/v1/repos/migrate is called that way).
 func bearerToken(r *http.Request) (string, bool) {
 	h := r.Header.Get("Authorization")
 	scheme, cred, ok := strings.Cut(h, " ")
-	if !ok || !strings.EqualFold(scheme, "Bearer") {
+	if !ok || !strings.EqualFold(scheme, "Bearer") && !strings.EqualFold(scheme, "token") {
 		return "", false
 	}
 	return strings.TrimSpace(cred), true
