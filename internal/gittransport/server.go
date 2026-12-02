@@ -272,7 +272,12 @@ func (s *Server) copyIn(dst io.Writer, req *Request, act *activity) error {
 	return err
 }
 
-// watch cancels the command when nothing moved for IdleTimeout.
+// watch cancels the command when nothing moved for IdleTimeout. The callers
+// close done before they cancel ctx on their way out, so a done channel
+// already closed means a normal end: aborting then would put the
+// connection deadlines in the past while the response is still being
+// finished (HTTP: the last chunk is lost and git reports "transfer closed
+// with outstanding read data remaining").
 func (s *Server) watch(ctx context.Context, act *activity, cancel context.CancelCauseFunc, abort func(), done <-chan struct{}) {
 	tick := min(s.o.IdleTimeout/4, 15*time.Second)
 	t := time.NewTicker(max(tick, 10*time.Millisecond))
@@ -282,6 +287,11 @@ func (s *Server) watch(ctx context.Context, act *activity, cancel context.Cancel
 		case <-done:
 			return
 		case <-ctx.Done():
+			select {
+			case <-done:
+				return
+			default:
+			}
 			if abort != nil {
 				abort()
 			}

@@ -11,6 +11,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 - `getRepo` returns the fork parent (when readable), the external upstream and the pending, running or recently failed import of the repository, so the repository header and the import banner need no extra requests.
 - The result of a remote credential check is stored (`lastCheckedAt`, `lastCheckOk`, `lastCheckError`) and shown in the credentials list after a reload.
 
+### Fixed
+
+- Git over HTTP no longer fails now and then with "transfer closed with outstanding read data remaining": the transfer watchdog could set the connection deadlines in the past right after a response had been written, mostly on answers served from the journal of a cold repository.
+
 ## [1.23.1] - 2026-11-22
 
 ### Changed
