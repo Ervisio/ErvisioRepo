@@ -33,7 +33,8 @@ type Options struct {
 	// Paranoid runs git fsck on every hydrated repository before it goes
 	// hot (storage.paranoid).
 	Paranoid bool
-	// Parallel bounds the packs downloaded and indexed at once (default 4).
+	// Parallel bounds the packs downloaded at once (default 8,
+	// storage.hydrate_parallel).
 	Parallel int
 	// Timeout bounds one hydration (default 2 hours): it runs detached from
 	// the callers, which only wait for it.
@@ -70,7 +71,7 @@ func New(o Options) *Hydrator {
 		o.Hub = NewHub()
 	}
 	if o.Parallel <= 0 {
-		o.Parallel = 4
+		o.Parallel = 8
 	}
 	if o.Timeout <= 0 {
 		o.Timeout = 2 * time.Hour
@@ -319,7 +320,8 @@ func (h *Hydrator) hydrate(ctx context.Context, t *gitstore.Tier, l *gitstore.Le
 	return nil
 }
 
-// fetchPacks streams every pack into git index-pack, a few at a time.
+// fetchPacks downloads every pack with its index, a few at a time, and
+// installs them in objects/pack.
 func (h *Hydrator) fetchPacks(ctx context.Context, store *gitstore.Store, path string, id uuid.UUID, packs []gitstore.Segment) error {
 	p := &progress{h: h, repo: id}
 	for _, pk := range packs {
@@ -340,11 +342,9 @@ func (h *Hydrator) fetchPacks(ctx context.Context, store *gitstore.Store, path s
 		if ctx.Err() != nil {
 			break
 		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			defer func() { <-sem }()
-			if err := indexPack(ctx, store, path, pk, p); err != nil {
+			if err := h.fetchPack(ctx, store, path, pk, p); err != nil {
 				mu.Lock()
 				if first == nil {
 					first = err
@@ -352,7 +352,7 @@ func (h *Hydrator) fetchPacks(ctx context.Context, store *gitstore.Store, path s
 				mu.Unlock()
 				cancel()
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if first != nil {
@@ -361,29 +361,48 @@ func (h *Hydrator) fetchPacks(ctx context.Context, store *gitstore.Store, path s
 	return ctx.Err()
 }
 
-func indexPack(ctx context.Context, store *gitstore.Store, path string, pk gitstore.Segment, p *progress) error {
+// fetchPack stages one pack, then its index from the journal; when the
+// index is missing or does not match, git index-pack rebuilds it from the
+// staged pack instead.
+func (h *Hydrator) fetchPack(ctx context.Context, store *gitstore.Store, path string, pk gitstore.Segment, p *progress) error {
 	rc, _, err := store.OpenObject(ctx, pk.Pack, nil)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = rc.Close() }()
-	src := &countingReader{r: rc, p: p}
-	var out bytes.Buffer
-	if err := git.Exec(ctx, git.Cmd{
-		RepoPath: path, Args: []string{"index-pack", "--stdin"}, Stdin: src, Stdout: &out, Timeout: 2 * time.Hour,
-	}); err != nil {
-		return fmt.Errorf("index %s: %w", pk.Pack, err)
+	staged, err := git.StagePack(path, pk.SHA, &countingReader{r: rc, p: p}, pk.SHA256)
+	_ = rc.Close()
+	if errors.Is(err, git.ErrChecksum) {
+		return degrade("pack %s: %w", pk.Pack, err)
 	}
-	// index-pack may stop at the pack trailer: read to EOF so the storage
-	// layer checks the sha256 of the whole object.
-	if _, err := io.Copy(io.Discard, src); err != nil {
-		return fmt.Errorf("read %s: %w", pk.Pack, err)
+	if err != nil {
+		return fmt.Errorf("download %s: %w", pk.Pack, err)
 	}
-	kind, sha, _ := strings.Cut(strings.TrimSpace(out.String()), "\t")
-	if (kind != "pack" && kind != "keep") || sha != pk.SHA {
-		return degrade("index %s: git reports pack %q, manifest says %s", pk.Pack, sha, pk.SHA)
+	defer staged.Discard()
+
+	err = addIndex(ctx, store, staged, pk)
+	if err == nil {
+		return staged.Install()
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	h.o.Log.WarnContext(ctx, "pack index unusable, rebuilding it with index-pack", "pack", pk.Pack, "error", err)
+	if err := staged.IndexPack(ctx); err != nil {
+		if errors.Is(err, git.ErrChecksum) {
+			return degrade("index %s: %w", pk.Pack, err)
+		}
+		return err
 	}
 	return nil
+}
+
+func addIndex(ctx context.Context, store *gitstore.Store, staged *git.StagedPack, pk gitstore.Segment) error {
+	rc, _, err := store.OpenObject(ctx, pk.Idx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rc.Close() }()
+	return staged.AddIndex(rc, pk.IdxSHA256)
 }
 
 // restoreRefs creates the refs of snap in one transaction and points HEAD.
