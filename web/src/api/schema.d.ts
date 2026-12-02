@@ -8981,7 +8981,7 @@ export interface components {
             source: "api" | "gitea" | "github";
             /** @enum {string} */
             status: "pending" | "running" | "done" | "error" | "cancelled";
-            /** @description Step running or reached: git, fork, upstream, link, metadata, reparent */
+            /** @description Step running or reached: git, fork, upstream, link, metadata, lfs, reparent */
             step: string;
             lastError: string;
             /** @description Remarks, such as kinds of data that were skipped */

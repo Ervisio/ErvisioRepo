@@ -6044,7 +6044,7 @@ type Import struct {
 	StartedAt *time.Time   `json:"startedAt,omitempty"`
 	Status    ImportStatus `json:"status"`
 
-	// Step Step running or reached: git, fork, upstream, link, metadata, reparent
+	// Step Step running or reached: git, fork, upstream, link, metadata, lfs, reparent
 	Step string `json:"step"`
 	Url  string `json:"url"`
 }

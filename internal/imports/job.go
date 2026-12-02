@@ -2,6 +2,7 @@ package imports
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -108,6 +109,7 @@ func (s *Service) run(ctx context.Context, id uuid.UUID) error {
 		{StepLink, s.stepLink, imp.Link != LinkNone},
 		{StepReparent, s.stepReparent, imp.ReparentRepoID.Valid},
 		{StepMetadata, s.stepMetadata, len(imp.Include) > 0},
+		{StepLFS, s.stepLFS, imp.Lfs},
 	}
 	for _, st := range steps {
 		if !st.when {
@@ -233,13 +235,7 @@ func (s *Service) stepGit(ctx context.Context, imp dbgen.Import) error {
 	if len(edits) == len(drop) {
 		return ghsync.DropRefs(ctx, l.Path, drop)
 	}
-	if err := s.o.GitHub.WriteRefs(ctx, l, edits, ghsync.ImportProtocol); err != nil {
-		return err
-	}
-	if imp.Lfs {
-		s.note(ctx, imp.ID, "LFS objects are not imported yet: the pointer files are")
-	}
-	return nil
+	return s.o.GitHub.WriteRefs(ctx, l, edits, ghsync.ImportProtocol)
 }
 
 // pickDefaultBranch keeps the default branch of the repository when the
@@ -398,13 +394,42 @@ func (s *Service) stepMetadata(ctx context.Context, imp dbgen.Import) error {
 	c := Context{ImportID: imp.ID, RepoID: imp.RepoID.UUID, CreatedBy: imp.CreatedBy.UUID, Remote: r, API: api,
 		GitHubConnectionID: imp.GithubConnectionID.UUID, Include: imp.Include,
 		Log:  s.o.Log.With("importer", imp.Provider),
-		Note: func(ctx context.Context, msg string) { s.note(ctx, imp.ID, msg) }}
+		Note: func(ctx context.Context, msg string) { s.note(ctx, imp.ID, msg) },
+		Load: func(ctx context.Context, key string, v any) (bool, error) { return s.loadState(ctx, imp.ID, key, v) },
+		Save: func(ctx context.Context, key string, v any) error { return s.saveState(ctx, imp.ID, key, v) }}
 	err = im.Import(events.Quiet(ctx), c)
 	if errors.Is(err, ErrUnsupported) {
 		s.note(ctx, imp.ID, skippedNote(imp.Provider, imp.Include))
 		return nil
 	}
 	return err
+}
+
+// loadState reads the value saved under key by an earlier attempt.
+func (s *Service) loadState(ctx context.Context, id uuid.UUID, key string, v any) (bool, error) {
+	raw, err := s.q.GetImportStateValue(ctx, dbgen.GetImportStateValueParams{ID: id, Key: key})
+	if err != nil {
+		return false, fmt.Errorf("get import state: %w", err)
+	}
+	if len(raw) == 0 || string(raw) == "null" {
+		return false, nil
+	}
+	if err := json.Unmarshal(raw, v); err != nil {
+		return false, fmt.Errorf("decode import state %s: %w", key, err)
+	}
+	return true, nil
+}
+
+// saveState keeps v under key for the next attempts of the import.
+func (s *Service) saveState(ctx context.Context, id uuid.UUID, key string, v any) error {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Errorf("encode import state %s: %w", key, err)
+	}
+	if err := s.q.SetImportStateValue(ctx, dbgen.SetImportStateValueParams{ID: id, Key: key, Value: raw}); err != nil {
+		return fmt.Errorf("set import state: %w", err)
+	}
+	return nil
 }
 
 func skippedNote(provider string, kinds []string) string {

@@ -14831,7 +14831,7 @@ components:
         lfs: {type: boolean}
         source: {type: string, enum: [api, gitea, github], description: Entry point the import was started from}
         status: {type: string, enum: [pending, running, done, error, cancelled]}
-        step: {type: string, description: "Step running or reached: git, fork, upstream, link, metadata, reparent"}
+        step: {type: string, description: "Step running or reached: git, fork, upstream, link, metadata, lfs, reparent"}
         lastError: {type: string}
         notes:
           type: array
