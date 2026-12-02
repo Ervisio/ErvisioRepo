@@ -30,6 +30,7 @@ type Config struct {
 	Git      Git      `toml:"git"`
 	SSH      SSH      `toml:"ssh"`
 	Webhooks Webhooks `toml:"webhooks"`
+	Imports  Imports  `toml:"imports"`
 	UI       UI       `toml:"ui"`
 	Settings Settings `toml:"settings"`
 	Updates  Updates  `toml:"updates"`
@@ -233,6 +234,18 @@ type Webhooks struct {
 	// MaxAttempts is the number of attempts of a delivery, retried with an
 	// exponential backoff.
 	MaxAttempts int `toml:"max_attempts"`
+}
+
+// Imports configures the imports from other Git servers and the links
+// (mirror, backup, sync, upstream) to them: like webhooks, they never reach
+// non-public addresses unless the admin allows them.
+type Imports struct {
+	// AllowPrivate lets imports and links reach loopback, private,
+	// link-local, CGNAT and other non-public addresses.
+	AllowPrivate bool `toml:"allow_private"`
+	// AllowedCIDRs are non-public networks they may reach even when
+	// AllowPrivate is off (for example a Git server of the LAN).
+	AllowedCIDRs []string `toml:"allowed_cidrs"`
 }
 
 // Storage describes the physical targets and, for each data type, the policy

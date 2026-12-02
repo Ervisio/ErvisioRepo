@@ -693,6 +693,33 @@ type GpgKey struct {
 	CreatedAt   pgtype.Timestamptz
 }
 
+type Import struct {
+	ID                 uuid.UUID
+	RepoID             uuid.NullUUID
+	RepoOwner          string
+	RepoName           string
+	Url                string
+	UrlKey             string
+	Provider           string
+	CredentialID       uuid.NullUUID
+	GithubConnectionID uuid.NullUUID
+	Mode               string
+	ParentRepoID       uuid.NullUUID
+	ReparentRepoID     uuid.NullUUID
+	Link               string
+	Include            []string
+	Lfs                bool
+	Source             string
+	Status             string
+	Step               string
+	LastError          string
+	Notes              []string
+	CreatedBy          uuid.NullUUID
+	CreatedAt          pgtype.Timestamptz
+	StartedAt          pgtype.Timestamptz
+	FinishedAt         pgtype.Timestamptz
+}
+
 type InstanceSetting struct {
 	Key       string
 	Value     []byte
@@ -1187,6 +1214,61 @@ type ReleaseAsset struct {
 	UpdatedAt     pgtype.Timestamptz
 }
 
+type RemoteCredential struct {
+	ID         uuid.UUID
+	OwnerID    uuid.UUID
+	Name       string
+	Provider   string
+	Host       string
+	Kind       string
+	Username   string
+	Secret     []byte
+	PublicKey  string
+	HostKey    string
+	CreatedBy  uuid.NullUUID
+	CreatedAt  pgtype.Timestamptz
+	UpdatedAt  pgtype.Timestamptz
+	LastUsedAt pgtype.Timestamptz
+}
+
+type RemoteLink struct {
+	ID              uuid.UUID
+	RepoID          uuid.UUID
+	Url             string
+	UrlKey          string
+	Provider        string
+	CredentialID    uuid.NullUUID
+	Mode            string
+	Prune           bool
+	TrustRemote     []string
+	IntervalSeconds int32
+	Enabled         bool
+	RunActions      bool
+	Status          string
+	LastError       string
+	Failures        int32
+	NextAttemptAt   pgtype.Timestamptz
+	LastRunAt       pgtype.Timestamptz
+	LastSuccessAt   pgtype.Timestamptz
+	LfsSkipped      bool
+	CreatedBy       uuid.NullUUID
+	CreatedAt       pgtype.Timestamptz
+	UpdatedAt       pgtype.Timestamptz
+}
+
+type RemoteLinkRef struct {
+	LinkID      uuid.UUID
+	Ref         string
+	LocalSha    string
+	RemoteSha   string
+	Status      string
+	LastError   string
+	Retries     int32
+	ConflictSha string
+	Resolution  string
+	UpdatedAt   pgtype.Timestamptz
+}
+
 type Repo struct {
 	ID                     uuid.UUID
 	OwnerID                uuid.UUID
@@ -1260,6 +1342,27 @@ type RepoSubscription struct {
 	Level     string
 	CreatedAt pgtype.Timestamptz
 	UpdatedAt pgtype.Timestamptz
+}
+
+type RepoUpstream struct {
+	RepoID             uuid.UUID
+	Url                string
+	UrlKey             string
+	Provider           string
+	CredentialID       uuid.NullUUID
+	GithubConnectionID uuid.NullUUID
+	AutoSync           bool
+	IntervalSeconds    int32
+	Status             string
+	LastError          string
+	Failures           int32
+	LastResult         []byte
+	NextAttemptAt      pgtype.Timestamptz
+	LastSyncAt         pgtype.Timestamptz
+	LastSuccessAt      pgtype.Timestamptz
+	CreatedBy          uuid.NullUUID
+	CreatedAt          pgtype.Timestamptz
+	UpdatedAt          pgtype.Timestamptz
 }
 
 type Session struct {

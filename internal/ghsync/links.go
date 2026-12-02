@@ -35,6 +35,8 @@ const (
 	ResolveKeepErvisio  = "keep_ervisio"
 	ResolveKeepGitHub   = "keep_github"
 	ResolveMergeRequest = "merge_request"
+	// ResolveKeepRemote is keep_github for a link to any Git remote.
+	ResolveKeepRemote = "keep_remote"
 )
 
 // Link is the GitHub counterpart of a repository.
@@ -139,6 +141,30 @@ func (s *Service) GetLink(ctx context.Context, who auth.Principal, owner, name s
 	return toLink(l), nil
 }
 
+// linkable checks that a repository can take a link of kind: no link of
+// the other kind (ErrLinked) and, with checkImport, no import of any URL
+// in progress (ErrImported; the import job itself links at its end).
+func (s *Service) linkable(ctx context.Context, repoID uuid.UUID, kind string, checkImport bool) error {
+	have, err := s.q.RepoLinkKind(ctx, repoID)
+	if err != nil {
+		return fmt.Errorf("get link kind: %w", err)
+	}
+	if have != "" && have != kind {
+		return ErrLinked
+	}
+	if !checkImport {
+		return nil
+	}
+	imp, err := s.q.GetImportByRepo(ctx, uuid.NullUUID{UUID: repoID, Valid: true})
+	if err == nil && (imp.Status == "pending" || imp.Status == "running") {
+		return ErrImported
+	}
+	if err != nil && !noRows(err) {
+		return fmt.Errorf("get import: %w", err)
+	}
+	return nil
+}
+
 func checkTrust(patterns []string) ([]string, error) {
 	if len(patterns) > maxTrustPatterns {
 		return nil, invalidf("at most %d trustGithub patterns", maxTrustPatterns)
@@ -191,6 +217,9 @@ func (s *Service) PutLink(ctx context.Context, who auth.Principal, owner, name s
 	}
 	if imp, err := s.q.GetGitHubImportByRepo(ctx, repo.ID); err == nil && (imp.Status == "pending" || imp.Status == "running") {
 		return Link{}, ErrImported
+	}
+	if err := s.linkable(ctx, repo.ID, linkGitHub, true); err != nil {
+		return Link{}, err
 	}
 	conn, err := s.usable(ctx, who, in.ConnectionID, repo.OwnerID)
 	if err != nil {
@@ -295,7 +324,17 @@ func (s *Service) Resolve(ctx context.Context, who auth.Principal, owner, name, 
 	if err != nil {
 		return Ref{}, err
 	}
-	ref, err = branchRef(ref)
+	l, err := s.linkOf(ctx, repo.ID)
+	if err != nil {
+		return Ref{}, err
+	}
+	return s.resolve(ctx, githubRow(l), ref, resolution)
+}
+
+// resolve settles a divergence of the link l (see Resolve);
+// keep_remote is keep_github for any remote.
+func (s *Service) resolve(ctx context.Context, l linkRow, ref, resolution string) (Ref, error) {
+	ref, err := branchRef(ref)
 	if err != nil {
 		return Ref{}, err
 	}
@@ -303,47 +342,46 @@ func (s *Service) Resolve(ctx context.Context, who auth.Principal, owner, name, 
 		return Ref{}, invalidf("invalid ref")
 	}
 	switch resolution {
-	case ResolveKeepErvisio, ResolveKeepGitHub, ResolveMergeRequest:
+	case ResolveKeepErvisio, ResolveMergeRequest:
+	case ResolveKeepGitHub, ResolveKeepRemote:
+		resolution = ResolveKeepGitHub
 	default:
-		return Ref{}, invalidf("resolution must be keep_ervisio, keep_github or merge_request")
+		return Ref{}, invalidf("resolution must be keep_ervisio, keep_remote (keep_github) or merge_request")
 	}
-	l, err := s.linkOf(ctx, repo.ID)
+	st, ok, err := s.getRef(ctx, l, ref)
 	if err != nil {
 		return Ref{}, err
 	}
-	row, err := s.q.GetGitHubSyncRef(ctx, dbgen.GetGitHubSyncRefParams{LinkID: l.ID, Ref: ref})
-	if noRows(err) {
+	if !ok || st.status != stateDiverged || st.conflict == "" {
 		return Ref{}, ErrNotDiverged
 	}
-	if err != nil {
-		return Ref{}, fmt.Errorf("get sync ref: %w", err)
-	}
-	if row.Status != stateDiverged || row.ConflictSha == "" {
-		return Ref{}, ErrNotDiverged
-	}
-	st := stateOf(row)
 	switch resolution {
 	case ResolveMergeRequest:
 		st.resolution = ResolveMergeRequest
 	case ResolveKeepErvisio:
 		st, err = s.keepErvisio(ctx, l, ref, st)
 	case ResolveKeepGitHub:
-		st, err = s.keepGitHub(ctx, l, ref, st)
+		st, err = s.keepRemote(ctx, l, ref, st)
 	}
 	if err != nil {
 		return Ref{}, err
 	}
-	if err := s.q.UpsertGitHubSyncRef(ctx, dbgen.UpsertGitHubSyncRefParams{LinkID: l.ID, Ref: ref,
-		LocalSha: st.local, RemoteSha: st.remote, Status: st.status, LastError: st.lastError,
-		Retries: st.retries, ConflictSha: st.conflict, Resolution: st.resolution}); err != nil {
-		return Ref{}, fmt.Errorf("save sync ref: %w", err)
+	if err := s.saveRef(ctx, l, ref, st); err != nil {
+		return Ref{}, err
 	}
-	s.o.Log.InfoContext(ctx, "github divergence resolved", "repo", repo.ID, "ref", ref, "resolution", resolution)
-	out, err := s.q.GetGitHubSyncRef(ctx, dbgen.GetGitHubSyncRefParams{LinkID: l.ID, Ref: ref})
+	s.o.Log.InfoContext(ctx, "sync divergence resolved", "repo", l.repoID, "kind", l.kind, "ref", ref, "resolution", resolution)
+	if l.kind == linkGitHub {
+		out, err := s.q.GetGitHubSyncRef(ctx, dbgen.GetGitHubSyncRefParams{LinkID: l.id, Ref: ref})
+		if err != nil {
+			return Ref{}, fmt.Errorf("get sync ref: %w", err)
+		}
+		return toRef(out), nil
+	}
+	out, err := s.q.GetRemoteLinkRef(ctx, dbgen.GetRemoteLinkRefParams{LinkID: l.id, Ref: ref})
 	if err != nil {
 		return Ref{}, fmt.Errorf("get sync ref: %w", err)
 	}
-	return toRef(out), nil
+	return toRemoteRef(out), nil
 }
 
 // conflictError turns a refused resolution into a 409 with its reason.
@@ -351,19 +389,19 @@ type conflictError struct{ msg string }
 
 func (e *conflictError) Error() string { return e.msg }
 
-// IsConflict reports whether err is a resolution GitHub or the local
+// IsConflict reports whether err is a resolution the remote or the local
 // repository refused (HTTP 409).
 func IsConflict(err error) bool {
 	var c *conflictError
 	return errors.As(err, &c) || errors.Is(err, ErrNotDiverged)
 }
 
-func (s *Service) keepErvisio(ctx context.Context, link dbgen.GithubSyncLink, ref string, st refState) (refState, error) {
-	r, err := s.open(ctx, link.ConnectionID, link.RemoteOwner, link.RemoteName)
+func (s *Service) keepErvisio(ctx context.Context, link linkRow, ref string, st refState) (refState, error) {
+	r, err := s.openRow(ctx, link)
 	if err != nil {
 		return st, err
 	}
-	l, err := s.acquire(ctx, link.RepoID, gitstore.Write)
+	l, err := s.acquire(ctx, link.repoID, gitstore.Write)
 	if errors.Is(err, errSkip) {
 		return st, &conflictError{"the repository is not available, try again later"}
 	}
@@ -371,7 +409,8 @@ func (s *Service) keepErvisio(ctx context.Context, link dbgen.GithubSyncLink, re
 		return st, err
 	}
 	defer l.Release()
-	local, err := listRefs(ctx, l.Path, ref, ConflictRef(ref))
+	cref := link.peer.conflictRef(ref)
+	local, err := listRefs(ctx, l.Path, ref, cref)
 	if err != nil {
 		return st, err
 	}
@@ -379,24 +418,24 @@ func (s *Service) keepErvisio(ctx context.Context, link dbgen.GithubSyncLink, re
 	if sha == "" {
 		return st, &conflictError{"the branch no longer exists"}
 	}
-	res, err := push(ctx, l.Path, r.url, r.env, []string{"--force-with-lease=" + ref + ":" + st.conflict},
+	res, err := push(ctx, l.Path, r.url, link.peer.label, r.env, []string{"--force-with-lease=" + ref + ":" + st.conflict},
 		[]string{"+" + sha + ":" + ref})
 	if err != nil {
 		return st, err
 	}
 	if pr, ok := res[ref]; !ok || !pr.ok {
-		return st, &conflictError{"GitHub refused the push (the branch changed on GitHub since the divergence was found): " + pr.summary}
+		return st, &conflictError{link.peer.label + " refused the push (the branch changed there since the divergence was found): " + pr.summary}
 	}
-	if c := local[ConflictRef(ref)]; c == st.conflict {
-		if err := s.updateRefs(ctx, l, []edit{{ref: ConflictRef(ref), oldSHA: c, verify: true}}); err != nil {
-			s.o.Log.WarnContext(ctx, "delete conflict branch", "repo", link.RepoID, "error", err)
+	if c := local[cref]; c == st.conflict {
+		if err := s.updateRefs(ctx, l, []edit{{ref: cref, oldSHA: c, verify: true}}); err != nil {
+			s.o.Log.WarnContext(ctx, "delete conflict branch", "repo", link.repoID, "error", err)
 		}
 	}
 	return refState{local: sha, remote: sha, status: stateOK}, nil
 }
 
-func (s *Service) keepGitHub(ctx context.Context, link dbgen.GithubSyncLink, ref string, st refState) (refState, error) {
-	l, err := s.acquire(ctx, link.RepoID, gitstore.Write)
+func (s *Service) keepRemote(ctx context.Context, link linkRow, ref string, st refState) (refState, error) {
+	l, err := s.acquire(ctx, link.repoID, gitstore.Write)
 	if errors.Is(err, errSkip) {
 		return st, &conflictError{"the repository is not available, try again later"}
 	}
@@ -404,7 +443,8 @@ func (s *Service) keepGitHub(ctx context.Context, link dbgen.GithubSyncLink, ref
 		return st, err
 	}
 	defer l.Release()
-	local, err := listRefs(ctx, l.Path, ref, ConflictRef(ref))
+	cref := link.peer.conflictRef(ref)
+	local, err := listRefs(ctx, l.Path, ref, cref)
 	if err != nil {
 		return st, err
 	}
@@ -414,10 +454,10 @@ func (s *Service) keepGitHub(ctx context.Context, link dbgen.GithubSyncLink, ref
 	if cur != "" {
 		edits = append(edits, edit{ref: ConflictErvisio + branch, newSHA: cur})
 	}
-	if c := local[ConflictRef(ref)]; c == st.conflict {
-		edits = append(edits, edit{ref: ConflictRef(ref), oldSHA: c, verify: true})
+	if c := local[cref]; c == st.conflict {
+		edits = append(edits, edit{ref: cref, oldSHA: c, verify: true})
 	}
-	if err := s.updateRefsAs(ctx, l, edits, protocolOf(link)); err != nil {
+	if err := s.updateRefsAs(ctx, l, edits, link.protocol()); err != nil {
 		return st, &conflictError{"the branch could not be updated: " + refError(err)}
 	}
 	return refState{local: st.conflict, remote: st.conflict, status: stateOK}, nil

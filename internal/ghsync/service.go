@@ -33,6 +33,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/githooks"
 	"github.com/Ervisio/ErvisioRepo/internal/gitstore"
 	"github.com/Ervisio/ErvisioRepo/internal/identity"
+	"github.com/Ervisio/ErvisioRepo/internal/remotes"
 	"github.com/Ervisio/ErvisioRepo/internal/repos"
 )
 
@@ -62,9 +63,15 @@ const ImportProtocol = "ghsync-import"
 // workflows start for them as the sync bot.
 const ActionsProtocol = "ghsync-actions"
 
+// UpstreamProtocol is the githooks protocol of the writes to
+// refs/upstream/*, the copy of the branches and tags of the external
+// upstream of a repository (internal/imports). It behaves like
+// ImportProtocol: quiet, and allowed where client pushes are refused.
+const UpstreamProtocol = "ghsync-upstream"
+
 // own reports whether a hook session protocol is one of this package.
 func own(protocol string) bool {
-	return protocol == Protocol || protocol == ImportProtocol || protocol == ActionsProtocol
+	return protocol == Protocol || protocol == ImportProtocol || protocol == ActionsProtocol || protocol == UpstreamProtocol
 }
 
 // Origin returns events.OriginSync for the sessions of a link that runs
@@ -76,18 +83,12 @@ func Origin(s *githooks.Session) string {
 	return ""
 }
 
-// protocolOf is the hook session protocol of the local writes of a link.
-func protocolOf(link dbgen.GithubSyncLink) string {
-	if link.RunActions && link.Mode != ModeBackup {
-		return ActionsProtocol
-	}
-	return Protocol
-}
-
 // Quiet reports whether the ref updates of a hook session are part of an
 // import, whose writes must not fan out to webhooks, notifications and
 // the other push consumers (events.PushHooks.Skip).
-func Quiet(s *githooks.Session) bool { return s.Protocol == ImportProtocol }
+func Quiet(s *githooks.Session) bool {
+	return s.Protocol == ImportProtocol || s.Protocol == UpstreamProtocol
+}
 
 // Tuning.
 const (
@@ -107,6 +108,9 @@ var (
 	ErrNotDiverged = errors.New("the branch is not diverged")
 	ErrNameTaken   = errors.New("a connection with this name already exists")
 	ErrImported    = errors.New("the repository is being imported")
+	// ErrLinked: a repository has one link, to GitHub or to another Git
+	// remote.
+	ErrLinked = errors.New("the repository already has a link of the other kind: remove it first")
 )
 
 // ValidationError is an invalid input; its message is safe to show.
@@ -156,6 +160,7 @@ type Service struct {
 	jobs        atomic.Value // Enqueuer
 	after       atomic.Pointer[func(ctx context.Context, repoID uuid.UUID)]
 	releaseSync atomic.Pointer[func(context.Context, ImportContext) error]
+	remotes     atomic.Pointer[remotes.Service]
 }
 
 // SetReleaseSync registers release reconciliation for bidirectional links.

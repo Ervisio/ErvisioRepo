@@ -7,31 +7,43 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/riverqueue/river"
 
 	"github.com/Ervisio/ErvisioRepo/internal/events"
 	"github.com/Ervisio/ErvisioRepo/internal/githooks"
 )
 
 // Hooks wraps the git hook handler chain: it refuses user writes to the
-// branches and tags of a mirror, and schedules a debounced backup or sync
-// run after a user push. Writes made by this package (Protocol) pass
-// through and schedule nothing (loop prevention).
+// branches and tags of a mirror (of GitHub or of any Git remote) and to
+// refs/upstream/*, and schedules a debounced backup or sync run after a
+// user push. Writes made by this package (Protocol and the others of
+// own) pass through and schedule nothing (loop prevention).
 type Hooks struct {
 	Service *Service
 	Next    githooks.Handler
 }
 
-const mirrorRefusal = "this repository is a read-only mirror of a GitHub repository: push to GitHub instead"
+const (
+	mirrorRefusal       = "this repository is a read-only mirror of a GitHub repository: push to GitHub instead"
+	remoteMirrorRefusal = "this repository is a read-only mirror of another Git server: push there instead"
+	upstreamRefusal     = "refs/upstream/ holds the copy of the upstream repository kept by the server: it cannot be written"
+)
 
-func (h *Hooks) mode(ctx context.Context, s *githooks.Session) string {
+// UpstreamPrefix is the namespace of the copy of the external upstream of
+// a repository (internal/imports).
+const UpstreamPrefix = "refs/upstream/"
+
+// mode returns the kind and mode of the enabled link of the repository of
+// a user session ("" when there is none).
+func (h *Hooks) mode(ctx context.Context, s *githooks.Session) (kind, mode string) {
 	if h.Service == nil || own(s.Protocol) {
-		return ""
+		return "", ""
 	}
-	mode, err := h.Service.q.GetGitHubSyncModeByRepo(ctx, s.RepoID)
+	row, err := h.Service.q.GetSyncLinkModeByRepo(ctx, s.RepoID)
 	if err != nil {
-		return "" // no link (or a database error, reported by the next handlers)
+		return "", "" // no link (or a database error, reported by the next handlers)
 	}
-	return mode
+	return row.Kind, row.Mode
 }
 
 // mirrorWrite reports whether updates touch the branches or tags of a
@@ -45,10 +57,37 @@ func mirrorWrite(updates []githooks.RefUpdate) bool {
 	return false
 }
 
+func upstreamWrite(updates []githooks.RefUpdate) bool {
+	for _, u := range updates {
+		if strings.HasPrefix(u.Ref, UpstreamPrefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// refuse returns the refusal of a user write, or nil.
+func (h *Hooks) refuse(ctx context.Context, s *githooks.Session, updates []githooks.RefUpdate) error {
+	if !own(s.Protocol) && upstreamWrite(updates) {
+		return &githooks.Reject{Msg: upstreamRefusal}
+	}
+	if !mirrorWrite(updates) {
+		return nil
+	}
+	switch kind, mode := h.mode(ctx, s); {
+	case mode != ModeMirror:
+		return nil
+	case kind == linkRemote:
+		return &githooks.Reject{Msg: remoteMirrorRefusal}
+	default:
+		return &githooks.Reject{Msg: mirrorRefusal}
+	}
+}
+
 // PreReceive implements githooks.Handler.
 func (h *Hooks) PreReceive(ctx context.Context, s *githooks.Session, updates []githooks.RefUpdate, q githooks.Quarantine, out io.Writer) error {
-	if mirrorWrite(updates) && h.mode(ctx, s) == ModeMirror {
-		return &githooks.Reject{Msg: mirrorRefusal}
+	if err := h.refuse(ctx, s, updates); err != nil {
+		return err
 	}
 	if h.Next == nil {
 		return nil
@@ -58,8 +97,8 @@ func (h *Hooks) PreReceive(ctx context.Context, s *githooks.Session, updates []g
 
 // Prepared implements githooks.Preparer (web edits, merges).
 func (h *Hooks) Prepared(ctx context.Context, s *githooks.Session, updates []githooks.RefUpdate, out io.Writer) error {
-	if mirrorWrite(updates) && h.mode(ctx, s) == ModeMirror {
-		return &githooks.Reject{Msg: mirrorRefusal}
+	if err := h.refuse(ctx, s, updates); err != nil {
+		return err
 	}
 	if p, ok := h.Next.(githooks.Preparer); ok {
 		return p.Prepared(ctx, s, updates, out)
@@ -83,25 +122,29 @@ func (h *Hooks) Finish(s *githooks.Session) {
 	}
 }
 
-// HandleEvent schedules a debounced run of a backup or sync link after a
-// push (events.KindPush). Writes of this package are skipped by the
-// equal-SHA check of the run.
+// HandleEvent schedules a debounced run of a backup or sync link (to
+// GitHub or to any Git remote) after a push (events.KindPush). Writes of
+// this package are skipped by the equal-SHA check of the run.
 func (s *Service) HandleEvent(ctx context.Context, ev events.Event) error {
 	if ev.Kind != events.KindPush || ev.RepoID == uuid.Nil {
 		return nil
 	}
-	mode, err := s.q.GetGitHubSyncModeByRepo(ctx, ev.RepoID)
+	row, err := s.q.GetSyncLinkModeByRepo(ctx, ev.RepoID)
 	if noRows(err) {
 		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("get sync mode: %w", err)
 	}
-	if mode != ModeBackup && mode != ModeSync {
+	if row.Mode != ModeBackup && row.Mode != ModeSync {
 		return nil
 	}
-	if err := s.enqueue(ctx, RunArgs{RepoID: ev.RepoID, Debounced: true}); err != nil {
-		return fmt.Errorf("enqueue github backup: %w", err)
+	var args river.JobArgs = RunArgs{RepoID: ev.RepoID, Debounced: true}
+	if row.Kind == linkRemote {
+		args = RemoteRunArgs{RepoID: ev.RepoID, Debounced: true}
+	}
+	if err := s.enqueue(ctx, args); err != nil {
+		return fmt.Errorf("enqueue sync run: %w", err)
 	}
 	return nil
 }

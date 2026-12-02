@@ -104,6 +104,8 @@ type importState struct {
 	s       *Service
 	imp     dbgen.GithubImport
 	issuers []string
+	// open opens the GitHub repository for git (FetchPullHeads).
+	open func(ctx context.Context) (remote, error)
 
 	mu    sync.Mutex
 	users map[int64]uuid.NullUUID
@@ -199,11 +201,12 @@ func (ic ImportContext) FetchPullHeads(ctx context.Context) (map[int64]string, e
 	if ic.st == nil {
 		return nil, fmt.Errorf("fetch pull request heads: no import")
 	}
-	return ic.st.s.fetchPullHeads(ctx, ic.st.imp)
+	return ic.st.s.fetchPullHeads(ctx, ic.st)
 }
 
-func (s *Service) fetchPullHeads(ctx context.Context, imp dbgen.GithubImport) (map[int64]string, error) {
-	r, err := s.open(ctx, imp.ConnectionID.UUID, imp.RemoteOwner, imp.RemoteName)
+func (s *Service) fetchPullHeads(ctx context.Context, st *importState) (map[int64]string, error) {
+	imp := st.imp
+	r, err := st.open(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -214,7 +217,7 @@ func (s *Service) fetchPullHeads(ctx context.Context, imp dbgen.GithubImport) (m
 	defer l.Release()
 	if err := git.Exec(ctx, git.Cmd{RepoPath: l.Path, Env: r.env, Timeout: fetchTimeout, Args: []string{
 		"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules",
-		r.url, "+" + pullsPrefix + "*/head:" + scratchPulls + "*"}}); err != nil {
+		"--", r.url, "+" + pullsPrefix + "*/head:" + scratchPulls + "*"}}); err != nil {
 		return nil, fmt.Errorf("fetch pull request heads from GitHub: %w", err)
 	}
 	scratch, err := listRefs(ctx, l.Path, scratchPulls)

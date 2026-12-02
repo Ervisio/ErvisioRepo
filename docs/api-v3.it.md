@@ -64,6 +64,7 @@ Legenda: **sì** supportato; **parziale** supportato con i limiti indicati;
 | `GET /repos/{owner}/{repo}/forks` | sì | I fork che il chiamante può leggere. `sort` è ignorato. |
 | `POST /repos/{owner}/{repo}/forks` | sì | `organization`, `name`; `default_branch_only` è ignorato (si copiano tutti i branch). Risponde `202` con il fork, quello esistente se c'era già. |
 | `POST /repos/{owner}/{repo}/merge-upstream` | parziale | `branch` (predefinito: il branch di default). Solo fast-forward: un branch che diverge dal padre risponde `409`. |
+| `PUT/GET/DELETE /repos/{owner}/{repo}/import` | parziale | La Source Imports API dismessa da GitHub. `PUT` importa il repository Git di `vcs_url` nel repository esistente e vuoto (amministratori); `vcs_username` e `vcs_password` diventano una credenziale salvata del chiamante. Solo Git: `vcs` `subversion`, `mercurial` e `tfvc` rispondono `422`. Si importano solo i dati git. `status` vale `detecting`, `importing`, `complete`, `error` o `auth_failed`; mappatura degli autori, file grandi e `PATCH` non sono disponibili. `DELETE` annulla un import in corso. |
 | `GET /gitignore/templates`, `GET /gitignore/templates/{name}` | sì | Template inclusi: C, Go, Java, macOS, Node, Python, Rust, Windows. |
 | `GET /licenses`, `GET /licenses/{license}` | sì | Inclusi: `mit`, `apache-2.0`, `gpl-3.0`, `bsd-3-clause`, `mpl-2.0`, `unlicense`. |
 | `GET/PUT /repos/{owner}/{repo}/topics`, `POST .../generate` | no | Topic e repository template non sono gestiti. |

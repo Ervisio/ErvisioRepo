@@ -26,6 +26,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/buildinfo"
 	"github.com/Ervisio/ErvisioRepo/internal/config"
 	"github.com/Ervisio/ErvisioRepo/internal/db"
+	"github.com/Ervisio/ErvisioRepo/internal/remotes"
 )
 
 const defaultConfig = "/etc/ervisio-repo/config.toml"
@@ -56,12 +57,18 @@ const usage = `Usage:
                                            register the built-in runner (native install, as root)
   ervisio-repo version
   ervisio-repo hook <name> [args]          internal: run by the managed git hooks
+  (with ERVISIO_SSH_REMOTE=1)              internal: run by git as GIT_SSH for SSH remotes
 `
 
 // errUsage marks command-line mistakes (exit status 2).
 var errUsage = errors.New("usage error")
 
 func main() {
+	// git runs the server binary as GIT_SSH to reach SSH remotes; the hooks
+	// that run during such a fetch inherit the variable and stay hooks.
+	if remotes.IsSSHHelper() && (len(os.Args) < 2 || os.Args[1] != "hook") {
+		os.Exit(remotes.SSHMain(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr))

@@ -171,7 +171,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, ln net.Lis
 		jobOpts = append(jobOpts, journal.Jobs)
 	}
 	if journal != nil {
-		jobOpts = append(jobOpts, journal.GitHub.JobsOption())
+		jobOpts = append(jobOpts, journal.GitHub.JobsOption(), journal.Imports.JobsOption())
 	}
 	actionsSvc, err := setupActions(cfg, pool, storage, log)
 	if err != nil {
@@ -202,6 +202,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, ln net.Lis
 	if journal != nil {
 		journal.GitHub.SetEnqueuer(runner)
 		journal.GitHub.SetHooks(journal.Hooks)
+		journal.Imports.SetEnqueuer(runner)
 	}
 	ids, err := identity.Setup(cfg, pool, runner, log, nil)
 	if err != nil {
@@ -390,6 +391,10 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, ln net.Lis
 			journal.GitHub.SetImporters(imps...)
 			journal.GitHub.SetReleaseSync(relSvc.SyncGitHubReleases)
 			deps.GitHub = journal.GitHub
+			// Imports from any Git URL, upstreams and remote links.
+			journal.Imports.SetRepos(repoSvc)
+			journal.Imports.SetForks(pullSvc)
+			deps.Imports, deps.Remotes = journal.Imports, journal.Remotes
 		}
 	}
 	handler := httpapi.NewRouter(deps)

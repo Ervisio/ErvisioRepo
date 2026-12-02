@@ -31,10 +31,12 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/ghsync"
 	"github.com/Ervisio/ErvisioRepo/internal/gitbrowse"
 	"github.com/Ervisio/ErvisioRepo/internal/httpapi/v1gen"
+	"github.com/Ervisio/ErvisioRepo/internal/imports"
 	"github.com/Ervisio/ErvisioRepo/internal/lfs"
 	"github.com/Ervisio/ErvisioRepo/internal/monitor"
 	"github.com/Ervisio/ErvisioRepo/internal/notify"
 	"github.com/Ervisio/ErvisioRepo/internal/refevents"
+	"github.com/Ervisio/ErvisioRepo/internal/remotes"
 	"github.com/Ervisio/ErvisioRepo/internal/runnerinstall"
 	"github.com/Ervisio/ErvisioRepo/internal/sso"
 	"github.com/Ervisio/ErvisioRepo/internal/updates"
@@ -168,6 +170,12 @@ type Deps struct {
 	// Prewarm starts the hydrations of POST /repos/{owner}/{name}/prewarm;
 	// nil answers with the storage state and nothing started.
 	Prewarm Prewarm
+	// Imports serves the imports, the upstreams and the Gitea-compatible
+	// migration, and the Source Imports of /api/v3; nil answers 503.
+	Imports *imports.Service
+	// Remotes serves the saved credentials of the Git remotes; nil answers
+	// 503.
+	Remotes *remotes.Service
 }
 
 // NewRouter builds the root handler.
@@ -282,6 +290,9 @@ func mountGitHubAPI(r chi.Router, d Deps) {
 		g.OAuthApps = d.Credentials
 	}
 	g.Apps = d.Apps
+	if d.Imports != nil {
+		g.Imports = d.Imports
+	}
 	ghapi.Mount(r, g)
 }
 
@@ -373,6 +384,7 @@ func mountV1(r chi.Router, d Deps) {
 	srv.presence = d.Presence
 	srv.updates = d.Updates
 	srv.prewarm = d.Prewarm
+	srv.imports, srv.remotes = d.Imports, d.Remotes
 	srv.db, _ = d.DB.(dbgen.DBTX)
 	if srv.db != nil {
 		srv.shares = codeshare.New(srv.db)

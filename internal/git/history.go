@@ -244,3 +244,30 @@ func MergeBase(ctx context.Context, repoPath string, env []string, a, b string) 
 	}
 	return strings.TrimSpace(string(out)), nil
 }
+
+// AheadBehind counts the commits reachable from a but not from b (ahead)
+// and those reachable from b but not from a (behind).
+func AheadBehind(ctx context.Context, repoPath string, env []string, a, b string) (ahead, behind int, err error) {
+	if err := ValidateObjectID(a); err != nil {
+		return 0, 0, err
+	}
+	if err := ValidateObjectID(b); err != nil {
+		return 0, 0, err
+	}
+	out, err := Output(ctx, Cmd{RepoPath: repoPath, Env: env, Timeout: historyTimeout,
+		Args: []string{"rev-list", "--count", "--left-right", a + "..." + b}})
+	if err != nil {
+		return 0, 0, err
+	}
+	l, r, ok := strings.Cut(strings.TrimSpace(string(out)), "\t")
+	if !ok {
+		return 0, 0, fmt.Errorf("rev-list: unexpected output %q", truncate(out, 80))
+	}
+	if ahead, err = strconv.Atoi(l); err != nil {
+		return 0, 0, fmt.Errorf("rev-list: %w", err)
+	}
+	if behind, err = strconv.Atoi(r); err != nil {
+		return 0, 0, fmt.Errorf("rev-list: %w", err)
+	}
+	return ahead, behind, nil
+}

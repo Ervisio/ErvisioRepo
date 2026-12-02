@@ -62,6 +62,7 @@ or `501`.
 | `GET /repos/{owner}/{repo}/forks` | yes | Forks the caller can read. `sort` is ignored. |
 | `POST /repos/{owner}/{repo}/forks` | yes | `organization`, `name`; `default_branch_only` is ignored (every branch is copied). Answers `202` with the fork, the existing one if it was already forked. |
 | `POST /repos/{owner}/{repo}/merge-upstream` | partial | `branch` (default: the default branch). Fast-forward only: a branch that diverged from the parent answers `409`. |
+| `PUT/GET/DELETE /repos/{owner}/{repo}/import` | partial | The retired Source Imports API. `PUT` imports the Git repository at `vcs_url` into the existing empty repository (admins); `vcs_username` and `vcs_password` are saved as a credential of the caller. Only Git: `vcs` `subversion`, `mercurial` and `tfvc` answer `422`. Only the git data is imported. `status` is `detecting`, `importing`, `complete`, `error` or `auth_failed`; author mapping, large files and `PATCH` are not available. `DELETE` cancels a running import. |
 | `GET /gitignore/templates`, `GET /gitignore/templates/{name}` | yes | Embedded templates: C, Go, Java, macOS, Node, Python, Rust, Windows. |
 | `GET /licenses`, `GET /licenses/{license}` | yes | Embedded: `mit`, `apache-2.0`, `gpl-3.0`, `bsd-3-clause`, `mpl-2.0`, `unlicense`. |
 | `GET/PUT /repos/{owner}/{repo}/topics`, `POST .../generate` | no | Topics and template repositories are not modelled. |

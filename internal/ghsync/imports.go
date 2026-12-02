@@ -318,7 +318,9 @@ func (s *Service) runImport(ctx context.Context, id uuid.UUID) error {
 			return s.failImport(ctx, imp, err)
 		}
 		base := r.base
-		st := &importState{s: s, imp: imp, issuers: issuersOf(base), users: map[int64]uuid.NullUUID{}}
+		conn := imp.ConnectionID.UUID
+		st := &importState{s: s, imp: imp, issuers: issuersOf(base), users: map[int64]uuid.NullUUID{},
+			open: func(ctx context.Context) (remote, error) { return s.open(ctx, conn, imp.RemoteOwner, imp.RemoteName) }}
 		qctx := events.Quiet(ctx)
 		for _, im := range run {
 			if err := im.Import(qctx, ImportContext{ImportID: imp.ID, RepoID: imp.RepoID,
@@ -366,7 +368,7 @@ func (s *Service) importGit(ctx context.Context, imp dbgen.GithubImport) error {
 		return fmt.Errorf("acquire repository: %w", err)
 	}
 	defer l.Release()
-	scratch, rem, err := fetchRemote(ctx, l, r)
+	scratch, rem, err := fetchRemote(ctx, l, r, githubPeer)
 	if err != nil {
 		return err
 	}

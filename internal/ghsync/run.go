@@ -81,36 +81,21 @@ func (s *Service) acquire(ctx context.Context, repoID uuid.UUID, mode gitstore.M
 	return l, nil
 }
 
-// prevStates loads the per-ref state of a link.
-func (s *Service) prevStates(ctx context.Context, linkID uuid.UUID) (map[string]refState, error) {
-	rows, err := s.q.ListGitHubSyncRefs(ctx, linkID)
-	if err != nil {
-		return nil, fmt.Errorf("list sync refs: %w", err)
-	}
-	m := make(map[string]refState, len(rows))
-	for _, r := range rows {
-		m[r.Ref] = stateOf(r)
-	}
-	return m, nil
-}
-
 // saveStates writes the per-ref state of a run; refs gone on both sides
 // lose their row.
-func (s *Service) saveStates(ctx context.Context, linkID uuid.UUID, states, prev map[string]refState) error {
+func (s *Service) saveStates(ctx context.Context, link linkRow, states, prev map[string]refState) error {
 	for ref, st := range states {
 		if old, ok := prev[ref]; ok && old == st {
 			continue
 		}
-		if err := s.q.UpsertGitHubSyncRef(ctx, dbgen.UpsertGitHubSyncRefParams{LinkID: linkID, Ref: ref,
-			LocalSha: st.local, RemoteSha: st.remote, Status: st.status, LastError: st.lastError,
-			Retries: st.retries, ConflictSha: st.conflict, Resolution: st.resolution}); err != nil {
-			return fmt.Errorf("save sync ref: %w", err)
+		if err := s.saveRef(ctx, link, ref, st); err != nil {
+			return err
 		}
 	}
 	for ref := range prev {
 		if _, ok := states[ref]; !ok {
-			if err := s.q.DeleteGitHubSyncRef(ctx, dbgen.DeleteGitHubSyncRefParams{LinkID: linkID, Ref: ref}); err != nil {
-				return fmt.Errorf("delete sync ref: %w", err)
+			if err := s.deleteRef(ctx, link, ref); err != nil {
+				return err
 			}
 		}
 	}
@@ -119,7 +104,7 @@ func (s *Service) saveStates(ctx context.Context, linkID uuid.UUID, states, prev
 
 // finish records the outcome of a run on the link: a failure (of the run
 // or of a ref) schedules the next attempt after an exponential backoff.
-func (s *Service) finish(ctx context.Context, link dbgen.GithubSyncLink, runErr error, states map[string]refState, lfs bool) error {
+func (s *Service) finish(ctx context.Context, link linkRow, runErr error, states map[string]refState, lfs bool) error {
 	status, msg := stateOK, ""
 	refErrs, diverged := 0, 0
 	for _, st := range states {
@@ -136,27 +121,27 @@ func (s *Service) finish(ctx context.Context, link dbgen.GithubSyncLink, runErr 
 	case refErrs > 0:
 		status, msg = stateError, fmt.Sprintf("%d refs could not be synchronized", refErrs)
 	case diverged > 0:
-		status, msg = stateDiverged, fmt.Sprintf("%d branches diverged from GitHub", diverged)
+		status, msg = stateDiverged, fmt.Sprintf("%d branches diverged from %s", diverged, link.peer.label)
 	}
 	failures := int32(0)
 	next := pgtype.Timestamptz{}
 	if status == stateError {
-		failures = link.Failures + 1
+		failures = link.failures + 1
 		next = pgtype.Timestamptz{Time: time.Now().Add(backoff(failures)), Valid: true}
 	}
-	if err := s.q.FinishGitHubSyncRun(ctx, dbgen.FinishGitHubSyncRunParams{ID: link.ID, Status: status,
-		LastError: msg, Failures: failures, NextAttemptAt: next, LfsSkipped: lfs}); err != nil {
-		return fmt.Errorf("finish sync run: %w", err)
+	if err := s.finishRun(ctx, link, status, msg, failures, next, lfs); err != nil {
+		return err
 	}
 	if runErr != nil {
-		s.o.Log.WarnContext(ctx, "github sync failed", "repo", link.RepoID, "mode", link.Mode, "error", msg)
+		s.o.Log.WarnContext(ctx, "sync link failed", "repo", link.repoID, "kind", link.kind, "mode", link.mode, "error", msg)
 	}
 	return nil
 }
 
-// runLink runs a link once. force skips the equal-SHA shortcut of a
-// backup (scheduled checks). It returns gitstore.ErrBusy when the
-// repository is busy, so that the job is retried.
+// runLink runs the GitHub link of a repository once. force skips the
+// equal-SHA shortcut of a backup (scheduled checks). It returns
+// gitstore.ErrBusy when the repository is busy, so that the job is
+// retried.
 func (s *Service) runLink(ctx context.Context, repoID uuid.UUID, force bool) error {
 	link, err := s.q.GetGitHubSyncLinkByRepo(ctx, repoID)
 	if noRows(err) {
@@ -165,10 +150,27 @@ func (s *Service) runLink(ctx context.Context, repoID uuid.UUID, force bool) err
 	if err != nil {
 		return fmt.Errorf("get sync link: %w", err)
 	}
-	if !link.Enabled {
+	return s.runRow(ctx, githubRow(link), force)
+}
+
+// runRemoteLink runs the link of a repository to a Git remote once (see
+// runLink).
+func (s *Service) runRemoteLink(ctx context.Context, repoID uuid.UUID, force bool) error {
+	link, err := s.remoteRowOf(ctx, repoID)
+	if errors.Is(err, ErrNotFound) {
 		return nil
 	}
-	prev, err := s.prevStates(ctx, link.ID)
+	if err != nil {
+		return err
+	}
+	return s.runRow(ctx, link, force)
+}
+
+func (s *Service) runRow(ctx context.Context, link linkRow, force bool) error {
+	if !link.enabled {
+		return nil
+	}
+	prev, err := s.prevStates(ctx, link)
 	if err != nil {
 		return err
 	}
@@ -183,12 +185,12 @@ func (s *Service) runLink(ctx context.Context, repoID uuid.UUID, force bool) err
 		err = nil
 	}
 	if err == nil && states != nil {
-		if serr := s.saveStates(ctx, link.ID, states, prev); serr != nil {
+		if serr := s.saveStates(ctx, link, states, prev); serr != nil {
 			err = serr
 		}
 	}
-	if reconcile := s.releaseSync.Load(); err == nil && link.Mode == ModeSync && reconcile != nil {
-		err = s.syncReleases(ctx, link, states, *reconcile)
+	if reconcile := s.releaseSync.Load(); err == nil && link.kind == linkGitHub && link.mode == ModeSync && reconcile != nil {
+		err = s.syncReleases(ctx, link.gh, states, *reconcile)
 	}
 	if states == nil {
 		states = prev
@@ -196,8 +198,8 @@ func (s *Service) runLink(ctx context.Context, repoID uuid.UUID, force bool) err
 	if ferr := s.finish(ctx, link, err, states, lfs); ferr != nil {
 		return ferr
 	}
-	if fn := s.after.Load(); fn != nil && err == nil {
-		(*fn)(ctx, link.RepoID)
+	if fn := s.after.Load(); fn != nil && err == nil && link.kind == linkGitHub {
+		(*fn)(ctx, link.repoID)
 	}
 	return nil
 }
@@ -243,20 +245,20 @@ func (s *Service) syncReleases(ctx context.Context, link dbgen.GithubSyncLink, s
 	return nil
 }
 
-func (s *Service) runMode(ctx context.Context, link dbgen.GithubSyncLink, prev map[string]refState, force bool) (map[string]refState, bool, error) {
+func (s *Service) runMode(ctx context.Context, link linkRow, prev map[string]refState, force bool) (map[string]refState, bool, error) {
 	lfs := false
-	if link.Mode != ModeMirror {
-		has, err := s.q.RepoHasLFSObjects(ctx, link.RepoID)
+	if link.mode != ModeMirror {
+		has, err := s.q.RepoHasLFSObjects(ctx, link.repoID)
 		if err != nil {
 			return nil, false, fmt.Errorf("check LFS objects: %w", err)
 		}
 		lfs = has
 	}
 	mode := gitstore.Write
-	if link.Mode == ModeBackup {
+	if link.mode == ModeBackup {
 		mode = gitstore.Read
 	}
-	l, err := s.acquire(ctx, link.RepoID, mode)
+	l, err := s.acquire(ctx, link.repoID, mode)
 	if err != nil {
 		return nil, lfs, err
 	}
@@ -265,16 +267,17 @@ func (s *Service) runMode(ctx context.Context, link dbgen.GithubSyncLink, prev m
 	if err != nil {
 		return nil, lfs, err
 	}
-	if link.Mode == ModeBackup && !force && unchanged(local, prev) {
+	if link.mode == ModeBackup && !force && unchanged(local, prev) {
 		return nil, lfs, errUnchanged // loop prevention: nothing new since the last run
 	}
-	r, err := s.open(ctx, link.ConnectionID, link.RemoteOwner, link.RemoteName)
+	r, err := s.openRow(ctx, link)
 	if err != nil {
 		return nil, lfs, err
 	}
-	if link.CreateMissing && link.Mode != ModeMirror {
-		if _, err := getRepo(ctx, r.api, link.RemoteOwner, link.RemoteName); notFound(err) {
-			if err := createRepo(ctx, r.api, r.kind, link.RemoteOwner, link.RemoteName); err != nil {
+	if link.kind == linkGitHub && link.createMissing && link.mode != ModeMirror {
+		gh := link.gh
+		if _, err := getRepo(ctx, r.api, gh.RemoteOwner, gh.RemoteName); notFound(err) {
+			if err := createRepo(ctx, r.api, r.kind, gh.RemoteOwner, gh.RemoteName); err != nil {
 				return nil, lfs, err
 			}
 		} else if err != nil {
@@ -282,7 +285,7 @@ func (s *Service) runMode(ctx context.Context, link dbgen.GithubSyncLink, prev m
 		}
 	}
 	var states map[string]refState
-	switch link.Mode {
+	switch link.mode {
 	case ModeBackup:
 		states, err = s.runBackup(ctx, l, link, r, local, prev)
 	case ModeMirror:
@@ -310,21 +313,21 @@ func unchanged(local map[string]string, prev map[string]refState) bool {
 	tracked := 0
 	for _, st := range prev {
 		if st.local == "" {
-			continue // deleted here, kept on GitHub (no prune)
+			continue // deleted here, kept on the remote (no prune)
 		}
 		tracked++
 	}
 	return n == tracked
 }
 
-// runBackup pushes every branch and tag to GitHub; deletions only with
+// runBackup pushes every branch and tag to the remote; deletions only with
 // prune. LFS objects are not sent.
-func (s *Service) runBackup(ctx context.Context, l *gitstore.Lease, link dbgen.GithubSyncLink, r remote, local map[string]string, prev map[string]refState) (map[string]refState, error) {
+func (s *Service) runBackup(ctx context.Context, l *gitstore.Lease, link linkRow, r remote, local map[string]string, prev map[string]refState) (map[string]refState, error) {
 	var opts []string
-	if link.Prune {
+	if link.prune {
 		opts = append(opts, "--prune")
 	}
-	res, err := push(ctx, l.Path, r.url, r.env, opts, []string{
+	res, err := push(ctx, l.Path, r.url, link.peer.label, r.env, opts, []string{
 		"+" + headsPrefix + "*:" + headsPrefix + "*", "+" + tagsPrefix + "*:" + tagsPrefix + "*"})
 	if err != nil {
 		return nil, err
@@ -337,12 +340,12 @@ func (s *Service) runBackup(ctx context.Context, l *gitstore.Lease, link dbgen.G
 		st := refState{local: sha, remote: sha, status: stateOK}
 		if pr, ok := res[ref]; ok && !pr.ok {
 			st = refState{local: sha, remote: prev[ref].remote, status: stateError,
-				lastError: "GitHub refused the push: " + pr.summary, retries: prev[ref].retries + 1}
+				lastError: link.peer.label + " refused the push: " + pr.summary, retries: prev[ref].retries + 1}
 		}
 		states[ref] = st
 	}
-	if !link.Prune {
-		// Refs deleted here stay on GitHub; keep them visible.
+	if !link.prune {
+		// Refs deleted here stay on the remote; keep them visible.
 		for ref, st := range prev {
 			if _, ok := local[ref]; !ok && st.remote != "" {
 				states[ref] = refState{remote: st.remote, status: stateOK}
@@ -352,34 +355,34 @@ func (s *Service) runBackup(ctx context.Context, l *gitstore.Lease, link dbgen.G
 	return states, nil
 }
 
-// fetchRemote fetches GitHub into the scratch namespace and returns the
-// scratch refs and the GitHub refs.
-func fetchRemote(ctx context.Context, l *gitstore.Lease, r remote) (map[string]string, map[string]string, error) {
-	if err := fetch(ctx, l.Path, r.url, r.env); err != nil {
+// fetchRemote fetches the remote into the scratch namespace of p and
+// returns the scratch refs and the remote refs.
+func fetchRemote(ctx context.Context, l *gitstore.Lease, r remote, p peer) (map[string]string, map[string]string, error) {
+	if err := fetch(ctx, l.Path, r.url, r.env, p); err != nil {
 		return nil, nil, err
 	}
-	scratch, err := listRefs(ctx, l.Path, scratchPrefix)
+	scratch, err := listRefs(ctx, l.Path, p.scratch)
 	if err != nil {
 		return nil, nil, err
 	}
-	return scratch, remoteRefs(scratch), nil
+	return scratch, remoteRefs(scratch, p), nil
 }
 
-// runMirror makes the repository follow GitHub.
-func (s *Service) runMirror(ctx context.Context, l *gitstore.Lease, link dbgen.GithubSyncLink, r remote, local map[string]string, prev map[string]refState) (map[string]refState, error) {
-	scratch, rem, err := fetchRemote(ctx, l, r)
+// runMirror makes the repository follow the remote.
+func (s *Service) runMirror(ctx context.Context, l *gitstore.Lease, link linkRow, r remote, local map[string]string, prev map[string]refState) (map[string]refState, error) {
+	scratch, rem, err := fetchRemote(ctx, l, r, link.peer)
 	if err != nil {
 		return nil, err
 	}
-	p := planMirror(link, local, rem)
-	failed := s.apply(ctx, l, protocolOf(link), p.groups, cleanup(scratch))
+	p := planMirror(link.prune, local, rem)
+	failed := s.apply(ctx, l, link.protocol(), p.groups, cleanup(scratch))
 	markFailed(p.states, failed, local, rem, prev)
 	return p.states, nil
 }
 
 // runSync fast-forwards both sides and records divergences.
-func (s *Service) runSync(ctx context.Context, l *gitstore.Lease, link dbgen.GithubSyncLink, r remote, local map[string]string, prev map[string]refState) (map[string]refState, error) {
-	scratch, rem, err := fetchRemote(ctx, l, r)
+func (s *Service) runSync(ctx context.Context, l *gitstore.Lease, link linkRow, r remote, local map[string]string, prev map[string]refState) (map[string]refState, error) {
+	scratch, rem, err := fetchRemote(ctx, l, r, link.peer)
 	if err != nil {
 		return nil, err
 	}
@@ -388,25 +391,25 @@ func (s *Service) runSync(ctx context.Context, l *gitstore.Lease, link dbgen.Git
 		_ = updateRefsRaw(ctx, l.Path, cleanup(scratch).edits)
 		return nil, err
 	}
-	p.groups = append(p.groups, resolvedConflicts(local, p.states, prev)...)
-	failed := s.apply(ctx, l, protocolOf(link), p.groups, cleanup(scratch))
+	p.groups = append(p.groups, resolvedConflicts(local, p.states, prev, link.peer)...)
+	failed := s.apply(ctx, l, link.protocol(), p.groups, cleanup(scratch))
 	markFailed(p.states, failed, local, rem, prev)
-	if err := pushSpecs(ctx, l.Path, r.url, r.env, p.pushes, p.states, prev); err != nil {
+	if err := pushSpecs(ctx, l.Path, r.url, link.peer.label, r.env, p.pushes, p.states, prev); err != nil {
 		return nil, err
 	}
 	return p.states, nil
 }
 
 // resolvedConflicts deletes the conflict branch of every divergence that
-// the run found settled, if it still holds the GitHub commit.
-func resolvedConflicts(local map[string]string, states, prev map[string]refState) []group {
+// the run found settled, if it still holds the remote commit.
+func resolvedConflicts(local map[string]string, states, prev map[string]refState, p peer) []group {
 	var gs []group
 	for _, ref := range sortedKeys(toSet(prev)) {
 		old, st := prev[ref], states[ref]
 		if old.status != stateDiverged || st.status == stateDiverged || old.conflict == "" {
 			continue
 		}
-		cref := ConflictRef(ref)
+		cref := p.conflictRef(ref)
 		if local[cref] == old.conflict {
 			gs = append(gs, group{ref: cref, edits: []edit{{ref: cref, oldSHA: old.conflict, verify: true}}})
 		}

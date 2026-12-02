@@ -21,6 +21,7 @@ type Querier interface {
 	// Active hooks of a repository and of the organization that owns it.
 	ActiveWebhooksForRepo(ctx context.Context, repoID uuid.NullUUID) ([]Webhook, error)
 	AddForkNetworkMember(ctx context.Context, arg AddForkNetworkMemberParams) error
+	AddImportNote(ctx context.Context, arg AddImportNoteParams) error
 	AddIssueAssignee(ctx context.Context, arg AddIssueAssigneeParams) (int64, error)
 	AddIssueCommentCount(ctx context.Context, arg AddIssueCommentCountParams) error
 	AddIssueLabel(ctx context.Context, arg AddIssueLabelParams) (int64, error)
@@ -64,6 +65,7 @@ type Querier interface {
 	// peeled tags of old ref snapshots (cold ref advertisement).
 	// Counts a committed ref update; returns what the refs event carries.
 	BumpRepoRefs(ctx context.Context, id uuid.UUID) (BumpRepoRefsRow, error)
+	CancelImport(ctx context.Context, id uuid.UUID) (int64, error)
 	// Takes the oldest queued job a runner can run: every runs-on label among
 	// the runner labels, the repository inside the runner scope and the matrix
 	// max-parallel not reached.
@@ -129,6 +131,8 @@ type Querier interface {
 	CountPendingReviewComments(ctx context.Context, reviewID uuid.NullUUID) (int64, error)
 	CountQueuedActionsJobs(ctx context.Context) (int64, error)
 	CountRecoveryCodes(ctx context.Context, userID uuid.UUID) (CountRecoveryCodesRow, error)
+	// Links and upstreams that need the credential to keep working.
+	CountRemoteCredentialUses(ctx context.Context, credentialID uuid.NullUUID) (int32, error)
 	CountRepoActionsArtifacts(ctx context.Context, arg CountRepoActionsArtifactsParams) (int64, error)
 	CountRepoForks(ctx context.Context, parentID uuid.NullUUID) (int64, error)
 	CountRepoStars(ctx context.Context, id uuid.UUID) (int32, error)
@@ -243,6 +247,9 @@ type Querier interface {
 	DeleteRefLocks(ctx context.Context, arg DeleteRefLocksParams) ([]uuid.UUID, error)
 	DeleteRelease(ctx context.Context, arg DeleteReleaseParams) (int64, error)
 	DeleteReleaseAsset(ctx context.Context, arg DeleteReleaseAssetParams) (int64, error)
+	DeleteRemoteCredential(ctx context.Context, id uuid.UUID) (int64, error)
+	DeleteRemoteLinkByRepo(ctx context.Context, repoID uuid.UUID) (int64, error)
+	DeleteRemoteLinkRef(ctx context.Context, arg DeleteRemoteLinkRefParams) error
 	DeleteRepo(ctx context.Context, id uuid.UUID) (int64, error)
 	DeleteRepoCollaborator(ctx context.Context, arg DeleteRepoCollaboratorParams) (int64, error)
 	DeleteRepoPresence(ctx context.Context, repoID uuid.UUID) error
@@ -250,6 +257,7 @@ type Querier interface {
 	DeleteRepoSubscription(ctx context.Context, arg DeleteRepoSubscriptionParams) error
 	// Removes the team grants of a repository (on transfer to another owner).
 	DeleteRepoTeamGrants(ctx context.Context, repoID uuid.UUID) error
+	DeleteRepoUpstream(ctx context.Context, repoID uuid.UUID) (int64, error)
 	DeleteRetiredGeneration(ctx context.Context, arg DeleteRetiredGenerationParams) error
 	DeleteSession(ctx context.Context, id uuid.UUID) error
 	// Removes an expired pending invitation for the address, so a new one can
@@ -282,6 +290,8 @@ type Querier interface {
 	DeleteUserWebAuthnCredentials(ctx context.Context, userID uuid.UUID) (int64, error)
 	DeleteWebAuthnCredential(ctx context.Context, arg DeleteWebAuthnCredentialParams) (int64, error)
 	DeleteWebhook(ctx context.Context, id uuid.UUID) (int64, error)
+	// Frees a repository from its finished imports, before a new import into it.
+	DetachRepoImports(ctx context.Context, repoID uuid.NullUUID) error
 	DismissPullReview(ctx context.Context, arg DismissPullReviewParams) (PullReview, error)
 	EmailTaken(ctx context.Context, address string) (bool, error)
 	EnsureUsageCounter(ctx context.Context, namespaceID uuid.UUID) error
@@ -297,11 +307,19 @@ type Querier interface {
 	// The newest complete entry of a scope whose key matches pattern (LIKE,
 	// already escaped by the caller).
 	FindActionsCache(ctx context.Context, arg FindActionsCacheParams) (ActionsCache, error)
+	// Local repositories imported from, or linked to, a GitHub repository.
+	FindGitHubRepos(ctx context.Context, arg FindGitHubReposParams) ([]FindGitHubReposRow, error)
 	// The local user whose external identity is the GitHub account with the
 	// numeric id subject. Matched on the id only, never on the e-mail.
 	FindLinkedGitHubUser(ctx context.Context, arg FindLinkedGitHubUserParams) (uuid.UUID, error)
 	FindOAuthAppSecret(ctx context.Context, arg FindOAuthAppSecretParams) (uuid.UUID, error)
+	// Local repositories that came from, or follow, the remote with this key:
+	// imported from it, linked to it (mirror, backup, sync) or with it as
+	// upstream.
+	FindReposByURLKey(ctx context.Context, urlKey string) ([]FindReposByURLKeyRow, error)
 	FinishGitHubSyncRun(ctx context.Context, arg FinishGitHubSyncRunParams) error
+	FinishRemoteLinkRun(ctx context.Context, arg FinishRemoteLinkRunParams) error
+	FinishRepoUpstreamSync(ctx context.Context, arg FinishRepoUpstreamSyncParams) error
 	// Sets the state unconditionally (restore only, nothing else runs).
 	ForceRepoStorageState(ctx context.Context, arg ForceRepoStorageStateParams) error
 	GPGKeyFingerprintTaken(ctx context.Context, fingerprint string) (bool, error)
@@ -372,6 +390,8 @@ type Querier interface {
 	// The mode of the enabled link of a repository (hook path).
 	GetGitHubSyncModeByRepo(ctx context.Context, repoID uuid.UUID) (string, error)
 	GetGitHubSyncRef(ctx context.Context, arg GetGitHubSyncRefParams) (GithubSyncRef, error)
+	GetImport(ctx context.Context, id uuid.UUID) (Import, error)
+	GetImportByRepo(ctx context.Context, repoID uuid.NullUUID) (Import, error)
 	GetInstallation(ctx context.Context, id uuid.UUID) (GetInstallationRow, error)
 	GetInstallationByAccount(ctx context.Context, arg GetInstallationByAccountParams) (uuid.UUID, error)
 	GetInstallationByNum(ctx context.Context, numID pgtype.Int8) (GetInstallationByNumRow, error)
@@ -441,6 +461,9 @@ type Querier interface {
 	GetReleaseAsset(ctx context.Context, arg GetReleaseAssetParams) (ReleaseAsset, error)
 	GetReleaseByTag(ctx context.Context, arg GetReleaseByTagParams) (Release, error)
 	GetReleaseForUpdate(ctx context.Context, arg GetReleaseForUpdateParams) (Release, error)
+	GetRemoteCredential(ctx context.Context, id uuid.UUID) (GetRemoteCredentialRow, error)
+	GetRemoteLinkByRepo(ctx context.Context, repoID uuid.UUID) (RemoteLink, error)
+	GetRemoteLinkRef(ctx context.Context, arg GetRemoteLinkRefParams) (RemoteLinkRef, error)
 	GetRepo(ctx context.Context, id uuid.UUID) (GetRepoRow, error)
 	// What the permission of a user on a repository depends on, besides the
 	// teams (ListUserTeamRepoPermissions) and the account itself.
@@ -457,6 +480,7 @@ type Querier interface {
 	// Tiering state read by gitstore.Tier.Acquire.
 	GetRepoStorage(ctx context.Context, id uuid.UUID) (GetRepoStorageRow, error)
 	GetRepoSubscription(ctx context.Context, arg GetRepoSubscriptionParams) (RepoSubscription, error)
+	GetRepoUpstream(ctx context.Context, repoID uuid.UUID) (RepoUpstream, error)
 	// Used by the SSH server (Phase 3) to authenticate a public key.
 	GetSSHKeyByFingerprint(ctx context.Context, fingerprint string) (GetSSHKeyByFingerprintRow, error)
 	GetSessionByTokenHash(ctx context.Context, tokenHash []byte) (GetSessionByTokenHashRow, error)
@@ -464,6 +488,9 @@ type Querier interface {
 	GetSharedTodo(ctx context.Context, arg GetSharedTodoParams) (GetSharedTodoRow, error)
 	GetSharedTodoPreference(ctx context.Context, arg GetSharedTodoPreferenceParams) (bool, error)
 	GetStorageObject(ctx context.Context, arg GetStorageObjectParams) (StorageObject, error)
+	// The kind (github or remote) and mode of the enabled link of a
+	// repository (hook path).
+	GetSyncLinkModeByRepo(ctx context.Context, repoID uuid.UUID) (GetSyncLinkModeByRepoRow, error)
 	// Second factors and two-step login (PLAN §8.1).
 	GetTOTP(ctx context.Context, userID uuid.UUID) (MfaTotp, error)
 	GetTagRule(ctx context.Context, arg GetTagRuleParams) (TagRule, error)
@@ -551,6 +578,8 @@ type Querier interface {
 	InsertGitHubImport(ctx context.Context, arg InsertGitHubImportParams) (GithubImport, error)
 	InsertGitHubImportMap(ctx context.Context, arg InsertGitHubImportMapParams) error
 	InsertGrantToken(ctx context.Context, arg InsertGrantTokenParams) error
+	// Imports from other Git servers and external upstreams (internal/imports).
+	InsertImport(ctx context.Context, arg InsertImportParams) (Import, error)
 	InsertInstallation(ctx context.Context, arg InsertInstallationParams) (pgtype.Int8, error)
 	InsertInstallationRepo(ctx context.Context, arg InsertInstallationRepoParams) error
 	InsertInstallationToken(ctx context.Context, arg InsertInstallationTokenParams) error
@@ -597,6 +626,8 @@ type Querier interface {
 	// tier; the rows here own them.
 	InsertRelease(ctx context.Context, arg InsertReleaseParams) (Release, error)
 	InsertReleaseAsset(ctx context.Context, arg InsertReleaseAssetParams) (ReleaseAsset, error)
+	// Saved credentials of other Git servers (internal/remotes).
+	InsertRemoteCredential(ctx context.Context, arg InsertRemoteCredentialParams) (RemoteCredential, error)
 	// Repositories, redirects, collaborators and tiering state (PLAN §4.3, §5.2).
 	InsertRepo(ctx context.Context, arg InsertRepoParams) error
 	// ---- forks ----
@@ -711,6 +742,10 @@ type Querier interface {
 	ListDirtyRepos(ctx context.Context, arg ListDirtyReposParams) ([]uuid.UUID, error)
 	// Enabled links whose scheduled run is due and not held by a backoff.
 	ListDueGitHubSyncLinks(ctx context.Context, limit int32) ([]GithubSyncLink, error)
+	ListDueRemoteLinks(ctx context.Context, limit int32) ([]RemoteLink, error)
+	// Upstreams with automatic sync whose interval elapsed, not held by a
+	// backoff, of hot repositories.
+	ListDueRepoUpstreams(ctx context.Context, limit int32) ([]uuid.UUID, error)
 	// Compare against the same database clock used to record heartbeats.
 	ListErvisioCodeDevices(ctx context.Context, userID uuid.UUID) ([]ListErvisioCodeDevicesRow, error)
 	ListErvisioCodeRemoteMetadata(ctx context.Context, userID uuid.UUID) ([]ListErvisioCodeRemoteMetadataRow, error)
@@ -746,6 +781,8 @@ type Querier interface {
 	ListHotCacheRepos(ctx context.Context, arg ListHotCacheReposParams) ([]ListHotCacheReposRow, error)
 	// Watermark eviction candidates; the caller weights age by size.
 	ListHotUnpinnedRepos(ctx context.Context, lim int32) ([]ListHotUnpinnedReposRow, error)
+	// The imports a user started, the most recent first.
+	ListImportsByCreator(ctx context.Context, arg ListImportsByCreatorParams) ([]Import, error)
 	ListInstallationGrants(ctx context.Context, appID uuid.UUID) ([]ListInstallationGrantsRow, error)
 	ListInstallationRepoIDs(ctx context.Context, installationID uuid.UUID) ([]uuid.UUID, error)
 	// The repositories an installation covers.
@@ -819,6 +856,9 @@ type Querier interface {
 	ListReleaseAssets(ctx context.Context, releaseIds []uuid.UUID) ([]ReleaseAsset, error)
 	// Newest first; drafts only when include_drafts. An empty tag matches all.
 	ListReleases(ctx context.Context, arg ListReleasesParams) ([]Release, error)
+	ListRemoteBackupLinks(ctx context.Context, arg ListRemoteBackupLinksParams) ([]RemoteLink, error)
+	ListRemoteCredentials(ctx context.Context, ownerID uuid.UUID) ([]ListRemoteCredentialsRow, error)
+	ListRemoteLinkRefs(ctx context.Context, linkID uuid.UUID) ([]RemoteLinkRef, error)
 	// Finalized artifacts of a repository, newest first (/api/v3 listings).
 	ListRepoActionsArtifacts(ctx context.Context, arg ListRepoActionsArtifactsParams) ([]ActionsArtifact, error)
 	ListRepoCollaborators(ctx context.Context, repoID uuid.UUID) ([]ListRepoCollaboratorsRow, error)
@@ -1009,6 +1049,8 @@ type Querier interface {
 	// Open pull requests whose head lives in another repository.
 	OpenPullsWithHeadRepo(ctx context.Context, headRepoID uuid.NullUUID) ([]PullRequest, error)
 	PinGitAuthorAlias(ctx context.Context, arg PinGitAuthorAliasParams) error
+	// Trust on first use: the host key is recorded only while none is.
+	PinRemoteCredentialHostKey(ctx context.Context, arg PinRemoteCredentialHostKeyParams) (int64, error)
 	// Appends the repository after the last pin; a repeated pin changes nothing.
 	PinRepo(ctx context.Context, arg PinRepoParams) error
 	// Keeps the newest external runs of a repository (keep of them).
@@ -1055,6 +1097,8 @@ type Querier interface {
 	// True while the hot copy holds pushes not yet in the remote journal.
 	RepoJournalDirty(ctx context.Context, id uuid.UUID) (bool, error)
 	RepoLFSUsage(ctx context.Context, repoID uuid.UUID) (RepoLFSUsageRow, error)
+	// The kind of link a repository has, enabled or not: github, remote or ''.
+	RepoLinkKind(ctx context.Context, repoID uuid.UUID) (string, error)
 	ReposByIDs(ctx context.Context, ids []uuid.UUID) ([]ReposByIDsRow, error)
 	// Repositories of an account by name (installation repository selection).
 	ReposByNames(ctx context.Context, arg ReposByNamesParams) ([]ReposByNamesRow, error)
@@ -1071,6 +1115,7 @@ type Querier interface {
 	ReserveUsage(ctx context.Context, arg ReserveUsageParams) (int64, error)
 	// A new remote or mode makes the stored per-ref state meaningless.
 	ResetGitHubSyncRefsOnModeChange(ctx context.Context, linkID uuid.UUID) error
+	ResetRemoteLinkRefs(ctx context.Context, linkID uuid.UUID) error
 	// Sets the journal sequence to the one of the remote manifest (restore).
 	ResetRepoManifestSeq(ctx context.Context, arg ResetRepoManifestSeqParams) error
 	ResetRepoPushes(ctx context.Context, id uuid.UUID) error
@@ -1130,6 +1175,8 @@ type Querier interface {
 	SetForkNetworkMemberPooled(ctx context.Context, arg SetForkNetworkMemberPooledParams) error
 	SetGitHubImportInclude(ctx context.Context, arg SetGitHubImportIncludeParams) error
 	SetGitHubImportStatus(ctx context.Context, arg SetGitHubImportStatusParams) error
+	SetImportStatus(ctx context.Context, arg SetImportStatusParams) error
+	SetImportStep(ctx context.Context, arg SetImportStepParams) error
 	SetInstallationGrants(ctx context.Context, arg SetInstallationGrantsParams) error
 	SetInstallationSuspended(ctx context.Context, arg SetInstallationSuspendedParams) error
 	SetIssueLock(ctx context.Context, arg SetIssueLockParams) (Issue, error)
@@ -1155,6 +1202,7 @@ type Querier interface {
 	SetQuotaDefault(ctx context.Context, arg SetQuotaDefaultParams) (int64, error)
 	SetQuotaOverride(ctx context.Context, arg SetQuotaOverrideParams) error
 	SetRepoAvatar(ctx context.Context, arg SetRepoAvatarParams) error
+	SetRepoDefaultBranch(ctx context.Context, arg SetRepoDefaultBranchParams) error
 	// Records the manifest sequence after a successful CAS save.
 	SetRepoManifestSeq(ctx context.Context, arg SetRepoManifestSeqParams) error
 	SetRepoPinned(ctx context.Context, arg SetRepoPinnedParams) error
@@ -1205,6 +1253,7 @@ type Querier interface {
 	TouchLFSObjects(ctx context.Context, arg TouchLFSObjectsParams) error
 	TouchOAuthAppSecret(ctx context.Context, id uuid.UUID) error
 	TouchOIDCLink(ctx context.Context, arg TouchOIDCLinkParams) error
+	TouchRemoteCredential(ctx context.Context, id uuid.UUID) error
 	// Records an access at time "at"; skipped when the last recorded access is
 	// newer than not_before, to keep writes off the read path.
 	TouchRepoAccess(ctx context.Context, arg TouchRepoAccessParams) error
@@ -1237,6 +1286,7 @@ type Querier interface {
 	UpdatePullReviewCommentBody(ctx context.Context, arg UpdatePullReviewCommentBodyParams) (PullReviewComment, error)
 	UpdateRelease(ctx context.Context, arg UpdateReleaseParams) (Release, error)
 	UpdateReleaseAsset(ctx context.Context, arg UpdateReleaseAssetParams) (ReleaseAsset, error)
+	UpdateRemoteCredential(ctx context.Context, arg UpdateRemoteCredentialParams) (RemoteCredential, error)
 	UpdateRepo(ctx context.Context, arg UpdateRepoParams) error
 	UpdateTagRule(ctx context.Context, arg UpdateTagRuleParams) (TagRule, error)
 	UpdateTeam(ctx context.Context, arg UpdateTeamParams) error
@@ -1269,9 +1319,13 @@ type Querier interface {
 	// Starts (or restarts) a TOTP enrollment; a confirmed secret is kept.
 	UpsertPendingTOTP(ctx context.Context, arg UpsertPendingTOTPParams) (int64, error)
 	UpsertPresence(ctx context.Context, arg UpsertPresenceParams) error
+	// Mirror, backup and sync links to any Git remote (internal/ghsync engine).
+	UpsertRemoteLink(ctx context.Context, arg UpsertRemoteLinkParams) (RemoteLink, error)
+	UpsertRemoteLinkRef(ctx context.Context, arg UpsertRemoteLinkRefParams) error
 	UpsertRepoCollaborator(ctx context.Context, arg UpsertRepoCollaboratorParams) error
 	UpsertRepoRedirect(ctx context.Context, arg UpsertRepoRedirectParams) error
 	UpsertRepoSubscription(ctx context.Context, arg UpsertRepoSubscriptionParams) (RepoSubscription, error)
+	UpsertRepoUpstream(ctx context.Context, arg UpsertRepoUpstreamParams) (RepoUpstream, error)
 	UpsertSetting(ctx context.Context, arg UpsertSettingParams) error
 	// Called only after the object is confirmed on the primary. Re-uploading an
 	// existing key with the same content keeps its replica and verification state.

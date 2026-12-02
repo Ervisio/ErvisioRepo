@@ -16,9 +16,11 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/gitjournal"
 	"github.com/Ervisio/ErvisioRepo/internal/gitstore"
 	"github.com/Ervisio/ErvisioRepo/internal/gittransport"
+	"github.com/Ervisio/ErvisioRepo/internal/imports"
 	"github.com/Ervisio/ErvisioRepo/internal/jobs"
 	"github.com/Ervisio/ErvisioRepo/internal/presence"
 	"github.com/Ervisio/ErvisioRepo/internal/protection"
+	"github.com/Ervisio/ErvisioRepo/internal/remotes"
 )
 
 // hookCmd is "ervisio-repo hook <name> [args]", run by git through the
@@ -42,6 +44,9 @@ type gitJournal struct {
 	Jobs       jobs.Option
 	// GitHub is the GitHub sync service; its hooks refuse pushes to mirrors.
 	GitHub *ghsync.Service
+	// Remotes and Imports import from any Git URL and follow upstreams.
+	Remotes *remotes.Service
+	Imports *imports.Service
 }
 
 // setupGitJournal configures Git size accounting, remote journaling when configured,
@@ -83,6 +88,9 @@ func setupGitJournal(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, fmt.Errorf("git hooks: locate executable: %w", err)
+	}
+	if g.Remotes, g.Imports, err = setupImports(cfg, pool, t, gh, key, exe, log); err != nil {
+		return nil, err
 	}
 	srv, err := githooks.Start(ctx, githooks.Options{
 		Dir: t.HotRoot(), Executable: exe, Handler: &events.PushHooks{Bus: bus, Skip: ghsync.Quiet, Origin: ghsync.Origin, Next: &ghsync.Hooks{Service: gh, Next: chain}, Log: log.With("component", "events")}, Log: log.With("component", "git-hooks"),

@@ -11,17 +11,45 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/gitbrowse"
 	"github.com/Ervisio/ErvisioRepo/internal/gitstore"
 	"github.com/Ervisio/ErvisioRepo/internal/identity"
+	"github.com/Ervisio/ErvisioRepo/internal/imports"
 	"github.com/Ervisio/ErvisioRepo/internal/issues"
 	"github.com/Ervisio/ErvisioRepo/internal/orgs"
 	"github.com/Ervisio/ErvisioRepo/internal/pulls"
 	"github.com/Ervisio/ErvisioRepo/internal/quota"
 	"github.com/Ervisio/ErvisioRepo/internal/releases"
+	"github.com/Ervisio/ErvisioRepo/internal/remotes"
 	"github.com/Ervisio/ErvisioRepo/internal/repos"
 )
+
+// classifyImport maps an error of the imports and of the remotes.
+func classifyImport(err error) *apiError {
+	e := func(status int, msg string) *apiError { return &apiError{status: status, msg: msg} }
+	var (
+		iv *imports.ValidationError
+		rv *remotes.ValidationError
+	)
+	switch {
+	case errors.As(err, &iv), errors.As(err, &rv), errors.Is(err, remotes.ErrBlocked),
+		errors.Is(err, remotes.ErrNoSSH), errors.Is(err, remotes.ErrAuth), errors.Is(err, imports.ErrNotEmpty):
+		return e(http.StatusUnprocessableEntity, "Validation Failed: "+err.Error())
+	case errors.Is(err, imports.ErrInProgress), errors.Is(err, imports.ErrFinished), errors.Is(err, remotes.ErrNameTaken):
+		return e(http.StatusConflict, "Conflict: "+err.Error())
+	case errors.Is(err, imports.ErrNotFound), errors.Is(err, remotes.ErrNotFound):
+		return e(http.StatusNotFound, "Not Found")
+	case errors.Is(err, imports.ErrForbidden), errors.Is(err, remotes.ErrForbidden):
+		return e(http.StatusForbidden, "Resource not accessible: you do not have permission to do this")
+	case errors.Is(err, remotes.ErrNoMasterKey), errors.Is(err, remotes.ErrSealed):
+		return e(http.StatusServiceUnavailable, "Service Unavailable: "+err.Error())
+	}
+	return nil
+}
 
 // classify maps a service error to its GitHub answer; nil means an
 // unexpected error (500, logged).
 func classify(err error) *apiError {
+	if ae := classifyImport(err); ae != nil {
+		return ae
+	}
 	e := func(status int, msg string) *apiError { return &apiError{status: status, msg: msg} }
 	var (
 		av  *actions.ValidationError

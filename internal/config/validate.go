@@ -111,6 +111,11 @@ func (c *Config) validate() []error {
 	v.git(&c.Git)
 	v.ssh(&c.SSH)
 	v.webhooks(&c.Webhooks)
+	for i, cidr := range c.Imports.AllowedCIDRs {
+		if _, _, err := net.ParseCIDR(cidr); err != nil {
+			v.add(fmt.Sprintf("imports.allowed_cidrs[%d]", i), "must be a CIDR such as 10.0.0.0/8, got %q", cidr)
+		}
+	}
 	v.oneOf("ui.default_layout", c.UI.DefaultLayout, LayoutConsole, LayoutFoglio, LayoutCorsie)
 	if !githubRepo.MatchString(c.Updates.Repository) {
 		v.add("updates.repository", "must be a GitHub owner/name, got %q", c.Updates.Repository)
