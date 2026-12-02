@@ -420,7 +420,7 @@ func downloadAsset(w http.ResponseWriter, req *http.Request, d Deps) {
 			u, _, err := l.AssetURL(ctx, p, owner, name, relID, assetID, rng == nil || rng.Offset == 0)
 			if err == nil {
 				w.Header().Set("Cache-Control", "private, no-store")
-				http.Redirect(w, req, u, http.StatusFound)
+				http.Redirect(w, req, u, http.StatusFound) //nolint:gosec // u is a URL presigned by our own storage target
 				return
 			}
 			if !errors.Is(err, releases.ErrNoDirectURL) {
