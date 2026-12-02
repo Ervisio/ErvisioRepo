@@ -17,6 +17,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 - Imports from Gitea, Forgejo and Codeberg keep the pull requests whose base branch was deleted (their base is the merge base the remote reports) instead of skipping them.
 - GitLab imports and links accept the project URL copied from the browser (without `.git`): git no longer stops on the redirect GitLab answers with.
 - GitLab imports without a credential bring in the issues and merge requests even when gitlab.com refuses their comments to anonymous clients; a note says the comments were left out.
+- An import with an empty `include` (git only) no longer fails with an internal error, and an import that cannot be recorded no longer leaves an empty repository behind.
 
 ## [1.23.1] - 2026-11-22
 

@@ -111,6 +111,7 @@ type Repos interface {
 	Get(ctx context.Context, who auth.Principal, owner, name string) (repos.Repo, error)
 	GetByID(ctx context.Context, who auth.Principal, id uuid.UUID) (repos.Repo, error)
 	Authorize(ctx context.Context, who auth.Principal, owner, name string, action authz.Action) (repos.Repo, error)
+	Delete(ctx context.Context, who auth.Principal, owner, name string, c identity.Client) error
 }
 
 // Forks attaches an imported repository to the fork network of a local
@@ -659,6 +660,12 @@ func (s *Service) start(ctx context.Context, who auth.Principal, in StartInput, 
 		CredentialID: ref.CredentialNull(), GithubConnectionID: ref.ConnectionNull(), Mode: in.Mode,
 		ParentRepoID: nullID(parent.ID), ReparentRepoID: nullID(in.reparent), Link: in.Link, Include: include,
 		Lfs: in.LFS, Source: in.Source, CreatedBy: nullID(who.UserID)})
+	if err != nil && in.into == nil {
+		// Do not leave behind an empty repository nothing imports into.
+		if derr := rs.Delete(context.WithoutCancel(ctx), who, repo.Owner, repo.Name, c); derr != nil {
+			s.o.Log.ErrorContext(ctx, "delete the repository of a failed import", "repo", repo.ID, "error", derr)
+		}
+	}
 	var pe *pgconn.PgError
 	if errors.As(err, &pe) && pe.Code == "23505" {
 		return Import{}, ErrInProgress // another import of the same repository
@@ -694,7 +701,8 @@ func (s *Service) checkInclude(provider string, ref remotes.Ref, kinds []string)
 		}
 	}
 	if kinds != nil {
-		return slices.Clip(slices.Compact(slices.Sorted(slices.Values(kinds)))), nil
+		// slices.Sorted gives nil for no kinds: the column is NOT NULL.
+		return append([]string{}, slices.Compact(slices.Sorted(slices.Values(kinds)))...), nil
 	}
 	imp := s.reg.Get(provider)
 	if imp == nil || !imp.Supported() {
