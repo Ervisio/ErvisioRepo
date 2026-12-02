@@ -1656,6 +1656,33 @@ func (e PresenceFileState) Valid() bool {
 	}
 }
 
+// Defines values for PrewarmResultState.
+const (
+	PrewarmResultStateCold      PrewarmResultState = "cold"
+	PrewarmResultStateDegraded  PrewarmResultState = "degraded"
+	PrewarmResultStateEvicting  PrewarmResultState = "evicting"
+	PrewarmResultStateHot       PrewarmResultState = "hot"
+	PrewarmResultStateHydrating PrewarmResultState = "hydrating"
+)
+
+// Valid indicates whether the value is a known member of the PrewarmResultState enum.
+func (e PrewarmResultState) Valid() bool {
+	switch e {
+	case PrewarmResultStateCold:
+		return true
+	case PrewarmResultStateDegraded:
+		return true
+	case PrewarmResultStateEvicting:
+		return true
+	case PrewarmResultStateHot:
+		return true
+	case PrewarmResultStateHydrating:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProfileUpdateLocale.
 const (
 	ProfileUpdateLocaleEn ProfileUpdateLocale = "en"
@@ -2028,6 +2055,24 @@ func (e RefUpdateEvaluationKind) Valid() bool {
 	case RefUpdateEvaluationKindOther:
 		return true
 	case RefUpdateEvaluationKindTag:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RefsStateEntryError.
+const (
+	RefsStateEntryErrorMoved    RefsStateEntryError = "moved"
+	RefsStateEntryErrorNotFound RefsStateEntryError = "not_found"
+)
+
+// Valid indicates whether the value is a known member of the RefsStateEntryError enum.
+func (e RefsStateEntryError) Valid() bool {
+	switch e {
+	case RefsStateEntryErrorMoved:
+		return true
+	case RefsStateEntryErrorNotFound:
 		return true
 	default:
 		return false
@@ -6301,6 +6346,18 @@ type PresenceUser struct {
 	Name string `json:"name"`
 }
 
+// PrewarmResult defines model for PrewarmResult.
+type PrewarmResult struct {
+	// Started This call started the hydration.
+	Started bool `json:"started"`
+
+	// State Storage state when the call was answered.
+	State PrewarmResultState `json:"state"`
+}
+
+// PrewarmResultState Storage state when the call was answered.
+type PrewarmResultState string
+
 // Problem defines model for Problem.
 type Problem struct {
 	Detail   *string `json:"detail,omitempty"`
@@ -6747,6 +6804,47 @@ type RefUpdateEvaluation struct {
 
 // RefUpdateEvaluationKind defines model for RefUpdateEvaluation.Kind.
 type RefUpdateEvaluationKind string
+
+// RefsState defines model for RefsState.
+type RefsState struct {
+	// Seq Grows by one at every committed ref update.
+	Seq int64 `json:"seq"`
+
+	// UpdatedAt Time of the last ref update.
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// RefsStateEntry defines model for RefsStateEntry.
+type RefsStateEntry struct {
+	// Error Set instead of seq and updatedAt.
+	Error *RefsStateEntryError `json:"error,omitempty"`
+
+	// MovedTo owner/name of a moved repository.
+	MovedTo   *string    `json:"movedTo,omitempty"`
+	Name      string     `json:"name"`
+	Owner     string     `json:"owner"`
+	Seq       *int64     `json:"seq,omitempty"`
+	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
+}
+
+// RefsStateEntryError Set instead of seq and updatedAt.
+type RefsStateEntryError string
+
+// RefsStateList defines model for RefsStateList.
+type RefsStateList struct {
+	Repos []RefsStateEntry `json:"repos"`
+}
+
+// RefsStateQuery defines model for RefsStateQuery.
+type RefsStateQuery struct {
+	Repos []RefsStateRepo `json:"repos"`
+}
+
+// RefsStateRepo defines model for RefsStateRepo.
+type RefsStateRepo struct {
+	Name  string `json:"name"`
+	Owner string `json:"owner"`
+}
 
 // RegisterAccepted defines model for RegisterAccepted.
 type RegisterAccepted struct {
@@ -8787,6 +8885,11 @@ type GetReadmeParams struct {
 	Path *CodePath `form:"path,omitempty" json:"path,omitempty"`
 }
 
+// GetRefsStateParams defines parameters for GetRefsState.
+type GetRefsStateParams struct {
+	IfNoneMatch *string `json:"If-None-Match,omitempty"`
+}
+
 // ResolveRefParams defines parameters for ResolveRef.
 type ResolveRefParams struct {
 	// Ref Branch, tag or commit id; empty means the default branch
@@ -9473,6 +9576,9 @@ type UpdateProfileDetailsJSONRequestBody = ProfileDetails
 
 // CreateUserRepoJSONRequestBody defines body for CreateUserRepo for application/json ContentType.
 type CreateUserRepoJSONRequestBody = RepoCreate
+
+// QueryRefsStatesJSONRequestBody defines body for QueryRefsStates for application/json ContentType.
+type QueryRefsStatesJSONRequestBody = RefsStateQuery
 
 // RegisterPasskeyJSONRequestBody defines body for RegisterPasskey for application/json ContentType.
 type RegisterPasskeyJSONRequestBody = PasskeyRegisterRequest
@@ -10437,6 +10543,9 @@ type ServerInterface interface {
 	// DeletePresenceLock Release a lock
 	// (DELETE /repos/{owner}/{name}/presence/locks/{lockId})
 	DeletePresenceLock(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, lockId openapi_types.UUID, params DeletePresenceLockParams)
+	// PrewarmRepo Bring a repository back to the hot tier in the background
+	// (POST /repos/{owner}/{name}/prewarm)
+	PrewarmRepo(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
 	// ListPulls List the pull requests of the repository
 	// (GET /repos/{owner}/{name}/pulls)
 	ListPulls(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ListPullsParams)
@@ -10524,6 +10633,9 @@ type ServerInterface interface {
 	// GetReadme The README of a directory
 	// (GET /repos/{owner}/{name}/readme)
 	GetReadme(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params GetReadmeParams)
+	// GetRefsState Change counter of the refs of a repository
+	// (GET /repos/{owner}/{name}/refs-state)
+	GetRefsState(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params GetRefsStateParams)
 	// ResolveRef Resolve a branch, tag or commit id to a commit
 	// (GET /repos/{owner}/{name}/refs/resolve)
 	ResolveRef(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ResolveRefParams)
@@ -10815,6 +10927,9 @@ type ServerInterface interface {
 	// CreateUserRepo Create an empty repository owned by the caller
 	// (POST /user/repos)
 	CreateUserRepo(w http.ResponseWriter, r *http.Request)
+	// QueryRefsStates Refs state of several repositories
+	// (POST /user/repos/refs-state)
+	QueryRefsStates(w http.ResponseWriter, r *http.Request)
 	// GetSecurity Second factors of the signed-in user
 	// (GET /user/security)
 	GetSecurity(w http.ResponseWriter, r *http.Request)
@@ -12585,6 +12700,12 @@ func (_ Unimplemented) DeletePresenceLock(w http.ResponseWriter, r *http.Request
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// PrewarmRepo Bring a repository back to the hot tier in the background
+// (POST /repos/{owner}/{name}/prewarm)
+func (_ Unimplemented) PrewarmRepo(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // ListPulls List the pull requests of the repository
 // (GET /repos/{owner}/{name}/pulls)
 func (_ Unimplemented) ListPulls(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ListPullsParams) {
@@ -12756,6 +12877,12 @@ func (_ Unimplemented) UpdatePullBranch(w http.ResponseWriter, r *http.Request, 
 // GetReadme The README of a directory
 // (GET /repos/{owner}/{name}/readme)
 func (_ Unimplemented) GetReadme(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params GetReadmeParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetRefsState Change counter of the refs of a repository
+// (GET /repos/{owner}/{name}/refs-state)
+func (_ Unimplemented) GetRefsState(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params GetRefsStateParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -13338,6 +13465,12 @@ func (_ Unimplemented) ListMyRepos(w http.ResponseWriter, r *http.Request, param
 // CreateUserRepo Create an empty repository owned by the caller
 // (POST /user/repos)
 func (_ Unimplemented) CreateUserRepo(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// QueryRefsStates Refs state of several repositories
+// (POST /user/repos/refs-state)
+func (_ Unimplemented) QueryRefsStates(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -25991,6 +26124,49 @@ func (siw *ServerInterfaceWrapper) DeletePresenceLock(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// PrewarmRepo operation middleware
+func (siw *ServerInterfaceWrapper) PrewarmRepo(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:read"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PrewarmRepo(w, r, owner, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListPulls operation middleware
 func (siw *ServerInterfaceWrapper) ListPulls(w http.ResponseWriter, r *http.Request) {
 
@@ -27805,6 +27981,73 @@ func (siw *ServerInterfaceWrapper) GetReadme(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetReadme(w, r, owner, name, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetRefsState operation middleware
+func (siw *ServerInterfaceWrapper) GetRefsState(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"anonymous"})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:read"})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetRefsStateParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-None-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-None-Match")]; found {
+		var IfNoneMatch string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-None-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-None-Match", valueList[0], &IfNoneMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-None-Match", Err: err})
+			return
+		}
+
+		params.IfNoneMatch = &IfNoneMatch
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRefsState(w, r, owner, name, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -31866,6 +32109,28 @@ func (siw *ServerInterfaceWrapper) CreateUserRepo(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// QueryRefsStates operation middleware
+func (siw *ServerInterfaceWrapper) QueryRefsStates(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:read"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.QueryRefsStates(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetSecurity operation middleware
 func (siw *ServerInterfaceWrapper) GetSecurity(w http.ResponseWriter, r *http.Request) {
 
@@ -33988,6 +34253,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/actions/runner-devices/{userCode}", wrapper.DecideActionsRunnerDevice)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/repos/{owner}/{name}/refs-state", wrapper.GetRefsState)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/user/repos/refs-state", wrapper.QueryRefsStates)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/repos/{owner}/{name}/prewarm", wrapper.PrewarmRepo)
 	})
 
 	return r
@@ -57909,6 +58183,93 @@ func (response DeletePresenceLockdefaultApplicationProblemPlusJSONResponse) Visi
 	return err
 }
 
+type PrewarmRepoRequestObject struct {
+	Owner RepoOwner `json:"owner"`
+	Name  RepoName  `json:"name"`
+}
+
+type PrewarmRepoResponseObject interface {
+	VisitPrewarmRepoResponse(w http.ResponseWriter) error
+}
+
+type PrewarmRepo202JSONResponse PrewarmResult
+
+func (response PrewarmRepo202JSONResponse) VisitPrewarmRepoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PrewarmRepo307ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response PrewarmRepo307ApplicationProblemPlusJSONResponse) VisitPrewarmRepoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(307)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PrewarmRepo401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response PrewarmRepo401ApplicationProblemPlusJSONResponse) VisitPrewarmRepoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PrewarmRepo404ApplicationProblemPlusJSONResponse Problem
+
+func (response PrewarmRepo404ApplicationProblemPlusJSONResponse) VisitPrewarmRepoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PrewarmRepodefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response PrewarmRepodefaultApplicationProblemPlusJSONResponse) VisitPrewarmRepoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListPullsRequestObject struct {
 	Owner  RepoOwner `json:"owner"`
 	Name   RepoName  `json:"name"`
@@ -61066,6 +61427,106 @@ type GetReadmedefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response GetReadmedefaultApplicationProblemPlusJSONResponse) VisitGetReadmeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRefsStateRequestObject struct {
+	Owner  RepoOwner `json:"owner"`
+	Name   RepoName  `json:"name"`
+	Params GetRefsStateParams
+}
+
+type GetRefsStateResponseObject interface {
+	VisitGetRefsStateResponse(w http.ResponseWriter) error
+}
+
+type GetRefsState200ResponseHeaders struct {
+	CacheControl *string
+	ETag         string
+}
+
+type GetRefsState200JSONResponse struct {
+	Body    RefsState
+	Headers GetRefsState200ResponseHeaders
+}
+
+func (response GetRefsState200JSONResponse) VisitGetRefsStateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.CacheControl != nil {
+		w.Header().Set("Cache-Control", fmt.Sprint(*response.Headers.CacheControl))
+	}
+	w.Header().Set("ETag", fmt.Sprint(response.Headers.ETag))
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRefsState301ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response GetRefsState301ApplicationProblemPlusJSONResponse) VisitGetRefsStateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(301)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRefsState304ResponseHeaders struct {
+	ETag string
+}
+
+type GetRefsState304Response struct {
+	Headers GetRefsState304ResponseHeaders
+}
+
+func (response GetRefsState304Response) VisitGetRefsStateResponse(w http.ResponseWriter) error {
+	w.Header().Set("ETag", fmt.Sprint(response.Headers.ETag))
+	w.WriteHeader(304)
+	return nil
+}
+
+type GetRefsState404ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetRefsState404ApplicationProblemPlusJSONResponse) VisitGetRefsStateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRefsStatedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetRefsStatedefaultApplicationProblemPlusJSONResponse) VisitGetRefsStateResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -68081,6 +68542,75 @@ func (response CreateUserRepodefaultApplicationProblemPlusJSONResponse) VisitCre
 	return err
 }
 
+type QueryRefsStatesRequestObject struct {
+	Body *QueryRefsStatesJSONRequestBody
+}
+
+type QueryRefsStatesResponseObject interface {
+	VisitQueryRefsStatesResponse(w http.ResponseWriter) error
+}
+
+type QueryRefsStates200JSONResponse RefsStateList
+
+func (response QueryRefsStates200JSONResponse) VisitQueryRefsStatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QueryRefsStates400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response QueryRefsStates400ApplicationProblemPlusJSONResponse) VisitQueryRefsStatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QueryRefsStates401ApplicationProblemPlusJSONResponse Problem
+
+func (response QueryRefsStates401ApplicationProblemPlusJSONResponse) VisitQueryRefsStatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QueryRefsStatesdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response QueryRefsStatesdefaultApplicationProblemPlusJSONResponse) VisitQueryRefsStatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetSecurityRequestObject struct {
 }
 
@@ -70556,6 +71086,9 @@ type StrictServerInterface interface {
 	// DeletePresenceLock Release a lock
 	// (DELETE /repos/{owner}/{name}/presence/locks/{lockId})
 	DeletePresenceLock(ctx context.Context, request DeletePresenceLockRequestObject) (DeletePresenceLockResponseObject, error)
+	// PrewarmRepo Bring a repository back to the hot tier in the background
+	// (POST /repos/{owner}/{name}/prewarm)
+	PrewarmRepo(ctx context.Context, request PrewarmRepoRequestObject) (PrewarmRepoResponseObject, error)
 	// ListPulls List the pull requests of the repository
 	// (GET /repos/{owner}/{name}/pulls)
 	ListPulls(ctx context.Context, request ListPullsRequestObject) (ListPullsResponseObject, error)
@@ -70643,6 +71176,9 @@ type StrictServerInterface interface {
 	// GetReadme The README of a directory
 	// (GET /repos/{owner}/{name}/readme)
 	GetReadme(ctx context.Context, request GetReadmeRequestObject) (GetReadmeResponseObject, error)
+	// GetRefsState Change counter of the refs of a repository
+	// (GET /repos/{owner}/{name}/refs-state)
+	GetRefsState(ctx context.Context, request GetRefsStateRequestObject) (GetRefsStateResponseObject, error)
 	// ResolveRef Resolve a branch, tag or commit id to a commit
 	// (GET /repos/{owner}/{name}/refs/resolve)
 	ResolveRef(ctx context.Context, request ResolveRefRequestObject) (ResolveRefResponseObject, error)
@@ -70934,6 +71470,9 @@ type StrictServerInterface interface {
 	// CreateUserRepo Create an empty repository owned by the caller
 	// (POST /user/repos)
 	CreateUserRepo(ctx context.Context, request CreateUserRepoRequestObject) (CreateUserRepoResponseObject, error)
+	// QueryRefsStates Refs state of several repositories
+	// (POST /user/repos/refs-state)
+	QueryRefsStates(ctx context.Context, request QueryRefsStatesRequestObject) (QueryRefsStatesResponseObject, error)
 	// GetSecurity Second factors of the signed-in user
 	// (GET /user/security)
 	GetSecurity(ctx context.Context, request GetSecurityRequestObject) (GetSecurityResponseObject, error)
@@ -79208,6 +79747,33 @@ func (sh *strictHandler) DeletePresenceLock(w http.ResponseWriter, r *http.Reque
 	}
 }
 
+// PrewarmRepo operation middleware
+func (sh *strictHandler) PrewarmRepo(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	var request PrewarmRepoRequestObject
+
+	request.Owner = owner
+	request.Name = name
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PrewarmRepo(ctx, request.(PrewarmRepoRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PrewarmRepo")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PrewarmRepoResponseObject); ok {
+		if err := validResponse.VisitPrewarmRepoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListPulls operation middleware
 func (sh *strictHandler) ListPulls(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ListPullsParams) {
 	var request ListPullsRequestObject
@@ -80107,6 +80673,34 @@ func (sh *strictHandler) GetReadme(w http.ResponseWriter, r *http.Request, owner
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetReadmeResponseObject); ok {
 		if err := validResponse.VisitGetReadmeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetRefsState operation middleware
+func (sh *strictHandler) GetRefsState(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params GetRefsStateParams) {
+	var request GetRefsStateRequestObject
+
+	request.Owner = owner
+	request.Name = name
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetRefsState(ctx, request.(GetRefsStateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetRefsState")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetRefsStateResponseObject); ok {
+		if err := validResponse.VisitGetRefsStateResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -82872,6 +83466,37 @@ func (sh *strictHandler) CreateUserRepo(w http.ResponseWriter, r *http.Request) 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateUserRepoResponseObject); ok {
 		if err := validResponse.VisitCreateUserRepoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// QueryRefsStates operation middleware
+func (sh *strictHandler) QueryRefsStates(w http.ResponseWriter, r *http.Request) {
+	var request QueryRefsStatesRequestObject
+
+	var body QueryRefsStatesJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.QueryRefsStates(ctx, request.(QueryRefsStatesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "QueryRefsStates")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(QueryRefsStatesResponseObject); ok {
+		if err := validResponse.VisitQueryRefsStatesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

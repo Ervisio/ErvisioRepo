@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/Ervisio/ErvisioRepo/internal/auth"
 	"github.com/Ervisio/ErvisioRepo/internal/git"
 	"github.com/Ervisio/ErvisioRepo/internal/gitstore"
@@ -34,6 +36,9 @@ const pushSlack = 1 << 20
 // Options configure a Server.
 type Options struct {
 	Tier *gitstore.Tier
+	// Pool, with a remote journal, enables the cold path: upload-pack on a
+	// repository that is not hot answered from its journal (cold.go).
+	Pool *pgxpool.Pool
 	// Hooks, when set, supplies the hook environment of every receive-pack.
 	Hooks Hooks
 	// MaxPushSize bounds the bytes received by one receive-pack.
@@ -49,7 +54,10 @@ type Options struct {
 }
 
 // Server runs git server commands. It is safe for concurrent use.
-type Server struct{ o Options }
+type Server struct {
+	o    Options
+	cold *coldPath // nil: every request hydrates
+}
 
 // New returns a Server.
 func New(o Options) (*Server, error) {
@@ -62,7 +70,11 @@ func New(o Options) (*Server, error) {
 	if o.Log == nil {
 		o.Log = slog.New(slog.DiscardHandler)
 	}
-	return &Server{o: o}, nil
+	s := &Server{o: o}
+	if o.Pool != nil && o.Tier.Store() != nil {
+		s.cold = newColdPath(s)
+	}
+	return s, nil
 }
 
 // Request is one git command for an authorized caller.
@@ -215,6 +227,9 @@ func (s *Server) args(req *Request, path string) []string {
 	switch req.Service {
 	case UploadPack:
 		args = []string{"-c", "uploadpack.allowFilter=true", "-c", "uploadpack.allowAnySHA1InWant=false"}
+		for _, h := range hiddenRefs {
+			args = append(args, "-c", "uploadpack.hideRefs="+h)
+		}
 	case ReceivePack:
 		args = []string{"-c", "receive.maxInputSize=" + strconv.FormatInt(s.o.MaxPushSize, 10)}
 	case UploadArchive:

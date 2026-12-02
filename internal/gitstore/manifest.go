@@ -176,10 +176,41 @@ type RefsSnapshot struct {
 	Version int    `json:"version"`
 	Seq     int64  `json:"seq"`
 	Head    string `json:"head"` // symbolic target of HEAD, e.g. refs/heads/main
-	// Refs maps full ref names to object IDs. Peeled tags are not stored:
-	// they are recomputed from the objects.
+	// Refs maps full ref names to object IDs.
 	Refs map[string]string `json:"refs"`
+	// Peeled maps every ref pointing to an annotated tag to the object the
+	// tag finally points to (what git advertises as "ref^{}"). nil means
+	// unknown (snapshots written before it was recorded); an empty map
+	// means no annotated tag.
+	Peeled map[string]string `json:"peeled"`
+	// Complex lists the refs whose object is neither a commit nor a tag of
+	// a commit: a tree, a blob, or a tag of a tag. Set with Peeled.
+	Complex []string `json:"complex,omitempty"`
+	// Fetch describes the objects this seq added to those of seq-1, for
+	// the cold fetch; nil when unknown.
+	Fetch *RefsFetch `json:"fetch,omitempty"`
 }
+
+// RefsFetch tells a cold fetch which journal packs bring a client from an
+// earlier snapshot to this one. Branches and tags are the refs under
+// refs/heads/ and refs/tags/.
+type RefsFetch struct {
+	// Pack is the checksum of the pack holding the objects reachable from
+	// the refs of this seq and not from those of seq-1: the segment of the
+	// seq, or an earlier pack with the same objects. Empty: no such object.
+	Pack string `json:"pack,omitempty"`
+	// Closed reports that every object reachable from the branches and
+	// tags of this seq and not from those of seq-1 is in Pack: a client
+	// that has the branches and tags of seq-1 lacks nothing else.
+	Closed bool `json:"closed"`
+	// Frontier lists the commits of the branches and tags (tags peeled)
+	// that no other branch or tag reaches: a client that has them has every
+	// commit, tree and blob of the branches and tags. nil: unknown.
+	Frontier []string `json:"frontier"`
+}
+
+// Known reports whether the snapshot records its peeled tags.
+func (r *RefsSnapshot) Known() bool { return r.Peeled != nil }
 
 // Validate checks names and object IDs.
 func (r *RefsSnapshot) Validate() error {
@@ -203,6 +234,31 @@ func (r *RefsSnapshot) Validate() error {
 		}
 		if err := git.ValidateObjectID(r.Refs[name]); err != nil {
 			return bad("ref %q: %v", name, err)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(r.Peeled)) {
+		if _, ok := r.Refs[name]; !ok {
+			return bad("peeled ref %q not in refs", name)
+		}
+		if err := git.ValidateObjectID(r.Peeled[name]); err != nil {
+			return bad("peeled ref %q: %v", name, err)
+		}
+	}
+	for _, name := range r.Complex {
+		if _, ok := r.Refs[name]; !ok {
+			return bad("complex ref %q not in refs", name)
+		}
+	}
+	if f := r.Fetch; f != nil {
+		if f.Pack != "" {
+			if err := git.ValidateObjectID(f.Pack); err != nil {
+				return bad("fetch pack: %v", err)
+			}
+		}
+		for _, oid := range f.Frontier {
+			if err := git.ValidateObjectID(oid); err != nil {
+				return bad("frontier: %v", err)
+			}
 		}
 	}
 	return nil

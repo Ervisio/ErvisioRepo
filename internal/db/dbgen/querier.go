@@ -60,6 +60,10 @@ type Querier interface {
 	AutoMergePulls(ctx context.Context, repoID uuid.UUID) ([]PullRequest, error)
 	BumpActionsTasksVersion(ctx context.Context) (int64, error)
 	BumpReleaseAssetDownloads(ctx context.Context, id uuid.UUID) error
+	// Refs state of the repositories (refs-state API, refs events) and the
+	// peeled tags of old ref snapshots (cold ref advertisement).
+	// Counts a committed ref update; returns what the refs event carries.
+	BumpRepoRefs(ctx context.Context, id uuid.UUID) (BumpRepoRefsRow, error)
 	// Takes the oldest queued job a runner can run: every runs-on label among
 	// the runner labels, the repository inside the runner scope and the matrix
 	// max-parallel not reached.
@@ -432,6 +436,7 @@ type Querier interface {
 	GetPullReviewCommentInRepo(ctx context.Context, arg GetPullReviewCommentInRepoParams) (PullReviewComment, error)
 	GetQuotaDefaults(ctx context.Context) ([]QuotaDefault, error)
 	GetQuotaOverride(ctx context.Context, namespaceID uuid.UUID) (Quota, error)
+	GetRefsPeeled(ctx context.Context, arg GetRefsPeeledParams) ([]byte, error)
 	GetRelease(ctx context.Context, arg GetReleaseParams) (Release, error)
 	GetReleaseAsset(ctx context.Context, arg GetReleaseAssetParams) (ReleaseAsset, error)
 	GetReleaseByTag(ctx context.Context, arg GetReleaseByTagParams) (Release, error)
@@ -488,6 +493,7 @@ type Querier interface {
 	GetWebAuthnHandle(ctx context.Context, userID uuid.UUID) ([]byte, error)
 	GetWebhook(ctx context.Context, id uuid.UUID) (Webhook, error)
 	GetWebhookDelivery(ctx context.Context, id uuid.UUID) (WebhookDelivery, error)
+	HasRefsPeeled(ctx context.Context, arg HasRefsPeeledParams) (bool, error)
 	// Claims one runner for a manual start, whatever its queue.
 	HoldActionsRunnerWake(ctx context.Context, arg HoldActionsRunnerWakeParams) (ActionsRunner, error)
 	// Recorded Git bytes across the instance and for the hot subset.
@@ -920,6 +926,8 @@ type Querier interface {
 	ListenActionsTasks(ctx context.Context) error
 	// Presence streams of every instance wait on this channel.
 	ListenPresence(ctx context.Context) error
+	// The refs event streams of every instance wait on this channel.
+	ListenRefs(ctx context.Context) error
 	// Serializes the concurrency decisions of one group (or one repository's
 	// schedules) for the rest of the transaction.
 	LockActionsGroup(ctx context.Context, key string) error
@@ -986,6 +994,7 @@ type Querier interface {
 	// Users mentioned by one source (issue:<id> or comment:<id>).
 	NotifyMentions(ctx context.Context, sourceKey string) ([]uuid.UUID, error)
 	NotifyPresence(ctx context.Context, payload string) error
+	NotifyRefs(ctx context.Context, payload string) error
 	NotifyRepoLevels(ctx context.Context, arg NotifyRepoLevelsParams) ([]NotifyRepoLevelsRow, error)
 	NotifyRepoWatchers(ctx context.Context, repoID uuid.UUID) ([]uuid.UUID, error)
 	NotifySubjectSubscriptions(ctx context.Context, subjectKey string) ([]NotifySubjectSubscriptionsRow, error)
@@ -1019,6 +1028,7 @@ type Querier interface {
 	PutBrowseBlob(ctx context.Context, arg PutBrowseBlobParams) error
 	PutBrowseCommit(ctx context.Context, arg PutBrowseCommitParams) error
 	PutBrowseTree(ctx context.Context, arg PutBrowseTreeParams) error
+	PutRefsPeeled(ctx context.Context, arg PutRefsPeeledParams) error
 	// ---- issues ----
 	// Makes the next allocated number greater than number.
 	RaiseIssueCounter(ctx context.Context, arg RaiseIssueCounterParams) error

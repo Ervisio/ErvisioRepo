@@ -44,6 +44,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/pluginapi"
 	"github.com/Ervisio/ErvisioRepo/internal/presence"
 	"github.com/Ervisio/ErvisioRepo/internal/pulls"
+	"github.com/Ervisio/ErvisioRepo/internal/refevents"
 	"github.com/Ervisio/ErvisioRepo/internal/releases"
 	"github.com/Ervisio/ErvisioRepo/internal/repos"
 	"github.com/Ervisio/ErvisioRepo/internal/sso"
@@ -303,6 +304,9 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, ln net.Lis
 		presenceSvc.SetRepos(repoSvc)
 		deps.Presence = presenceSvc
 		go presenceSvc.Run(ctx)
+		refHub := refevents.NewHub(pool, log.With("component", "ref-events"))
+		go refHub.Run(ctx)
+		deps.RefEvents = refHub
 		var rj releases.Journal
 		if journal != nil && journal.Journal != nil {
 			rj = journal.Journal
@@ -312,7 +316,8 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, ln net.Lis
 		deps.Git = git.HTTP
 		deps.Tiering = tiering.Admin
 		deps.Hydration = tiering.Hydrator
-		browse, err := setupBrowse(ctx, cfg, pool, gitTier, journal, tiering.Hydrator, log)
+		deps.Prewarm = tiering.Prewarmer
+		browse, err := setupBrowse(ctx, cfg, pool, gitTier, journal, tiering.Prewarmer, log)
 		if err != nil {
 			return err
 		}

@@ -293,9 +293,11 @@ func (e *Evictor) Evict(ctx context.Context, id uuid.UUID, force bool) error {
 	if dirty {
 		return fmt.Errorf("%w: %s has pushes not yet in the remote journal", ErrNotEvictable, id)
 	}
-	if err := e.check(ctx, store, l.Path, row); err != nil {
+	snap, err := e.check(ctx, store, l.Path, row)
+	if err != nil {
 		return err
 	}
+	e.recordPeeled(ctx, l.Path, id, snap)
 	if err := setState(ctx, e.q, id, gitstore.StateHot, gitstore.StateEvicting); err != nil {
 		return err
 	}
@@ -308,17 +310,19 @@ func (e *Evictor) Evict(ctx context.Context, id uuid.UUID, force bool) error {
 	return setState(context.WithoutCancel(ctx), e.q, id, gitstore.StateEvicting, gitstore.StateCold)
 }
 
-func (e *Evictor) check(ctx context.Context, store *gitstore.Store, path string, row dbgen.GetRepoStorageRow) error {
+// check verifies that the journal holds the hot copy and returns its ref
+// snapshot (nil for an empty repository).
+func (e *Evictor) check(ctx context.Context, store *gitstore.Store, path string, row dbgen.GetRepoStorageRow) (*gitstore.RefsSnapshot, error) {
 	id := row.ID
 	notEvictable := func(format string, a ...any) error {
 		return fmt.Errorf("%w: %s: %s", ErrNotEvictable, id, fmt.Sprintf(format, a...))
 	}
 	m, err := store.LoadManifest(ctx, id)
 	if err != nil {
-		return notEvictable("manifest: %v", err)
+		return nil, notEvictable("manifest: %v", err)
 	}
 	if m.Seq() != row.ManifestSeq {
-		return notEvictable("remote manifest at seq %d, database at %d", m.Seq(), row.ManifestSeq)
+		return nil, notEvictable("remote manifest at seq %d, database at %d", m.Seq(), row.ManifestSeq)
 	}
 	class := store.Class()
 	committed := func(key, sum string, size int64) error {
@@ -340,41 +344,41 @@ func (e *Evictor) check(ctx context.Context, store *gitstore.Store, path string,
 	}
 	for _, p := range m.Packs() {
 		if err := committed(p.Pack, p.SHA256, p.Size); err != nil {
-			return err
+			return nil, err
 		}
 		if err := committed(p.Idx, p.IdxSHA256, -1); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	local, head, err := localRefs(ctx, path)
 	if err != nil {
-		return notEvictable("%v", err)
+		return nil, notEvictable("%v", err)
 	}
 	if m.RefsSeq == 0 {
 		if len(local) > 0 {
-			return notEvictable("%d local refs, no remote snapshot", len(local))
+			return nil, notEvictable("%d local refs, no remote snapshot", len(local))
 		}
-		return nil
+		return nil, nil
 	}
 	if err := committed(gitstore.RefsKey(id, m.RefsSeq), "", -1); err != nil {
-		return err
+		return nil, err
 	}
 	snap, err := store.LoadRefs(ctx, id, m.RefsSeq)
 	if err != nil {
-		return notEvictable("refs snapshot: %v", err)
+		return nil, notEvictable("refs snapshot: %v", err)
 	}
 	if len(local) != len(snap.Refs) {
-		return notEvictable("%d local refs, %d in the snapshot", len(local), len(snap.Refs))
+		return nil, notEvictable("%d local refs, %d in the snapshot", len(local), len(snap.Refs))
 	}
 	for name, oid := range local {
 		if snap.Refs[name] != oid {
-			return notEvictable("ref %s differs from the snapshot", name)
+			return nil, notEvictable("ref %s differs from the snapshot", name)
 		}
 	}
 	if snap.Head != "" && head != snap.Head {
-		return notEvictable("HEAD %q, snapshot says %q", head, snap.Head)
+		return nil, notEvictable("HEAD %q, snapshot says %q", head, snap.Head)
 	}
-	return nil
+	return snap, nil
 }
 
 // localRefs returns the refs of a bare repository and the target of HEAD.

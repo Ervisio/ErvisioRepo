@@ -20,8 +20,10 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
+	"github.com/Ervisio/ErvisioRepo/internal/git"
 	"github.com/Ervisio/ErvisioRepo/internal/gitstore"
 	"github.com/Ervisio/ErvisioRepo/internal/quota"
+	"github.com/Ervisio/ErvisioRepo/internal/refevents"
 )
 
 // Durability policies (storage.policy.git.durability).
@@ -167,46 +169,54 @@ func hasPack(m *gitstore.Manifest, sha string) bool {
 type pending struct {
 	baseSeq int64
 	seg     *gitstore.Segment // nil: the push adds no object
+	idx     *git.PackIndex    // index of seg, nil when unknown
 }
 
 // flush brings the remote journal up to the refs of the hot repository at
 // path, which the caller holds with a Write (or Exclusive) lease. pre, if
-// it still applies, is reused instead of packing again.
-func (j *Journal) flush(ctx context.Context, repo uuid.UUID, path string, pre *pending) error {
+// it still applies, is reused instead of packing again. It reports whether
+// it committed a new seq.
+func (j *Journal) flush(ctx context.Context, repo uuid.UUID, path string, pre *pending) (bool, error) {
 	for attempt := 0; ; attempt++ {
 		h, err := j.loadHead(ctx, repo)
 		if err != nil {
-			return err
+			return false, err
 		}
 		cur, err := j.readRefs(ctx, path)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if cur.equal(h.refs) {
 			if err := j.recordManifestSize(ctx, repo, h.m); err != nil {
-				return err
+				return false, err
 			}
-			return j.recordClean(ctx, repo)
+			return false, j.recordClean(ctx, repo)
 		}
 		seq := h.m.RefsSeq + 1
 		var seg *gitstore.Segment
+		var idx *git.PackIndex
 		if pre != nil && pre.baseSeq == h.m.RefsSeq && (pre.seg == nil || pre.seg.Seq == seq) {
-			seg = pre.seg
+			seg, idx = pre.seg, pre.idx
 		} else {
 			exclude, err := existing(ctx, path, nil, h.tips())
 			if err != nil {
-				return err
+				return false, err
 			}
-			if seg, err = j.uploadSegment(ctx, repo, path, nil, tips(cur.Refs), exclude, seq, nil); err != nil {
-				return err
+			if seg, idx, err = j.uploadSegment(ctx, repo, path, nil, tips(cur.Refs), exclude, seq, nil); err != nil {
+				return false, err
 			}
+		}
+		pack := ""
+		if seg != nil {
+			pack = seg.SHA
 		}
 		if seg != nil && hasPack(h.m, seg.SHA) {
 			seg = nil // same objects as an earlier push
 		}
 		snap := &gitstore.RefsSnapshot{Version: gitstore.ManifestVersion, Seq: seq, Head: cur.Head, Refs: cur.Refs}
+		j.addFacts(ctx, path, h.refs, snap, pack, idx)
 		if err := j.store.PutRefs(ctx, repo, snap); err != nil {
-			return err
+			return false, err
 		}
 		m := h.m.Clone()
 		if seg != nil {
@@ -220,9 +230,17 @@ func (j *Journal) flush(ctx context.Context, repo uuid.UUID, path string, pre *p
 			continue
 		}
 		if err != nil {
-			return err
+			return false, err
 		}
-		return j.recordPush(ctx, repo, m)
+		return true, j.recordPush(ctx, repo, m)
+	}
+}
+
+// bumpRefs counts a committed ref update for the refs-state API and the
+// event streams. A failure only delays the clients until their next poll.
+func (j *Journal) bumpRefs(ctx context.Context, repo uuid.UUID) {
+	if _, err := refevents.Bump(ctx, j.o.Pool, repo); err != nil {
+		j.log.WarnContext(ctx, "git journal: count ref update", "repo", repo, "error", err)
 	}
 }
 

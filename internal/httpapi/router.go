@@ -34,6 +34,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/lfs"
 	"github.com/Ervisio/ErvisioRepo/internal/monitor"
 	"github.com/Ervisio/ErvisioRepo/internal/notify"
+	"github.com/Ervisio/ErvisioRepo/internal/refevents"
 	"github.com/Ervisio/ErvisioRepo/internal/runnerinstall"
 	"github.com/Ervisio/ErvisioRepo/internal/sso"
 	"github.com/Ervisio/ErvisioRepo/internal/updates"
@@ -162,6 +163,11 @@ type Deps struct {
 	Presence Presence
 	// Updates serves /admin/updates; nil answers 503.
 	Updates *updates.Service
+	// RefEvents feeds the /user/events stream; nil answers 503.
+	RefEvents *refevents.Hub
+	// Prewarm starts the hydrations of POST /repos/{owner}/{name}/prewarm;
+	// nil answers with the storage state and nothing started.
+	Prewarm Prewarm
 }
 
 // NewRouter builds the root handler.
@@ -207,6 +213,7 @@ func NewRouter(d Deps) http.Handler {
 	mountGitHubAPI(r, d)
 	mountActions(r, d)
 	mountPresence(r, d)
+	mountUserEvents(r, d)
 	mountAvatars(r, d)
 	r.Get(runnerinstall.ShellPath, runnerinstall.Shell(d.Meta.Version, d.Meta.PublicURL))
 	r.Get(runnerinstall.PowerShellPath, runnerinstall.PowerShell(d.Meta.Version, d.Meta.PublicURL))
@@ -365,6 +372,7 @@ func mountV1(r chi.Router, d Deps) {
 	srv.apps = d.Apps
 	srv.presence = d.Presence
 	srv.updates = d.Updates
+	srv.prewarm = d.Prewarm
 	srv.db, _ = d.DB.(dbgen.DBTX)
 	if srv.db != nil {
 		srv.shares = codeshare.New(srv.db)

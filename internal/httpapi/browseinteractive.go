@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/google/uuid"
+
 	"github.com/Ervisio/ErvisioRepo/internal/gitbrowse"
 	"github.com/Ervisio/ErvisioRepo/internal/httpapi/v1gen"
 )
@@ -23,6 +25,12 @@ func interactiveBrowse(f v1gen.StrictHandlerFunc, operationID string) v1gen.Stri
 		return f
 	}
 	return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return f(gitbrowse.Interactive(ctx), w, r, request)
+		ctx = gitbrowse.Interactive(ctx)
+		if p := principal(ctx); p.UserID != uuid.Nil && !p.Automated() && p.App == nil {
+			// People who sign in come back: the repository is worth
+			// hydrating while they read the first page from the cold sources.
+			ctx = gitbrowse.WarmUp(ctx)
+		}
+		return f(ctx, w, r, request)
 	}
 }

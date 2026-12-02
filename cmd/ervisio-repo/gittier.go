@@ -20,6 +20,8 @@ type gitTiering struct {
 	Hydrator *gittier.Hydrator
 	Evictor  *gittier.Evictor
 	Admin    *gittier.Admin
+	// Prewarmer hydrates the cold repositories a person is about to use.
+	Prewarmer *gittier.Prewarmer
 }
 
 // setupGitTiering builds the hot tier with its hydrator, evictor and admin
@@ -41,7 +43,8 @@ func setupGitTiering(cfg *config.Config, pool *pgxpool.Pool, storage *tier.Tier,
 		Primary: gp.Primary, Replicas: gp.Replicas,
 	})
 	t.SetOnRelease(ev.Released)
-	return &gitTiering{Tier: t, Hydrator: h, Evictor: ev, Admin: gittier.NewAdmin(pool, ev)}, nil
+	return &gitTiering{Tier: t, Hydrator: h, Evictor: ev, Admin: gittier.NewAdmin(pool, ev),
+		Prewarmer: gittier.NewPrewarmer(pool, h, int64(hc.LargeRepoSize()), !hc.Enabled)}, nil
 }
 
 // hotBudget returns the space of the hot tier: the budget of the local

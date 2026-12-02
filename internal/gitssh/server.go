@@ -436,19 +436,24 @@ func (s *Server) git(ctx context.Context, svc gittransport.Service, repo repos.R
 	start := time.Now()
 	req := &gittransport.Request{Service: svc, Repo: repo, Pusher: who, Transport: gittransport.TransportSSH,
 		RemoteIP: ip, Protocol: protocol, Stdin: ch, Stdout: ch, Stderr: stderr}
+	if svc == gittransport.UploadPack {
+		// A protocol v2 session on a repository that is not hot starts
+		// from its journal and hydrates only for what it cannot serve.
+		cold := *req
+		cold.Abort = func() { _ = ch.Close() }
+		if handled, code, err := s.o.Transport.ServeColdSession(ctx, &cold); handled {
+			if err != nil {
+				s.reportFailure(ctx, repo, stderr, err)
+				return 1
+			}
+			s.o.Log.InfoContext(ctx, "git ssh request", "service", string(svc), "repo", repo.FullName(), "user", who.Username,
+				"cold", true, "duration", time.Since(start).Round(time.Millisecond), "code", code)
+			return uint32(max(code, 0)) //nolint:gosec // exit codes are small and non-negative
+		}
+	}
 	lease, err := s.o.Transport.Acquire(ctx, req)
 	if err != nil {
-		switch {
-		case errors.Is(err, gitstore.ErrBusy), errors.Is(err, gitstore.ErrCold):
-			_, _ = fmt.Fprintln(stderr, "ERROR: the repository is being moved between storage tiers; retry shortly")
-		case errors.Is(err, gitstore.ErrDegraded), errors.Is(err, gitstore.ErrHotMissing):
-			s.o.Log.ErrorContext(ctx, "git ssh: repository unavailable", "repo", repo.FullName(), "error", err)
-			_, _ = fmt.Fprintln(stderr, "ERROR: the repository is temporarily unavailable")
-		case ctx.Err() != nil:
-		default:
-			s.o.Log.ErrorContext(ctx, "git ssh: acquire repository", "repo", repo.FullName(), "error", err)
-			_, _ = fmt.Fprintln(stderr, "ERROR: internal error")
-		}
+		s.reportFailure(ctx, repo, stderr, err)
 		return 1
 	}
 	defer lease.Release()
@@ -470,4 +475,23 @@ func (s *Server) git(ctx context.Context, svc gittransport.Service, repo repos.R
 		_, _ = fmt.Fprintln(stderr, "ERROR: internal error")
 	}
 	return 1
+}
+
+// reportFailure tells the client why its request failed: the lease could
+// not be taken, or the transfer was cut.
+func (s *Server) reportFailure(ctx context.Context, repo repos.Repo, stderr io.Writer, err error) {
+	switch {
+	case errors.Is(err, gitstore.ErrBusy), errors.Is(err, gitstore.ErrCold):
+		_, _ = fmt.Fprintln(stderr, "ERROR: the repository is being moved between storage tiers; retry shortly")
+	case errors.Is(err, gitstore.ErrDegraded), errors.Is(err, gitstore.ErrHotMissing):
+		s.o.Log.ErrorContext(ctx, "git ssh: repository unavailable", "repo", repo.FullName(), "error", err)
+		_, _ = fmt.Fprintln(stderr, "ERROR: the repository is temporarily unavailable")
+	case errors.Is(err, gittransport.ErrIdleTimeout), errors.Is(err, gittransport.ErrTooLong):
+		s.o.Log.WarnContext(ctx, "git ssh request aborted", "repo", repo.FullName(), "error", err)
+		_, _ = fmt.Fprintf(stderr, "ERROR: %v\n", err)
+	case ctx.Err() != nil:
+	default:
+		s.o.Log.ErrorContext(ctx, "git ssh request failed", "repo", repo.FullName(), "error", err)
+		_, _ = fmt.Fprintln(stderr, "ERROR: internal error")
+	}
 }
