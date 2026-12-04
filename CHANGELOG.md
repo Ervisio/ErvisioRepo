@@ -6,6 +6,20 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- ToDo items carry a status (to do, in progress, done), an assignee, a due day, a priority, Markdown notes and up to 8 links to issues, pull requests, branches or commits; the server keeps who created and completed each one and when.
+- **ToDo** tab in repositories (`/owner/name/todo`) with the open count, shown only to people who can open the list: list or Kanban, tabs Open · Mine · Overdue · Done, category filter, quick add line, inline detail, drag and drop to reorder or change status, and keyboard moves in the row menu.
+- **My ToDo** (`/todo`, in the site menu): what is assigned to you, and what you wrote for nobody, across every list you can open, grouped by repository or organization.
+- Quick add from anywhere with `N` or **New ▸ New ToDo**: title and list, with `@user`, `!high`/`!medium`/`!low` and a day (today, tomorrow, `YYYY-MM-DD`, `DD/MM`) understood in the title.
+- API: `POST /repos/{owner}/{name}/todo/items`, `PATCH /repos/{owner}/{name}/todo/items/{itemId}`, `GET /repos/{owner}/{name}/todo/people` and the same under `/orgs/{org}/todo`; `GET /user/todos?state=open|done|all`; `Repo.openTodoCount` from `GET /repos/{owner}/{name}`. `TodoItem` gains `status`, `assigneeId`/`assignee`, `due`, `priority`, `notes`, `links`, `createdBy`, `createdAt`, `updatedAt`.
+
+### Changed
+
+- The ToDo button and dialog in the Code toolbar are replaced by the repository tab; the organization panel uses the same compact rows and opens the detail in a dialog.
+- A whole-list `PUT` whose items have no `status` (older clients) keeps the stored status, assignee, due day, priority, notes and links of each item and changes only title, completion and category.
+- `todo` is a reserved name for new users and organizations.
+
 ## [1.29.0] - 2026-12-04
 
 ### Changed

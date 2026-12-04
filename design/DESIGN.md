@@ -24,9 +24,9 @@ Variante approvata: **Ricerca compatta** (`001-share-chat`, A). Il popup riprend
 
 Variante approvata: **Scheda file** (`001-file-preview`, B). La vista mantiene il percorso e la barra delle azioni del file. Il contenuto è in primo piano, con formato e dimensione a lato su desktop e sotto su mobile. La scheda riprende `--surface`, `--bg` e `--line` della pagina codice. I controlli audio e video restano quelli del browser, senza riproduzione automatica; se l’anteprima non è disponibile, il download resta accessibile.
 
-### Todo condivisa
+### ToDo
 
-Variante approvata con correzione (`002-todo-overview`, A): nella radice Codice resta la griglia originale, con il solo pulsante `ToDo 3/12` nella barra file. Nell’organizzazione il riquadro sta sotto Linguaggi principali. Le categorie restano in fila, con titolo centrato, campo categoria visibile a riposo e avatar del completatore sulla singola attività. Dettagli e stati in [todo.md](todo.md).
+Decisione del 2026-12-04, round `033-todo-compatta` variante B "Solo l'essenziale" (sostituisce `002-todo-overview` A): la lista condivisa diventa una scheda del repository, la pagina globale "Le mie ToDo" e un'aggiunta rapida da qualsiasi pagina; il pulsante `ToDo 3/12` nella barra del Codice non c'è più. Nell'organizzazione il riquadro resta sotto Linguaggi principali, con le stesse righe compatte. Dettagli e stati in [todo.md](todo.md).
 
 I nomi seguono il contratto dello SDK plugin (docs/sdk.md, Styling): `--bg --surface --sunk --ink --ink2 --ink3`, `--h-<sezione>` e `--h-<sezione>-s`, `--ok --warn --err --info` con `-s`, font Figtree e JetBrains Mono.
 
@@ -238,6 +238,15 @@ Riferimento visivo: `design/mock/direzione-a.html` e lo screenshot approvato in 
   - Dettaglio: stessa forma con percorso "Release / tag" e a destra Iscriviti, Modifica, ⋯ (Elimina). Se non è l'ultima e un'ultima esiste, avviso su `--warn-s` "Non è l'ultima versione: vX è uscita …" con link. Carica file sta nell'intestazione di File; il confronto con la precedente sotto le note.
   - Sotto i 1000 px una colonna e la tabella dei file perde Arch, Download e SHA256; sotto i 720 px la dimensione va sotto il nome e le pillole scorrono.
   - "Firmata" non compare: l'API non riporta firme.
+
+- **ToDo (2026-12-04).** Round `033-todo-compatta`, variante B "Solo l'essenziale". Sostituisce la Todo condivisa del round 002.
+  - Scheda ToDo del repository (`/owner/name/todo`) con conteggio delle aperte, solo per chi può aprire la lista. Colonna max 860 px: titolo 20 px, segmentato Lista / Kanban e Nuova; schede testuali Aperte · Mie · Scadute · Completate con conteggio (Scadute in `--err` se > 0) e filtro "Tutte le categorie ▾" a destra; riga "Aggiungi una ToDo…" su `--surface` con `N`.
+  - Una riga da 38 px per ToDo: casella a tre stati (vuota da fare, metà `--warn` in corso, piena `--acc-fill` fatta), titolo, bandierina solo per la priorità alta, icona link se ci sono collegamenti, scadenza come testo (rossa e in grassetto se scaduta, ambra mescolata a `--ink` se oggi), avatar 20 px o persona tratteggiata se non assegnata, ⋯ al passaggio. Gruppi per categoria in riquadri `--surface` con pallino colorato; le completate in una riga "Completate · n" chiusa.
+  - Dettaglio in linea sotto la riga (`--bg`, filetto `--accent` a sinistra): pillole di stato, assegnatario, data nativa, priorità, categoria; note in Markdown; collegamenti con icona tipizzata nel colore dello stato, riferimento mono e titolo; "Creata da … · quando"; Esc chiude.
+  - Kanban: tre colonne Da fare / In corso / Fatto con schede compatte (titolo, poi scadenza, bandierina, avatar; nelle fatte il tempo di completamento). Trascinare tra colonne cambia lo stato, dentro una colonna riordina; il menu ⋯ fa lo stesso da tastiera. Sotto i 900 px colonne a scorrimento.
+  - "Le mie ToDo" (`/todo`, nel menu del sito): stesse righe raggruppate per repository o organizzazione, schede Aperte · Scadute · Completate.
+  - Aggiunta rapida: `N` fuori dai campi di testo o Nuovo ▸ Nuova ToDo. Titolo e lista (quella a schermo, altrimenti l'ultima usata); `@utente`, `!alta`, oggi / domani, `AAAA-MM-GG` o `GG/MM` riempiono gli altri campi.
+  - Contrasto: testo piccolo su `--surface` sempre in `--ink2`; i collegamenti hanno il testo in `--ink2` e solo l'icona colorata.
 
 - **Profilo, organizzazione, esplora (2026-11-17).** Round `025-persone`, variante A "GitHub fedele".
   - Profilo: colonna 280 px con avatar 260 px, nome, username, bio, Modifica profilo; dati come GitHub (ruolo nell'istanza, azienda, posizione, ora locale, sito, email pubblica, link social, data di iscrizione), poi Organizzazioni in riga. A destra schede Panoramica / Repository / Stelle sottolineate in `--acc-fill`; In evidenza (2 colonne, Personalizza), grafico dei contributi a tutta larghezza con anni, Attività.
