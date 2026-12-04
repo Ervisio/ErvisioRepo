@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -123,11 +122,11 @@ func Start(ctx context.Context, c Cmd) (*Process, error) {
 	} else {
 		cmd.Stderr = tail
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	newProcessGroup(cmd)
 	cmd.Cancel = func() error {
 		// Kill the whole process group: git spawns helpers.
 		if cmd.Process != nil {
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			killProcessGroup(cmd.Process)
 		}
 		return nil
 	}
@@ -161,7 +160,7 @@ func (p *Process) Wait() error {
 // Kill kills the process group. Wait must still be called.
 func (p *Process) Kill() {
 	if p.cmd.Process != nil {
-		_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+		killProcessGroup(p.cmd.Process)
 	}
 }
 

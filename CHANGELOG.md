@@ -6,6 +6,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `ervisio-runner` builds for Windows again (`internal/sys` used Unix-only process groups), so `/runner/install.ps1` has a binary to download. On Windows a cancelled command is killed without its child processes.
+
 ## [1.30.0] - 2026-12-04
 
 ### Added
