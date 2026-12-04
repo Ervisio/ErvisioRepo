@@ -185,11 +185,11 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, ln net.Lis
 	if actionsSvc != nil {
 		jobOpts = append(jobOpts, actionsSvc.JobsOption())
 	}
-	actionsResults, actionsArtifacts, resultsJobs, err := setupActionsResults(cfg, pool, storage, actionsSvc, log)
+	results, err := setupActionsResults(cfg, pool, storage, actionsSvc, log)
 	if err != nil {
 		return err
 	}
-	jobOpts = append(jobOpts, resultsJobs...)
+	jobOpts = append(jobOpts, results.jobs...)
 	updatesSvc := updates.New(updates.Options{Queries: dbgen.New(pool), Current: info.Version,
 		Check: cfg.Updates.Check, Repository: cfg.Updates.Repository, Dir: cfg.Updates.Dir,
 		Deploy: os.Getenv("ERVISIO_DEPLOY"), DeployDir: os.Getenv("ERVISIO_DEPLOY_DIR"), Log: log})
@@ -367,9 +367,12 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, ln net.Lis
 			wireActions(ctx, actionsSvc, ad, bus)
 			deps.ActionsRunner = actionsSvc.RunnerHandler()
 			deps.Actions = actionsSvc
-			deps.ActionsResults = actionsResults
-			if actionsArtifacts != nil {
-				deps.ActionsArtifacts = actionsArtifacts
+			deps.ActionsResults = results.handler
+			if results.artifacts != nil {
+				deps.ActionsArtifacts = results.artifacts
+			}
+			if results.caches != nil {
+				deps.ActionsCaches = results.caches
 			}
 		}
 

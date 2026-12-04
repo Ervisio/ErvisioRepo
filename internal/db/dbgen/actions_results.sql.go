@@ -65,6 +65,33 @@ func (q *Queries) CountRepoActionsArtifacts(ctx context.Context, arg CountRepoAc
 	return count, err
 }
 
+const countRepoActionsCaches = `-- name: CountRepoActionsCaches :one
+SELECT count(*)::bigint AS entries, COALESCE(sum(size), 0)::bigint AS bytes
+FROM actions_caches
+WHERE repo_id = $1 AND complete
+  AND ($2::text IS NULL OR key ILIKE $2)
+  AND ($3::text IS NULL OR scope = $3)
+`
+
+type CountRepoActionsCachesParams struct {
+	RepoID     uuid.UUID
+	KeyPattern pgtype.Text
+	Scope      pgtype.Text
+}
+
+type CountRepoActionsCachesRow struct {
+	Entries int64
+	Bytes   int64
+}
+
+// Count and bytes of the complete entries ListRepoActionsCaches selects.
+func (q *Queries) CountRepoActionsCaches(ctx context.Context, arg CountRepoActionsCachesParams) (CountRepoActionsCachesRow, error) {
+	row := q.db.QueryRow(ctx, countRepoActionsCaches, arg.RepoID, arg.KeyPattern, arg.Scope)
+	var i CountRepoActionsCachesRow
+	err := row.Scan(&i.Entries, &i.Bytes)
+	return i, err
+}
+
 const createActionsArtifact = `-- name: CreateActionsArtifact :one
 
 INSERT INTO actions_artifacts (repo_id, run_id, job_id, name, mime_type, expires_at)
@@ -670,6 +697,161 @@ func (q *Queries) ListRepoActionsArtifacts(ctx context.Context, arg ListRepoActi
 			&i.ExpiresAt,
 			&i.CreatedAt,
 			&i.FinalizedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRepoActionsCacheScopes = `-- name: ListRepoActionsCacheScopes :many
+SELECT scope FROM actions_caches
+WHERE repo_id = $1 AND complete
+GROUP BY scope
+ORDER BY scope
+LIMIT 200
+`
+
+// The refs that hold complete entries of a repository.
+func (q *Queries) ListRepoActionsCacheScopes(ctx context.Context, repoID uuid.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, listRepoActionsCacheScopes, repoID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var scope string
+		if err := rows.Scan(&scope); err != nil {
+			return nil, err
+		}
+		items = append(items, scope)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRepoActionsCaches = `-- name: ListRepoActionsCaches :many
+SELECT id, repo_id, scope, key, version, size, complete, storage_key, run_id, created_at, completed_at, last_used_at FROM actions_caches
+WHERE repo_id = $1 AND complete
+  AND ($2::text IS NULL OR key ILIKE $2)
+  AND ($3::text IS NULL OR scope = $3)
+ORDER BY
+  CASE WHEN $4::text = 'size' AND $5::boolean THEN size END ASC,
+  CASE WHEN $4::text = 'size' AND NOT $5::boolean THEN size END DESC,
+  CASE WHEN $4::text = 'created' AND $5::boolean THEN created_at END ASC,
+  CASE WHEN $4::text = 'created' AND NOT $5::boolean THEN created_at END DESC,
+  CASE WHEN $5::boolean THEN last_used_at END ASC,
+  CASE WHEN NOT $5::boolean THEN last_used_at END DESC,
+  id DESC
+OFFSET $6 LIMIT $7
+`
+
+type ListRepoActionsCachesParams struct {
+	RepoID     uuid.UUID
+	KeyPattern pgtype.Text
+	Scope      pgtype.Text
+	Sort       string
+	Ascending  bool
+	Off        int32
+	Lim        int32
+}
+
+// A page of the complete entries of a repository. key_pattern (ILIKE,
+// escaped by the caller) and scope filter when set; sort is size,
+// created or last_used.
+func (q *Queries) ListRepoActionsCaches(ctx context.Context, arg ListRepoActionsCachesParams) ([]ActionsCache, error) {
+	rows, err := q.db.Query(ctx, listRepoActionsCaches,
+		arg.RepoID,
+		arg.KeyPattern,
+		arg.Scope,
+		arg.Sort,
+		arg.Ascending,
+		arg.Off,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ActionsCache{}
+	for rows.Next() {
+		var i ActionsCache
+		if err := rows.Scan(
+			&i.ID,
+			&i.RepoID,
+			&i.Scope,
+			&i.Key,
+			&i.Version,
+			&i.Size,
+			&i.Complete,
+			&i.StorageKey,
+			&i.RunID,
+			&i.CreatedAt,
+			&i.CompletedAt,
+			&i.LastUsedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRepoActionsCachesForDelete = `-- name: ListRepoActionsCachesForDelete :many
+SELECT id, repo_id, scope, key, version, size, complete, storage_key, run_id, created_at, completed_at, last_used_at FROM actions_caches
+WHERE repo_id = $1 AND complete
+  AND ($2::text IS NULL OR key = $2)
+  AND ($3::text IS NULL OR scope = $3)
+ORDER BY id
+LIMIT $4
+`
+
+type ListRepoActionsCachesForDeleteParams struct {
+	RepoID uuid.UUID
+	Key    pgtype.Text
+	Scope  pgtype.Text
+	Lim    int32
+}
+
+// A batch of the complete entries of a repository with exactly key and
+// scope, each only when set.
+func (q *Queries) ListRepoActionsCachesForDelete(ctx context.Context, arg ListRepoActionsCachesForDeleteParams) ([]ActionsCache, error) {
+	rows, err := q.db.Query(ctx, listRepoActionsCachesForDelete,
+		arg.RepoID,
+		arg.Key,
+		arg.Scope,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ActionsCache{}
+	for rows.Next() {
+		var i ActionsCache
+		if err := rows.Scan(
+			&i.ID,
+			&i.RepoID,
+			&i.Scope,
+			&i.Key,
+			&i.Version,
+			&i.Size,
+			&i.Complete,
+			&i.StorageKey,
+			&i.RunID,
+			&i.CreatedAt,
+			&i.CompletedAt,
+			&i.LastUsedAt,
 		); err != nil {
 			return nil, err
 		}

@@ -12459,6 +12459,137 @@ paths:
           $ref: "#/components/responses/Unavailable"
         default:
           $ref: "#/components/responses/Problem"
+  /repos/{owner}/{name}/actions/caches:
+    parameters:
+      - $ref: "#/components/parameters/RepoOwner"
+      - $ref: "#/components/parameters/RepoName"
+    get:
+      operationId: listRepoActionsCaches
+      tags: [actions]
+      summary: Build cache entries
+      description: |
+        The complete actions/cache entries of the repository, filtered by
+        key and ref, with the usage of the whole repository and the refs
+        that hold entries. Maintainers only.
+      security:
+        - session: []
+        - token: [actions:write]
+      parameters:
+        - name: key
+          in: query
+          description: Keeps the entries whose key contains this text (case-insensitive)
+          schema: {type: string, maxLength: 512}
+        - name: ref
+          in: query
+          description: Keeps the entries saved for this ref (refs/heads/main, refs/pull/1/merge, or a branch name)
+          schema: {type: string, maxLength: 1024}
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [lastUsed, created, size]
+            x-enum-varnames: [CacheSortLastUsed, CacheSortCreated, CacheSortSize]
+            default: lastUsed
+        - name: direction
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            x-enum-varnames: [CacheSortAsc, CacheSortDesc]
+            default: desc
+        - $ref: "#/components/parameters/PageOffset"
+        - $ref: "#/components/parameters/PageLimit"
+      responses:
+        "200":
+          description: Cache entries
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionsCacheList"
+        "307":
+          $ref: "#/components/responses/Moved"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteRepoActionsCaches
+      tags: [actions]
+      summary: Delete build cache entries by key and ref, or all of them
+      description: |
+        Deletes the complete entries whose key is exactly key and whose ref
+        is ref (each only when given). With neither, all=true is required
+        and every entry of the repository goes. The stored objects are
+        freed at once and the repository size drops accordingly. Recorded
+        in the audit log. Maintainers only.
+      security:
+        - session: []
+        - token: [actions:write]
+      parameters:
+        - name: key
+          in: query
+          description: Exact key of the entries to delete
+          schema: {type: string, maxLength: 512}
+        - name: ref
+          in: query
+          description: Ref of the entries to delete (refs/heads/main, refs/pull/1/merge, or a branch name)
+          schema: {type: string, maxLength: 1024}
+        - name: all
+          in: query
+          description: Required to delete every entry when neither key nor ref is given
+          schema: {type: boolean, default: false}
+      responses:
+        "200":
+          description: What was deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionsCacheDeleted"
+        "307":
+          $ref: "#/components/responses/Moved"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
+  /repos/{owner}/{name}/actions/caches/{cacheId}:
+    parameters:
+      - $ref: "#/components/parameters/RepoOwner"
+      - $ref: "#/components/parameters/RepoName"
+      - $ref: "#/components/parameters/ActionsCacheId"
+    delete:
+      operationId: deleteRepoActionsCache
+      tags: [actions]
+      summary: Delete one build cache entry
+      description: |
+        Frees its stored object; recorded in the audit log. Maintainers only.
+      security:
+        - session: []
+        - token: [actions:write]
+      responses:
+        "204":
+          description: Deleted
+        "307":
+          $ref: "#/components/responses/Moved"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
   /repos/{owner}/{name}/actions/runners:
     parameters:
       - $ref: "#/components/parameters/RepoOwner"
@@ -13395,6 +13526,14 @@ components:
       schema:
         type: string
         format: uuid
+    ActionsCacheId:
+      name: cacheId
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
     ActionsRunnerId:
       name: runnerId
       in: path
@@ -13970,6 +14109,59 @@ components:
         completedAt: {type: string, format: date-time, nullable: true}
         createdAt: {type: string, format: date-time}
         updatedAt: {type: string, format: date-time}
+    ActionsCache:
+      type: object
+      description: A complete actions/cache entry
+      required: [id, key, version, ref, sizeBytes, createdAt, lastUsedAt]
+      properties:
+        id: {type: integer, format: int64}
+        key: {type: string}
+        version:
+          type: string
+          description: Hash of the cached paths and compression the entry was saved with
+        ref:
+          type: string
+          description: |
+            Ref the entry was saved for (refs/heads/main, refs/pull/1/merge).
+            Jobs restore entries of their own ref, then of the base branch
+            and of the default branch.
+        sizeBytes: {type: integer, format: int64}
+        createdAt: {type: string, format: date-time}
+        lastUsedAt:
+          type: string
+          format: date-time
+          description: Last save or restore; entries unused for the cache TTL are evicted
+    ActionsCacheUsage:
+      type: object
+      required: [count, bytes, limitBytes]
+      properties:
+        count: {type: integer, format: int64, description: Complete entries of the repository}
+        bytes: {type: integer, format: int64, description: Their stored bytes}
+        limitBytes:
+          type: integer
+          format: int64
+          description: Above this size the least recently used entries are evicted; 0 when unknown
+    ActionsCacheList:
+      type: object
+      required: [items, total, totalBytes, usage, refs]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/ActionsCache"}
+        total: {type: integer, format: int64, description: Entries matching the filters}
+        totalBytes: {type: integer, format: int64, description: Bytes of the entries matching the filters}
+        usage:
+          $ref: "#/components/schemas/ActionsCacheUsage"
+        refs:
+          type: array
+          description: Refs holding entries, sorted (at most 200)
+          items: {type: string}
+    ActionsCacheDeleted:
+      type: object
+      required: [deleted, freedBytes]
+      properties:
+        deleted: {type: integer, format: int64}
+        freedBytes: {type: integer, format: int64}
     ActionsRunList:
       type: object
       required: [totalCount, runs]

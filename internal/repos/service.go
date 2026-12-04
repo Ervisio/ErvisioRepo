@@ -95,6 +95,10 @@ type Repo struct {
 // FullName is "owner/name".
 func (r Repo) FullName() string { return r.Owner + "/" + r.Name }
 
+// OrgID is the organization owning the repository, whose audit log shows
+// its events; zero when a user owns it.
+func (r Repo) OrgID() uuid.UUID { return orgOf(r.OwnerKind, r.OwnerID) }
+
 // Collaborator is a direct grant on a repository.
 type Collaborator struct {
 	UserID      uuid.UUID

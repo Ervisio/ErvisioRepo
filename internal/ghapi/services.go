@@ -8,6 +8,7 @@ import (
 
 	"github.com/Ervisio/ErvisioRepo/internal/actions"
 	"github.com/Ervisio/ErvisioRepo/internal/actions/artifacts"
+	"github.com/Ervisio/ErvisioRepo/internal/actions/cache"
 	"github.com/Ervisio/ErvisioRepo/internal/auth"
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
 	"github.com/Ervisio/ErvisioRepo/internal/gitbrowse"
@@ -176,6 +177,16 @@ type Artifacts interface {
 	Get(ctx context.Context, repoID uuid.UUID, id int64) (artifacts.Artifact, error)
 	DownloadURL(ctx context.Context, repoID uuid.UUID, id int64) (string, error)
 	Delete(ctx context.Context, repoID uuid.UUID, id int64) error
+}
+
+// Caches lists and deletes the Actions build cache entries; nil (no
+// actions storage) answers empty lists and 404.
+type Caches interface {
+	List(ctx context.Context, repoID uuid.UUID, f cache.ListFilter) (cache.Page, error)
+	Usage(ctx context.Context, repoID uuid.UUID) (cache.Usage, error)
+	Refs(ctx context.Context, repoID uuid.UUID) ([]string, error)
+	Delete(ctx context.Context, repoID uuid.UUID, id int64, by cache.Actor) (cache.Entry, error)
+	DeleteMatching(ctx context.Context, repoID uuid.UUID, key, ref string, by cache.Actor) ([]cache.Entry, error)
 }
 
 // assetLinker is implemented by release services that can send asset

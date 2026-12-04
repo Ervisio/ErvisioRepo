@@ -13,6 +13,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/credentials"
 	"github.com/Ervisio/ErvisioRepo/internal/dashboard"
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
+	"github.com/Ervisio/ErvisioRepo/internal/ghapi"
 	"github.com/Ervisio/ErvisioRepo/internal/ghsync"
 	"github.com/Ervisio/ErvisioRepo/internal/gitbrowse"
 	"github.com/Ervisio/ErvisioRepo/internal/httpapi/v1gen"
@@ -61,6 +62,8 @@ type v1Server struct {
 	statuses Statuses
 	// actions serves the Actions endpoints; nil answers 503.
 	actions Actions
+	// caches serves the Actions build cache endpoints; nil answers 503.
+	caches ghapi.Caches
 	// dashboard serves the home feeds and preferences; nil answers 503.
 	dashboard *dashboard.Service
 	// settings serves /admin/settings; nil answers 503.

@@ -7,6 +7,7 @@ import (
 
 	"github.com/Ervisio/ErvisioRepo/internal/actions"
 	"github.com/Ervisio/ErvisioRepo/internal/actions/artifacts"
+	"github.com/Ervisio/ErvisioRepo/internal/actions/cache"
 	"github.com/Ervisio/ErvisioRepo/internal/git"
 	"github.com/Ervisio/ErvisioRepo/internal/gitbrowse"
 	"github.com/Ervisio/ErvisioRepo/internal/gitstore"
@@ -75,7 +76,7 @@ func classify(err error) *apiError {
 		return e(http.StatusConflict, "Conflict: "+err.Error())
 	case errors.As(err, &av):
 		return e(http.StatusUnprocessableEntity, av.Msg)
-	case actions.IsNotFound(err), errors.Is(err, artifacts.ErrNotFound):
+	case actions.IsNotFound(err), errors.Is(err, artifacts.ErrNotFound), errors.Is(err, cache.ErrNotFound):
 		return e(http.StatusNotFound, "Not Found")
 	case errors.Is(err, actions.ErrForbidden):
 		return e(http.StatusForbidden, "Resource not accessible: you do not have permission to do this")

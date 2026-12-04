@@ -68,6 +68,50 @@ LIMIT @lim;
 -- name: DeleteActionsCache :exec
 DELETE FROM actions_caches WHERE id = @id;
 
+-- name: ListRepoActionsCaches :many
+-- A page of the complete entries of a repository. key_pattern (ILIKE,
+-- escaped by the caller) and scope filter when set; sort is size,
+-- created or last_used.
+SELECT * FROM actions_caches
+WHERE repo_id = @repo_id AND complete
+  AND (sqlc.narg(key_pattern)::text IS NULL OR key ILIKE sqlc.narg(key_pattern))
+  AND (sqlc.narg(scope)::text IS NULL OR scope = sqlc.narg(scope))
+ORDER BY
+  CASE WHEN @sort::text = 'size' AND @ascending::boolean THEN size END ASC,
+  CASE WHEN @sort::text = 'size' AND NOT @ascending::boolean THEN size END DESC,
+  CASE WHEN @sort::text = 'created' AND @ascending::boolean THEN created_at END ASC,
+  CASE WHEN @sort::text = 'created' AND NOT @ascending::boolean THEN created_at END DESC,
+  CASE WHEN @ascending::boolean THEN last_used_at END ASC,
+  CASE WHEN NOT @ascending::boolean THEN last_used_at END DESC,
+  id DESC
+OFFSET @off LIMIT @lim;
+
+-- name: CountRepoActionsCaches :one
+-- Count and bytes of the complete entries ListRepoActionsCaches selects.
+SELECT count(*)::bigint AS entries, COALESCE(sum(size), 0)::bigint AS bytes
+FROM actions_caches
+WHERE repo_id = @repo_id AND complete
+  AND (sqlc.narg(key_pattern)::text IS NULL OR key ILIKE sqlc.narg(key_pattern))
+  AND (sqlc.narg(scope)::text IS NULL OR scope = sqlc.narg(scope));
+
+-- name: ListRepoActionsCacheScopes :many
+-- The refs that hold complete entries of a repository.
+SELECT scope FROM actions_caches
+WHERE repo_id = @repo_id AND complete
+GROUP BY scope
+ORDER BY scope
+LIMIT 200;
+
+-- name: ListRepoActionsCachesForDelete :many
+-- A batch of the complete entries of a repository with exactly key and
+-- scope, each only when set.
+SELECT * FROM actions_caches
+WHERE repo_id = @repo_id AND complete
+  AND (sqlc.narg(key)::text IS NULL OR key = sqlc.narg(key))
+  AND (sqlc.narg(scope)::text IS NULL OR scope = sqlc.narg(scope))
+ORDER BY id
+LIMIT @lim;
+
 -- ---- artifacts ----
 
 -- name: CreateActionsArtifact :one

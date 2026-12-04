@@ -74,6 +74,8 @@ type Deps struct {
 	Actions Actions
 	// Artifacts serves the artifact endpoints; nil answers empty lists.
 	Artifacts Artifacts
+	// Caches serves the build cache endpoints; nil answers empty lists.
+	Caches Caches
 	// OAuthApps serves /applications/{client_id}/token and /grant; nil
 	// answers 404 there.
 	OAuthApps OAuthApps
@@ -340,6 +342,10 @@ func (s *Server) routes(r chi.Router) {
 		r.Get("/actions/artifacts/{artifact}", s.h((*call).getArtifact))
 		r.Get("/actions/artifacts/{artifact}/zip", s.h((*call).downloadArtifact))
 		r.Delete("/actions/artifacts/{artifact}", s.h((*call).deleteArtifact))
+		r.Get("/actions/caches", s.h((*call).listCaches))
+		r.Delete("/actions/caches", s.h((*call).deleteCachesByKey))
+		r.Delete("/actions/caches/{cache}", s.h((*call).deleteCache))
+		r.Get("/actions/cache/usage", s.h((*call).cacheUsage))
 		r.Get("/actions/secrets", s.h((*call).listSecrets))
 		r.Get("/actions/secrets/public-key", s.h((*call).secretsPublicKey))
 		r.Get("/actions/secrets/{name}", s.h((*call).getSecret))

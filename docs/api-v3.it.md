@@ -204,6 +204,8 @@ dal percorso del workflow; al suo posto funziona anche il nome del file.
 | `GET .../actions/jobs/{id}`, `GET .../actions/jobs/{id}/logs` | sì | Il log è testo semplice, servito direttamente. |
 | `GET .../actions/artifacts`, `GET .../actions/runs/{id}/artifacts` | sì | Filtro `name`. Vuoto se non è configurata una policy di storage per actions. |
 | `GET/DELETE .../actions/artifacts/{id}`, `GET .../actions/artifacts/{id}/zip` | sì | `zip` reindirizza (`302`) a un URL di download firmato valido un'ora. |
+| `GET .../actions/caches`, `GET .../actions/cache/usage` | sì | Solo maintainer. `key` (prefisso), `ref`, `sort`, `direction`. Vuoto se non è configurata una policy di storage per actions. |
+| `DELETE .../actions/caches?key=&ref=`, `DELETE .../actions/caches/{id}` | sì | Solo maintainer. Libera gli oggetti salvati e registra l'eliminazione nel log di audit. |
 | `GET .../actions/secrets/public-key` | sì | Chiave Curve25519 derivata da `security.master_key_file`; senza, `503`. |
 | `GET/PUT/DELETE .../actions/secrets[/{name}]` | sì | `PUT` accetta `encrypted_value` (sealed box libsodium per la chiave pubblica) e `key_id`. Richiede il permesso sulle impostazioni del repository. |
 | `GET/POST .../actions/variables`, `GET/PATCH/DELETE .../actions/variables/{name}` | sì | `PATCH` può rinominare. |

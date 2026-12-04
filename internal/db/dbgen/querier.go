@@ -140,6 +140,8 @@ type Querier interface {
 	// Links and upstreams that need the credential to keep working.
 	CountRemoteCredentialUses(ctx context.Context, credentialID uuid.NullUUID) (int32, error)
 	CountRepoActionsArtifacts(ctx context.Context, arg CountRepoActionsArtifactsParams) (int64, error)
+	// Count and bytes of the complete entries ListRepoActionsCaches selects.
+	CountRepoActionsCaches(ctx context.Context, arg CountRepoActionsCachesParams) (CountRepoActionsCachesRow, error)
 	CountRepoForks(ctx context.Context, parentID uuid.NullUUID) (int64, error)
 	CountRepoStars(ctx context.Context, id uuid.UUID) (int32, error)
 	CountRepoWebhooks(ctx context.Context, repoID uuid.NullUUID) (int64, error)
@@ -902,6 +904,15 @@ type Querier interface {
 	ListRemoteLinkRefs(ctx context.Context, linkID uuid.UUID) ([]RemoteLinkRef, error)
 	// Finalized artifacts of a repository, newest first (/api/v3 listings).
 	ListRepoActionsArtifacts(ctx context.Context, arg ListRepoActionsArtifactsParams) ([]ActionsArtifact, error)
+	// The refs that hold complete entries of a repository.
+	ListRepoActionsCacheScopes(ctx context.Context, repoID uuid.UUID) ([]string, error)
+	// A page of the complete entries of a repository. key_pattern (ILIKE,
+	// escaped by the caller) and scope filter when set; sort is size,
+	// created or last_used.
+	ListRepoActionsCaches(ctx context.Context, arg ListRepoActionsCachesParams) ([]ActionsCache, error)
+	// A batch of the complete entries of a repository with exactly key and
+	// scope, each only when set.
+	ListRepoActionsCachesForDelete(ctx context.Context, arg ListRepoActionsCachesForDeleteParams) ([]ActionsCache, error)
 	ListRepoCollaborators(ctx context.Context, repoID uuid.UUID) ([]ListRepoCollaboratorsRow, error)
 	// ---- service additions ----
 	ListRepoForks(ctx context.Context, arg ListRepoForksParams) ([]uuid.UUID, error)

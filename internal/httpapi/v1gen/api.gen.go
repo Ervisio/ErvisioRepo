@@ -3495,6 +3495,45 @@ func (e ExploreReposParamsSort) Valid() bool {
 	}
 }
 
+// Defines values for ListRepoActionsCachesParamsSort.
+const (
+	CacheSortCreated  ListRepoActionsCachesParamsSort = "created"
+	CacheSortLastUsed ListRepoActionsCachesParamsSort = "lastUsed"
+	CacheSortSize     ListRepoActionsCachesParamsSort = "size"
+)
+
+// Valid indicates whether the value is a known member of the ListRepoActionsCachesParamsSort enum.
+func (e ListRepoActionsCachesParamsSort) Valid() bool {
+	switch e {
+	case CacheSortCreated:
+		return true
+	case CacheSortLastUsed:
+		return true
+	case CacheSortSize:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListRepoActionsCachesParamsDirection.
+const (
+	CacheSortAsc  ListRepoActionsCachesParamsDirection = "asc"
+	CacheSortDesc ListRepoActionsCachesParamsDirection = "desc"
+)
+
+// Valid indicates whether the value is a known member of the ListRepoActionsCachesParamsDirection enum.
+func (e ListRepoActionsCachesParamsDirection) Valid() bool {
+	switch e {
+	case CacheSortAsc:
+		return true
+	case CacheSortDesc:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListCheckSuiteRunsParamsStatus.
 const (
 	ListCheckSuiteRunsParamsStatusCompleted  ListCheckSuiteRunsParamsStatus = "completed"
@@ -3814,6 +3853,58 @@ type AccessTokenCreateScopes string
 // provider of an external account (the author of imported content, or
 // a commit author resolved there) without a local account.
 type AccountSource string
+
+// ActionsCache A complete actions/cache entry
+type ActionsCache struct {
+	CreatedAt time.Time `json:"createdAt"`
+	Id        int64     `json:"id"`
+	Key       string    `json:"key"`
+
+	// LastUsedAt Last save or restore; entries unused for the cache TTL are evicted
+	LastUsedAt time.Time `json:"lastUsedAt"`
+
+	// Ref Ref the entry was saved for (refs/heads/main, refs/pull/1/merge).
+	// Jobs restore entries of their own ref, then of the base branch
+	// and of the default branch.
+	Ref       string `json:"ref"`
+	SizeBytes int64  `json:"sizeBytes"`
+
+	// Version Hash of the cached paths and compression the entry was saved with
+	Version string `json:"version"`
+}
+
+// ActionsCacheDeleted defines model for ActionsCacheDeleted.
+type ActionsCacheDeleted struct {
+	Deleted    int64 `json:"deleted"`
+	FreedBytes int64 `json:"freedBytes"`
+}
+
+// ActionsCacheList defines model for ActionsCacheList.
+type ActionsCacheList struct {
+	Items []ActionsCache `json:"items"`
+
+	// Refs Refs holding entries, sorted (at most 200)
+	Refs []string `json:"refs"`
+
+	// Total Entries matching the filters
+	Total int64 `json:"total"`
+
+	// TotalBytes Bytes of the entries matching the filters
+	TotalBytes int64             `json:"totalBytes"`
+	Usage      ActionsCacheUsage `json:"usage"`
+}
+
+// ActionsCacheUsage defines model for ActionsCacheUsage.
+type ActionsCacheUsage struct {
+	// Bytes Their stored bytes
+	Bytes int64 `json:"bytes"`
+
+	// Count Complete entries of the repository
+	Count int64 `json:"count"`
+
+	// LimitBytes Above this size the least recently used entries are evicted; 0 when unknown
+	LimitBytes int64 `json:"limitBytes"`
+}
 
 // ActionsDeploymentReview defines model for ActionsDeploymentReview.
 type ActionsDeploymentReview struct {
@@ -9324,6 +9415,9 @@ type ActionsAttempt = int
 // ActionsBranch defines model for ActionsBranch.
 type ActionsBranch = string
 
+// ActionsCacheId defines model for ActionsCacheId.
+type ActionsCacheId = int64
+
 // ActionsEnvironmentFilter defines model for ActionsEnvironmentFilter.
 type ActionsEnvironmentFilter = string
 
@@ -9691,6 +9785,37 @@ type ListOrgReposParams struct {
 type ListRemoteCredentialsParams struct {
 	Owner *string `form:"owner,omitempty" json:"owner,omitempty"`
 }
+
+// DeleteRepoActionsCachesParams defines parameters for DeleteRepoActionsCaches.
+type DeleteRepoActionsCachesParams struct {
+	// Key Exact key of the entries to delete
+	Key *string `form:"key,omitempty" json:"key,omitempty"`
+
+	// Ref Ref of the entries to delete (refs/heads/main, refs/pull/1/merge, or a branch name)
+	Ref *string `form:"ref,omitempty" json:"ref,omitempty"`
+
+	// All Required to delete every entry when neither key nor ref is given
+	All *bool `form:"all,omitempty" json:"all,omitempty"`
+}
+
+// ListRepoActionsCachesParams defines parameters for ListRepoActionsCaches.
+type ListRepoActionsCachesParams struct {
+	// Key Keeps the entries whose key contains this text (case-insensitive)
+	Key *string `form:"key,omitempty" json:"key,omitempty"`
+
+	// Ref Keeps the entries saved for this ref (refs/heads/main, refs/pull/1/merge, or a branch name)
+	Ref       *string                               `form:"ref,omitempty" json:"ref,omitempty"`
+	Sort      *ListRepoActionsCachesParamsSort      `form:"sort,omitempty" json:"sort,omitempty"`
+	Direction *ListRepoActionsCachesParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
+	Offset    *PageOffset                           `form:"offset,omitempty" json:"offset,omitempty"`
+	Limit     *PageLimit                            `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// ListRepoActionsCachesParamsSort defines parameters for ListRepoActionsCaches.
+type ListRepoActionsCachesParamsSort string
+
+// ListRepoActionsCachesParamsDirection defines parameters for ListRepoActionsCaches.
+type ListRepoActionsCachesParamsDirection string
 
 // GetActionsJobLogParams defines parameters for GetActionsJobLog.
 type GetActionsJobLogParams struct {
@@ -11455,6 +11580,15 @@ type ServerInterface interface {
 	// UpdateRepo Change the settings of a repository
 	// (PATCH /repos/{owner}/{name})
 	UpdateRepo(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
+	// DeleteRepoActionsCaches Delete build cache entries by key and ref, or all of them
+	// (DELETE /repos/{owner}/{name}/actions/caches)
+	DeleteRepoActionsCaches(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params DeleteRepoActionsCachesParams)
+	// ListRepoActionsCaches Build cache entries
+	// (GET /repos/{owner}/{name}/actions/caches)
+	ListRepoActionsCaches(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ListRepoActionsCachesParams)
+	// DeleteRepoActionsCache Delete one build cache entry
+	// (DELETE /repos/{owner}/{name}/actions/caches/{cacheId})
+	DeleteRepoActionsCache(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, cacheId ActionsCacheId)
 	// ListActionsEnvironments Deployment environments
 	// (GET /repos/{owner}/{name}/actions/environments)
 	ListActionsEnvironments(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
@@ -13375,6 +13509,24 @@ func (_ Unimplemented) GetRepo(w http.ResponseWriter, r *http.Request, owner Rep
 // UpdateRepo Change the settings of a repository
 // (PATCH /repos/{owner}/{name})
 func (_ Unimplemented) UpdateRepo(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteRepoActionsCaches Delete build cache entries by key and ref, or all of them
+// (DELETE /repos/{owner}/{name}/actions/caches)
+func (_ Unimplemented) DeleteRepoActionsCaches(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params DeleteRepoActionsCachesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListRepoActionsCaches Build cache entries
+// (GET /repos/{owner}/{name}/actions/caches)
+func (_ Unimplemented) ListRepoActionsCaches(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ListRepoActionsCachesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteRepoActionsCache Delete one build cache entry
+// (DELETE /repos/{owner}/{name}/actions/caches/{cacheId})
+func (_ Unimplemented) DeleteRepoActionsCache(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, cacheId ActionsCacheId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -21170,6 +21322,267 @@ func (siw *ServerInterfaceWrapper) UpdateRepo(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateRepo(w, r, owner, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteRepoActionsCaches operation middleware
+func (siw *ServerInterfaceWrapper) DeleteRepoActionsCaches(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"actions:write"})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteRepoActionsCachesParams
+
+	// ------------- Optional query parameter "key" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "key", r.URL.Query(), &params.Key, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "key"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "ref" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "ref", r.URL.Query(), &params.Ref, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ref"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ref", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "all" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "all", r.URL.Query(), &params.All, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "all"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "all", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteRepoActionsCaches(w, r, owner, name, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListRepoActionsCaches operation middleware
+func (siw *ServerInterfaceWrapper) ListRepoActionsCaches(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"actions:write"})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListRepoActionsCachesParams
+
+	// ------------- Optional query parameter "key" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "key", r.URL.Query(), &params.Key, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "key"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "ref" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "ref", r.URL.Query(), &params.Ref, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ref"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ref", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sort" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sort", r.URL.Query(), &params.Sort, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sort"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sort", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "direction" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "direction", r.URL.Query(), &params.Direction, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "direction"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "direction", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListRepoActionsCaches(w, r, owner, name, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteRepoActionsCache operation middleware
+func (siw *ServerInterfaceWrapper) DeleteRepoActionsCache(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "cacheId" -------------
+	var cacheId ActionsCacheId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "cacheId", chi.URLParam(r, "cacheId"), &cacheId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cacheId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"actions:write"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteRepoActionsCache(w, r, owner, name, cacheId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -36663,6 +37076,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/repos/{owner}/{name}/actions/environments/{environment}", wrapper.PutActionsEnvironment)
 	})
 	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/repos/{owner}/{name}/actions/caches", wrapper.DeleteRepoActionsCaches)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/repos/{owner}/{name}/actions/caches", wrapper.ListRepoActionsCaches)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/repos/{owner}/{name}/actions/caches/{cacheId}", wrapper.DeleteRepoActionsCache)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/repos/{owner}/{name}/actions/runners", wrapper.ListRepoActionsRunners)
 	})
 	r.Group(func(r chi.Router) {
@@ -50221,6 +50643,349 @@ type UpdateRepodefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response UpdateRepodefaultApplicationProblemPlusJSONResponse) VisitUpdateRepoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRepoActionsCachesRequestObject struct {
+	Owner  RepoOwner `json:"owner"`
+	Name   RepoName  `json:"name"`
+	Params DeleteRepoActionsCachesParams
+}
+
+type DeleteRepoActionsCachesResponseObject interface {
+	VisitDeleteRepoActionsCachesResponse(w http.ResponseWriter) error
+}
+
+type DeleteRepoActionsCaches200JSONResponse ActionsCacheDeleted
+
+func (response DeleteRepoActionsCaches200JSONResponse) VisitDeleteRepoActionsCachesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRepoActionsCaches307ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteRepoActionsCaches307ApplicationProblemPlusJSONResponse) VisitDeleteRepoActionsCachesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(307)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRepoActionsCaches400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteRepoActionsCaches400ApplicationProblemPlusJSONResponse) VisitDeleteRepoActionsCachesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRepoActionsCaches403ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteRepoActionsCaches403ApplicationProblemPlusJSONResponse) VisitDeleteRepoActionsCachesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRepoActionsCaches404ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteRepoActionsCaches404ApplicationProblemPlusJSONResponse) VisitDeleteRepoActionsCachesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRepoActionsCaches503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteRepoActionsCaches503ApplicationProblemPlusJSONResponse) VisitDeleteRepoActionsCachesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRepoActionsCachesdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DeleteRepoActionsCachesdefaultApplicationProblemPlusJSONResponse) VisitDeleteRepoActionsCachesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRepoActionsCachesRequestObject struct {
+	Owner  RepoOwner `json:"owner"`
+	Name   RepoName  `json:"name"`
+	Params ListRepoActionsCachesParams
+}
+
+type ListRepoActionsCachesResponseObject interface {
+	VisitListRepoActionsCachesResponse(w http.ResponseWriter) error
+}
+
+type ListRepoActionsCaches200JSONResponse ActionsCacheList
+
+func (response ListRepoActionsCaches200JSONResponse) VisitListRepoActionsCachesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRepoActionsCaches307ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response ListRepoActionsCaches307ApplicationProblemPlusJSONResponse) VisitListRepoActionsCachesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(307)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRepoActionsCaches400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListRepoActionsCaches400ApplicationProblemPlusJSONResponse) VisitListRepoActionsCachesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRepoActionsCaches403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListRepoActionsCaches403ApplicationProblemPlusJSONResponse) VisitListRepoActionsCachesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRepoActionsCaches404ApplicationProblemPlusJSONResponse Problem
+
+func (response ListRepoActionsCaches404ApplicationProblemPlusJSONResponse) VisitListRepoActionsCachesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRepoActionsCaches503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response ListRepoActionsCaches503ApplicationProblemPlusJSONResponse) VisitListRepoActionsCachesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRepoActionsCachesdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListRepoActionsCachesdefaultApplicationProblemPlusJSONResponse) VisitListRepoActionsCachesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRepoActionsCacheRequestObject struct {
+	Owner   RepoOwner      `json:"owner"`
+	Name    RepoName       `json:"name"`
+	CacheId ActionsCacheId `json:"cacheId"`
+}
+
+type DeleteRepoActionsCacheResponseObject interface {
+	VisitDeleteRepoActionsCacheResponse(w http.ResponseWriter) error
+}
+
+type DeleteRepoActionsCache204Response struct {
+}
+
+func (response DeleteRepoActionsCache204Response) VisitDeleteRepoActionsCacheResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteRepoActionsCache307ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteRepoActionsCache307ApplicationProblemPlusJSONResponse) VisitDeleteRepoActionsCacheResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(307)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRepoActionsCache403ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteRepoActionsCache403ApplicationProblemPlusJSONResponse) VisitDeleteRepoActionsCacheResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRepoActionsCache404ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteRepoActionsCache404ApplicationProblemPlusJSONResponse) VisitDeleteRepoActionsCacheResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRepoActionsCache503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteRepoActionsCache503ApplicationProblemPlusJSONResponse) VisitDeleteRepoActionsCacheResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRepoActionsCachedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DeleteRepoActionsCachedefaultApplicationProblemPlusJSONResponse) VisitDeleteRepoActionsCacheResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -75722,6 +76487,15 @@ type StrictServerInterface interface {
 	// UpdateRepo Change the settings of a repository
 	// (PATCH /repos/{owner}/{name})
 	UpdateRepo(ctx context.Context, request UpdateRepoRequestObject) (UpdateRepoResponseObject, error)
+	// DeleteRepoActionsCaches Delete build cache entries by key and ref, or all of them
+	// (DELETE /repos/{owner}/{name}/actions/caches)
+	DeleteRepoActionsCaches(ctx context.Context, request DeleteRepoActionsCachesRequestObject) (DeleteRepoActionsCachesResponseObject, error)
+	// ListRepoActionsCaches Build cache entries
+	// (GET /repos/{owner}/{name}/actions/caches)
+	ListRepoActionsCaches(ctx context.Context, request ListRepoActionsCachesRequestObject) (ListRepoActionsCachesResponseObject, error)
+	// DeleteRepoActionsCache Delete one build cache entry
+	// (DELETE /repos/{owner}/{name}/actions/caches/{cacheId})
+	DeleteRepoActionsCache(ctx context.Context, request DeleteRepoActionsCacheRequestObject) (DeleteRepoActionsCacheResponseObject, error)
 	// ListActionsEnvironments Deployment environments
 	// (GET /repos/{owner}/{name}/actions/environments)
 	ListActionsEnvironments(ctx context.Context, request ListActionsEnvironmentsRequestObject) (ListActionsEnvironmentsResponseObject, error)
@@ -81652,6 +82426,90 @@ func (sh *strictHandler) UpdateRepo(w http.ResponseWriter, r *http.Request, owne
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateRepoResponseObject); ok {
 		if err := validResponse.VisitUpdateRepoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteRepoActionsCaches operation middleware
+func (sh *strictHandler) DeleteRepoActionsCaches(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params DeleteRepoActionsCachesParams) {
+	var request DeleteRepoActionsCachesRequestObject
+
+	request.Owner = owner
+	request.Name = name
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteRepoActionsCaches(ctx, request.(DeleteRepoActionsCachesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteRepoActionsCaches")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteRepoActionsCachesResponseObject); ok {
+		if err := validResponse.VisitDeleteRepoActionsCachesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListRepoActionsCaches operation middleware
+func (sh *strictHandler) ListRepoActionsCaches(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ListRepoActionsCachesParams) {
+	var request ListRepoActionsCachesRequestObject
+
+	request.Owner = owner
+	request.Name = name
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListRepoActionsCaches(ctx, request.(ListRepoActionsCachesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListRepoActionsCaches")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListRepoActionsCachesResponseObject); ok {
+		if err := validResponse.VisitListRepoActionsCachesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteRepoActionsCache operation middleware
+func (sh *strictHandler) DeleteRepoActionsCache(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, cacheId ActionsCacheId) {
+	var request DeleteRepoActionsCacheRequestObject
+
+	request.Owner = owner
+	request.Name = name
+	request.CacheId = cacheId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteRepoActionsCache(ctx, request.(DeleteRepoActionsCacheRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteRepoActionsCache")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteRepoActionsCacheResponseObject); ok {
+		if err := validResponse.VisitDeleteRepoActionsCacheResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -154,6 +154,10 @@ type Deps struct {
 	// ActionsArtifacts lists and serves workflow artifacts in /api/v3; nil
 	// answers empty lists.
 	ActionsArtifacts ghapi.Artifacts
+	// ActionsCaches lists and deletes the Actions build cache entries in
+	// /api/v1 and /api/v3; nil answers 503 in /api/v1 and empty lists in
+	// /api/v3.
+	ActionsCaches ghapi.Caches
 	// Monitor counts requests and keeps the disk samples of the admin
 	// overview; nil leaves its charts empty.
 	Monitor *monitor.Monitor
@@ -286,6 +290,7 @@ func mountGitHubAPI(r chi.Router, d Deps) {
 		g.Actions = d.Actions
 	}
 	g.Artifacts = d.ActionsArtifacts
+	g.Caches = d.ActionsCaches
 	if d.Credentials != nil {
 		g.OAuthApps = d.Credentials
 	}
@@ -376,6 +381,7 @@ func mountV1(r chi.Router, d Deps) {
 	srv.pulls = d.Pulls
 	srv.statuses = d.Statuses
 	srv.actions = d.Actions
+	srv.caches = d.ActionsCaches
 	srv.dashboard = d.Dashboard
 	srv.settings = d.Settings
 	srv.storageCfg = d.StorageCfg

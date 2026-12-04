@@ -7368,6 +7368,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/repos/{owner}/{name}/actions/caches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Build cache entries
+         * @description The complete actions/cache entries of the repository, filtered by
+         *     key and ref, with the usage of the whole repository and the refs
+         *     that hold entries. Maintainers only.
+         */
+        get: operations["listRepoActionsCaches"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete build cache entries by key and ref, or all of them
+         * @description Deletes the complete entries whose key is exactly key and whose ref
+         *     is ref (each only when given). With neither, all=true is required
+         *     and every entry of the repository goes. The stored objects are
+         *     freed at once and the repository size drops accordingly. Recorded
+         *     in the audit log. Maintainers only.
+         */
+        delete: operations["deleteRepoActionsCaches"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/actions/caches/{cacheId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                cacheId: components["parameters"]["ActionsCacheId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete one build cache entry
+         * @description Frees its stored object; recorded in the audit log. Maintainers only.
+         */
+        delete: operations["deleteRepoActionsCache"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/repos/{owner}/{name}/actions/runners": {
         parameters: {
             query?: never;
@@ -8071,6 +8130,68 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+        };
+        /** @description A complete actions/cache entry */
+        ActionsCache: {
+            /** Format: int64 */
+            id: number;
+            key: string;
+            /** @description Hash of the cached paths and compression the entry was saved with */
+            version: string;
+            /**
+             * @description Ref the entry was saved for (refs/heads/main, refs/pull/1/merge).
+             *     Jobs restore entries of their own ref, then of the base branch
+             *     and of the default branch.
+             */
+            ref: string;
+            /** Format: int64 */
+            sizeBytes: number;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Last save or restore; entries unused for the cache TTL are evicted
+             */
+            lastUsedAt: string;
+        };
+        ActionsCacheUsage: {
+            /**
+             * Format: int64
+             * @description Complete entries of the repository
+             */
+            count: number;
+            /**
+             * Format: int64
+             * @description Their stored bytes
+             */
+            bytes: number;
+            /**
+             * Format: int64
+             * @description Above this size the least recently used entries are evicted; 0 when unknown
+             */
+            limitBytes: number;
+        };
+        ActionsCacheList: {
+            items: components["schemas"]["ActionsCache"][];
+            /**
+             * Format: int64
+             * @description Entries matching the filters
+             */
+            total: number;
+            /**
+             * Format: int64
+             * @description Bytes of the entries matching the filters
+             */
+            totalBytes: number;
+            usage: components["schemas"]["ActionsCacheUsage"];
+            /** @description Refs holding entries, sorted (at most 200) */
+            refs: string[];
+        };
+        ActionsCacheDeleted: {
+            /** Format: int64 */
+            deleted: number;
+            /** Format: int64 */
+            freedBytes: number;
         };
         ActionsRunList: {
             /** Format: int64 */
@@ -12722,6 +12843,7 @@ export interface components {
         ActionsWorkflowParam: string;
         ActionsRunId: string;
         ActionsJobId: string;
+        ActionsCacheId: number;
         ActionsRunnerId: string;
         /** @description Letters, digits and underscores (stored upper case) */
         ActionsSecretName: string;
@@ -25357,6 +25479,110 @@ export interface operations {
                 owner: components["parameters"]["RepoOwner"];
                 name: components["parameters"]["RepoName"];
                 environment: components["parameters"]["ActionsEnvironmentName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            307: components["responses"]["Moved"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listRepoActionsCaches: {
+        parameters: {
+            query?: {
+                /** @description Keeps the entries whose key contains this text (case-insensitive) */
+                key?: string;
+                /** @description Keeps the entries saved for this ref (refs/heads/main, refs/pull/1/merge, or a branch name) */
+                ref?: string;
+                sort?: "lastUsed" | "created" | "size";
+                direction?: "asc" | "desc";
+                offset?: components["parameters"]["PageOffset"];
+                limit?: components["parameters"]["PageLimit"];
+            };
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cache entries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionsCacheList"];
+                };
+            };
+            307: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteRepoActionsCaches: {
+        parameters: {
+            query?: {
+                /** @description Exact key of the entries to delete */
+                key?: string;
+                /** @description Ref of the entries to delete (refs/heads/main, refs/pull/1/merge, or a branch name) */
+                ref?: string;
+                /** @description Required to delete every entry when neither key nor ref is given */
+                all?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What was deleted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionsCacheDeleted"];
+                };
+            };
+            307: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteRepoActionsCache: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                cacheId: components["parameters"]["ActionsCacheId"];
             };
             cookie?: never;
         };

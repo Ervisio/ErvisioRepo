@@ -202,6 +202,8 @@ its place.
 | `GET .../actions/jobs/{id}`, `GET .../actions/jobs/{id}/logs` | yes | The log is plain text, served directly. |
 | `GET .../actions/artifacts`, `GET .../actions/runs/{id}/artifacts` | yes | `name` filter. Empty when no actions storage policy is configured. |
 | `GET/DELETE .../actions/artifacts/{id}`, `GET .../actions/artifacts/{id}/zip` | yes | `zip` redirects (`302`) to a signed download URL valid for one hour. |
+| `GET .../actions/caches`, `GET .../actions/cache/usage` | yes | Maintainers only. `key` (prefix), `ref`, `sort`, `direction`. Empty when no actions storage policy is configured. |
+| `DELETE .../actions/caches?key=&ref=`, `DELETE .../actions/caches/{id}` | yes | Maintainers only. Frees the stored objects and records the deletion in the audit log. |
 | `GET .../actions/secrets/public-key` | yes | Curve25519 key derived from `security.master_key_file`; `503` without it. |
 | `GET/PUT/DELETE .../actions/secrets[/{name}]` | yes | `PUT` takes `encrypted_value` (libsodium sealed box for the public key) and `key_id`. Needs the repository settings permission. |
 | `GET/POST .../actions/variables`, `GET/PATCH/DELETE .../actions/variables/{name}` | yes | `PATCH` can rename. |

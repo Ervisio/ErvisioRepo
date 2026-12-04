@@ -18,6 +18,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/auth"
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
 	"github.com/Ervisio/ErvisioRepo/internal/httpapi/v1gen"
+	"github.com/Ervisio/ErvisioRepo/internal/repos"
 )
 
 // Actions is the workflow service used by the Actions endpoints; it is
@@ -67,6 +68,7 @@ type Actions interface {
 	CreateRegistrationToken(ctx context.Context, who auth.Principal, sc actions.Scope) (actions.RegistrationToken, error)
 	SecretsPublicKey() (string, []byte, error)
 	OpenSealedSecret(keyID string, sealed []byte) (string, error)
+	ManagedRepo(ctx context.Context, who auth.Principal, owner, name string) (repos.Repo, error)
 }
 
 var _ Actions = (*actions.Service)(nil)
@@ -125,6 +127,9 @@ type actionsResponse interface {
 	v1gen.DeleteActionsEnvironmentResponseObject
 	v1gen.ListRepoActionsRunnersResponseObject
 	v1gen.DeleteRepoActionsRunnerResponseObject
+	v1gen.ListRepoActionsCachesResponseObject
+	v1gen.DeleteRepoActionsCachesResponseObject
+	v1gen.DeleteRepoActionsCacheResponseObject
 	v1gen.CreateRepoActionsRegistrationTokenResponseObject
 	v1gen.ListOrgActionsSecretsResponseObject
 	v1gen.PutOrgActionsSecretResponseObject
@@ -1104,6 +1109,15 @@ func (p problemResponse) VisitDeleteActionsEnvironmentResponse(w http.ResponseWr
 func (p problemResponse) VisitListRepoActionsRunnersResponse(w http.ResponseWriter) error {
 	return p.write(w)
 }
+func (p problemResponse) VisitListRepoActionsCachesResponse(w http.ResponseWriter) error {
+	return p.write(w)
+}
+func (p problemResponse) VisitDeleteRepoActionsCachesResponse(w http.ResponseWriter) error {
+	return p.write(w)
+}
+func (p problemResponse) VisitDeleteRepoActionsCacheResponse(w http.ResponseWriter) error {
+	return p.write(w)
+}
 func (p problemResponse) VisitDeleteRepoActionsRunnerResponse(w http.ResponseWriter) error {
 	return p.write(w)
 }
@@ -1202,6 +1216,15 @@ func (m movedResponse) VisitDeleteActionsEnvironmentResponse(w http.ResponseWrit
 	return m.write(w)
 }
 func (m movedResponse) VisitListRepoActionsRunnersResponse(w http.ResponseWriter) error {
+	return m.write(w)
+}
+func (m movedResponse) VisitListRepoActionsCachesResponse(w http.ResponseWriter) error {
+	return m.write(w)
+}
+func (m movedResponse) VisitDeleteRepoActionsCachesResponse(w http.ResponseWriter) error {
+	return m.write(w)
+}
+func (m movedResponse) VisitDeleteRepoActionsCacheResponse(w http.ResponseWriter) error {
 	return m.write(w)
 }
 func (m movedResponse) VisitDeleteRepoActionsRunnerResponse(w http.ResponseWriter) error {

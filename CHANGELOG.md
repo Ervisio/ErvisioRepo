@@ -8,6 +8,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- API: `GET /repos/{owner}/{name}/actions/caches` (filters `key`, `ref`, `sort`, `direction`, with the usage, limit and refs of the repository), `DELETE /repos/{owner}/{name}/actions/caches` (exact `key` and/or `ref`, or `all=true`) and `DELETE /repos/{owner}/{name}/actions/caches/{cacheId}`, for maintainers and admins. Deleting frees the stored objects at once, the repository sizes drop accordingly, and each deletion is recorded in the audit log (`actions.cache_deleted`, `actions.caches_deleted`). The GitHub-compatible `/api/v3` gains `GET /repos/{owner}/{repo}/actions/caches`, `DELETE /repos/{owner}/{repo}/actions/caches?key=&ref=`, `DELETE /repos/{owner}/{repo}/actions/caches/{cache_id}` and `GET /repos/{owner}/{repo}/actions/cache/usage`.
 - API: `Repo` and the admin `HotRepo` gain `sizes` (`git`, `lfs`, `releases`, `attachments`, `actionsArtifacts`, `actionsLogs`, `actionsCache`), computed like `totalSizeBytes`, which stays for compatibility as their sum.
 
 ### Changed

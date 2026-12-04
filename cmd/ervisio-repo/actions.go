@@ -57,36 +57,44 @@ func wireActions(ctx context.Context, a *actions.Service, d actions.Deps, bus *e
 	go a.WakeLoop(ctx)
 }
 
-// setupActionsResults builds the cache and artifact services the actions
-// toolkit talks to with the runtime token; nil when Actions is off or no
-// storage policy holds the actions data.
+// actionsResults are the cache and artifact services the actions toolkit
+// talks to with the runtime token.
+type actionsResults struct {
+	handler   http.Handler
+	artifacts *artifacts.Service
+	caches    *cache.Service
+	jobs      []jobs.Option
+}
+
+// setupActionsResults builds the actions results services; the zero value
+// when Actions is off or no storage policy holds the actions data.
 func setupActionsResults(cfg *config.Config, pool *pgxpool.Pool, storage *tier.Tier, a *actions.Service,
-	log *slog.Logger) (http.Handler, *artifacts.Service, []jobs.Option, error) {
+	log *slog.Logger) (actionsResults, error) {
 	if a == nil || storage == nil {
-		return nil, nil, nil, nil
+		return actionsResults{}, nil
 	}
 	if _, err := storage.Class("actions"); errors.Is(err, tier.ErrUnknownPolicy) {
 		log.Warn("no actions storage policy, the actions cache and artifacts are disabled", "component", "actions")
-		return nil, nil, nil, nil
+		return actionsResults{}, nil
 	}
 	key, err := optionalMasterKey(cfg.Security.MasterKeyFile)
 	if err != nil {
-		return nil, nil, nil, err
+		return actionsResults{}, err
 	}
 	signer, err := blobsvc.NewSigner(key, cfg.Server.PublicURL)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("actions results: %w", err)
+		return actionsResults{}, fmt.Errorf("actions results: %w", err)
 	}
 	cacheSvc, err := cache.New(cache.Options{Pool: pool, Storage: storage, Verifier: a, Signer: signer, Log: log,
 		MaxRepoSize: int64(cfg.Actions.CacheMaxRepoSize), TTL: time.Duration(cfg.Actions.CacheTTL)})
 	if err != nil {
-		return nil, nil, nil, err
+		return actionsResults{}, err
 	}
 	artSvc, err := artifacts.New(artifacts.Options{Pool: pool, Storage: storage, Verifier: a, Signer: signer,
 		Log: log, Retention: time.Duration(cfg.Actions.ArtifactRetention),
 		Unreleased: time.Duration(cfg.Actions.UnreleasedRetention)})
 	if err != nil {
-		return nil, nil, nil, err
+		return actionsResults{}, err
 	}
 	mux := http.NewServeMux()
 	ch, ah := cacheSvc.Handler(), artSvc.Handler()
@@ -95,5 +103,6 @@ func setupActionsResults(cfg *config.Config, pool *pgxpool.Pool, storage *tier.T
 	mux.Handle(blobsvc.BlobPrefix+"cache/", ch)
 	mux.Handle(artifacts.TwirpPrefix, ah)
 	mux.Handle(blobsvc.BlobPrefix+"artifact/", ah)
-	return mux, artSvc, []jobs.Option{cacheSvc.JobsOption(), artSvc.JobsOption()}, nil
+	return actionsResults{handler: mux, artifacts: artSvc, caches: cacheSvc,
+		jobs: []jobs.Option{cacheSvc.JobsOption(), artSvc.JobsOption()}}, nil
 }

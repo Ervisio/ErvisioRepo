@@ -119,6 +119,12 @@ func (s *Service) RepoScope(ctx context.Context, who auth.Principal, owner, name
 	return sc, nil
 }
 
+// ManagedRepo resolves a repository whose Actions the caller may manage
+// (settings, runners, caches).
+func (s *Service) ManagedRepo(ctx context.Context, who auth.Principal, owner, name string) (repos.Repo, error) {
+	return s.manageRepo(ctx, who, owner, name)
+}
+
 // manageRepo resolves a repository the caller may configure.
 func (s *Service) manageRepo(ctx context.Context, who auth.Principal, owner, name string) (repos.Repo, error) {
 	d, err := s.d()
