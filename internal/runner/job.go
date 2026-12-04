@@ -69,6 +69,13 @@ func (e *executor) run(ctx context.Context, task *runnerv1.Task) {
 		CloseTimeout:        e.cfg.Runner.ReportCloseTimeout.D(),
 	}, e.logger)
 	rep.RunDaemon()
+	// Said where the job stops: the errors of the step cut short follow.
+	stopAlert := context.AfterFunc(ctx, func() {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			rep.Alert(fmt.Sprintf("The job exceeded its timeout of %s (timeout-minutes): stopping it", timeout))
+		}
+	})
+	defer stopAlert()
 
 	start := time.Now()
 	err := e.execute(ctx, task, rep)

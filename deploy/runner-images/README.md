@@ -34,7 +34,10 @@ Set `container.force_pull = true` to refresh mutable tags before every job.
 
 Job containers are never privileged, keep Docker's default seccomp profile and
 run with `--security-opt=no-new-privileges` and the cgroup limits of
-`[container]` (`cpus`, `memory`, `pids_limit`). Only the volumes listed in
+`[container]` (`cpus`, `memory`, `pids_limit`; raise `memory` to 8g or more
+for Android and large Rust builds). They get an open files limit of 65536
+(`nofile`, as on GitHub-hosted runners) and `/dev/kvm` when the machine has it
+(`kvm`, for Android emulators). Only the volumes listed in
 `container.valid_volumes` can be mounted. `name=host` labels run jobs directly
 on the runner machine and are refused unless `[host] enabled = true`.
 
@@ -49,4 +52,7 @@ Le immagini predefinite sono quelle della tabella sopra (`catthehacker/ubuntu`,
 varianti `act-*`). Un'immagine personalizzata deve avere `sh`, `git` e `node`
 nel `PATH`. I container non sono mai privilegiati, mantengono il profilo seccomp
 predefinito di Docker, usano `no-new-privileges` e i limiti cgroup di
-`[container]`; le etichette `name=host` richiedono `[host] enabled = true`.
+`[container]` (per Android e build Rust grandi serve `memory` da 8g in su).
+Hanno un limite di 65536 file aperti (`nofile`, come sui runner ospitati da
+GitHub) e `/dev/kvm` quando la macchina lo ha (`kvm`, per gli emulatori
+Android). Le etichette `name=host` richiedono `[host] enabled = true`.

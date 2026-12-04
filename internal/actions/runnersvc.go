@@ -358,10 +358,7 @@ func (s *Service) buildTask(ctx context.Context, d *Deps, job dbgen.ActionsJob, 
 		needs[strings.TrimPrefix(n, extra.Prefix)] = &runnerv1.TaskNeed{Outputs: mergedOutputs(byKey[n]), Result: protoResult(res)}
 	}
 
-	timeout := job.TimeoutMinutes
-	if timeout <= 0 || timeout > s.maxTimeoutMinutes() {
-		timeout = s.maxTimeoutMinutes()
-	}
+	timeout := s.taskTimeout(job)
 	rt, err := signRuntimeToken(s.jwtKey, repo.ID, run.ID, job.ID, s.now(),
 		time.Duration(timeout)*time.Minute+runtimeTokenGrace)
 	if err != nil {
@@ -404,6 +401,28 @@ func (s *Service) jobSecrets(ctx context.Context, run dbgen.ActionsRun, repo rep
 		out = next
 	}
 	return out, nil
+}
+
+// taskTimeout is the timeout in minutes a runner enforces on job: its
+// timeout-minutes, bounded by the instance maximum.
+func (s *Service) taskTimeout(job dbgen.ActionsJob) int32 {
+	timeout := job.TimeoutMinutes
+	if timeout <= 0 || timeout > s.maxTimeoutMinutes() {
+		timeout = s.maxTimeoutMinutes()
+	}
+	return timeout
+}
+
+// ranOutOfTime reports whether job has run for its whole timeout. A runner
+// stops a job at its timeout and reports it as a failure (the runner
+// protocol has no timed out result), counting from when it starts the job,
+// which is after started_at.
+func (s *Service) ranOutOfTime(job dbgen.ActionsJob) bool {
+	if !job.StartedAt.Valid {
+		return false
+	}
+	limit := time.Duration(s.taskTimeout(job)) * time.Minute
+	return !s.now().Before(job.StartedAt.Time.Add(limit))
 }
 
 func protoResult(c string) runnerv1.Result {
@@ -523,6 +542,9 @@ func (r *RunnerService) UpdateTask(ctx context.Context, req *connect.Request[run
 		}
 	}
 	if c := conclusionOf(st.GetResult()); c != "" && job.Status != "completed" {
+		if c == "failure" && s.ranOutOfTime(job) {
+			c = "timed_out"
+		}
 		if err := s.completeJob(context.WithoutCancel(ctx), job.ID, c); err != nil {
 			return nil, internalErr(s, "complete job", err)
 		}

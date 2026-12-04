@@ -100,6 +100,13 @@ type Container struct {
 	Memory          string `toml:"memory"`
 	PidsLimit       int64  `toml:"pids_limit"`
 	NoNewPrivileges bool   `toml:"no_new_privileges"`
+	// NoFile is the open files limit (soft and hard) of the job container,
+	// 65536 as on GitHub-hosted runners; 0 keeps the Docker default (a soft
+	// limit of 1024 since Docker 25, too low for linkers such as zig).
+	NoFile int64 `toml:"nofile"`
+	// KVM passes /dev/kvm to job containers when this machine has it and
+	// Docker runs here (Android emulators and VMs need it).
+	KVM bool `toml:"kvm"`
 	// ValidVolumes are the volumes and bind mounts jobs may mount
 	// (glob patterns).
 	ValidVolumes  []string `toml:"valid_volumes"`
@@ -146,6 +153,8 @@ func Default() Config {
 			Memory:          "4g",
 			PidsLimit:       4096,
 			NoNewPrivileges: true,
+			NoFile:          DefaultNoFile,
+			KVM:             true,
 			WorkdirParent:   "workspace",
 		},
 		Host: Host{WorkdirParent: "/var/lib/ervisio-runner/host"},
@@ -285,6 +294,9 @@ func (c *Config) validate() []error {
 	if c.Container.PidsLimit < 0 {
 		add("container.pids_limit", "must be 0 (unlimited) or positive")
 	}
+	if c.Container.NoFile < 0 || c.Container.NoFile > maxNoFile {
+		add("container.nofile", "must be between 0 (Docker default) and %d", maxNoFile)
+	}
 	if n := c.Container.Network; n != "" {
 		if !networkRe.MatchString(n) {
 			add("container.network", "invalid network name %q", n)
@@ -350,7 +362,37 @@ func (c Container) DockerOptions() string {
 	if c.NoNewPrivileges {
 		parts = append(parts, "--security-opt=no-new-privileges")
 	}
+	if c.NoFile > 0 {
+		n := strconv.FormatInt(c.NoFile, 10)
+		parts = append(parts, "--ulimit=nofile="+n+":"+n)
+	}
+	if c.KVM && c.localDocker() && hasKVM() {
+		parts = append(parts, "--device="+kvmDevice)
+	}
 	return strings.Join(parts, " ")
+}
+
+const (
+	// DefaultNoFile is the open files limit of job containers.
+	DefaultNoFile = 65536
+	maxNoFile     = 1 << 20
+	kvmDevice     = "/dev/kvm"
+)
+
+// localDocker reports whether the Docker daemon runs on this machine, so
+// its devices are this machine's.
+func (c Container) localDocker() bool {
+	h := c.DockerHost
+	if h == "" {
+		h = os.Getenv("DOCKER_HOST")
+	}
+	return h == "" || strings.HasPrefix(h, "unix://")
+}
+
+// hasKVM reports whether this machine has the KVM device.
+var hasKVM = func() bool {
+	fi, err := os.Stat(kvmDevice)
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
 }
 
 // readEnvFile reads KEY=VALUE lines; blank lines and "#" comments are

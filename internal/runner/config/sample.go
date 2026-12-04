@@ -75,13 +75,20 @@ docker_host = ""
 network = ""
 # Privileged containers are not supported.
 privileged = false
-# cgroup limits of each job container ("" / 0 = unlimited).
+# cgroup limits of each job container ("" / 0 = unlimited). Android (Gradle)
+# and large Rust builds need 8g or more: a job over the limit is killed.
 cpus = "2"
 memory = "4g"
 pids_limit = 4096
 # Adds --security-opt=no-new-privileges. Docker's default seccomp profile is
 # always kept.
 no_new_privileges = true
+# Open files limit of each job container, as on GitHub-hosted runners (0 =
+# Docker default, a soft limit of 1024).
+nofile = 65536
+# Pass /dev/kvm to job containers when this machine has it (Android
+# emulators, VMs).
+kvm = true
 # Volumes and host paths jobs may mount (glob patterns). Empty allows only
 # the job's own workspace volumes.
 valid_volumes = []

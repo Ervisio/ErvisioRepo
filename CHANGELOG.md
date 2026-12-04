@@ -6,6 +6,13 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A job that a runner stops at its `timeout-minutes` now ends as **timed out** (clock icon, "Timed out after …") instead of failed: the runner protocol has no timed out result, so the server recognises a failure reported after the whole timeout.
+- `ervisio-runner`: when a job reaches its timeout, an error row in the log of the running step says so before the errors of the step cut short (such as `docker.sock … context deadline exceeded`).
+- `ervisio-runner`: job containers get an open files limit of 65536 (`container.nofile`, as on GitHub-hosted runners). Docker 25 and later give containers a soft limit of 1024, which made the zig linker (cargo-zigbuild) fail with `ProcessFdQuotaExceeded`.
+- `ervisio-runner`: `/dev/kvm` is passed to job containers when the machine has it and Docker runs locally (`container.kvm`, on by default), so Android emulators can use hardware acceleration as on GitHub-hosted runners.
+
 ## [1.31.0] - 2026-12-04
 
 ### Added

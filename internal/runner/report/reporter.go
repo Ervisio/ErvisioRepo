@@ -258,6 +258,32 @@ func (r *Reporter) Fire(entry *log.Entry) error {
 	return nil
 }
 
+// Alert writes an error row of the runner itself (a timeout) to the log of
+// the running step, next to the output it ends, or to the job log when no
+// step is running.
+func (r *Reporter) Alert(msg string) {
+	r.stateMu.Lock()
+	row := &runnerv1.LogRow{Time: timestamppb.Now(), Content: r.logReplacer.Replace("##[error]" + msg)}
+	if step := r.runningStep(); step != nil {
+		if step.LogLength == 0 {
+			step.LogIndex = int64(r.logOffset + len(r.logRows))
+		}
+		step.LogLength++
+	}
+	r.logRows = append(r.logRows, row)
+	r.unlockAndNotify(true)
+}
+
+// runningStep is the step that started and has no result yet.
+func (r *Reporter) runningStep() *runnerv1.StepState {
+	for i := len(r.state.Steps) - 1; i >= 0; i-- {
+		if s := r.state.Steps[i]; s.StartedAt != nil && s.Result == runnerv1.Result_RESULT_UNSPECIFIED {
+			return s
+		}
+	}
+	return nil
+}
+
 // RunDaemon starts the background uploader.
 func (r *Reporter) RunDaemon() { go r.runDaemonLoop() }
 
