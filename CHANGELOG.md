@@ -6,6 +6,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.30.0] - 2026-12-04
+
 ### Added
 
 - ToDo items carry a status (to do, in progress, done), an assignee, a due day, a priority, Markdown notes and up to 8 links to issues, pull requests, branches or commits; the server keeps who created and completed each one and when.
