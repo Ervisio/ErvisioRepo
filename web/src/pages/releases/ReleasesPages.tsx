@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useId, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
-import { archiveUrl, canWrite, PAGE_SIZE } from "../../api/code.ts";
+import { useId, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { canWrite, PAGE_SIZE } from "../../api/code.ts";
 import { useSession } from "../../api/identity.ts";
 import { useSetSubjectSubscription, useSubjectSubscription } from "../../api/notifications.ts";
 import type { Repo } from "../../api/repos.ts";
@@ -11,6 +11,7 @@ import {
   useDeleteAsset,
   useDeleteRelease,
   useInvalidateReleases,
+  useLatestRelease,
   useRelease,
   useReleases,
   useUpdateRelease,
@@ -19,13 +20,16 @@ import {
 } from "../../api/releases.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Markdown } from "../../lib/markdown.tsx";
-import { Button, Dialog, DialogClose, EmptyState, Icon, Input, Menu, MenuItem, Person, shownUser, type PersonAccount } from "../../ui/index.ts";
-import { formatDate, useNotify } from "../account/common.tsx";
-import { formatBytes, Gate, Pager, RepoFrame, shortSha, When } from "../code/common.tsx";
+import { Button, Dialog, DialogClose, EmptyState, Icon, Input, Menu, MenuItem, Person, shownUser } from "../../ui/index.ts";
+import { useNotify } from "../account/common.tsx";
+import { CopyButton, formatBytes, Gate, Pager, RepoFrame, shortSha, When } from "../code/common.tsx";
 import { useInAppLinks, useMarkdownContext } from "../code/Readme.tsx";
+import { classify, splitAssets } from "./files.ts";
+import { ExtLabel, FileExts, FileName, FilesSection, QuickDownload, SectionNav, sectionIds, SourceSection, VerifySection } from "./Sections.tsx";
 
-/* Releases (redesign 2026-11-17, round 024 B "Ultima in evidenza"): latest release hero, table of the
-   others, detail with a sticky info panel, two-column form. Styles: .rel-* in styles/actions.css. */
+/* Releases (redesign 2026-12-04, round 032 C "Tutto in una pagina", on round 024 B): the list opens on the
+   latest release with a quick download, then files grouped by platform, source code, verification and the
+   previous releases; the detail has the same shape. Two-column form. Styles: .rel-* in styles/actions.css. */
 
 function ReleaseBadges({ r }: { r: Release }) {
   const t = useT("releases");
@@ -39,25 +43,9 @@ function ReleaseBadges({ r }: { r: Release }) {
 }
 
 /** Who published a release: the original author of an imported one. */
-function Author({ r, empty }: { r: Release; empty?: ReactNode }) {
+function Author({ r }: { r: Release }) {
   const who = shownUser(r.authorUser, r.author);
-  return who ? <Person user={who} size={18} /> : empty;
-}
-
-/** A translated "{author} published this on…" line with the author's avatar and linked name. */
-function ByLine({ author, text }: { author?: PersonAccount; text: (author: string) => string }) {
-  if (!author) return <>{text("—")}</>;
-  const [before, after = ""] = text("\u0001").split("\u0001");
-  return (
-    <>
-      <Person show="avatar" user={author} size={18} />
-      <span>
-        {before}
-        <Person show="name" user={author} />
-        {after}
-      </span>
-    </>
-  );
+  return who ? <Person user={who} size={18} /> : null;
 }
 
 /** Release notes rendered with links resolved against the tag. */
@@ -72,51 +60,10 @@ function Notes({ repo, r }: { repo: Repo; r: Release }) {
   );
 }
 
-/** Asset of this platform (by OS, then the machine's architecture), for the main download button. */
-function platformAsset(assets: ReleaseAsset[]): { asset: ReleaseAsset; os: string } | undefined {
-  if (typeof navigator === "undefined") return undefined;
-  const ua = navigator.userAgent.toLowerCase();
-  const [os, keys] = ua.includes("windows") ? ["Windows", ["windows", "win64", "win"]] : ua.includes("mac") ? ["macOS", ["darwin", "macos", "mac"]] : ua.includes("linux") ? ["Linux", ["linux"]] : ["", []];
-  const hits = assets.filter((a) => keys.some((k) => a.name.toLowerCase().includes(k)));
-  const arm = /arm|aarch64/.test(ua);
-  const asset = hits.find((a) => (arm ? /arm64|aarch64/ : /amd64|x86_64|x64/).test(a.name.toLowerCase())) ?? hits[0];
-  return asset && { asset, os };
-}
-
-/** Asset rows plus the two source archives of the tag. */
-function AssetList({ repo, r, onDelete, compact, sources = true }: { repo: Repo; r: Release; onDelete?: (a: ReleaseAsset) => void; compact?: boolean; sources?: boolean }) {
-  const t = useT("releases");
-  const { owner, name } = repo;
-  return (
-    <ul className={compact ? "rel-assets rel-compact" : "rel-assets"}>
-      {r.assets.map((a) => (
-        <li key={a.id} className="rel-asset">
-          <Icon name="pkg" />
-          <a className="rel-an" href={assetDownloadUrl(owner, name, r.id, a.id)} download={a.name} title={a.label || `sha256:${a.sha256}`}>{a.name}</a>
-          <span className="ui-tm">{formatBytes(a.size)}</span>
-          {!compact && <span className="ui-tm" title={t("assets.downloads")}>{a.downloadCount}</span>}
-          {onDelete ? (
-            <Button size="sm" variant="ghost" icon="trash" aria-label={t("assets.delete", { name: a.name })} onClick={() => onDelete(a)} />
-          ) : (
-            <a className="ui-iconbtn rel-dl" href={assetDownloadUrl(owner, name, r.id, a.id)} download={a.name} aria-label={t("assets.download", { name: a.name })}><Icon name="download" /></a>
-          )}
-        </li>
-      ))}
-      {sources && !r.draft &&
-        (["zip", "tar.gz"] as const).map((f) => (
-          <li key={f} className="rel-asset">
-            <Icon name="file" />
-            <a className="rel-an" href={archiveUrl(owner, name, r.tag, f)} download>{t("assets.source", { format: f })}</a>
-            <span />
-            {!compact && <span />}
-            <a className="ui-iconbtn rel-dl" href={archiveUrl(owner, name, r.tag, f)} download aria-label={t("assets.source", { format: f })}><Icon name="download" /></a>
-          </li>
-        ))}
-    </ul>
-  );
-}
-
-const downloads = (r: Release) => r.assets.reduce((n, a) => n + a.downloadCount, 0);
+const day = (iso: string) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString(undefined, { dateStyle: "medium" });
+};
 
 /** Releases / Tags segmented control. */
 function RefSeg({ repo, current }: { repo: Repo; current: "releases" | "tags" }) {
@@ -130,13 +77,13 @@ function RefSeg({ repo, current }: { repo: Repo; current: "releases" | "tags" })
   );
 }
 
-/** Paginated release list, newest first; on the first page the latest release is the hero. */
+/** Paginated release list, newest first; on the first page the latest release opens the page in full. */
 export function ReleasesPage({ owner, name, page = 1 }: { owner: string; name: string; page?: number }) {
   const t = useT("releases");
   return (
     <RepoFrame owner={owner} name={name} tab="releases" section="pkg">
       {(repo) => (
-        <div className="rel-page">
+        <div className="rel-page rel-wide">
           <div className="rel-lh">
             <h2>{t("list.title")}</h2>
             <RefSeg repo={repo} current="releases" />
@@ -162,44 +109,30 @@ function ReleaseList({ repo, page }: { repo: Repo; page: number }) {
     <Gate query={list}>
       {(rows) => {
         if (rows.length === 0 && page === 1) return <EmptyState icon="pkg" title={t("list.empty")} description={t("list.emptyHint")} />;
+        const hasMore = rows.length === PAGE_SIZE;
         const hero = page === 1 ? rows.find((r) => r.latest) : undefined;
         const rest = rows.filter((r) => r !== hero);
+        const pager = (
+          <Pager
+            page={page}
+            hasMore={hasMore}
+            onPage={(n) => void navigate({ to: "/$owner/$name/releases", params: { owner, name }, search: { page: n > 1 ? n : undefined } })}
+          />
+        );
+        const table = rest.length > 0 && <PreviousReleases repo={repo} rows={rest} titled={!!hero || page > 1} />;
+        if (!hero) {
+          return (
+            <>
+              {table}
+              {pager}
+            </>
+          );
+        }
         return (
           <>
-            {hero && <Hero repo={repo} r={hero} />}
-            {rest.length > 0 && (
-              <div className="ui-box rel-tw" role="region" aria-label={t("list.others")} tabIndex={0}>
-                <table className="ui-in rel-t">
-                  <thead>
-                    <tr>
-                      <th scope="col">{t("list.version")}</th>
-                      <th scope="col">{t("field.name")}</th>
-                      <th scope="col">{t("detail.author")}</th>
-                      <th scope="col" className="rel-r">{t("list.assetsCol")}</th>
-                      <th scope="col" className="rel-r">{t("list.date")}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rest.map((r) => (
-                      <tr key={r.id}>
-                        <th scope="row">
-                          <Link to="/$owner/$name/releases/tag/$tag" params={{ owner, name, tag: r.tag }} className={r.draft ? "rel-v rel-vd" : "rel-v"}>{r.tag}</Link>
-                        </th>
-                        <td><span className="rel-tt"><span className="rel-ell">{r.name || r.tag}</span><ReleaseBadges r={{ ...r, latest: false }} /></span></td>
-                        <td><span className="rel-who"><Author r={r} empty={<span className="ui-tm">—</span>} /></span></td>
-                        <td className="rel-r ui-tm">{r.assets.length}</td>
-                        <td className="rel-r ui-tm">{r.publishedAt ? <When iso={r.publishedAt} /> : "—"}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-            <Pager
-              page={page}
-              hasMore={rows.length === PAGE_SIZE}
-              onPage={(n) => void navigate({ to: "/$owner/$name/releases", params: { owner, name }, search: { page: n > 1 ? n : undefined } })}
-            />
+            <ReleaseView repo={repo} r={hero} previous={rest.length > 0 ? `${rest.length}${hasMore ? "+" : ""}` : undefined} />
+            {table}
+            {pager}
           </>
         );
       }}
@@ -207,45 +140,153 @@ function ReleaseList({ repo, page }: { repo: Repo; page: number }) {
   );
 }
 
-function Hero({ repo, r }: { repo: Repo; r: Release }) {
+/** Release card and quick download on top, then the section pills, files, source code and verification. */
+function ReleaseView({ repo, r, detail, prev, previous, onUpload }: {
+  repo: Repo;
+  r: Release;
+  detail?: boolean;
+  /** Previous published release, the base of the comparison link (detail). */
+  prev?: Release;
+  /** Count of the previous releases shown below (list), for their pill. */
+  previous?: string;
+  onUpload?: () => void;
+}) {
+  const { files, verify } = splitAssets(r.assets);
+  const source = !r.draft;
+  const verifiable = verify.length > 0 || files.some((f) => f.asset.sha256);
+  return (
+    <>
+      <div className="rel-top">
+        <ReleaseCard repo={repo} r={r} detail={detail} prev={prev} />
+        <QuickDownload repo={repo} r={r} files={files} />
+      </div>
+      <SectionNav files={files.length} source={source} verify={verifiable} previous={previous} />
+      <FilesSection repo={repo} r={r} files={files} onUpload={onUpload} />
+      {(source || verifiable) && (
+        <div className="rel-two">
+          {source && <SourceSection repo={repo} r={r} />}
+          {verifiable && <VerifySection repo={repo} r={r} verify={verify} />}
+        </div>
+      )}
+    </>
+  );
+}
+
+function ReleaseCard({ repo, r, detail, prev }: { repo: Repo; r: Release; detail?: boolean; prev?: Release }) {
   const t = useT("releases");
   const { owner, name } = repo;
-  const mine = platformAsset(r.assets);
+  const when = r.publishedAt ?? r.createdAt;
+  const title = r.name || r.tag;
+  const Heading = detail ? "h2" : "h3";
+  const dot = <span className="rel-dot" aria-hidden="true">·</span>;
   return (
-    <section className="rel-hero" aria-label={t("list.latest")}>
-      <div className="rel-hl">
+    <section className="ui-box rel-card" aria-label={detail ? title : t("list.latest")}>
+      <div className="ui-in rel-ci">
         <div className="rel-k">
           <ReleaseBadges r={r} />
           <span className="ui-mono">{r.tag}</span>
-          {r.publishedAt && <>· <When iso={r.publishedAt} /></>}
-        </div>
-        <h3 className="rel-h2">
-          <Link to="/$owner/$name/releases/tag/$tag" params={{ owner, name, tag: r.tag }}>{r.name || r.tag}</Link>
-        </h3>
-        <p className="rel-by">
-          <Author r={r} />
-          {r.commit && <> · <Link to="/$owner/$name/commit/$sha" params={{ owner, name, sha: r.commit }} className="ui-mono">{shortSha(r.commit)}</Link></>}
-        </p>
-        <Notes repo={repo} r={r} />
-      </div>
-      <div className="rel-hr">
-        <h4 className="rel-ah">{t("assets.titlePlain")} <span className="ui-tm">{t("assets.downloadsTotal", { count: downloads(r) })}</span></h4>
-        <AssetList repo={repo} r={r} compact />
-        <div className="rel-main-dl">
-          {mine && (
-            <a className="ui-btn ui-btn-primary" href={assetDownloadUrl(owner, name, r.id, mine.asset.id)} download={mine.asset.name} title={mine.asset.name}>
-              <Icon name="download" />
-              {t("assets.forPlatform", { os: mine.os })}
-            </a>
+          {dot}
+          {detail && (
+            <>
+              {day(when)}
+              {dot}
+            </>
           )}
-          <Link to="/$owner/$name/releases/tag/$tag" params={{ owner, name, tag: r.tag }} className="ui-btn ui-btn-secondary">{t("list.open")}</Link>
+          <When iso={when} />
         </div>
+        <Heading className="rel-h">
+          {detail ? title : <Link to="/$owner/$name/releases/tag/$tag" params={{ owner, name, tag: r.tag }}>{title}</Link>}
+        </Heading>
+        <div className="rel-by">
+          <Author r={r} />
+          {r.commit && (
+            <>
+              {dot}
+              <Link to="/$owner/$name/commit/$sha" params={{ owner, name, sha: r.commit }} className="ui-mono">{shortSha(r.commit)}</Link>
+              {detail && <CopyButton value={r.commit} label={t("detail.copy")} className="rel-cp" />}
+            </>
+          )}
+          {detail && r.target && (
+            <>
+              {dot}
+              <span className="rel-tgt" title={t("detail.branch")}>
+                <Icon name="branch" />
+                {r.target}
+              </span>
+            </>
+          )}
+        </div>
+        <Notes repo={repo} r={r} />
+        {detail && prev && r.commit && (
+          <p className="rel-cmp">
+            {t("detail.compareFull")}{" "}
+            <Link to="/$owner/$name/compare" params={{ owner, name }} search={{ base: prev.tag, head: r.tag }}>{prev.tag}…{r.tag}</Link>
+          </p>
+        )}
       </div>
     </section>
   );
 }
 
-/** One release: notes on the left, sticky info panel with assets on the right. */
+/** The other releases of the page: version, title with badges, file types, date and the row menu. */
+function PreviousReleases({ repo, rows, titled }: { repo: Repo; rows: Release[]; titled: boolean }) {
+  const t = useT("releases");
+  const { owner, name } = repo;
+  const writer = canWrite(repo.permission);
+  const label = titled ? t("previous.title") : t("list.title");
+  return (
+    <section id={sectionIds.previous} className="rel-older" aria-labelledby={titled ? "rel-previous-h" : undefined}>
+      {titled && <h3 id="rel-previous-h" className="rel-olderh">{label}</h3>}
+      <div className="ui-box rel-tw" role="region" aria-label={label} tabIndex={0}>
+        <table className="ui-in rel-t">
+          <thead>
+            <tr>
+              <th scope="col">{t("list.version")}</th>
+              <th scope="col" className="rel-tc">{t("field.name")}</th>
+              <th scope="col">{t("list.assetsCol")}</th>
+              <th scope="col" className="rel-r">{t("list.date")}</th>
+              <th scope="col" className="rel-tx"><span className="sr-only">{t("assets.actions")}</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id}>
+                <th scope="row">
+                  <Link to="/$owner/$name/releases/tag/$tag" params={{ owner, name, tag: r.tag }} className={r.draft ? "rel-v rel-vd" : "rel-v"}>{r.tag}</Link>
+                </th>
+                <td className="rel-tc"><span className="rel-tt"><span className="rel-ell">{r.name || r.tag}</span><ReleaseBadges r={{ ...r, latest: false }} /></span></td>
+                <td><FileExts assets={r.assets} /></td>
+                <td className="rel-r ui-tm">{r.publishedAt ? <When iso={r.publishedAt} /> : "—"}</td>
+                <td className="rel-r rel-tx">{writer && <RowMenu repo={repo} r={r} />}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+/** ⋯ of a release row: edit and delete. */
+function RowMenu({ repo, r }: { repo: Repo; r: Release }) {
+  const t = useT("releases");
+  const navigate = useNavigate();
+  const [deleting, setDeleting] = useState(false);
+  const label = t("list.actionsFor", { tag: r.tag });
+  return (
+    <>
+      <Menu align="end" label={label} trigger={<Button variant="ghost" icon="dots" className="rel-dots" aria-label={label} title={t("detail.more")} />}>
+        <MenuItem icon="edit" onSelect={() => void navigate({ to: "/$owner/$name/releases/$id/edit", params: { owner: repo.owner, name: repo.name, id: r.id } })}>
+          {t("detail.edit")}
+        </MenuItem>
+        <MenuItem icon="trash" danger onSelect={() => setDeleting(true)}>{t("detail.delete")}</MenuItem>
+      </Menu>
+      <DeleteRelease repo={repo} r={r} open={deleting} onOpenChange={setDeleting} stay />
+    </>
+  );
+}
+
+/** One release, in the same shape as the latest one on the list. */
 export function ReleasePage({ owner, name, id, byTag }: { owner: string; name: string; id: string; byTag?: boolean }) {
   return (
     <RepoFrame owner={owner} name={name} tab="releases" section="pkg">
@@ -259,6 +300,7 @@ function ReleaseDetail({ repo, id, byTag }: { repo: Repo; id: string; byTag?: bo
   const { owner, name } = repo;
   const rel = useRelease(owner, name, id, byTag);
   const first = useReleases(owner, name, 0);
+  const latest = useLatestRelease(owner, name);
   const writer = canWrite(repo.permission);
   const [deleting, setDeleting] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -269,69 +311,31 @@ function ReleaseDetail({ repo, id, byTag }: { repo: Repo; id: string; byTag?: bo
         const rows = first.data ?? [];
         const at = rows.findIndex((x) => x.id === r.id);
         const prev = at >= 0 ? rows.slice(at + 1).find((x) => !x.draft) : undefined;
+        const newest = latest.data && latest.data.id !== r.id ? latest.data : undefined;
         return (
-          <div className="rel-dg">
-            <article className="rel-art">
-              <div className="rel-dh">
-                <h2>{r.name || r.tag}</h2>
-                <ReleaseBadges r={r} />
+          <div className="rel-page rel-wide">
+            <div className="rel-crumbs">
+              <nav className="rel-crumb" aria-label={t("detail.crumb")}>
+                <Link to="/$owner/$name/releases" params={{ owner, name }}>{t("list.title")}</Link>
+                <span aria-hidden="true">/</span>
+                <span className="ui-mono" aria-current="page">{r.tag}</span>
+              </nav>
+              <span className="rel-push rel-acts">
+                <ReleaseSubscription repo={repo} id={r.id} />
                 {writer && (
-                  <span className="rel-push rel-acts">
+                  <>
                     <Link to="/$owner/$name/releases/$id/edit" params={{ owner, name, id: r.id }}>
                       <Button icon="edit">{t("detail.edit")}</Button>
                     </Link>
                     <Menu align="end" label={t("detail.more")} trigger={<Button icon="dots" aria-label={t("detail.more")} title={t("detail.more")} />}>
                       <MenuItem icon="trash" danger onSelect={() => setDeleting(true)}>{t("detail.delete")}</MenuItem>
                     </Menu>
-                  </span>
-                )}
-              </div>
-              <p className="rel-sub">
-                <ByLine
-                  author={shownUser(r.authorUser, r.author)}
-                  text={(author) => (r.publishedAt ? t("detail.publishedBy", { author, when: formatDate(r.publishedAt) }) : t("detail.createdBy", { author, when: formatDate(r.createdAt) }))}
-                />
-              </p>
-              <Notes repo={repo} r={r} />
-            </article>
-            <aside className="ui-box rel-pane" aria-label={t("detail.info")}>
-              <dl className="rel-kv">
-                <dt>{t("field.tag")}</dt>
-                <dd><Link to="/$owner/$name" params={{ owner, name }} search={{ ref: r.tag }} className="ui-mono">{r.tag}</Link></dd>
-                {r.commit && (
-                  <>
-                    <dt>{t("detail.commit")}</dt>
-                    <dd>
-                      <Link to="/$owner/$name/commit/$sha" params={{ owner, name, sha: r.commit }} className="ui-mono">{shortSha(r.commit)}</Link>
-                      <CopyButton value={r.commit} />
-                    </dd>
                   </>
                 )}
-                {r.target && (
-                  <>
-                    <dt>{t("detail.branch")}</dt>
-                    <dd><code className="ax-ref">{r.target}</code></dd>
-                  </>
-                )}
-                {prev && r.commit && (
-                  <>
-                    <dt>{t("detail.compare")}</dt>
-                    <dd><Link to="/$owner/$name/compare" params={{ owner, name }} search={{ base: prev.tag, head: r.tag }}>{prev.tag}…{r.tag}</Link></dd>
-                  </>
-                )}
-                <ReleaseSubscription repo={repo} id={r.id} />
-              </dl>
-              <div className="ui-in rel-as">
-                <h3 className="rel-ah">{t("assets.titlePlain")} <span className="ui-tm">{t("assets.downloadsTotal", { count: downloads(r) })}</span></h3>
-                {r.assets.length === 0 && r.draft ? <p className="ui-note rel-none">{t("assets.empty")}</p> : <AssetList repo={repo} r={r} compact />}
-              </div>
-              {writer && (
-                <div className="rel-ft">
-                  <Button icon="upload" onClick={() => setUploading(true)}>{t("upload.submit")}</Button>
-                  <Button variant="danger" icon="trash" onClick={() => setDeleting(true)}>{t("detail.delete")}</Button>
-                </div>
-              )}
-            </aside>
+              </span>
+            </div>
+            {newest && <NotLatest repo={repo} newest={newest} />}
+            <ReleaseView repo={repo} r={r} detail prev={prev} onUpload={writer ? () => setUploading(true) : undefined} />
             {writer && <DeleteRelease repo={repo} r={r} open={deleting} onOpenChange={setDeleting} />}
             {writer && (
               <Dialog open={uploading} onOpenChange={setUploading} title={t("upload.title", { name: r.name || r.tag })}>
@@ -345,22 +349,24 @@ function ReleaseDetail({ repo, id, byTag }: { repo: Repo; id: string; byTag?: bo
   );
 }
 
-function CopyButton({ value }: { value: string }) {
+/** "Not the latest version: vX came out 2 days ago." with a link to it. */
+function NotLatest({ repo, newest }: { repo: Repo; newest: Release }) {
   const t = useT("releases");
-  const notify = useNotify();
+  const [before, after = ""] = t("detail.notLatest", { tag: newest.tag, when: "\u0001" }).split("\u0001");
   return (
-    <Button
-      size="sm"
-      variant="ghost"
-      icon="copy"
-      aria-label={t("detail.copy")}
-      title={t("detail.copy")}
-      onClick={() => void navigator.clipboard.writeText(value).then(() => notify.ok(t("detail.copied")), notify.fail)}
-    />
+    <div className="rel-old" role="note">
+      <Icon name="clock" />
+      <span>
+        {before}
+        <When iso={newest.publishedAt ?? newest.createdAt} />
+        {after}
+      </span>
+      <Link to="/$owner/$name/releases/tag/$tag" params={{ owner: repo.owner, name: repo.name, tag: newest.tag }}>{t("detail.goLatest", { tag: newest.tag })}</Link>
+    </div>
   );
 }
 
-/** The viewer's subscription to the notifications about this release, as a row of the info panel. */
+/** The viewer's subscription to the notifications about this release. */
 function ReleaseSubscription({ repo, id }: { repo: Repo; id: string }) {
   const t = useT("releases");
   const notify = useNotify();
@@ -371,25 +377,20 @@ function ReleaseSubscription({ repo, id }: { repo: Repo; id: string }) {
   if (!subject.data) return null;
   const subscribed = subject.data.subscription.subscribed;
   return (
-    <>
-      <dt>{t("detail.notifications")}</dt>
-      <dd>
-        <Button
-          size="sm"
-          icon="bell"
-          disabled={set.isPending}
-          aria-pressed={subscribed}
-          title={t(subscribed ? "sub.subscribedHint" : "sub.unsubscribedHint")}
-          onClick={() => set.mutate(!subscribed, { onSuccess: (s) => notify.ok(t(s.subscription.subscribed ? "sub.subscribedOk" : "sub.unsubscribedOk")), onError: notify.fail })}
-        >
-          {t(subscribed ? "sub.unsubscribe" : "sub.subscribe")}
-        </Button>
-      </dd>
-    </>
+    <Button
+      icon="bell"
+      disabled={set.isPending}
+      aria-pressed={subscribed}
+      title={t(subscribed ? "sub.subscribedHint" : "sub.unsubscribedHint")}
+      onClick={() => set.mutate(!subscribed, { onSuccess: (s) => notify.ok(t(s.subscription.subscribed ? "sub.subscribedOk" : "sub.unsubscribedOk")), onError: notify.fail })}
+    >
+      {t(subscribed ? "sub.unsubscribe" : "sub.subscribe")}
+    </Button>
   );
 }
 
-function DeleteRelease({ repo, r, open, onOpenChange }: { repo: Repo; r: Release; open: boolean; onOpenChange: (o: boolean) => void }) {
+/** Delete dialog; `stay` keeps the current page (list rows) instead of going back to the list. */
+function DeleteRelease({ repo, r, open, onOpenChange, stay }: { repo: Repo; r: Release; open: boolean; onOpenChange: (o: boolean) => void; stay?: boolean }) {
   const t = useT("releases");
   const notify = useNotify();
   const navigate = useNavigate();
@@ -412,7 +413,8 @@ function DeleteRelease({ repo, r, open, onOpenChange }: { repo: Repo; r: Release
               del.mutate(undefined, {
                 onSuccess: () => {
                   notify.ok(t("detail.deleted"));
-                  void navigate({ to: "/$owner/$name/releases", params: { owner: repo.owner, name: repo.name } });
+                  if (stay) onOpenChange(false);
+                  else void navigate({ to: "/$owner/$name/releases", params: { owner: repo.owner, name: repo.name } });
                 },
                 onError: notify.fail,
               })
@@ -426,6 +428,24 @@ function DeleteRelease({ repo, r, open, onOpenChange }: { repo: Repo; r: Release
   );
 }
 
+/** Files of a release with their type label, size and a delete button (manage dialog and edit form). */
+function AssetRows({ repo, r, onDelete }: { repo: Repo; r: Release; onDelete: (a: ReleaseAsset) => void }) {
+  const t = useT("releases");
+  return (
+    <ul className="rel-rows">
+      {r.assets.map((a) => (
+        <li key={a.id} className="rel-r2 rel-r2s">
+          <ExtLabel f={classify(a)} />
+          <FileName name={a.name} href={assetDownloadUrl(repo.owner, repo.name, r.id, a.id)} />
+          <span className="ui-tm">{formatBytes(a.size)}</span>
+          <Button size="sm" variant="ghost" icon="trash" className="rel-dots" aria-label={t("assets.delete", { name: a.name })} onClick={() => onDelete(a)} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+
 /** Existing assets with delete, plus the drop zone that uploads right away. */
 function ManageAssets({ repo, r }: { repo: Repo; r: Release }) {
   const t = useT("releases");
@@ -435,10 +455,9 @@ function ManageAssets({ repo, r }: { repo: Repo; r: Release }) {
   return (
     <div className="rel-manage">
       {r.assets.length > 0 && (
-        <AssetList
+        <AssetRows
           repo={repo}
           r={r}
-          sources={false}
           onDelete={(a) => delAsset.mutate(a.id, { onSuccess: () => notify.ok(t("assets.deleted")), onError: notify.fail })}
         />
       )}
@@ -647,10 +666,9 @@ function ReleaseForm({ repo, existing }: { repo: Repo; existing?: Release }) {
           <div className="ui-field">
             <span className="rel-lbl">{t("assets.titlePlain")}</span>
             {existing && existing.assets.length > 0 && (
-              <AssetList
+              <AssetRows
                 repo={repo}
                 r={existing}
-                sources={false}
                 onDelete={(a) => delAsset.mutate(a.id, { onSuccess: () => notify.ok(t("assets.deleted")), onError: notify.fail })}
               />
             )}

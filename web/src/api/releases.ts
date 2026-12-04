@@ -34,6 +34,20 @@ export const useRelease = (owner: string, name: string, id: string, byTag = fals
     },
   });
 
+/** The newest published release that is not a pre-release; null when there is none. */
+export const useLatestRelease = (owner: string, name: string) =>
+  useQuery({
+    queryKey: key(owner, name, "latest"),
+    queryFn: async () => {
+      try {
+        return await request<Release>("GET", `${relBase(owner, name)}/latest`);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) return null;
+        throw err;
+      }
+    },
+  });
+
 function useReleaseMutation<V, R>(owner: string, name: string, fn: (v: V) => Promise<R>) {
   const qc = useQueryClient();
   return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: ["releases", owner, name] }) });
