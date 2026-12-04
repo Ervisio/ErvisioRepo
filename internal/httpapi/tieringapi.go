@@ -141,7 +141,7 @@ func (s *v1Server) ListAdminHotRepos(ctx context.Context, req v1gen.ListAdminHot
 	for _, r := range list {
 		h := v1gen.HotRepo{Id: r.ID, Owner: r.Owner, Name: r.Name, FullName: r.Owner + "/" + r.Name,
 			State: v1gen.HotRepoState(r.State), Pinned: r.Pinned, SizeBytes: r.SizeBytes, LastAccessAt: r.LastAccess,
-			Ephemeral: r.Ephemeral, TotalSizeBytes: sizes[r.ID]}
+			Ephemeral: r.Ephemeral, TotalSizeBytes: sizes[r.ID].Total(), Sizes: sizesDTO(sizes[r.ID])}
 		if !r.EvictAt.IsZero() {
 			h.EvictAt = &r.EvictAt
 		}

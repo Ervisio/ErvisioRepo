@@ -920,6 +920,7 @@ type Querier interface {
 	// Every asset of a repository, to clean up its objects.
 	ListRepoReleaseAssets(ctx context.Context, repoID uuid.UUID) ([]ReleaseAsset, error)
 	// Callers supply only repository IDs that they have already authorized.
+	// One row per repository with the recorded payload bytes of each kind.
 	ListRepoStorageFootprints(ctx context.Context, repoIds []uuid.UUID) ([]ListRepoStorageFootprintsRow, error)
 	// Every repository with its journal sequence, for restore.
 	ListRepoTiering(ctx context.Context) ([]ListRepoTieringRow, error)

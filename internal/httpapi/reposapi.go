@@ -28,7 +28,7 @@ type Repos interface {
 	AuthorizeAdmin(ctx context.Context, who auth.Principal, owner, name string) (repos.Repo, error)
 	SetAvatar(ctx context.Context, who auth.Principal, owner, name, avatarURL string, c identity.Client) (repos.Repo, error)
 	MarkOwnerAvatars(ctx context.Context, list []repos.Repo) error
-	StorageFootprints(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]int64, error)
+	StorageFootprints(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]repos.Footprint, error)
 	ListMine(ctx context.Context, who auth.Principal, offset, limit int) ([]repos.Repo, error)
 	AuthorizeLinkedRepository(ctx context.Context, who auth.Principal, owner, name string) error
 	Update(ctx context.Context, who auth.Principal, owner, name string, in repos.UpdateInput, c identity.Client) (repos.Repo, error)
@@ -119,8 +119,10 @@ type repoResponse interface {
 }
 
 // repoDTO converts a repository for the caller. Storage is instance
-// infrastructure: only instance admins see the Git-only size and real state.
-func repoDTO(ctx context.Context, r repos.Repo, totalSize int64) v1gen.Repo {
+// infrastructure: only instance admins see the real state and sizeBytes;
+// the size breakdown is the payload of the repository and goes to every
+// reader.
+func repoDTO(ctx context.Context, r repos.Repo, size repos.Footprint) v1gen.Repo {
 	state := v1gen.RepoStorageStateHot
 	var gitSize *int64
 	if principal(ctx).IsAdmin() {
@@ -129,9 +131,15 @@ func repoDTO(ctx context.Context, r repos.Repo, totalSize int64) v1gen.Repo {
 	}
 	return v1gen.Repo{Id: r.ID, Owner: r.Owner, OwnerKind: v1gen.RepoOwnerKind(r.OwnerKind), Name: r.Name,
 		FullName: r.FullName(), Description: r.Description, Visibility: v1gen.Visibility(r.Visibility),
-		DefaultBranch: r.DefaultBranch, StorageState: state, SizeBytes: gitSize, TotalSizeBytes: totalSize,
+		DefaultBranch: r.DefaultBranch, StorageState: state, SizeBytes: gitSize, TotalSizeBytes: size.Total(),
+		Sizes:      sizesDTO(size),
 		StarsCount: r.StarsCount, Starred: r.Starred, Permission: v1gen.Permission(r.Permission.String()),
 		AvatarUrl: r.AvatarURL, OwnerAvatarUrl: r.OwnerAvatarURL, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+}
+
+func sizesDTO(f repos.Footprint) v1gen.RepoSizes {
+	return v1gen.RepoSizes{Git: f.Git, Lfs: f.LFS, Releases: f.Releases, Attachments: f.Attachments,
+		ActionsArtifacts: f.ActionsArtifacts, ActionsLogs: f.ActionsLogs, ActionsCache: f.ActionsCache}
 }
 
 func (s *v1Server) repoList(ctx context.Context, list []repos.Repo) ([]v1gen.Repo, error) {

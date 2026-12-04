@@ -17219,7 +17219,7 @@ components:
           $ref: "#/components/schemas/HotRepoSummary"
     HotRepo:
       type: object
-      required: [id, owner, name, fullName, state, pinned, sizeBytes, totalSizeBytes, lastAccessAt, ephemeral]
+      required: [id, owner, name, fullName, state, pinned, sizeBytes, totalSizeBytes, sizes, lastAccessAt, ephemeral]
       properties:
         ephemeral:
           type: boolean
@@ -17244,6 +17244,8 @@ components:
           description: Recorded Git object bytes, excluding auxiliary storage and replica copies
         totalSizeBytes:
           $ref: "#/components/schemas/RepoTotalSizeBytes"
+        sizes:
+          $ref: "#/components/schemas/RepoSizes"
         lastAccessAt:
           type: string
           format: date-time
@@ -17581,10 +17583,27 @@ components:
         Recorded logical payload bytes for this repository: Git objects, linked LFS objects,
         release assets, issue attachments, and retained Actions artifacts, logs and build caches.
         Excludes in-flight uploads, replicas, storage caches, shared avatars and database overhead.
+        Kept for compatibility: it is the sum of sizes. The repository size shown to users is
+        sizes.git + sizes.lfs, with sizes.actionsCache beside it.
+    RepoSizes:
+      type: object
+      description: |
+        Recorded logical payload bytes of the repository by kind, computed on each request like
+        totalSizeBytes (their sum). The repository size is git + lfs; the rest is data the
+        repository keeps around it.
+      required: [git, lfs, releases, attachments, actionsArtifacts, actionsLogs, actionsCache]
+      properties:
+        git: {type: integer, format: int64, minimum: 0, description: Git objects}
+        lfs: {type: integer, format: int64, minimum: 0, description: Linked LFS objects}
+        releases: {type: integer, format: int64, minimum: 0, description: Release assets}
+        attachments: {type: integer, format: int64, minimum: 0, description: Issue and pull request attachments}
+        actionsArtifacts: {type: integer, format: int64, minimum: 0, description: Workflow artifacts not expired yet}
+        actionsLogs: {type: integer, format: int64, minimum: 0, description: "Workflow job logs, live or archived"}
+        actionsCache: {type: integer, format: int64, minimum: 0, description: Complete Actions build cache entries (actions/cache)}
     Repo:
       type: object
       required: [id, owner, ownerKind, name, fullName, description, visibility, defaultBranch, storageState,
-        totalSizeBytes, starsCount, starred, permission, avatarUrl, ownerAvatarUrl, createdAt, updatedAt]
+        totalSizeBytes, sizes, starsCount, starred, permission, avatarUrl, ownerAvatarUrl, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -17618,6 +17637,8 @@ components:
           description: Recorded Git object bytes, present only for instance administrators
         totalSizeBytes:
           $ref: "#/components/schemas/RepoTotalSizeBytes"
+        sizes:
+          $ref: "#/components/schemas/RepoSizes"
         starsCount:
           type: integer
           description: Number of users who starred the repository

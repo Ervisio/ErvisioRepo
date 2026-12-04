@@ -6,6 +6,14 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- API: `Repo` and the admin `HotRepo` gain `sizes` (`git`, `lfs`, `releases`, `attachments`, `actionsArtifacts`, `actionsLogs`, `actionsCache`), computed like `totalSizeBytes`, which stays for compatibility as their sum.
+
+### Changed
+
+- The GitHub-compatible repository `size` (REST) and `diskUsage` (GraphQL) count Git and LFS only, as on GitHub, instead of the total.
+
 ## [1.27.0] - 2026-12-02
 
 ### Added

@@ -6095,12 +6095,19 @@ type HotRepo struct {
 	Pinned       bool      `json:"pinned"`
 
 	// SizeBytes Recorded Git object bytes, excluding auxiliary storage and replica copies
-	SizeBytes int64        `json:"sizeBytes"`
-	State     HotRepoState `json:"state"`
+	SizeBytes int64 `json:"sizeBytes"`
+
+	// Sizes Recorded logical payload bytes of the repository by kind, computed on each request like
+	// totalSizeBytes (their sum). The repository size is git + lfs; the rest is data the
+	// repository keeps around it.
+	Sizes RepoSizes    `json:"sizes"`
+	State HotRepoState `json:"state"`
 
 	// TotalSizeBytes Recorded logical payload bytes for this repository: Git objects, linked LFS objects,
 	// release assets, issue attachments, and retained Actions artifacts, logs and build caches.
 	// Excludes in-flight uploads, replicas, storage caches, shared avatars and database overhead.
+	// Kept for compatibility: it is the sum of sizes. The repository size shown to users is
+	// sizes.git + sizes.lfs, with sizes.actionsCache beside it.
 	TotalSizeBytes RepoTotalSizeBytes `json:"totalSizeBytes"`
 }
 
@@ -7976,6 +7983,11 @@ type Repo struct {
 	// SizeBytes Recorded Git object bytes, present only for instance administrators
 	SizeBytes *int64 `json:"sizeBytes,omitempty"`
 
+	// Sizes Recorded logical payload bytes of the repository by kind, computed on each request like
+	// totalSizeBytes (their sum). The repository size is git + lfs; the rest is data the
+	// repository keeps around it.
+	Sizes RepoSizes `json:"sizes"`
+
 	// Starred Whether the caller starred the repository; false when anonymous
 	Starred bool `json:"starred"`
 
@@ -7990,6 +8002,8 @@ type Repo struct {
 	// TotalSizeBytes Recorded logical payload bytes for this repository: Git objects, linked LFS objects,
 	// release assets, issue attachments, and retained Actions artifacts, logs and build caches.
 	// Excludes in-flight uploads, replicas, storage caches, shared avatars and database overhead.
+	// Kept for compatibility: it is the sum of sizes. The repository size shown to users is
+	// sizes.git + sizes.lfs, with sizes.actionsCache beside it.
 	TotalSizeBytes RepoTotalSizeBytes `json:"totalSizeBytes"`
 	UpdatedAt      time.Time          `json:"updatedAt"`
 
@@ -8066,6 +8080,32 @@ type RepoPermissionRequest struct {
 // RepoPermissionRequestPermission defines model for RepoPermissionRequest.Permission.
 type RepoPermissionRequestPermission string
 
+// RepoSizes Recorded logical payload bytes of the repository by kind, computed on each request like
+// totalSizeBytes (their sum). The repository size is git + lfs; the rest is data the
+// repository keeps around it.
+type RepoSizes struct {
+	// ActionsArtifacts Workflow artifacts not expired yet
+	ActionsArtifacts int64 `json:"actionsArtifacts"`
+
+	// ActionsCache Complete Actions build cache entries (actions/cache)
+	ActionsCache int64 `json:"actionsCache"`
+
+	// ActionsLogs Workflow job logs, live or archived
+	ActionsLogs int64 `json:"actionsLogs"`
+
+	// Attachments Issue and pull request attachments
+	Attachments int64 `json:"attachments"`
+
+	// Git Git objects
+	Git int64 `json:"git"`
+
+	// Lfs Linked LFS objects
+	Lfs int64 `json:"lfs"`
+
+	// Releases Release assets
+	Releases int64 `json:"releases"`
+}
+
 // RepoSubscription defines model for RepoSubscription.
 type RepoSubscription struct {
 	Explicit bool           `json:"explicit"`
@@ -8092,6 +8132,8 @@ type RepoTieringState string
 // RepoTotalSizeBytes Recorded logical payload bytes for this repository: Git objects, linked LFS objects,
 // release assets, issue attachments, and retained Actions artifacts, logs and build caches.
 // Excludes in-flight uploads, replicas, storage caches, shared avatars and database overhead.
+// Kept for compatibility: it is the sum of sizes. The repository size shown to users is
+// sizes.git + sizes.lfs, with sizes.actionsCache beside it.
 type RepoTotalSizeBytes = int64
 
 // RepoTransfer defines model for RepoTransfer.

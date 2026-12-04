@@ -59,7 +59,7 @@ func (rq *request) repoFootprint(id uuid.UUID) (int64, error) {
 		return 0, err
 	}
 	for _, pending := range ids {
-		rq.footprints[pending] = sizes[pending]
+		rq.footprints[pending] = sizes[pending].Repo()
 	}
 	clear(rq.pendingFootprints)
 	return rq.footprints[id], nil

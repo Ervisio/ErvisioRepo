@@ -556,7 +556,8 @@ func (c *call) moved(m *repos.MovedError) {
 		"documentation_url": docsURL})
 }
 
-// ok fills in repository sizes and writes v after resolving its numeric IDs.
+// ok fills in repository sizes (Git and LFS, in KiB as on GitHub) and
+// writes v after resolving its numeric IDs.
 func (c *call) ok(status int, v any) error {
 	if c.ids.err != nil {
 		return c.ids.err
@@ -571,7 +572,7 @@ func (c *call) ok(status int, v any) error {
 			return err
 		}
 		for id, r := range c.repos {
-			r.Size = sizes[id] / 1024
+			r.Size = sizes[id].Repo() / 1024
 		}
 	}
 	writeJSON(c.w, status, v)

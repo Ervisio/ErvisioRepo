@@ -10721,6 +10721,7 @@ export interface components {
              */
             sizeBytes: number;
             totalSizeBytes: components["schemas"]["RepoTotalSizeBytes"];
+            sizes: components["schemas"]["RepoSizes"];
             /**
              * Format: date-time
              * @description Last read or write (fetch, clone, push, browsing), recorded at most once a minute
@@ -10945,8 +10946,52 @@ export interface components {
          * @description Recorded logical payload bytes for this repository: Git objects, linked LFS objects,
          *     release assets, issue attachments, and retained Actions artifacts, logs and build caches.
          *     Excludes in-flight uploads, replicas, storage caches, shared avatars and database overhead.
+         *     Kept for compatibility: it is the sum of sizes. The repository size shown to users is
+         *     sizes.git + sizes.lfs, with sizes.actionsCache beside it.
          */
         RepoTotalSizeBytes: number;
+        /**
+         * @description Recorded logical payload bytes of the repository by kind, computed on each request like
+         *     totalSizeBytes (their sum). The repository size is git + lfs; the rest is data the
+         *     repository keeps around it.
+         */
+        RepoSizes: {
+            /**
+             * Format: int64
+             * @description Git objects
+             */
+            git: number;
+            /**
+             * Format: int64
+             * @description Linked LFS objects
+             */
+            lfs: number;
+            /**
+             * Format: int64
+             * @description Release assets
+             */
+            releases: number;
+            /**
+             * Format: int64
+             * @description Issue and pull request attachments
+             */
+            attachments: number;
+            /**
+             * Format: int64
+             * @description Workflow artifacts not expired yet
+             */
+            actionsArtifacts: number;
+            /**
+             * Format: int64
+             * @description Workflow job logs, live or archived
+             */
+            actionsLogs: number;
+            /**
+             * Format: int64
+             * @description Complete Actions build cache entries (actions/cache)
+             */
+            actionsCache: number;
+        };
         Repo: {
             /** Format: uuid */
             id: string;
@@ -10972,6 +11017,7 @@ export interface components {
              */
             sizeBytes?: number;
             totalSizeBytes: components["schemas"]["RepoTotalSizeBytes"];
+            sizes: components["schemas"]["RepoSizes"];
             /** @description Number of users who starred the repository */
             starsCount: number;
             /** @description Whether the caller starred the repository; false when anonymous */

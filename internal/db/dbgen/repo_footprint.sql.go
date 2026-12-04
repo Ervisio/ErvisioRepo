@@ -19,25 +19,25 @@ WITH repo_runs AS (
     FROM repo_runs r JOIN actions_jobs j ON j.run_id = r.id AND j.repo_id = r.repo_id
 ), payload AS (
     -- The LFS primary key is (repo_id, oid), even when storage is shared.
-    SELECT repo_id, size FROM lfs_objects WHERE repo_id = ANY($1::uuid[])
+    SELECT repo_id, 'lfs'::text AS kind, size FROM lfs_objects WHERE repo_id = ANY($1::uuid[])
     UNION ALL
-    SELECT repo_id, size FROM release_assets WHERE repo_id = ANY($1::uuid[])
+    SELECT repo_id, 'releases', size FROM release_assets WHERE repo_id = ANY($1::uuid[])
     UNION ALL
-    SELECT repo_id, size FROM issue_attachments WHERE repo_id = ANY($1::uuid[])
+    SELECT repo_id, 'attachments', size FROM issue_attachments WHERE repo_id = ANY($1::uuid[])
     UNION ALL
-    SELECT repo_id, size FROM actions_caches
+    SELECT repo_id, 'cache', size FROM actions_caches
     WHERE repo_id = ANY($1::uuid[]) AND complete
     UNION ALL
-    SELECT a.repo_id, a.size FROM repo_runs r
+    SELECT a.repo_id, 'artifacts', a.size FROM repo_runs r
     JOIN actions_artifacts a ON a.run_id = r.id AND a.repo_id = r.repo_id
     WHERE a.finalized AND a.expires_at > now()
     UNION ALL
     -- While a log is being archived the old rows can still exist; count only one form.
-    SELECT j.repo_id, octet_length(l.content)::bigint AS size
+    SELECT j.repo_id, 'logs', octet_length(l.content)::bigint AS size
     FROM jobs j JOIN actions_log_rows l ON l.job_id = j.id
     WHERE j.log_key = ''
     UNION ALL
-    SELECT j.repo_id, o.size
+    SELECT j.repo_id, 'logs', o.size
     FROM jobs j
     CROSS JOIN LATERAL (
         -- Keep one logical copy even if a historical primary target also has a row.
@@ -46,19 +46,40 @@ WITH repo_runs AS (
     ) o
     WHERE j.log_key <> ''
 ), extra AS (
-    SELECT repo_id, sum(size)::bigint AS bytes FROM payload GROUP BY repo_id
+    SELECT repo_id,
+        sum(size) FILTER (WHERE kind = 'lfs') AS lfs,
+        sum(size) FILTER (WHERE kind = 'releases') AS releases,
+        sum(size) FILTER (WHERE kind = 'attachments') AS attachments,
+        sum(size) FILTER (WHERE kind = 'artifacts') AS artifacts,
+        sum(size) FILTER (WHERE kind = 'logs') AS logs,
+        sum(size) FILTER (WHERE kind = 'cache') AS cache
+    FROM payload GROUP BY repo_id
 )
-SELECT r.id, (r.size_bytes + COALESCE(e.bytes, 0))::bigint AS total_size_bytes
+SELECT r.id,
+    r.size_bytes::bigint AS git_bytes,
+    COALESCE(e.lfs, 0)::bigint AS lfs_bytes,
+    COALESCE(e.releases, 0)::bigint AS release_bytes,
+    COALESCE(e.attachments, 0)::bigint AS attachment_bytes,
+    COALESCE(e.artifacts, 0)::bigint AS artifact_bytes,
+    COALESCE(e.logs, 0)::bigint AS log_bytes,
+    COALESCE(e.cache, 0)::bigint AS cache_bytes
 FROM repos r LEFT JOIN extra e ON e.repo_id = r.id
 WHERE r.id = ANY($1::uuid[])
 `
 
 type ListRepoStorageFootprintsRow struct {
-	ID             uuid.UUID
-	TotalSizeBytes int64
+	ID              uuid.UUID
+	GitBytes        int64
+	LfsBytes        int64
+	ReleaseBytes    int64
+	AttachmentBytes int64
+	ArtifactBytes   int64
+	LogBytes        int64
+	CacheBytes      int64
 }
 
 // Callers supply only repository IDs that they have already authorized.
+// One row per repository with the recorded payload bytes of each kind.
 func (q *Queries) ListRepoStorageFootprints(ctx context.Context, repoIds []uuid.UUID) ([]ListRepoStorageFootprintsRow, error) {
 	rows, err := q.db.Query(ctx, listRepoStorageFootprints, repoIds)
 	if err != nil {
@@ -68,7 +89,16 @@ func (q *Queries) ListRepoStorageFootprints(ctx context.Context, repoIds []uuid.
 	items := []ListRepoStorageFootprintsRow{}
 	for rows.Next() {
 		var i ListRepoStorageFootprintsRow
-		if err := rows.Scan(&i.ID, &i.TotalSizeBytes); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.GitBytes,
+			&i.LfsBytes,
+			&i.ReleaseBytes,
+			&i.AttachmentBytes,
+			&i.ArtifactBytes,
+			&i.LogBytes,
+			&i.CacheBytes,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
