@@ -6,6 +6,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.28.0] - 2026-12-04
+
 ### Added
 
 - Actions build caches can be deleted per repository. **Actions > Caches** (in the workflow sidebar, for maintainers and admins) and **Settings > Actions > Caches** list the actions/cache entries with key, branch, size and last use, filter them by key and branch, sort them, and delete one entry or all of them after a confirmation.
