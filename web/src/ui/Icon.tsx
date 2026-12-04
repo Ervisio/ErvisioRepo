@@ -59,6 +59,11 @@ const paths = {
   building: <><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 7h2M13 7h2M9 11h2M13 11h2M10 21v-4h4v4" /></>,
   place: <><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z" /><circle cx="12" cy="9.5" r="2.5" /></>,
   calendar: <><rect x="3.5" y="5" width="17" height="15.5" rx="2" /><path d="M3.5 10h17M8 3v4M16 3v4" /></>,
+  // ToDo marks (design/mock/icons.svg i-todo, i-flag, i-list, i-board; 16 px grid scaled to 24).
+  todo: <><rect x="2.7" y="2.7" width="18.6" height="18.6" rx="4.5" /><path d="m7.2 12.3 3.15 3.15 6.45-6.9" /></>,
+  flag: <path d="M4.5 21.75V3m0 .75h12.75L15 8.25l2.25 4.5H4.5" />,
+  list: <path d="M8.25 6H21M8.25 12H21M8.25 18H21M3.3 6h.15M3.3 12h.15M3.3 18h.15" />,
+  board: <><rect x="2.25" y="3.75" width="5.4" height="16.5" rx="1.5" /><rect x="9.3" y="3.75" width="5.4" height="11.25" rx="1.5" /><rect x="16.35" y="3.75" width="5.4" height="14.25" rx="1.5" /></>,
   // Filled platform marks (design/mock/icons.svg, 16 px grid scaled to 24).
   apple: <path transform="scale(1.5)" fill="currentColor" stroke="none" d="M11.2 8.4c0-1.5 1.2-2.2 1.3-2.3-.7-1-1.8-1.2-2.2-1.2-.9-.1-1.8.6-2.3.6-.5 0-1.2-.5-2-.5-1 0-2 .6-2.5 1.5-1.1 1.9-.3 4.6.8 6.1.5.7 1.1 1.6 1.9 1.5.8 0 1-.5 2-.5.9 0 1.2.5 2 .5.8 0 1.3-.8 1.8-1.5.6-.8.8-1.6.8-1.7 0 0-1.6-.6-1.6-2.5ZM9.7 3.9c.4-.5.7-1.2.6-1.9-.6 0-1.3.4-1.8.9-.4.4-.7 1.2-.6 1.8.7.1 1.4-.3 1.8-.8Z" />,
   windows: <path transform="scale(1.5)" fill="currentColor" stroke="none" d="M1.5 3.2 6.8 2.5v5H1.5Zm6.2-.8L14.5 1.5v6H7.7ZM1.5 8.5h5.3v5L1.5 12.8Zm6.2 0h6.8v6l-6.8-.9Z" />,

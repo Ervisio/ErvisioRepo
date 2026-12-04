@@ -7,7 +7,7 @@ import type { IconName } from "../Icon.tsx";
 
 export type Section = "code" | "pr" | "issue" | "act" | "pkg";
 
-type GlobalTo = "/" | "/code" | "/explore" | "/repos" | "/orgs" | "/notifications" | "/settings" | "/login" | "/new/import";
+type GlobalTo = "/" | "/code" | "/explore" | "/repos" | "/orgs" | "/notifications" | "/todo" | "/settings" | "/login" | "/new/import";
 type AdminTo = "/admin" | "/admin/users" | "/admin/settings" | "/admin/storage" | "/admin/runners" | "/admin/updates" | "/admin/audit";
 
 export type NavItem = { to: GlobalTo | AdminTo; icon: IconName; labelKey: string; section?: Section };
@@ -18,6 +18,8 @@ export const reposItem: NavItem = { to: "/repos", icon: "book", labelKey: "nav.r
 const codeHubItem: NavItem = { to: "/code", icon: "code", labelKey: "nav.ervisioCode", section: "code" };
 export const orgsItem: NavItem = { to: "/orgs", icon: "users", labelKey: "nav.orgs", section: "pr" };
 export const inboxItem: NavItem = { to: "/notifications", icon: "bell", labelKey: "nav.notifications", section: "issue" };
+/** My ToDo: items assigned to me across the lists I can open. */
+export const todoItem: NavItem = { to: "/todo", icon: "todo", labelKey: "nav.todo", section: "issue" };
 export const accountItem: NavItem = { to: "/settings", icon: "gear", labelKey: "nav.account", section: "issue" };
 const signInItem: NavItem = { to: "/login", icon: "lock", labelKey: "nav.signIn", section: "issue" };
 /** Import a repository from another Git server: in the New menu, beside New repository. */
@@ -40,7 +42,7 @@ export const adminItems: readonly NavItem[] = [
 export function useNavItems(): readonly NavItem[] {
   const user = useSession().data;
   if (!user) return [homeItem, exploreItem, signInItem];
-  return [homeItem, reposItem, codeHubItem, exploreItem, orgsItem, inboxItem, ...(user.role === "admin" ? [adminItem] : []), accountItem];
+  return [homeItem, reposItem, codeHubItem, exploreItem, orgsItem, inboxItem, todoItem, ...(user.role === "admin" ? [adminItem] : []), accountItem];
 }
 
 /* Repository context. `sub` is the first path segment after /owner/name that makes the item active. */
@@ -54,11 +56,13 @@ type RepoTo =
   | "/$owner/$name/releases"
   | "/$owner/$name/search"
   | "/$owner/$name/actions"
+  | "/$owner/$name/todo"
   | "/$owner/$name/settings";
 export type RepoNavItem = { to: RepoTo; sub: string; icon: IconName; labelKey: string; section: Section };
 export type NavGroup<T> = { titleKey: string; items: T[] };
 
-export function repoGroups(canAdmin: boolean): NavGroup<RepoNavItem>[] {
+/** `hasTodo`: the caller can open the shared ToDo list of the repository. */
+export function repoGroups(canAdmin: boolean, hasTodo = false): NavGroup<RepoNavItem>[] {
   return [
     {
       titleKey: "group.code",
@@ -76,6 +80,7 @@ export function repoGroups(canAdmin: boolean): NavGroup<RepoNavItem>[] {
       items: [
         { to: "/$owner/$name/issues", sub: "issues", icon: "issue", labelKey: "repo.issues", section: "issue" },
         { to: "/$owner/$name/pulls", sub: "pulls", icon: "pr", labelKey: "repo.pulls", section: "pr" },
+        ...(hasTodo ? [{ to: "/$owner/$name/todo", sub: "todo", icon: "todo", labelKey: "repo.todo", section: "issue" } as RepoNavItem] : []),
       ],
     },
     { titleKey: "group.automation", items: [{ to: "/$owner/$name/actions", sub: "actions", icon: "play", labelKey: "repo.actions", section: "act" }] },
@@ -83,11 +88,11 @@ export function repoGroups(canAdmin: boolean): NavGroup<RepoNavItem>[] {
   ];
 }
 
-const repoPrimary = ["", "issues", "pulls", "actions", "releases"];
+const repoPrimary = ["", "issues", "pulls", "todo", "actions", "releases"];
 
 /** Repository pages split for the Console top bar: the main tabs, the rest under "More", and Settings last. */
-export function repoTabs(canAdmin: boolean): { main: RepoNavItem[]; more: RepoNavItem[]; settings?: RepoNavItem } {
-  const all = repoGroups(canAdmin).flatMap((g) => g.items);
+export function repoTabs(canAdmin: boolean, hasTodo = false): { main: RepoNavItem[]; more: RepoNavItem[]; settings?: RepoNavItem } {
+  const all = repoGroups(canAdmin, hasTodo).flatMap((g) => g.items);
   return {
     main: repoPrimary.map((sub) => all.find((i) => i.sub === sub)).filter((i): i is RepoNavItem => !!i),
     more: all.filter((i) => !repoPrimary.includes(i.sub) && i.sub !== "settings"),
@@ -97,6 +102,7 @@ export function repoTabs(canAdmin: boolean): { main: RepoNavItem[]; more: RepoNa
 
 const globalPages: [prefix: string, labelKey: string][] = [
   ["/notifications", "nav.notifications"],
+  ["/todo", "nav.todo"],
   ["/repos", "nav.repos"],
   ["/explore", "nav.explore"],
   ["/orgs", "nav.orgs"],
@@ -115,7 +121,7 @@ export function globalPageKey(pathname: string): string | undefined {
 /** Sub-page key of a repository path: "" for code pages. */
 export function repoSub(pathname: string): string {
   const seg = pathname.split("/").filter(Boolean)[2] ?? "";
-  return ["issues", "pulls", "commits", "branches", "tags", "releases", "search", "actions", "settings"].includes(seg) ? seg : "";
+  return ["issues", "pulls", "todo", "commits", "branches", "tags", "releases", "search", "actions", "settings"].includes(seg) ? seg : "";
 }
 
 /* Organization context: the org page tabs, opened with ?tab=. */

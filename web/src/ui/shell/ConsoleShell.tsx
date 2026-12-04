@@ -12,11 +12,12 @@ import { Menu, MenuItem, MenuLabel, MenuSeparator } from "../Menu.tsx";
 import {
   globalPageKey, importItem, isOrgSettingsTab, NavLink, orgTabs, repoSub, repoTabs, useNavItems, usePathname, useShellContext, type RepoNavItem,
 } from "./nav.tsx";
+import { useQuickTodo } from "./QuickTodo.tsx";
 import { SearchTrigger } from "./SearchPalette.tsx";
 
 type DialogComponent = ComponentType<{ open: boolean; onOpenChange: (open: boolean) => void }>;
 /** Create dialogs for the New menu, injected by the app so the kit does not import pages. */
-export type ShellDialogs = { NewRepo: DialogComponent; NewOrg: DialogComponent };
+export type ShellDialogs = { NewRepo: DialogComponent; NewOrg: DialogComponent; NewTodo?: DialogComponent };
 type Create = (what: "repo" | "org") => void;
 
 const byUpdated = (a: Repo, b: Repo) => b.updatedAt.localeCompare(a.updatedAt);
@@ -235,8 +236,18 @@ function Bell() {
 function NewMenu({ onCreate, trigger }: { onCreate: Create; trigger: ReactNode }) {
   const t = useT("shell");
   const ctx = useShellContext();
+  const quickTodo = useQuickTodo();
   return (
     <Menu align="end" label={t("new.menu")} trigger={trigger}>
+      {quickTodo && (
+        <>
+          <MenuItem icon="todo" onSelect={quickTodo.open}>
+            {t("new.todo")}
+            <kbd className="tb-kbd" aria-hidden="true">N</kbd>
+          </MenuItem>
+          <MenuSeparator />
+        </>
+      )}
       <MenuItem icon="book" onSelect={() => onCreate("repo")}>{t("new.repo")}</MenuItem>
       <MenuItem asChild>
         <Link to={importItem.to} search={ctx.kind === "org" ? { owner: ctx.org } : {}}><Icon name={importItem.icon} />{t(importItem.labelKey)}</Link>
@@ -270,10 +281,11 @@ function RepoTabs({ owner, name, admin }: { owner: string; name: string; admin: 
   const t = useT("shell");
   const repo = useRepo(owner, name).data;
   const sub = repoSub(usePathname());
-  const { main, more, settings } = repoTabs(admin || repo?.permission === "admin");
+  // The ToDo tab only for people who can open the list (the count is there only for them).
+  const { main, more, settings } = repoTabs(admin || repo?.permission === "admin", repo?.openTodoCount !== undefined);
   const current = more.find((it) => it.sub === sub);
   // Open counts come only from GET /repos/{owner}/{name}; zero is not shown.
-  const counts: Record<string, number | undefined> = { issues: repo?.openIssuesCount, pulls: repo?.openPullsCount };
+  const counts: Record<string, number | undefined> = { issues: repo?.openIssuesCount, pulls: repo?.openPullsCount, todo: repo?.openTodoCount };
   const tab = (it: RepoNavItem) => (
     // The router marks a Link active by path prefix, which would keep Code lit everywhere: match exactly and let `sub` decide.
     <Link key={it.to} to={it.to} params={{ owner, name }} activeOptions={{ exact: true }} className="tb-tab" aria-current={sub === it.sub ? "page" : undefined}>

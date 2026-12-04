@@ -78,5 +78,8 @@
   "search.keyOpen": "apri",
   "search.keyClose": "chiudi",
   "new.import": "Importa repository",
-  "nav.import": "Importa"
+  "nav.import": "Importa",
+  "nav.todo": "Le mie ToDo",
+  "repo.todo": "ToDo",
+  "new.todo": "Nuova ToDo"
 }

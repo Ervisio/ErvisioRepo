@@ -78,5 +78,8 @@
   "search.keyOpen": "open",
   "search.keyClose": "close",
   "new.import": "Import repository",
-  "nav.import": "Import"
+  "nav.import": "Import",
+  "nav.todo": "My ToDo",
+  "repo.todo": "ToDo",
+  "new.todo": "New ToDo"
 }

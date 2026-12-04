@@ -16,7 +16,7 @@ import { ForkDialog } from "../repos/RepoList.tsx";
 import { RepoHead, StarButton } from "./RepoHead.tsx";
 import { ForkLine } from "../imports/RepoBits.tsx";
 
-export type RepoTab = "code" | "issues" | "pulls" | "commits" | "branches" | "tags" | "releases" | "actions" | "search";
+export type RepoTab = "code" | "issues" | "pulls" | "todo" | "commits" | "branches" | "tags" | "releases" | "actions" | "search";
 
 export const shortSha = (sha: string) => sha.slice(0, 7);
 
@@ -48,6 +48,8 @@ export function RepoFrame({ owner, name, tab, section = "code", actions, head = 
     { id: "code", to: "/$owner/$name", icon: "code" },
     { id: "issues", to: "/$owner/$name/issues", icon: "issue" },
     { id: "pulls", to: "/$owner/$name/pulls", icon: "pr" },
+    // The shared ToDo list only for people who can open it (the server sends the count only to them).
+    ...(r.openTodoCount !== undefined ? [{ id: "todo", to: "/$owner/$name/todo", icon: "todo" }] as const : []),
     { id: "commits", to: "/$owner/$name/commits", icon: "commit" },
     { id: "branches", to: "/$owner/$name/branches", icon: "branch" },
     { id: "tags", to: "/$owner/$name/tags", icon: "tag" },

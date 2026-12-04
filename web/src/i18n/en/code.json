@@ -265,5 +265,6 @@
   "search.fileMatches.one": "{count} match",
   "search.fileMatches.other": "{count} matches",
   "commits.showBody": "Show the commit description",
-  "commits.hideBody": "Hide the commit description"
+  "commits.hideBody": "Hide the commit description",
+  "nav.todo": "ToDo"
 }

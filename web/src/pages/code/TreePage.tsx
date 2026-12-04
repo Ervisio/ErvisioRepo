@@ -6,7 +6,6 @@ import { useT } from "../../i18n/useT.ts";
 import { Button, Card, EmptyState, Icon, Menu, MenuItem, MenuSeparator } from "../../ui/index.ts";
 import { useLayout } from "../../ui/shell/layout.ts";
 import { EmptyRepoCard } from "../repos/RepoPage.tsx";
-import { SharedTodo } from "../todo/SharedTodo.tsx";
 import { RepoImportBanner } from "../imports/RepoBits.tsx";
 import { AuthorAvatar, AuthorName, Crumb, dirOf, Gate, RefSwitcher, RepoFrame, shortSha, When } from "./common.tsx";
 import { CodeLayout } from "./FileTree.tsx";
@@ -93,7 +92,6 @@ function TreeBody({ repo, refName, path }: { repo: Repo; refName: string; path: 
         <div className="rp-bar">
           {switcher}
           <span className="acc-grow" />
-          <SharedTodo scope={{ owner, name }} />
           <CloneMenu repo={repo} refName={refName} />
           <RepoMore repo={repo} refName={refName} path={path} />
         </div>
@@ -105,7 +103,6 @@ function TreeBody({ repo, refName, path }: { repo: Repo; refName: string; path: 
           <Link to="/$owner/$name/commits" params={{ owner, name }} search={{ ref: refName, path: path || undefined }}>
             <Button icon="clock">{t("tree.history")}</Button>
           </Link>
-          <SharedTodo scope={{ owner, name }} />
           <CloneMenu repo={repo} refName={refName} />
         </div>
       )}

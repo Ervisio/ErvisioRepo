@@ -57,6 +57,7 @@ h1, h2, h3 { letter-spacing: -.01em; }
 .tb-find > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tb-find kbd { flex: none; padding: 2px 6px; border-radius: 6px; background: var(--raise); color: var(--ink2); font: 500 11px var(--mono); }
 .tb-find:hover kbd { background: var(--bg); }
+.tb-kbd { margin-left: auto; padding: 1px 6px; border-radius: 5px; background: var(--raise); color: var(--ink2); font: 500 11px var(--mono); }
 .tb-end { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
 .tb-find + .tb-end { margin-left: 0; }
 .tb-ib { position: relative; flex: none; width: 36px; height: 36px; border-radius: var(--b-rc); display: grid; place-items: center; color: var(--ink2); }

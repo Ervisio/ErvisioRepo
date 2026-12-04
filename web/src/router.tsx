@@ -37,6 +37,9 @@ import { RepoSettings, repoSettingsSections, type RepoSettingsSection } from "./
 import { IssuePage, IssuesPage, NewIssuePage, type IssueSearch } from "./pages/issues/IssuesPages.tsx";
 import { NotificationsPage, type InboxSearch } from "./pages/notifications/NotificationsPage.tsx";
 import { PullPage, PullsPage, type PullSearch, type PullTab } from "./pages/pulls/PullsPages.tsx";
+import { MyTodoPage } from "./pages/todo/MyTodoPage.tsx";
+import { QuickAddTodo } from "./pages/todo/QuickAdd.tsx";
+import { TodoPage, type TodoSearch } from "./pages/todo/TodoPage.tsx";
 import { AppShell, ToastProvider, type ShellDialogs } from "./ui/index.ts";
 import { CreateRepoDialog } from "./pages/repos/RepoList.tsx";
 import { CreateOrgDialog } from "./pages/account/CreateOrgDialog.tsx";
@@ -117,7 +120,7 @@ const verifyRoute = createRoute({ getParentRoute: () => bareRoute, path: "/verif
 const forgotRoute = createRoute({ getParentRoute: () => bareRoute, path: "/forgot-password", component: ForgotPassword });
 const resetRoute = createRoute({ getParentRoute: () => bareRoute, path: "/reset-password", validateSearch: tokenSearch, component: () => <ResetPassword token={resetRoute.useSearch().token} /> });
 
-const shellDialogs: ShellDialogs = { NewRepo: CreateRepoDialog, NewOrg: CreateOrgDialog };
+const shellDialogs: ShellDialogs = { NewRepo: CreateRepoDialog, NewOrg: CreateOrgDialog, NewTodo: QuickAddTodo };
 
 // Pages inside the navigation shell.
 const shellRoute = createRoute({
@@ -472,6 +475,29 @@ const pullRoute = createRoute({
     return <PullPage owner={p.owner} name={p.name} number={Number(p.number)} tab={s.tab} page={s.page} />;
   },
 });
+const todoTabs = ["mine", "late", "done"] as const;
+// Repository ToDo tab: ?view=board for the Kanban, ?tab= filter, ?cat= category, ?item= opened item.
+const todoRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: "/$owner/$name/todo",
+  validateSearch: (s: Record<string, unknown>): TodoSearch => ({
+    view: s.view === "board" ? "board" : undefined,
+    tab: todoTabs.find((x) => x === s.tab),
+    cat: str(s.cat),
+    item: str(s.item),
+  }),
+  component: function Todo() {
+    const p = todoRoute.useParams();
+    return guard(<TodoPage owner={p.owner} name={p.name} search={todoRoute.useSearch()} />);
+  },
+});
+const myTodoTabs = ["late", "done"] as const;
+const myTodoRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: "/todo",
+  validateSearch: (s: Record<string, unknown>): { tab?: (typeof myTodoTabs)[number] } => ({ tab: myTodoTabs.find((x) => x === s.tab) }),
+  component: () => guard(<MyTodoPage tab={myTodoRoute.useSearch().tab} />),
+});
 const inboxFilters = ["review", "assigned", "all"] as const;
 const notificationsRoute = createRoute({
   getParentRoute: () => shellRoute,
@@ -531,6 +557,8 @@ export const router = createRouter({
       pullsRoute,
       pullRoute,
       notificationsRoute,
+      todoRoute,
+      myTodoRoute,
       blobRoute,
       commitsRoute,
       commitRoute,

@@ -4,6 +4,7 @@ import { ConsoleShell, type ShellDialogs } from "./ConsoleShell.tsx";
 import { CorsieShell } from "./CorsieShell.tsx";
 import { FoglioShell } from "./FoglioShell.tsx";
 import { useLayout } from "./layout.ts";
+import { QuickTodoProvider } from "./QuickTodo.tsx";
 import { HoverCardProvider } from "../HoverCard.tsx";
 import { LightboxProvider } from "../Lightbox.tsx";
 import { SearchPaletteProvider } from "./SearchPalette.tsx";
@@ -18,6 +19,7 @@ export function AppShell({ children, dialogs }: { children: ReactNode; dialogs?:
       <SearchPaletteProvider>
         <LightboxProvider>
           <HoverCardProvider>
+            <QuickTodoProvider Dialog={dialogs?.NewTodo}>
         {layout === "foglio" ? (
           <FoglioShell>{children}</FoglioShell>
         ) : layout === "corsie" ? (
@@ -25,6 +27,7 @@ export function AppShell({ children, dialogs }: { children: ReactNode; dialogs?:
         ) : (
           <ConsoleShell dialogs={dialogs}>{children}</ConsoleShell>
         )}
+            </QuickTodoProvider>
           </HoverCardProvider>
         </LightboxProvider>
       </SearchPaletteProvider>
