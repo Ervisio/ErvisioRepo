@@ -6,6 +6,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.32.0] - 2026-12-04
+
 ### Added
 
 - **Runner labels set by the admin**: Admin > Runners > ⋯ > Edit labels sets custom labels on an instance runner (for example `emulator`), kept across restarts and matched like the labels the runner declares. API: `PUT /admin/actions/runners/{runnerId}/labels`; audit action `actions.runner_labels_set`. Migration 00630.
