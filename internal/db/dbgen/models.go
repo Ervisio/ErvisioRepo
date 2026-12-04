@@ -40,6 +40,44 @@ type ActionsCache struct {
 	LastUsedAt  pgtype.Timestamptz
 }
 
+type ActionsCodebuild struct {
+	ID             int16
+	Enabled        bool
+	Region         string
+	Project        string
+	AccessKeyID    string
+	SecretKey      []byte
+	DefaultSize    string
+	Sizes          []string
+	Overflow       bool
+	OverflowAfter  int32
+	OverflowLabels []string
+	MaxBuilds      int32
+	HostMode       bool
+	Image          string
+	RunnerVersion  string
+	PausedUntil    pgtype.Timestamptz
+	LastError      string
+	LastErrorAt    pgtype.Timestamptz
+	UpdatedBy      uuid.NullUUID
+	UpdatedAt      pgtype.Timestamptz
+}
+
+type ActionsCodebuildBuild struct {
+	ID         uuid.UUID
+	JobID      uuid.UUID
+	BuildID    string
+	Size       string
+	Reason     string
+	Status     string
+	Claimed    bool
+	RunnerID   uuid.NullUUID
+	Error      string
+	CreatedAt  pgtype.Timestamptz
+	UpdatedAt  pgtype.Timestamptz
+	FinishedAt pgtype.Timestamptz
+}
+
 type ActionsEnvironment struct {
 	ID              uuid.UUID
 	RepoID          uuid.UUID
@@ -142,6 +180,7 @@ type ActionsRegistrationToken struct {
 	ExpiresAt pgtype.Timestamptz
 	CreatedAt pgtype.Timestamptz
 	SingleUse bool
+	JobID     uuid.NullUUID
 }
 
 type ActionsRun struct {
@@ -214,6 +253,7 @@ type ActionsRunner struct {
 	LastWakeAt        pgtype.Timestamptz
 	WakeStatus        int32
 	WakeError         string
+	JobID             uuid.NullUUID
 }
 
 type ActionsRunnerDevice struct {

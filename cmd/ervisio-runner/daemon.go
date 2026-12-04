@@ -66,6 +66,11 @@ func daemonCmd(ctx context.Context, args []string, stderr io.Writer) error {
 		return runner.Restart(re)
 	}
 	if errors.Is(err, runner.ErrIdleShutdown) {
+		if st.Ephemeral {
+			// An ephemeral runner that got no job just exits (AWS CodeBuild).
+			logger.Info("ephemeral runner got no job within runner.idle_shutdown, exiting")
+			return nil
+		}
 		return idleShutdown(cfg, logger)
 	}
 	return err
@@ -110,9 +115,15 @@ func ensureDaemonConfig(path string, stderr io.Writer) error {
 		capacity = n
 	}
 	host := os.Getenv("ERVISIO_RUNNER_HOST") == "true"
+	idle := strings.TrimSpace(os.Getenv("ERVISIO_RUNNER_IDLE_SHUTDOWN"))
+	if idle != "" {
+		if d, err := time.ParseDuration(idle); err != nil || d < time.Minute {
+			return errors.New("ERVISIO_RUNNER_IDLE_SHUTDOWN must be a duration of at least 1m, e.g. 10m")
+		}
+	}
 	written, err := ensureConfig(path, newConfigOptions{URL: os.Getenv("ERVISIO_RUNNER_URL"),
 		Extra: splitList(os.Getenv("ERVISIO_RUNNER_LABELS")), Capacity: capacity, Host: host,
-		DataDir: os.Getenv("ERVISIO_RUNNER_DATA_DIR")})
+		DataDir: os.Getenv("ERVISIO_RUNNER_DATA_DIR"), IdleShutdown: idle})
 	switch {
 	case err != nil && path == config.DefaultPath:
 		fmt.Fprintf(stderr, "ervisio-runner: cannot write %s (%v), using the built-in defaults\n", path, err)

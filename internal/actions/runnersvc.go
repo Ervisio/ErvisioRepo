@@ -168,9 +168,11 @@ func (r *RunnerService) Register(ctx context.Context, req *connect.Request[runne
 		return nil, internalErr(r.s, "runner id", err)
 	}
 	cred, hash := newSecretToken(RunnerCredentialPrefix)
+	// A token minted for one job (AWS CodeBuild) makes an ephemeral runner
+	// that only takes that job.
 	rn, err := r.s.q.InsertActionsRunner(ctx, dbgen.InsertActionsRunnerParams{ID: id, Name: name, Scope: rt.Scope,
 		OwnerID: rt.OwnerID, RepoID: rt.RepoID, Labels: labels, RawLabels: raw, Version: m.GetVersion(),
-		Ephemeral: m.GetEphemeral(), CredentialHash: hash, CreatedBy: rt.CreatedBy})
+		Ephemeral: m.GetEphemeral() || rt.JobID.Valid, CredentialHash: hash, CreatedBy: rt.CreatedBy, JobID: rt.JobID})
 	if err != nil {
 		return nil, internalErr(r.s, "insert runner", err)
 	}
@@ -266,7 +268,7 @@ func (r *RunnerService) claim(ctx context.Context, d *Deps, rn dbgen.ActionsRunn
 	s := r.s
 	token, hash := newSecretToken(auth.JobTokenPrefix)
 	job, err := s.q.ClaimActionsJob(ctx, dbgen.ClaimActionsJobParams{RunnerID: nullID(rn.ID), TokenHash: hash,
-		Labels: rn.Labels, Scope: rn.Scope, OwnerID: rn.OwnerID.UUID, RepoID: rn.RepoID.UUID})
+		Labels: rn.Labels, Scope: rn.Scope, OwnerID: rn.OwnerID.UUID, RepoID: rn.RepoID.UUID, JobID: rn.JobID})
 	if isNoRows(err) || (err != nil && ctx.Err() != nil) {
 		return nil, nil
 	}
@@ -274,6 +276,12 @@ func (r *RunnerService) claim(ctx context.Context, d *Deps, rn dbgen.ActionsRunn
 		return nil, internalErr(s, "claim job", err)
 	}
 	s.log.Info("actions job assigned", "job_id", job.ID, "run_id", job.RunID, "runner_id", rn.ID)
+	if rn.JobID.Valid {
+		if err := s.q.ClaimedActionsCodeBuildBuild(ctx, dbgen.ClaimedActionsCodeBuildBuildParams{RunnerID: nullID(rn.ID),
+			JobID: job.ID}); err != nil {
+			s.log.Warn("mark codebuild build claimed", "job_id", job.ID, "err", err)
+		}
+	}
 	task, err := s.buildTask(ctx, d, job, token)
 	if err != nil {
 		s.log.Error("build actions task", "job_id", job.ID, "err", err)

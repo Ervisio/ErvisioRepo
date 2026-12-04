@@ -6,6 +6,11 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **AWS CodeBuild as a reserve of runners** (Admin > Runners > AWS CodeBuild): when a queued job waits longer than a set time (default 120 s) for a self-hosted runner and all its `runs-on` labels are among the overflow labels, or when it asks for `runs-on: codebuild` / `codebuild-<size>` (small, medium, large, xlarge, 2xlarge), the server starts one CodeBuild build that runs an ephemeral `ervisio-runner` bound to that job only. Builds whose job went to another runner or was cancelled are stopped, failed starts are retried once, parallel builds are capped, and the latest builds are listed with a link to the AWS console. Setup in the install guide. API: `GET`/`PUT`/`DELETE /admin/actions/codebuild`, `POST /admin/actions/codebuild/test`, `GET /admin/actions/codebuild/builds`.
+- `ervisio-runner`: `ERVISIO_RUNNER_IDLE_SHUTDOWN` sets `runner.idle_shutdown` in the generated configuration; an ephemeral runner that gets no job within it exits.
+
 ### Fixed
 
 - `ervisio-runner` builds for Windows again (`internal/sys` used Unix-only process groups), so `/runner/install.ps1` has a binary to download. On Windows a cancelled command is killed without its child processes.

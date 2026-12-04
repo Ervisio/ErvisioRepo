@@ -28,6 +28,11 @@ export type ActionsGitHubImportRequest = S["ActionsGitHubImportRequest"];
 export type ActionsCache = S["ActionsCache"];
 export type ActionsCacheList = S["ActionsCacheList"];
 export type ActionsCacheDeleted = S["ActionsCacheDeleted"];
+export type ActionsCodeBuild = S["ActionsCodeBuild"];
+export type ActionsCodeBuildSettings = S["ActionsCodeBuildSettings"];
+export type ActionsCodeBuildTest = S["ActionsCodeBuildTest"];
+export type ActionsCodeBuildBuild = S["ActionsCodeBuildBuild"];
+export type ActionsCodeBuildSize = S["ActionsCodeBuildSize"];
 
 const enc = encodeURIComponent;
 export const RUNS_PER_PAGE = 30;
@@ -236,6 +241,39 @@ export function useWakeRunner() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["actions-cfg", "instance", "runners"] }),
   });
 }
+
+/* AWS CodeBuild reserve of runners: instance only (admin). */
+
+const codeBuildPath = "/admin/actions/codebuild";
+const codeBuildKey = ["actions-cfg", "instance", "codebuild"];
+const liveBuild = (b: ActionsCodeBuildBuild) => b.status === "starting" || b.status === "running";
+
+export const useCodeBuild = () =>
+  useQuery({ queryKey: codeBuildKey, queryFn: () => request<ActionsCodeBuild>("GET", codeBuildPath), refetchInterval: 15_000 });
+
+/** Latest builds, newest first; polled faster while one is starting or running. */
+export const useCodeBuildBuilds = () =>
+  useQuery({
+    queryKey: [...codeBuildKey, "builds"],
+    queryFn: () => request<ActionsCodeBuildBuild[]>("GET", `${codeBuildPath}/builds${qs({ limit: 50 })}`),
+    refetchInterval: (q) => (q.state.data?.some(liveBuild) ? 10_000 : 30_000),
+  });
+
+export function useSaveCodeBuild() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ActionsCodeBuildSettings) => request<ActionsCodeBuild>("PUT", codeBuildPath, body),
+    onSuccess: (data) => qc.setQueryData(codeBuildKey, data),
+  });
+}
+export function useDeleteCodeBuild() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => request("DELETE", codeBuildPath),
+    onSuccess: () => qc.invalidateQueries({ queryKey: codeBuildKey }),
+  });
+}
+export const useTestCodeBuild = () => useMutation({ mutationFn: () => request<ActionsCodeBuildTest>("POST", `${codeBuildPath}/test`) });
 
 const devicePath = (userCode: string) => `/actions/runner-devices/${enc(userCode.trim())}`;
 

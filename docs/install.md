@@ -136,6 +136,34 @@ While the runner is offline (no contact for 75 s) and a queued job matches its l
 
 **Cross-compiling for Windows and macOS.** Docker on Linux runs only Linux containers. `deploy/runner-images/cross/Dockerfile` adds mingw-w64, zig, clang, NSIS, osslsigncode and wine to the job image: build it on the runner machine (`docker build -t ervisio/runner-cross:24.04 deploy/runner-images/cross`) and add a label such as `"highpriority-cross=docker://ervisio/runner-cross:24.04"` to `runner.labels`. It produces Windows and macOS binaries, but cannot sign or notarize for Apple or test on the real systems.
 
+### AWS CodeBuild as a reserve of runners
+
+AWS CodeBuild can take jobs when the self-hosted runners are busy or offline, or when a job needs a large machine. For each such job the server starts one CodeBuild build; the build downloads `ervisio-runner` of the server version from the GitHub release, registers an ephemeral runner that can take only that job, runs it and ends. You pay CodeBuild per minute of build.
+
+**In AWS** (same region as your other AWS resources, e.g. `eu-west-3`):
+
+1. CodeBuild › **Create project**: name `ervisio-runner`; project type **Default project** (not "Runner project", which is for GitHub/GitLab); source provider **No source**; environment: on-demand, managed image, EC2, **Ubuntu**, Standard runtime, image `aws/codebuild/standard:7.0` (or 8.0), architecture x86_64, any size (the server picks one per job); tick **Privileged** (Docker); new service role; buildspec **Insert build commands** with a placeholder such as `echo ervisio` (the server sends its own at every start); no artifacts; CloudWatch logs on.
+2. IAM › **Create user** `ervisio-codebuild` without console access, with this inline policy (your account id):
+   ```json
+   {"Version": "2012-10-17", "Statement": [{"Effect": "Allow",
+     "Action": ["codebuild:StartBuild", "codebuild:StopBuild", "codebuild:BatchGetBuilds", "codebuild:BatchGetProjects"],
+     "Resource": "arn:aws:codebuild:eu-west-3:<ACCOUNT_ID>:project/ervisio-runner"}]}
+   ```
+   Then **Security credentials › Create access key** (application running outside AWS) and copy both keys.
+
+**In Ervisio**, Admin > Runners > **AWS CodeBuild › Configure…**: region, project, access key id, secret access key (stored encrypted with the master key, so `security.master_key_file` is needed), allowed sizes and default size, overflow (on by default: a queued job that waited 120 s and whose `runs-on` labels are all among `ubuntu-latest, ubuntu-24.04, ubuntu-22.04, self-hosted, linux, x64`), maximum parallel builds (default 4). **Test connection** reads the project with the saved key; then turn it on.
+
+**Choosing CodeBuild in a workflow.** `runs-on: codebuild` uses the default size; `runs-on: codebuild-large` (or `small`, `medium`, `xlarge`, `2xlarge`, if allowed) asks for that size and starts at once, without the overflow wait. The sizes are the CodeBuild compute types `BUILD_GENERAL1_*`: small 2 vCPU / 3 GB, medium 4 / 7 GB, large 8 / 15 GB, xlarge 36 / 72 GB, 2xlarge 72 / 144 GB (availability depends on the region).
+
+How it runs:
+
+- Jobs run in the same Docker images as the other runners (`ubuntu-latest` → `catthehacker/ubuntu:act-24.04`), pulled at every build. **Host mode** runs them directly in the CodeBuild container instead: faster start, but the tools are those of the CodeBuild image.
+- If a self-hosted runner takes the job first, or the job is cancelled, the server stops the build. A build that fails before taking its job is retried once; after two failures the job stays queued for the self-hosted runners. After an AWS error no new build starts for 5 minutes (1 minute when AWS throttles).
+- The build timeout is the job timeout plus 20 minutes; a build may wait up to 30 minutes in the CodeBuild queue (new AWS accounts allow few parallel builds: raise the quota if builds stay queued).
+- The registration token travels as a plain-text build environment variable: whoever can read the build in AWS sees it, but it works once and expires within an hour. The runner credential and the job token never leave the build.
+- The builds need runner assets in the GitHub release of the server version (`ervisio-runner_<version>_linux_amd64.tar.gz`); a development server must set **Runner version** to a released one.
+- The latest builds are listed under the section, with a link to the AWS console. Only instance admins can configure it.
+
 ## Publishing behind Caddy
 
 ```sh

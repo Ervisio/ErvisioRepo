@@ -74,7 +74,8 @@ type Querier interface {
 	CheckedExternalAccountEmails(ctx context.Context, arg CheckedExternalAccountEmailsParams) ([]string, error)
 	// Takes the oldest queued job a runner can run: every runs-on label among
 	// the runner labels, the repository inside the runner scope and the matrix
-	// max-parallel not reached.
+	// max-parallel not reached. A runner started for one job (job_id) takes
+	// only that one.
 	ClaimActionsJob(ctx context.Context, arg ClaimActionsJobParams) (ActionsJob, error)
 	// Takes the on-demand runners to start now: enabled, not paused, not seen
 	// since seen_before and needed by a queued job in their scope. A job that
@@ -86,6 +87,9 @@ type Querier interface {
 	// Undispatched events, oldest first, locked for the dispatching transaction
 	// (concurrent dispatchers skip each other's rows).
 	ClaimOutboxEvents(ctx context.Context, lim int32) ([]ClaimOutboxEventsRow, error)
+	// The runner of the build took its job.
+	ClaimedActionsCodeBuildBuild(ctx context.Context, arg ClaimedActionsCodeBuildBuildParams) error
+	ClearActionsCodeBuildError(ctx context.Context) error
 	// The runner reports the target version: the update is done.
 	ClearActionsRunnerUpdate(ctx context.Context, arg ClearActionsRunnerUpdateParams) error
 	// Only one release of a repository can be flagged as latest.
@@ -124,6 +128,7 @@ type Querier interface {
 	CountHotCacheRepos(ctx context.Context, arg CountHotCacheReposParams) (int64, error)
 	// Repositories (existing or not yet collected) that reference an object.
 	CountLFSObjectRefs(ctx context.Context, oid string) (int64, error)
+	CountLiveActionsCodeBuildBuilds(ctx context.Context) (int64, error)
 	CountOAuthAppSecrets(ctx context.Context, appID uuid.UUID) (int64, error)
 	CountOAuthAppUsers(ctx context.Context, appID uuid.UUID) (int64, error)
 	CountOAuthAppsByOwner(ctx context.Context, ownerID uuid.NullUUID) (int64, error)
@@ -186,6 +191,7 @@ type Querier interface {
 	DeclareActionsRunner(ctx context.Context, arg DeclareActionsRunnerParams) (ActionsRunner, error)
 	DeleteActionsArtifact(ctx context.Context, id int64) error
 	DeleteActionsCache(ctx context.Context, id int64) error
+	DeleteActionsCodeBuild(ctx context.Context) (int64, error)
 	DeleteActionsEnvironment(ctx context.Context, arg DeleteActionsEnvironmentParams) (int64, error)
 	DeleteActionsLogRows(ctx context.Context, jobID uuid.UUID) error
 	DeleteActionsRegistrationToken(ctx context.Context, id uuid.UUID) (int64, error)
@@ -281,6 +287,9 @@ type Querier interface {
 	DeleteTeamRepo(ctx context.Context, arg DeleteTeamRepoParams) (int64, error)
 	DeleteThreadSubscription(ctx context.Context, arg DeleteThreadSubscriptionParams) error
 	DeleteToken(ctx context.Context, id uuid.UUID) (int64, error)
+	// Runners started for one job (AWS CodeBuild) that never took it and went
+	// quiet: the job went to another runner or the build ended early.
+	DeleteUnusedBoundActionsRunners(ctx context.Context, before pgtype.Timestamptz) (int64, error)
 	DeleteUnusedInvite(ctx context.Context, id uuid.UUID) (DeleteUnusedInviteRow, error)
 	// Ephemeral runners whose single job ended and that went quiet.
 	DeleteUsedEphemeralActionsRunners(ctx context.Context, before pgtype.Timestamptz) (int64, error)
@@ -334,6 +343,7 @@ type Querier interface {
 	// imported from it, linked to it (mirror, backup, sync) or with it as
 	// upstream.
 	FindReposByURLKey(ctx context.Context, urlKey string) ([]FindReposByURLKeyRow, error)
+	FinishActionsCodeBuildBuild(ctx context.Context, arg FinishActionsCodeBuildBuildParams) error
 	FinishGitHubSyncRun(ctx context.Context, arg FinishGitHubSyncRunParams) error
 	FinishRemoteLinkRun(ctx context.Context, arg FinishRemoteLinkRunParams) error
 	FinishRepoUpstreamSync(ctx context.Context, arg FinishRepoUpstreamSyncParams) error
@@ -347,6 +357,8 @@ type Querier interface {
 	GetActionsArtifactByName(ctx context.Context, arg GetActionsArtifactByNameParams) (ActionsArtifact, error)
 	GetActionsCache(ctx context.Context, id int64) (ActionsCache, error)
 	GetActionsCacheByKey(ctx context.Context, arg GetActionsCacheByKeyParams) (ActionsCache, error)
+	// ---- AWS CodeBuild reserve ----
+	GetActionsCodeBuild(ctx context.Context) (ActionsCodebuild, error)
 	GetActionsEnvironment(ctx context.Context, arg GetActionsEnvironmentParams) (ActionsEnvironment, error)
 	GetActionsGitHubImport(ctx context.Context, repoID uuid.UUID) (ActionsGithubImport, error)
 	GetActionsJob(ctx context.Context, id uuid.UUID) (ActionsJob, error)
@@ -573,6 +585,8 @@ type Querier interface {
 	// No row when a release of the tag exists already.
 	ImportRelease(ctx context.Context, arg ImportReleaseParams) (Release, error)
 	IncRepoPushes(ctx context.Context, id uuid.UUID) (int32, error)
+	// Returns no row when the job already has a live build.
+	InsertActionsCodeBuildBuild(ctx context.Context, arg InsertActionsCodeBuildBuildParams) (ActionsCodebuildBuild, error)
 	// ---- jobs ----
 	InsertActionsJob(ctx context.Context, arg InsertActionsJobParams) (ActionsJob, error)
 	// ---- logs ----
@@ -714,6 +728,12 @@ type Querier interface {
 	// Repositories whose complete cache entries exceed max_size bytes.
 	ListActionsCacheReposOver(ctx context.Context, maxSize int64) ([]ListActionsCacheReposOverRow, error)
 	ListActionsCachesLRU(ctx context.Context, arg ListActionsCachesLRUParams) ([]ActionsCache, error)
+	ListActionsCodeBuildBuilds(ctx context.Context, lim int32) ([]ListActionsCodeBuildBuildsRow, error)
+	// Queued jobs a CodeBuild runner should take: every runs-on label among
+	// the CodeBuild ones, and either a codebuild label asked for or, with
+	// overflow on, a wait since queued_before. Jobs with a live build, with
+	// max_attempts failed starts or held by the matrix max-parallel are left.
+	ListActionsCodeBuildCandidates(ctx context.Context, arg ListActionsCodeBuildCandidatesParams) ([]ListActionsCodeBuildCandidatesRow, error)
 	ListActionsEnvironments(ctx context.Context, repoID uuid.UUID) ([]ActionsEnvironment, error)
 	ListActionsExternalRunsByIDs(ctx context.Context, ids []uuid.UUID) ([]ActionsExternalRun, error)
 	// The workflow files of the runs read from GitHub, with their last name.
@@ -848,6 +868,7 @@ type Querier interface {
 	// ---- labels ----
 	ListLabels(ctx context.Context, repoID uuid.UUID) ([]Label, error)
 	ListLabelsByNames(ctx context.Context, arg ListLabelsByNamesParams) ([]Label, error)
+	ListLiveActionsCodeBuildBuilds(ctx context.Context) ([]ListLiveActionsCodeBuildBuildsRow, error)
 	// Presences heard from since sqlc.arg(since), with their users.
 	ListLivePresence(ctx context.Context, arg ListLivePresenceParams) ([]ListLivePresenceRow, error)
 	// Pull requests merged by (or whose head is) one of the given commits, in
@@ -1234,6 +1255,8 @@ type Querier interface {
 	// members of that repository.
 	SearchUsers(ctx context.Context, arg SearchUsersParams) ([]SearchUsersRow, error)
 	SetActionsArtifactBlob(ctx context.Context, arg SetActionsArtifactBlobParams) (ActionsArtifact, error)
+	// A failed AWS call: no new build starts for pause seconds.
+	SetActionsCodeBuildError(ctx context.Context, arg SetActionsCodeBuildErrorParams) error
 	SetActionsGitHubRunsSynced(ctx context.Context, repoID uuid.UUID) error
 	SetActionsJobCheckRun(ctx context.Context, arg SetActionsJobCheckRunParams) error
 	SetActionsJobLogKey(ctx context.Context, arg SetActionsJobLogKeyParams) error
@@ -1314,6 +1337,7 @@ type Querier interface {
 	StarRepo(ctx context.Context, arg StarRepoParams) error
 	// A re-run: the run goes back to queued under a new attempt.
 	StartActionsRunAttempt(ctx context.Context, arg StartActionsRunAttemptParams) error
+	StartedActionsCodeBuildBuild(ctx context.Context, arg StartedActionsCodeBuildBuildParams) error
 	// Rows per policy and primary target, with how many are fully replicated.
 	StorageObjectCountsByTarget(ctx context.Context) ([]StorageObjectCountsByTargetRow, error)
 	StorageObjectStats(ctx context.Context) ([]StorageObjectStatsRow, error)
@@ -1386,6 +1410,8 @@ type Querier interface {
 	UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) error
 	UpdateWebAuthnCredentialUse(ctx context.Context, arg UpdateWebAuthnCredentialUseParams) error
 	UpdateWebhook(ctx context.Context, arg UpdateWebhookParams) (Webhook, error)
+	// Saving the settings clears the error and the pause after an error.
+	UpsertActionsCodeBuild(ctx context.Context, arg UpsertActionsCodeBuildParams) (ActionsCodebuild, error)
 	// ---- environments ----
 	UpsertActionsEnvironment(ctx context.Context, arg UpsertActionsEnvironmentParams) (ActionsEnvironment, error)
 	UpsertActionsExternalRun(ctx context.Context, arg UpsertActionsExternalRunParams) error

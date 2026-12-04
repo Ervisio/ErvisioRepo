@@ -13414,6 +13414,137 @@ paths:
           $ref: "#/components/responses/Unavailable"
         default:
           $ref: "#/components/responses/Problem"
+  /admin/actions/codebuild:
+    get:
+      operationId: getInstanceActionsCodeBuild
+      tags: [actions]
+      summary: Get the AWS CodeBuild reserve of runners
+      description: |
+        The configuration of the CodeBuild reserve: when a queued job waits
+        longer than overflowAfterSeconds for a self-hosted runner, or asks
+        for a codebuild label (codebuild, codebuild-large, …), the server
+        starts a CodeBuild build that runs an ephemeral runner for that job
+        only. The secret access key is write-only.
+      security:
+        - session: [admin]
+        - token: [admin]
+      responses:
+        "200":
+          description: The configuration (defaults when none is saved)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionsCodeBuild"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
+    put:
+      operationId: setInstanceActionsCodeBuild
+      tags: [actions]
+      summary: Configure the AWS CodeBuild reserve of runners
+      description: |
+        Replaces the configuration. An omitted secretAccessKey keeps the
+        stored one, an empty one removes it; storing it needs the master
+        key. Turning it on needs region, project and both keys, and a
+        public server URL. Saving clears the last error. Recorded in the
+        audit log.
+      security:
+        - session: [admin]
+        - token: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActionsCodeBuildSettings"
+      responses:
+        "200":
+          description: The configuration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionsCodeBuild"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteInstanceActionsCodeBuild
+      tags: [actions]
+      summary: Remove the AWS CodeBuild reserve of runners
+      description: Stops the builds still running and forgets the configuration and the key.
+      security:
+        - session: [admin]
+        - token: [admin]
+      responses:
+        "204":
+          description: Removed
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
+  /admin/actions/codebuild/test:
+    post:
+      operationId: testInstanceActionsCodeBuild
+      tags: [actions]
+      summary: Test the AWS CodeBuild connection
+      description: Reads the saved project with the saved key (codebuild:BatchGetProjects).
+      security:
+        - session: [admin]
+        - token: [admin]
+      responses:
+        "200":
+          description: The outcome
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionsCodeBuildTest"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
+  /admin/actions/codebuild/builds:
+    get:
+      operationId: listInstanceActionsCodeBuildBuilds
+      tags: [actions]
+      summary: List the latest AWS CodeBuild builds
+      security:
+        - session: [admin]
+        - token: [admin]
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 200, default: 50}
+      responses:
+        "200":
+          description: Builds, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ActionsCodeBuildBuild"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
   /admin/actions/runners/update:
     post:
       operationId: updateInstanceActionsRunners
@@ -14923,6 +15054,109 @@ components:
         header: {type: string, maxLength: 128, description: "Token header, e.g. x-token; empty means Authorization: Bearer"}
         token: {type: string, maxLength: 4096, description: "Token sent in the header; omitted keeps the stored one, empty removes it"}
         cooldownSeconds: {type: integer, minimum: 30, maximum: 3600, description: Minimum time between two calls (default 180)}
+    ActionsCodeBuildSize:
+      type: string
+      enum: [small, medium, large, xlarge, 2xlarge]
+      description: |
+        CodeBuild compute type: small = BUILD_GENERAL1_SMALL … 2xlarge =
+        BUILD_GENERAL1_2XLARGE. A job asks for one with runs-on:
+        codebuild-<size>; plain codebuild uses the default size.
+    ActionsCodeBuild:
+      type: object
+      required: [configured, enabled, region, project, accessKeyId, hasSecret, defaultSize, sizes, overflow,
+        overflowAfterSeconds, overflowLabels, maxBuilds, hostMode, image, runnerVersion, liveBuilds, lastError]
+      properties:
+        configured: {type: boolean, description: A configuration is saved}
+        enabled: {type: boolean}
+        region: {type: string, description: "AWS region, e.g. eu-west-3"}
+        project: {type: string, description: CodeBuild project name}
+        accessKeyId: {type: string}
+        hasSecret: {type: boolean, description: A secret access key is stored}
+        defaultSize: {$ref: "#/components/schemas/ActionsCodeBuildSize"}
+        sizes:
+          type: array
+          description: Sizes jobs may use
+          items: {$ref: "#/components/schemas/ActionsCodeBuildSize"}
+        overflow: {type: boolean, description: Queued jobs that wait too long go to CodeBuild}
+        overflowAfterSeconds: {type: integer, description: Wait before a queued job goes to CodeBuild}
+        overflowLabels:
+          type: array
+          description: Labels the CodeBuild runner has; a job goes there only when all its runs-on labels are among them
+          items: {type: string}
+        maxBuilds: {type: integer, description: Builds running at the same time}
+        hostMode: {type: boolean, description: Jobs run directly in the CodeBuild container instead of a Docker image}
+        image: {type: string, description: CodeBuild image override; empty uses the project image}
+        runnerVersion: {type: string, description: ervisio-runner release the builds download; empty is the server version}
+        liveBuilds: {type: integer, description: Builds starting or running now}
+        pausedUntil: {type: string, format: date-time, nullable: true, description: No build starts before this after an AWS error}
+        lastError: {type: string}
+        lastErrorAt: {type: string, format: date-time, nullable: true}
+        updatedAt: {type: string, format: date-time, nullable: true}
+    ActionsCodeBuildSettings:
+      type: object
+      required: [enabled, region, project, accessKeyId, sizes, overflow, overflowLabels, maxBuilds]
+      properties:
+        enabled: {type: boolean}
+        region: {type: string, maxLength: 32}
+        project: {type: string, maxLength: 255}
+        accessKeyId: {type: string, maxLength: 128}
+        secretAccessKey: {type: string, maxLength: 128, description: "Omitted keeps the stored one, empty removes it"}
+        defaultSize: {$ref: "#/components/schemas/ActionsCodeBuildSize"}
+        sizes:
+          type: array
+          minItems: 1
+          items: {$ref: "#/components/schemas/ActionsCodeBuildSize"}
+        overflow: {type: boolean}
+        overflowAfterSeconds: {type: integer, minimum: 0, maximum: 3600, description: Default 120}
+        overflowLabels:
+          type: array
+          maxItems: 20
+          items: {type: string, maxLength: 64}
+        maxBuilds: {type: integer, minimum: 1, maximum: 100}
+        hostMode: {type: boolean}
+        image: {type: string, maxLength: 255}
+        runnerVersion: {type: string, maxLength: 32}
+    ActionsCodeBuildTest:
+      type: object
+      required: [ok, message]
+      properties:
+        ok: {type: boolean}
+        message: {type: string}
+        environmentType: {type: string, description: "Project environment, e.g. LINUX_CONTAINER"}
+        image: {type: string}
+        computeType: {type: string}
+        privileged: {type: boolean}
+    ActionsCodeBuildBuild:
+      type: object
+      required: [id, buildId, size, reason, status, claimed, error, createdAt, job]
+      properties:
+        id: {type: string, format: uuid}
+        buildId: {type: string, description: "CodeBuild build id (project:uuid); empty while starting"}
+        consoleUrl: {type: string, description: Build page in the AWS console}
+        size: {$ref: "#/components/schemas/ActionsCodeBuildSize"}
+        reason:
+          type: string
+          enum: [overflow, label]
+          description: overflow = waited too long; label = asked for a codebuild label
+        status:
+          type: string
+          enum: [starting, running, succeeded, failed, stopped]
+        claimed: {type: boolean, description: The build runner took its job}
+        error: {type: string}
+        createdAt: {type: string, format: date-time}
+        finishedAt: {type: string, format: date-time, nullable: true}
+        job:
+          type: object
+          required: [id, name, status, conclusion, runId, runNumber, owner, repo]
+          properties:
+            id: {type: string, format: uuid}
+            name: {type: string}
+            status: {type: string}
+            conclusion: {type: string}
+            runId: {type: string, format: uuid}
+            runNumber: {type: integer, format: int64}
+            owner: {type: string}
+            repo: {type: string}
     ActionsRunnerPause:
       type: object
       required: [paused]

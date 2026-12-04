@@ -55,6 +55,7 @@ func wireActions(ctx context.Context, a *actions.Service, d actions.Deps, bus *e
 	bus.Register("actions.trigger", a.EventHandler(), actions.EventKinds...)
 	go a.Listen(ctx)
 	go a.WakeLoop(ctx)
+	go a.CodeBuildLoop(ctx)
 }
 
 // actionsResults are the cache and artifact services the actions toolkit

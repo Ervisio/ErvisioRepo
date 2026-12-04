@@ -8010,6 +8010,79 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/actions/codebuild": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the AWS CodeBuild reserve of runners
+         * @description The configuration of the CodeBuild reserve: when a queued job waits
+         *     longer than overflowAfterSeconds for a self-hosted runner, or asks
+         *     for a codebuild label (codebuild, codebuild-large, …), the server
+         *     starts a CodeBuild build that runs an ephemeral runner for that job
+         *     only. The secret access key is write-only.
+         */
+        get: operations["getInstanceActionsCodeBuild"];
+        /**
+         * Configure the AWS CodeBuild reserve of runners
+         * @description Replaces the configuration. An omitted secretAccessKey keeps the
+         *     stored one, an empty one removes it; storing it needs the master
+         *     key. Turning it on needs region, project and both keys, and a
+         *     public server URL. Saving clears the last error. Recorded in the
+         *     audit log.
+         */
+        put: operations["setInstanceActionsCodeBuild"];
+        post?: never;
+        /**
+         * Remove the AWS CodeBuild reserve of runners
+         * @description Stops the builds still running and forgets the configuration and the key.
+         */
+        delete: operations["deleteInstanceActionsCodeBuild"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/actions/codebuild/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test the AWS CodeBuild connection
+         * @description Reads the saved project with the saved key (codebuild:BatchGetProjects).
+         */
+        post: operations["testInstanceActionsCodeBuild"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/actions/codebuild/builds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the latest AWS CodeBuild builds */
+        get: operations["listInstanceActionsCodeBuildBuilds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/actions/runners/update": {
         parameters: {
             query?: never;
@@ -8886,6 +8959,117 @@ export interface components {
             token?: string;
             /** @description Minimum time between two calls (default 180) */
             cooldownSeconds?: number;
+        };
+        /**
+         * @description CodeBuild compute type: small = BUILD_GENERAL1_SMALL … 2xlarge =
+         *     BUILD_GENERAL1_2XLARGE. A job asks for one with runs-on:
+         *     codebuild-<size>; plain codebuild uses the default size.
+         * @enum {string}
+         */
+        ActionsCodeBuildSize: "small" | "medium" | "large" | "xlarge" | "2xlarge";
+        ActionsCodeBuild: {
+            /** @description A configuration is saved */
+            configured: boolean;
+            enabled: boolean;
+            /** @description AWS region, e.g. eu-west-3 */
+            region: string;
+            /** @description CodeBuild project name */
+            project: string;
+            accessKeyId: string;
+            /** @description A secret access key is stored */
+            hasSecret: boolean;
+            defaultSize: components["schemas"]["ActionsCodeBuildSize"];
+            /** @description Sizes jobs may use */
+            sizes: components["schemas"]["ActionsCodeBuildSize"][];
+            /** @description Queued jobs that wait too long go to CodeBuild */
+            overflow: boolean;
+            /** @description Wait before a queued job goes to CodeBuild */
+            overflowAfterSeconds: number;
+            /** @description Labels the CodeBuild runner has; a job goes there only when all its runs-on labels are among them */
+            overflowLabels: string[];
+            /** @description Builds running at the same time */
+            maxBuilds: number;
+            /** @description Jobs run directly in the CodeBuild container instead of a Docker image */
+            hostMode: boolean;
+            /** @description CodeBuild image override; empty uses the project image */
+            image: string;
+            /** @description ervisio-runner release the builds download; empty is the server version */
+            runnerVersion: string;
+            /** @description Builds starting or running now */
+            liveBuilds: number;
+            /**
+             * Format: date-time
+             * @description No build starts before this after an AWS error
+             */
+            pausedUntil?: string | null;
+            lastError: string;
+            /** Format: date-time */
+            lastErrorAt?: string | null;
+            /** Format: date-time */
+            updatedAt?: string | null;
+        };
+        ActionsCodeBuildSettings: {
+            enabled: boolean;
+            region: string;
+            project: string;
+            accessKeyId: string;
+            /** @description Omitted keeps the stored one, empty removes it */
+            secretAccessKey?: string;
+            defaultSize?: components["schemas"]["ActionsCodeBuildSize"];
+            sizes: components["schemas"]["ActionsCodeBuildSize"][];
+            overflow: boolean;
+            /** @description Default 120 */
+            overflowAfterSeconds?: number;
+            overflowLabels: string[];
+            maxBuilds: number;
+            hostMode?: boolean;
+            image?: string;
+            runnerVersion?: string;
+        };
+        ActionsCodeBuildTest: {
+            ok: boolean;
+            message: string;
+            /** @description Project environment, e.g. LINUX_CONTAINER */
+            environmentType?: string;
+            image?: string;
+            computeType?: string;
+            privileged?: boolean;
+        };
+        ActionsCodeBuildBuild: {
+            /** Format: uuid */
+            id: string;
+            /** @description CodeBuild build id (project:uuid); empty while starting */
+            buildId: string;
+            /** @description Build page in the AWS console */
+            consoleUrl?: string;
+            size: components["schemas"]["ActionsCodeBuildSize"];
+            /**
+             * @description overflow = waited too long; label = asked for a codebuild label
+             * @enum {string}
+             */
+            reason: "overflow" | "label";
+            /** @enum {string} */
+            status: "starting" | "running" | "succeeded" | "failed" | "stopped";
+            /** @description The build runner took its job */
+            claimed: boolean;
+            error: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            finishedAt?: string | null;
+            job: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                status: string;
+                conclusion: string;
+                /** Format: uuid */
+                runId: string;
+                /** Format: int64 */
+                runNumber: number;
+                owner: string;
+                repo: string;
+            };
         };
         ActionsRunnerPause: {
             paused: boolean;
@@ -26710,6 +26894,128 @@ export interface operations {
             };
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getInstanceActionsCodeBuild: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The configuration (defaults when none is saved) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionsCodeBuild"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    setInstanceActionsCodeBuild: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActionsCodeBuildSettings"];
+            };
+        };
+        responses: {
+            /** @description The configuration */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionsCodeBuild"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteInstanceActionsCodeBuild: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    testInstanceActionsCodeBuild: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The outcome */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionsCodeBuildTest"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listInstanceActionsCodeBuildBuilds: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Builds, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionsCodeBuildBuild"][];
+                };
+            };
+            403: components["responses"]["Problem"];
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };

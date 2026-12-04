@@ -106,6 +106,8 @@ type RenderOptions struct {
 	Capacity int      // runner.capacity
 	Host     bool     // host.enabled
 	DataDir  string   // parent of state_file, cache_dir and host.workdir_parent
+	// IdleShutdown is runner.idle_shutdown ("10m"); empty keeps "0s".
+	IdleShutdown string
 }
 
 // Sample is the commented configuration printed by "generate-config".
@@ -121,6 +123,10 @@ func Render(o RenderOptions) string {
 	for _, l := range o.Labels {
 		fmt.Fprintf(&b, "  %s,\n", strconv.Quote(l))
 	}
+	idle := o.IdleShutdown
+	if idle == "" {
+		idle = "0s"
+	}
 	dir := strings.TrimRight(filepath.ToSlash(o.DataDir), "/")
 	if dir == "" {
 		dir = DefaultDataDir
@@ -131,5 +137,6 @@ func Render(o RenderOptions) string {
 		"@@LABELS@@", b.String(),
 		"@@HOST@@", strconv.FormatBool(o.Host),
 		"@@DIR@@", strings.ReplaceAll(dir, `"`, ""),
+		`idle_shutdown = "0s"`, "idle_shutdown = "+strconv.Quote(idle),
 	).Replace(sampleTemplate)
 }

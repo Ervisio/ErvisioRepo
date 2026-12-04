@@ -190,6 +190,11 @@ a.rn-job-t:hover { color: var(--accent); }
 .rn-empty { display: grid; gap: 12px; justify-items: center; padding: 8px 0 24px; border-radius: var(--b-r); background: var(--surface); }
 .rn-empty .acc-secret { width: min(560px, calc(100% - 32px)); }
 .rn-empty > .ui-note { max-width: 520px; margin: 0 16px; text-align: center; }
+/* AWS CodeBuild reserve (admin runners page) */
+.ui-dialog.cb-dlg { width: min(640px, calc(100vw - 32px)); }
+.cb-err { margin: 0; padding: 10px 14px; border-radius: var(--b-rc); background: var(--err-s); color: var(--ink); font-size: 13px; overflow-wrap: anywhere; }
+.cb-berr { margin-top: 2px; color: var(--err); font-size: 12.5px; overflow-wrap: anywhere; }
+.cb-adv { display: grid; gap: 12px; }
 @media (max-width: 720px) {
   .rn-t { min-width: 0; }
   .rn-t :is(th, td):nth-child(3), .rn-t :is(th, td):nth-child(4), .rn-t :is(th, td):nth-child(5), .rn-t :is(th, td):nth-child(6) { display: none; }

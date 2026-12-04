@@ -136,6 +136,34 @@ Quando il runner è offline (nessun contatto da 75 s) e un job in coda corrispon
 
 **Cross-compilazione per Windows e macOS.** Docker su Linux esegue solo container Linux. `deploy/runner-images/cross/Dockerfile` aggiunge all'immagine dei job mingw-w64, zig, clang, NSIS, osslsigncode e wine: costruiscila sulla macchina del runner (`docker build -t ervisio/runner-cross:24.04 deploy/runner-images/cross`) e aggiungi un'etichetta come `"highpriority-cross=docker://ervisio/runner-cross:24.04"` a `runner.labels`. Produce binari Windows e macOS, ma non può firmare o notarizzare per Apple né provare sui sistemi veri.
 
+### AWS CodeBuild come riserva di runner
+
+AWS CodeBuild può prendere i job quando i runner self-hosted sono occupati o spenti, oppure quando un job ha bisogno di una macchina grande. Per ogni job di questo tipo il server avvia un build CodeBuild: il build scarica `ervisio-runner` della versione del server dalla release GitHub, registra un runner effimero che può prendere solo quel job, lo esegue e termina. CodeBuild si paga a minuti di build.
+
+**Su AWS** (stessa regione delle altre risorse AWS, per esempio `eu-west-3`):
+
+1. CodeBuild › **Crea progetto**: nome `ervisio-runner`; tipo di progetto **Progetto predefinito** (non "Runner project", che è per GitHub/GitLab); provider di origine **Nessuna origine**; ambiente: on demand, immagine gestita, EC2, **Ubuntu**, runtime Standard, immagine `aws/codebuild/standard:7.0` (o 8.0), architettura x86_64, dimensione qualsiasi (il server la sceglie per ogni job); spunta **Privilegiato** (Docker); nuovo ruolo di servizio; buildspec **Inserisci comandi di build** con un segnaposto come `echo ervisio` (il server manda il suo a ogni avvio); nessun artefatto; log CloudWatch attivi.
+2. IAM › **Crea utente** `ervisio-codebuild` senza accesso alla console, con questa policy inline (il tuo account id):
+   ```json
+   {"Version": "2012-10-17", "Statement": [{"Effect": "Allow",
+     "Action": ["codebuild:StartBuild", "codebuild:StopBuild", "codebuild:BatchGetBuilds", "codebuild:BatchGetProjects"],
+     "Resource": "arn:aws:codebuild:eu-west-3:<ACCOUNT_ID>:project/ervisio-runner"}]}
+   ```
+   Poi **Credenziali di sicurezza › Crea chiave di accesso** (applicazione in esecuzione fuori da AWS) e copia le due chiavi.
+
+**In Ervisio**, Admin > Runner > **AWS CodeBuild › Configura…**: regione, progetto, access key id, secret access key (salvata cifrata con la master key, quindi serve `security.master_key_file`), dimensioni ammesse e dimensione predefinita, overflow (attivo di default: un job in coda da 120 s con tutte le etichette `runs-on` tra `ubuntu-latest, ubuntu-24.04, ubuntu-22.04, self-hosted, linux, x64`), numero massimo di build in parallelo (predefinito 4). **Prova la connessione** legge il progetto con la chiave salvata; poi attivalo.
+
+**Scegliere CodeBuild in un workflow.** `runs-on: codebuild` usa la dimensione predefinita; `runs-on: codebuild-large` (oppure `small`, `medium`, `xlarge`, `2xlarge`, se ammesse) chiede quella dimensione e parte subito, senza l'attesa dell'overflow. Le dimensioni sono i compute type CodeBuild `BUILD_GENERAL1_*`: small 2 vCPU / 3 GB, medium 4 / 7 GB, large 8 / 15 GB, xlarge 36 / 72 GB, 2xlarge 72 / 144 GB (la disponibilità dipende dalla regione).
+
+Come funziona:
+
+- I job girano nelle stesse immagini Docker degli altri runner (`ubuntu-latest` → `catthehacker/ubuntu:act-24.04`), scaricate a ogni build. La **modalità host** li esegue invece direttamente nel container CodeBuild: parte prima, ma gli strumenti sono quelli dell'immagine CodeBuild.
+- Se un runner self-hosted prende il job prima, o il job viene annullato, il server ferma il build. Un build che fallisce prima di prendere il job viene riprovato una volta; dopo due errori il job resta in coda per i runner self-hosted. Dopo un errore AWS non parte nessun nuovo build per 5 minuti (1 minuto se AWS rallenta le richieste).
+- Il timeout del build è quello del job più 20 minuti; un build può aspettare fino a 30 minuti nella coda di CodeBuild (gli account AWS nuovi permettono pochi build in parallelo: aumenta la quota se i build restano in coda).
+- Il token di registrazione viaggia come variabile d'ambiente in chiaro del build: chi può leggere il build su AWS lo vede, ma funziona una volta sola e scade entro un'ora. La credenziale del runner e il token del job non escono dal build.
+- I build hanno bisogno dei pacchetti del runner nella release GitHub della versione del server (`ervisio-runner_<versione>_linux_amd64.tar.gz`); un server di sviluppo deve impostare **Versione del runner** su una rilasciata.
+- Gli ultimi build sono elencati sotto la sezione, con il link alla console AWS. Solo gli admin dell'istanza possono configurarla.
+
 ## Pubblicare dietro Caddy
 
 ```sh
@@ -157,7 +185,7 @@ Se non trova un Caddy utilizzabile, il comando stampa lo snippet da incollare a 
 Oltre a `[[storage.target]]` in `config.toml`, un amministratore dell'istanza può aggiungere destinazioni S3 compatibili e SFTP in **Admin > Storage** e cambiare dove viene salvato ogni tipo di dati (`git`, `lfs`, `actions`, ...).
 
 - **Credenziali.** Chiave di accesso e chiave segreta S3, chiave privata SFTP (con passphrase facoltativa) o password, e righe degli host noti si scrivono nel modulo e vengono cifrate nel database con la chiave master (`security.master_key_file`). Non vengono mai mostrate di nuovo: la pagina dice solo se ognuna è salvata, e un campo vuoto mantiene il valore salvato. Senza chiave master le credenziali non si possono salvare. Non perdere la chiave: senza di essa le credenziali salvate non sono leggibili. Una destinazione SFTP accede con una chiave privata o con una password (**Metodo di accesso**); salvarne una sostituisce l'altra.
-- **Prova connessione** funziona sul modulo prima di salvare, con lo stesso giro di scrittura, lettura, elenco e cancellazione di `ervisio-repo storage test`.
+- **Prova la connessione** funziona sul modulo prima di salvare, con lo stesso giro di scrittura, lettura, elenco e cancellazione di `ervisio-repo storage test`.
 - **Policy.** Repliche e cache si possono cambiare in qualsiasi momento. La primaria si cambia liberamente solo finché la policy non contiene oggetti; quando ne contiene, si promuove una delle sue repliche (vedi [Spostare la primaria su una destinazione remota](#spostare-la-primaria-su-una-destinazione-remota)). Una cache deve essere una destinazione locale.
 - **Riavvio.** Le modifiche si applicano al prossimo avvio del server; la pagina lo ricorda fino ad allora.
 - **Limiti.** Le destinazioni di `config.toml` sono in sola lettura qui e i loro nomi non si possono riusare. Nome, tipo e cifratura di una destinazione non si cambiano dopo la creazione. Una destinazione non si elimina finché una policy la usa o ci sono oggetti salvati su di essa. Finché ci sono oggetti, la posizione (endpoint, regione, bucket, prefisso, host, porta, utente, radice) è bloccata; si possono sostituire solo le credenziali. Se cambiano endpoint o host, credenziali e host noti vanno inseriti di nuovo. Qui non si possono creare destinazioni `local` né WebDAV. Le connessioni dal server alle destinazioni rifiutano indirizzi link-local, metadati cloud (`169.254.0.0/16`, `fd00:ec2::/32`), non specificati e multicast; gli indirizzi privati sono permessi. `ervisio-repo storage test` conosce solo le destinazioni del file.

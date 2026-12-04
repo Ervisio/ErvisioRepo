@@ -4,9 +4,9 @@
 
 -- name: InsertActionsRunner :one
 INSERT INTO actions_runners (id, name, scope, owner_id, repo_id, labels, raw_labels, version, ephemeral,
-    credential_hash, online, last_seen_at, created_by)
+    credential_hash, online, last_seen_at, created_by, job_id)
 VALUES (@id, @name, @scope, @owner_id, @repo_id, @labels, @raw_labels, @version, @ephemeral,
-    @credential_hash, true, now(), @created_by)
+    @credential_hash, true, now(), @created_by, sqlc.narg('job_id'))
 RETURNING *;
 
 -- name: GetActionsRunner :one
@@ -132,14 +132,22 @@ WHERE rn.ephemeral AND (rn.last_seen_at IS NULL OR rn.last_seen_at < @before)
   AND EXISTS (SELECT 1 FROM actions_jobs j WHERE j.runner_id = rn.id)
   AND NOT EXISTS (SELECT 1 FROM actions_jobs j WHERE j.runner_id = rn.id AND j.status = 'in_progress');
 
+-- name: DeleteUnusedBoundActionsRunners :execrows
+-- Runners started for one job (AWS CodeBuild) that never took it and went
+-- quiet: the job went to another runner or the build ended early.
+DELETE FROM actions_runners rn
+WHERE rn.job_id IS NOT NULL AND (rn.last_seen_at IS NULL OR rn.last_seen_at < @before)
+  AND NOT EXISTS (SELECT 1 FROM actions_jobs j WHERE j.runner_id = rn.id);
+
 -- name: GetActionsNamespaceName :one
 SELECT name FROM namespaces WHERE id = @id;
 
 -- ---- registration tokens ----
 
 -- name: InsertActionsRegistrationToken :one
-INSERT INTO actions_registration_tokens (id, token_hash, scope, owner_id, repo_id, created_by, expires_at, single_use)
-VALUES (@id, @token_hash, @scope, @owner_id, @repo_id, @created_by, @expires_at, @single_use)
+INSERT INTO actions_registration_tokens (id, token_hash, scope, owner_id, repo_id, created_by, expires_at, single_use,
+    job_id)
+VALUES (@id, @token_hash, @scope, @owner_id, @repo_id, @created_by, @expires_at, @single_use, sqlc.narg('job_id'))
 RETURNING *;
 
 -- name: DeleteActionsRegistrationToken :execrows
@@ -312,11 +320,13 @@ WHERE id = @id AND status <> 'completed';
 -- name: ClaimActionsJob :one
 -- Takes the oldest queued job a runner can run: every runs-on label among
 -- the runner labels, the repository inside the runner scope and the matrix
--- max-parallel not reached.
+-- max-parallel not reached. A runner started for one job (job_id) takes
+-- only that one.
 WITH candidate AS (
     SELECT j.id FROM actions_jobs j
     JOIN repos r ON r.id = j.repo_id
     WHERE j.status = 'queued'
+      AND (sqlc.narg('job_id')::uuid IS NULL OR j.id = sqlc.narg('job_id')::uuid)
       AND j.runs_on <@ @labels::text[]
       AND (@scope::text = 'instance'
            OR (@scope::text = 'org' AND r.owner_id = @owner_id::uuid)
@@ -696,3 +706,98 @@ ORDER BY 1;
 
 -- name: CountQueuedActionsJobs :one
 SELECT count(*)::bigint FROM actions_jobs WHERE status = 'queued';
+
+-- ---- AWS CodeBuild reserve ----
+
+-- name: GetActionsCodeBuild :one
+SELECT * FROM actions_codebuild WHERE id = 1;
+
+-- name: UpsertActionsCodeBuild :one
+-- Saving the settings clears the error and the pause after an error.
+INSERT INTO actions_codebuild (id, enabled, region, project, access_key_id, secret_key, default_size, sizes, overflow,
+    overflow_after, overflow_labels, max_builds, host_mode, image, runner_version, updated_by, updated_at)
+VALUES (1, @enabled, @region, @project, @access_key_id, @secret_key, @default_size, @sizes, @overflow,
+    @overflow_after, @overflow_labels, @max_builds, @host_mode, @image, @runner_version, @updated_by, now())
+ON CONFLICT (id) DO UPDATE
+SET enabled = EXCLUDED.enabled, region = EXCLUDED.region, project = EXCLUDED.project,
+    access_key_id = EXCLUDED.access_key_id, secret_key = EXCLUDED.secret_key, default_size = EXCLUDED.default_size,
+    sizes = EXCLUDED.sizes, overflow = EXCLUDED.overflow, overflow_after = EXCLUDED.overflow_after,
+    overflow_labels = EXCLUDED.overflow_labels, max_builds = EXCLUDED.max_builds, host_mode = EXCLUDED.host_mode,
+    image = EXCLUDED.image, runner_version = EXCLUDED.runner_version, paused_until = NULL, last_error = '',
+    last_error_at = NULL, updated_by = EXCLUDED.updated_by, updated_at = now()
+RETURNING *;
+
+-- name: DeleteActionsCodeBuild :execrows
+DELETE FROM actions_codebuild WHERE id = 1;
+
+-- name: SetActionsCodeBuildError :exec
+-- A failed AWS call: no new build starts for pause seconds.
+UPDATE actions_codebuild
+SET last_error = @error, last_error_at = now(), paused_until = now() + make_interval(secs => @pause::int)
+WHERE id = 1;
+
+-- name: ClearActionsCodeBuildError :exec
+UPDATE actions_codebuild SET last_error = '', last_error_at = NULL, paused_until = NULL
+WHERE id = 1 AND (last_error <> '' OR paused_until IS NOT NULL);
+
+-- name: CountLiveActionsCodeBuildBuilds :one
+SELECT count(*) FROM actions_codebuild_builds WHERE status IN ('starting', 'running');
+
+-- name: ListActionsCodeBuildCandidates :many
+-- Queued jobs a CodeBuild runner should take: every runs-on label among
+-- the CodeBuild ones, and either a codebuild label asked for or, with
+-- overflow on, a wait since queued_before. Jobs with a live build, with
+-- max_attempts failed starts or held by the matrix max-parallel are left.
+SELECT j.id, j.runs_on, j.timeout_minutes FROM actions_jobs j
+WHERE j.status = 'queued'
+  AND cardinality(j.runs_on) > 0
+  AND j.runs_on <@ (@overflow_labels::text[] || @explicit_labels::text[])
+  AND (j.runs_on && @explicit_labels::text[] OR (@overflow::boolean AND j.updated_at < @queued_before))
+  AND NOT EXISTS (SELECT 1 FROM actions_codebuild_builds b
+                  WHERE b.job_id = j.id AND b.status IN ('starting', 'running'))
+  AND (SELECT count(*) FROM actions_codebuild_builds b
+       WHERE b.job_id = j.id AND b.status = 'failed' AND NOT b.claimed) < @max_attempts::int
+  AND (j.max_parallel = 0 OR (
+      SELECT count(*) FROM actions_jobs s
+      WHERE s.run_id = j.run_id AND s.attempt = j.attempt AND s.job_key = j.job_key AND s.status = 'in_progress'
+  ) < j.max_parallel)
+ORDER BY j.created_at, j.id
+LIMIT @lim;
+
+-- name: InsertActionsCodeBuildBuild :one
+-- Returns no row when the job already has a live build.
+INSERT INTO actions_codebuild_builds (id, job_id, size, reason)
+VALUES (@id, @job_id, @size, @reason)
+ON CONFLICT (job_id) WHERE status IN ('starting', 'running') DO NOTHING
+RETURNING *;
+
+-- name: StartedActionsCodeBuildBuild :exec
+UPDATE actions_codebuild_builds SET build_id = @build_id, status = 'running', updated_at = now()
+WHERE id = @id AND status = 'starting';
+
+-- name: FinishActionsCodeBuildBuild :exec
+UPDATE actions_codebuild_builds SET status = @status, error = @error, finished_at = now(), updated_at = now()
+WHERE id = @id AND status IN ('starting', 'running');
+
+-- name: ClaimedActionsCodeBuildBuild :exec
+-- The runner of the build took its job.
+UPDATE actions_codebuild_builds SET claimed = true, runner_id = @runner_id, updated_at = now()
+WHERE job_id = @job_id AND status IN ('starting', 'running');
+
+-- name: ListLiveActionsCodeBuildBuilds :many
+SELECT b.id, b.job_id, b.build_id, b.status, b.claimed, b.created_at, j.status AS job_status
+FROM actions_codebuild_builds b
+JOIN actions_jobs j ON j.id = b.job_id
+WHERE b.status IN ('starting', 'running')
+ORDER BY b.created_at;
+
+-- name: ListActionsCodeBuildBuilds :many
+SELECT sqlc.embed(b), j.name AS job_name, j.run_id, j.status AS job_status, j.conclusion AS job_conclusion,
+    run.run_number, n.name AS owner_name, r.name AS repo_name
+FROM actions_codebuild_builds b
+JOIN actions_jobs j ON j.id = b.job_id
+JOIN actions_runs run ON run.id = j.run_id
+JOIN repos r ON r.id = j.repo_id
+JOIN namespaces n ON n.id = r.owner_id
+ORDER BY b.created_at DESC
+LIMIT @lim;

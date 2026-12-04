@@ -134,6 +134,8 @@ type newConfigOptions struct {
 	Capacity int
 	Host     bool
 	DataDir  string
+	// IdleShutdown is runner.idle_shutdown, e.g. "10m"; empty is never.
+	IdleShutdown string
 }
 
 // ensureConfig writes a default configuration at path when no file exists
@@ -153,7 +155,7 @@ func ensureConfig(path string, o newConfigOptions) (bool, error) {
 		o.DataDir = config.DefaultDataDir
 	}
 	return config.WriteDefault(path, config.RenderOptions{URL: o.URL, Labels: labels, Capacity: o.Capacity,
-		Host: o.Host, DataDir: o.DataDir})
+		Host: o.Host, DataDir: o.DataDir, IdleShutdown: o.IdleShutdown})
 }
 
 // newConfigLabels are the labels of a new configuration: the defaults of

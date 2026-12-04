@@ -96,6 +96,78 @@ func (e AccountSource) Valid() bool {
 	}
 }
 
+// Defines values for ActionsCodeBuildBuildReason.
+const (
+	ActionsCodeBuildBuildReasonLabel    ActionsCodeBuildBuildReason = "label"
+	ActionsCodeBuildBuildReasonOverflow ActionsCodeBuildBuildReason = "overflow"
+)
+
+// Valid indicates whether the value is a known member of the ActionsCodeBuildBuildReason enum.
+func (e ActionsCodeBuildBuildReason) Valid() bool {
+	switch e {
+	case ActionsCodeBuildBuildReasonLabel:
+		return true
+	case ActionsCodeBuildBuildReasonOverflow:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ActionsCodeBuildBuildStatus.
+const (
+	ActionsCodeBuildBuildStatusFailed    ActionsCodeBuildBuildStatus = "failed"
+	ActionsCodeBuildBuildStatusRunning   ActionsCodeBuildBuildStatus = "running"
+	ActionsCodeBuildBuildStatusStarting  ActionsCodeBuildBuildStatus = "starting"
+	ActionsCodeBuildBuildStatusStopped   ActionsCodeBuildBuildStatus = "stopped"
+	ActionsCodeBuildBuildStatusSucceeded ActionsCodeBuildBuildStatus = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the ActionsCodeBuildBuildStatus enum.
+func (e ActionsCodeBuildBuildStatus) Valid() bool {
+	switch e {
+	case ActionsCodeBuildBuildStatusFailed:
+		return true
+	case ActionsCodeBuildBuildStatusRunning:
+		return true
+	case ActionsCodeBuildBuildStatusStarting:
+		return true
+	case ActionsCodeBuildBuildStatusStopped:
+		return true
+	case ActionsCodeBuildBuildStatusSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ActionsCodeBuildSize.
+const (
+	Large    ActionsCodeBuildSize = "large"
+	Medium   ActionsCodeBuildSize = "medium"
+	N2xlarge ActionsCodeBuildSize = "2xlarge"
+	Small    ActionsCodeBuildSize = "small"
+	Xlarge   ActionsCodeBuildSize = "xlarge"
+)
+
+// Valid indicates whether the value is a known member of the ActionsCodeBuildSize enum.
+func (e ActionsCodeBuildSize) Valid() bool {
+	switch e {
+	case Large:
+		return true
+	case Medium:
+		return true
+	case N2xlarge:
+		return true
+	case Small:
+		return true
+	case Xlarge:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ActionsJobStatus.
 const (
 	ActionsJobStatusBlocked    ActionsJobStatus = "blocked"
@@ -4033,6 +4105,146 @@ type ActionsCacheUsage struct {
 
 	// LimitBytes Above this size the least recently used entries are evicted; 0 when unknown
 	LimitBytes int64 `json:"limitBytes"`
+}
+
+// ActionsCodeBuild defines model for ActionsCodeBuild.
+type ActionsCodeBuild struct {
+	AccessKeyId string `json:"accessKeyId"`
+
+	// Configured A configuration is saved
+	Configured bool `json:"configured"`
+
+	// DefaultSize CodeBuild compute type: small = BUILD_GENERAL1_SMALL … 2xlarge =
+	// BUILD_GENERAL1_2XLARGE. A job asks for one with runs-on:
+	// codebuild-<size>; plain codebuild uses the default size.
+	DefaultSize ActionsCodeBuildSize `json:"defaultSize"`
+	Enabled     bool                 `json:"enabled"`
+
+	// HasSecret A secret access key is stored
+	HasSecret bool `json:"hasSecret"`
+
+	// HostMode Jobs run directly in the CodeBuild container instead of a Docker image
+	HostMode bool `json:"hostMode"`
+
+	// Image CodeBuild image override; empty uses the project image
+	Image       string     `json:"image"`
+	LastError   string     `json:"lastError"`
+	LastErrorAt *time.Time `json:"lastErrorAt,omitempty"`
+
+	// LiveBuilds Builds starting or running now
+	LiveBuilds int `json:"liveBuilds"`
+
+	// MaxBuilds Builds running at the same time
+	MaxBuilds int `json:"maxBuilds"`
+
+	// Overflow Queued jobs that wait too long go to CodeBuild
+	Overflow bool `json:"overflow"`
+
+	// OverflowAfterSeconds Wait before a queued job goes to CodeBuild
+	OverflowAfterSeconds int `json:"overflowAfterSeconds"`
+
+	// OverflowLabels Labels the CodeBuild runner has; a job goes there only when all its runs-on labels are among them
+	OverflowLabels []string `json:"overflowLabels"`
+
+	// PausedUntil No build starts before this after an AWS error
+	PausedUntil *time.Time `json:"pausedUntil,omitempty"`
+
+	// Project CodeBuild project name
+	Project string `json:"project"`
+
+	// Region AWS region, e.g. eu-west-3
+	Region string `json:"region"`
+
+	// RunnerVersion ervisio-runner release the builds download; empty is the server version
+	RunnerVersion string `json:"runnerVersion"`
+
+	// Sizes Sizes jobs may use
+	Sizes     []ActionsCodeBuildSize `json:"sizes"`
+	UpdatedAt *time.Time             `json:"updatedAt,omitempty"`
+}
+
+// ActionsCodeBuildBuild defines model for ActionsCodeBuildBuild.
+type ActionsCodeBuildBuild struct {
+	// BuildId CodeBuild build id (project:uuid); empty while starting
+	BuildId string `json:"buildId"`
+
+	// Claimed The build runner took its job
+	Claimed bool `json:"claimed"`
+
+	// ConsoleUrl Build page in the AWS console
+	ConsoleUrl *string            `json:"consoleUrl,omitempty"`
+	CreatedAt  time.Time          `json:"createdAt"`
+	Error      string             `json:"error"`
+	FinishedAt *time.Time         `json:"finishedAt,omitempty"`
+	Id         openapi_types.UUID `json:"id"`
+	Job        struct {
+		Conclusion string             `json:"conclusion"`
+		Id         openapi_types.UUID `json:"id"`
+		Name       string             `json:"name"`
+		Owner      string             `json:"owner"`
+		Repo       string             `json:"repo"`
+		RunId      openapi_types.UUID `json:"runId"`
+		RunNumber  int64              `json:"runNumber"`
+		Status     string             `json:"status"`
+	} `json:"job"`
+
+	// Reason overflow = waited too long; label = asked for a codebuild label
+	Reason ActionsCodeBuildBuildReason `json:"reason"`
+
+	// Size CodeBuild compute type: small = BUILD_GENERAL1_SMALL … 2xlarge =
+	// BUILD_GENERAL1_2XLARGE. A job asks for one with runs-on:
+	// codebuild-<size>; plain codebuild uses the default size.
+	Size   ActionsCodeBuildSize        `json:"size"`
+	Status ActionsCodeBuildBuildStatus `json:"status"`
+}
+
+// ActionsCodeBuildBuildReason overflow = waited too long; label = asked for a codebuild label
+type ActionsCodeBuildBuildReason string
+
+// ActionsCodeBuildBuildStatus defines model for ActionsCodeBuildBuild.Status.
+type ActionsCodeBuildBuildStatus string
+
+// ActionsCodeBuildSettings defines model for ActionsCodeBuildSettings.
+type ActionsCodeBuildSettings struct {
+	AccessKeyId string `json:"accessKeyId"`
+
+	// DefaultSize CodeBuild compute type: small = BUILD_GENERAL1_SMALL … 2xlarge =
+	// BUILD_GENERAL1_2XLARGE. A job asks for one with runs-on:
+	// codebuild-<size>; plain codebuild uses the default size.
+	DefaultSize *ActionsCodeBuildSize `json:"defaultSize,omitempty"`
+	Enabled     bool                  `json:"enabled"`
+	HostMode    *bool                 `json:"hostMode,omitempty"`
+	Image       *string               `json:"image,omitempty"`
+	MaxBuilds   int                   `json:"maxBuilds"`
+	Overflow    bool                  `json:"overflow"`
+
+	// OverflowAfterSeconds Default 120
+	OverflowAfterSeconds *int     `json:"overflowAfterSeconds,omitempty"`
+	OverflowLabels       []string `json:"overflowLabels"`
+	Project              string   `json:"project"`
+	Region               string   `json:"region"`
+	RunnerVersion        *string  `json:"runnerVersion,omitempty"`
+
+	// SecretAccessKey Omitted keeps the stored one, empty removes it
+	SecretAccessKey *string                `json:"secretAccessKey,omitempty"`
+	Sizes           []ActionsCodeBuildSize `json:"sizes"`
+}
+
+// ActionsCodeBuildSize CodeBuild compute type: small = BUILD_GENERAL1_SMALL … 2xlarge =
+// BUILD_GENERAL1_2XLARGE. A job asks for one with runs-on:
+// codebuild-<size>; plain codebuild uses the default size.
+type ActionsCodeBuildSize string
+
+// ActionsCodeBuildTest defines model for ActionsCodeBuildTest.
+type ActionsCodeBuildTest struct {
+	ComputeType *string `json:"computeType,omitempty"`
+
+	// EnvironmentType Project environment, e.g. LINUX_CONTAINER
+	EnvironmentType *string `json:"environmentType,omitempty"`
+	Image           *string `json:"image,omitempty"`
+	Message         string  `json:"message"`
+	Ok              bool    `json:"ok"`
+	Privileged      *bool   `json:"privileged,omitempty"`
 }
 
 // ActionsDeploymentReview defines model for ActionsDeploymentReview.
@@ -9884,6 +10096,11 @@ type sessionContextKey string
 // tokenContextKey is the context key for token security scheme
 type tokenContextKey string
 
+// ListInstanceActionsCodeBuildBuildsParams defines parameters for ListInstanceActionsCodeBuildBuilds.
+type ListInstanceActionsCodeBuildBuildsParams struct {
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // ListAdminAuditParams defines parameters for ListAdminAudit.
 type ListAdminAuditParams struct {
 	// Before Cursor; the next value of the previous page
@@ -10792,6 +11009,9 @@ type ListUserStarredParams struct {
 // DecideActionsRunnerDeviceJSONRequestBody defines body for DecideActionsRunnerDevice for application/json ContentType.
 type DecideActionsRunnerDeviceJSONRequestBody = ActionsRunnerDeviceDecision
 
+// SetInstanceActionsCodeBuildJSONRequestBody defines body for SetInstanceActionsCodeBuild for application/json ContentType.
+type SetInstanceActionsCodeBuildJSONRequestBody = ActionsCodeBuildSettings
+
 // SetInstanceActionsRunnerPausedJSONRequestBody defines body for SetInstanceActionsRunnerPaused for application/json ContentType.
 type SetInstanceActionsRunnerPausedJSONRequestBody = ActionsRunnerPause
 
@@ -11362,6 +11582,21 @@ type ServerInterface interface {
 	// DecideActionsRunnerDevice Approve or deny a pending runner registration
 	// (POST /actions/runner-devices/{userCode})
 	DecideActionsRunnerDevice(w http.ResponseWriter, r *http.Request, userCode string)
+	// DeleteInstanceActionsCodeBuild Remove the AWS CodeBuild reserve of runners
+	// (DELETE /admin/actions/codebuild)
+	DeleteInstanceActionsCodeBuild(w http.ResponseWriter, r *http.Request)
+	// GetInstanceActionsCodeBuild Get the AWS CodeBuild reserve of runners
+	// (GET /admin/actions/codebuild)
+	GetInstanceActionsCodeBuild(w http.ResponseWriter, r *http.Request)
+	// SetInstanceActionsCodeBuild Configure the AWS CodeBuild reserve of runners
+	// (PUT /admin/actions/codebuild)
+	SetInstanceActionsCodeBuild(w http.ResponseWriter, r *http.Request)
+	// ListInstanceActionsCodeBuildBuilds List the latest AWS CodeBuild builds
+	// (GET /admin/actions/codebuild/builds)
+	ListInstanceActionsCodeBuildBuilds(w http.ResponseWriter, r *http.Request, params ListInstanceActionsCodeBuildBuildsParams)
+	// TestInstanceActionsCodeBuild Test the AWS CodeBuild connection
+	// (POST /admin/actions/codebuild/test)
+	TestInstanceActionsCodeBuild(w http.ResponseWriter, r *http.Request)
 	// ListInstanceActionsRunners Self-hosted runners
 	// (GET /admin/actions/runners)
 	ListInstanceActionsRunners(w http.ResponseWriter, r *http.Request)
@@ -12784,6 +13019,36 @@ func (_ Unimplemented) GetActionsRunnerDevice(w http.ResponseWriter, r *http.Req
 // DecideActionsRunnerDevice Approve or deny a pending runner registration
 // (POST /actions/runner-devices/{userCode})
 func (_ Unimplemented) DecideActionsRunnerDevice(w http.ResponseWriter, r *http.Request, userCode string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteInstanceActionsCodeBuild Remove the AWS CodeBuild reserve of runners
+// (DELETE /admin/actions/codebuild)
+func (_ Unimplemented) DeleteInstanceActionsCodeBuild(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetInstanceActionsCodeBuild Get the AWS CodeBuild reserve of runners
+// (GET /admin/actions/codebuild)
+func (_ Unimplemented) GetInstanceActionsCodeBuild(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SetInstanceActionsCodeBuild Configure the AWS CodeBuild reserve of runners
+// (PUT /admin/actions/codebuild)
+func (_ Unimplemented) SetInstanceActionsCodeBuild(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListInstanceActionsCodeBuildBuilds List the latest AWS CodeBuild builds
+// (GET /admin/actions/codebuild/builds)
+func (_ Unimplemented) ListInstanceActionsCodeBuildBuilds(w http.ResponseWriter, r *http.Request, params ListInstanceActionsCodeBuildBuildsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// TestInstanceActionsCodeBuild Test the AWS CodeBuild connection
+// (POST /admin/actions/codebuild/test)
+func (_ Unimplemented) TestInstanceActionsCodeBuild(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -15665,6 +15930,135 @@ func (siw *ServerInterfaceWrapper) DecideActionsRunnerDevice(w http.ResponseWrit
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DecideActionsRunnerDevice(w, r, userCode)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteInstanceActionsCodeBuild operation middleware
+func (siw *ServerInterfaceWrapper) DeleteInstanceActionsCodeBuild(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"admin"})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"admin"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteInstanceActionsCodeBuild(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetInstanceActionsCodeBuild operation middleware
+func (siw *ServerInterfaceWrapper) GetInstanceActionsCodeBuild(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"admin"})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"admin"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetInstanceActionsCodeBuild(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetInstanceActionsCodeBuild operation middleware
+func (siw *ServerInterfaceWrapper) SetInstanceActionsCodeBuild(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"admin"})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"admin"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetInstanceActionsCodeBuild(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListInstanceActionsCodeBuildBuilds operation middleware
+func (siw *ServerInterfaceWrapper) ListInstanceActionsCodeBuildBuilds(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"admin"})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"admin"})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListInstanceActionsCodeBuildBuildsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListInstanceActionsCodeBuildBuilds(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// TestInstanceActionsCodeBuild operation middleware
+func (siw *ServerInterfaceWrapper) TestInstanceActionsCodeBuild(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"admin"})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"admin"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.TestInstanceActionsCodeBuild(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -37949,6 +38343,21 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/admin/actions/runners/{runnerId}/wake", wrapper.SetInstanceActionsRunnerWake)
 	})
 	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/admin/actions/codebuild", wrapper.DeleteInstanceActionsCodeBuild)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/actions/codebuild", wrapper.GetInstanceActionsCodeBuild)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/actions/codebuild", wrapper.SetInstanceActionsCodeBuild)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/actions/codebuild/test", wrapper.TestInstanceActionsCodeBuild)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/actions/codebuild/builds", wrapper.ListInstanceActionsCodeBuildBuilds)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/actions/runners/update", wrapper.UpdateInstanceActionsRunners)
 	})
 	r.Group(func(r chi.Router) {
@@ -38259,6 +38668,409 @@ type DecideActionsRunnerDevicedefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response DecideActionsRunnerDevicedefaultApplicationProblemPlusJSONResponse) VisitDecideActionsRunnerDeviceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteInstanceActionsCodeBuildRequestObject struct {
+}
+
+type DeleteInstanceActionsCodeBuildResponseObject interface {
+	VisitDeleteInstanceActionsCodeBuildResponse(w http.ResponseWriter) error
+}
+
+type DeleteInstanceActionsCodeBuild204Response struct {
+}
+
+func (response DeleteInstanceActionsCodeBuild204Response) VisitDeleteInstanceActionsCodeBuildResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteInstanceActionsCodeBuild403ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteInstanceActionsCodeBuild403ApplicationProblemPlusJSONResponse) VisitDeleteInstanceActionsCodeBuildResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteInstanceActionsCodeBuild404ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteInstanceActionsCodeBuild404ApplicationProblemPlusJSONResponse) VisitDeleteInstanceActionsCodeBuildResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteInstanceActionsCodeBuild503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteInstanceActionsCodeBuild503ApplicationProblemPlusJSONResponse) VisitDeleteInstanceActionsCodeBuildResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteInstanceActionsCodeBuilddefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DeleteInstanceActionsCodeBuilddefaultApplicationProblemPlusJSONResponse) VisitDeleteInstanceActionsCodeBuildResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetInstanceActionsCodeBuildRequestObject struct {
+}
+
+type GetInstanceActionsCodeBuildResponseObject interface {
+	VisitGetInstanceActionsCodeBuildResponse(w http.ResponseWriter) error
+}
+
+type GetInstanceActionsCodeBuild200JSONResponse ActionsCodeBuild
+
+func (response GetInstanceActionsCodeBuild200JSONResponse) VisitGetInstanceActionsCodeBuildResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetInstanceActionsCodeBuild403ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetInstanceActionsCodeBuild403ApplicationProblemPlusJSONResponse) VisitGetInstanceActionsCodeBuildResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetInstanceActionsCodeBuild503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response GetInstanceActionsCodeBuild503ApplicationProblemPlusJSONResponse) VisitGetInstanceActionsCodeBuildResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetInstanceActionsCodeBuilddefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetInstanceActionsCodeBuilddefaultApplicationProblemPlusJSONResponse) VisitGetInstanceActionsCodeBuildResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetInstanceActionsCodeBuildRequestObject struct {
+	Body *SetInstanceActionsCodeBuildJSONRequestBody
+}
+
+type SetInstanceActionsCodeBuildResponseObject interface {
+	VisitSetInstanceActionsCodeBuildResponse(w http.ResponseWriter) error
+}
+
+type SetInstanceActionsCodeBuild200JSONResponse ActionsCodeBuild
+
+func (response SetInstanceActionsCodeBuild200JSONResponse) VisitSetInstanceActionsCodeBuildResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetInstanceActionsCodeBuild400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response SetInstanceActionsCodeBuild400ApplicationProblemPlusJSONResponse) VisitSetInstanceActionsCodeBuildResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetInstanceActionsCodeBuild403ApplicationProblemPlusJSONResponse Problem
+
+func (response SetInstanceActionsCodeBuild403ApplicationProblemPlusJSONResponse) VisitSetInstanceActionsCodeBuildResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetInstanceActionsCodeBuild409ApplicationProblemPlusJSONResponse Problem
+
+func (response SetInstanceActionsCodeBuild409ApplicationProblemPlusJSONResponse) VisitSetInstanceActionsCodeBuildResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetInstanceActionsCodeBuild503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response SetInstanceActionsCodeBuild503ApplicationProblemPlusJSONResponse) VisitSetInstanceActionsCodeBuildResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetInstanceActionsCodeBuilddefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SetInstanceActionsCodeBuilddefaultApplicationProblemPlusJSONResponse) VisitSetInstanceActionsCodeBuildResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListInstanceActionsCodeBuildBuildsRequestObject struct {
+	Params ListInstanceActionsCodeBuildBuildsParams
+}
+
+type ListInstanceActionsCodeBuildBuildsResponseObject interface {
+	VisitListInstanceActionsCodeBuildBuildsResponse(w http.ResponseWriter) error
+}
+
+type ListInstanceActionsCodeBuildBuilds200JSONResponse []ActionsCodeBuildBuild
+
+func (response ListInstanceActionsCodeBuildBuilds200JSONResponse) VisitListInstanceActionsCodeBuildBuildsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListInstanceActionsCodeBuildBuilds403ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListInstanceActionsCodeBuildBuilds403ApplicationProblemPlusJSONResponse) VisitListInstanceActionsCodeBuildBuildsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListInstanceActionsCodeBuildBuilds503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response ListInstanceActionsCodeBuildBuilds503ApplicationProblemPlusJSONResponse) VisitListInstanceActionsCodeBuildBuildsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListInstanceActionsCodeBuildBuildsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListInstanceActionsCodeBuildBuildsdefaultApplicationProblemPlusJSONResponse) VisitListInstanceActionsCodeBuildBuildsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TestInstanceActionsCodeBuildRequestObject struct {
+}
+
+type TestInstanceActionsCodeBuildResponseObject interface {
+	VisitTestInstanceActionsCodeBuildResponse(w http.ResponseWriter) error
+}
+
+type TestInstanceActionsCodeBuild200JSONResponse ActionsCodeBuildTest
+
+func (response TestInstanceActionsCodeBuild200JSONResponse) VisitTestInstanceActionsCodeBuildResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TestInstanceActionsCodeBuild403ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response TestInstanceActionsCodeBuild403ApplicationProblemPlusJSONResponse) VisitTestInstanceActionsCodeBuildResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TestInstanceActionsCodeBuild503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response TestInstanceActionsCodeBuild503ApplicationProblemPlusJSONResponse) VisitTestInstanceActionsCodeBuildResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TestInstanceActionsCodeBuilddefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response TestInstanceActionsCodeBuilddefaultApplicationProblemPlusJSONResponse) VisitTestInstanceActionsCodeBuildResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -77298,6 +78110,21 @@ type StrictServerInterface interface {
 	// DecideActionsRunnerDevice Approve or deny a pending runner registration
 	// (POST /actions/runner-devices/{userCode})
 	DecideActionsRunnerDevice(ctx context.Context, request DecideActionsRunnerDeviceRequestObject) (DecideActionsRunnerDeviceResponseObject, error)
+	// DeleteInstanceActionsCodeBuild Remove the AWS CodeBuild reserve of runners
+	// (DELETE /admin/actions/codebuild)
+	DeleteInstanceActionsCodeBuild(ctx context.Context, request DeleteInstanceActionsCodeBuildRequestObject) (DeleteInstanceActionsCodeBuildResponseObject, error)
+	// GetInstanceActionsCodeBuild Get the AWS CodeBuild reserve of runners
+	// (GET /admin/actions/codebuild)
+	GetInstanceActionsCodeBuild(ctx context.Context, request GetInstanceActionsCodeBuildRequestObject) (GetInstanceActionsCodeBuildResponseObject, error)
+	// SetInstanceActionsCodeBuild Configure the AWS CodeBuild reserve of runners
+	// (PUT /admin/actions/codebuild)
+	SetInstanceActionsCodeBuild(ctx context.Context, request SetInstanceActionsCodeBuildRequestObject) (SetInstanceActionsCodeBuildResponseObject, error)
+	// ListInstanceActionsCodeBuildBuilds List the latest AWS CodeBuild builds
+	// (GET /admin/actions/codebuild/builds)
+	ListInstanceActionsCodeBuildBuilds(ctx context.Context, request ListInstanceActionsCodeBuildBuildsRequestObject) (ListInstanceActionsCodeBuildBuildsResponseObject, error)
+	// TestInstanceActionsCodeBuild Test the AWS CodeBuild connection
+	// (POST /admin/actions/codebuild/test)
+	TestInstanceActionsCodeBuild(ctx context.Context, request TestInstanceActionsCodeBuildRequestObject) (TestInstanceActionsCodeBuildResponseObject, error)
 	// ListInstanceActionsRunners Self-hosted runners
 	// (GET /admin/actions/runners)
 	ListInstanceActionsRunners(ctx context.Context, request ListInstanceActionsRunnersRequestObject) (ListInstanceActionsRunnersResponseObject, error)
@@ -78798,6 +79625,135 @@ func (sh *strictHandler) DecideActionsRunnerDevice(w http.ResponseWriter, r *htt
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DecideActionsRunnerDeviceResponseObject); ok {
 		if err := validResponse.VisitDecideActionsRunnerDeviceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteInstanceActionsCodeBuild operation middleware
+func (sh *strictHandler) DeleteInstanceActionsCodeBuild(w http.ResponseWriter, r *http.Request) {
+	var request DeleteInstanceActionsCodeBuildRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteInstanceActionsCodeBuild(ctx, request.(DeleteInstanceActionsCodeBuildRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteInstanceActionsCodeBuild")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteInstanceActionsCodeBuildResponseObject); ok {
+		if err := validResponse.VisitDeleteInstanceActionsCodeBuildResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetInstanceActionsCodeBuild operation middleware
+func (sh *strictHandler) GetInstanceActionsCodeBuild(w http.ResponseWriter, r *http.Request) {
+	var request GetInstanceActionsCodeBuildRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetInstanceActionsCodeBuild(ctx, request.(GetInstanceActionsCodeBuildRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetInstanceActionsCodeBuild")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetInstanceActionsCodeBuildResponseObject); ok {
+		if err := validResponse.VisitGetInstanceActionsCodeBuildResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetInstanceActionsCodeBuild operation middleware
+func (sh *strictHandler) SetInstanceActionsCodeBuild(w http.ResponseWriter, r *http.Request) {
+	var request SetInstanceActionsCodeBuildRequestObject
+
+	var body SetInstanceActionsCodeBuildJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetInstanceActionsCodeBuild(ctx, request.(SetInstanceActionsCodeBuildRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetInstanceActionsCodeBuild")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetInstanceActionsCodeBuildResponseObject); ok {
+		if err := validResponse.VisitSetInstanceActionsCodeBuildResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListInstanceActionsCodeBuildBuilds operation middleware
+func (sh *strictHandler) ListInstanceActionsCodeBuildBuilds(w http.ResponseWriter, r *http.Request, params ListInstanceActionsCodeBuildBuildsParams) {
+	var request ListInstanceActionsCodeBuildBuildsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListInstanceActionsCodeBuildBuilds(ctx, request.(ListInstanceActionsCodeBuildBuildsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListInstanceActionsCodeBuildBuilds")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListInstanceActionsCodeBuildBuildsResponseObject); ok {
+		if err := validResponse.VisitListInstanceActionsCodeBuildBuildsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// TestInstanceActionsCodeBuild operation middleware
+func (sh *strictHandler) TestInstanceActionsCodeBuild(w http.ResponseWriter, r *http.Request) {
+	var request TestInstanceActionsCodeBuildRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.TestInstanceActionsCodeBuild(ctx, request.(TestInstanceActionsCodeBuildRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "TestInstanceActionsCodeBuild")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(TestInstanceActionsCodeBuildResponseObject); ok {
+		if err := validResponse.VisitTestInstanceActionsCodeBuildResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

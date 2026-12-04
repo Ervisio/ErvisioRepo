@@ -402,10 +402,11 @@ func (d *Daemon) heartbeatLoop(ctx context.Context) {
 
 // checkIdle stops taking jobs once the runner has been idle for
 // runner.idle_shutdown; Run then returns ErrIdleShutdown. A job claimed by
-// the fetch in flight still runs first.
+// the fetch in flight still runs first. An ephemeral runner only gets here
+// before its job: after it, Run returns anyway.
 func (d *Daemon) checkIdle() {
 	idle := d.cfg.Runner.IdleShutdown.D()
-	if idle <= 0 || d.state.Ephemeral || d.idleStop.Load() || d.updating.Load() || d.runningCount() > 0 {
+	if idle <= 0 || d.idleStop.Load() || d.updating.Load() || d.runningCount() > 0 {
 		return
 	}
 	if time.Since(time.Unix(0, d.lastActive.Load())) < idle {

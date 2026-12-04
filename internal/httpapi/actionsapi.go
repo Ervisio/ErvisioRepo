@@ -63,6 +63,11 @@ type Actions interface {
 	SetRunnerWake(ctx context.Context, who auth.Principal, sc actions.Scope, id uuid.UUID, in actions.RunnerWakeSettings, ip string) (actions.Runner, error)
 	DeleteRunnerWake(ctx context.Context, who auth.Principal, sc actions.Scope, id uuid.UUID, ip string) (actions.Runner, error)
 	WakeRunner(ctx context.Context, who auth.Principal, sc actions.Scope, id uuid.UUID, ip string) (actions.Runner, error)
+	GetCodeBuild(ctx context.Context, sc actions.Scope) (actions.CodeBuild, error)
+	SetCodeBuild(ctx context.Context, who auth.Principal, sc actions.Scope, in actions.CodeBuildInput, ip string) (actions.CodeBuild, error)
+	DeleteCodeBuild(ctx context.Context, who auth.Principal, sc actions.Scope, ip string) error
+	TestCodeBuild(ctx context.Context, sc actions.Scope) (actions.CodeBuildTest, error)
+	ListCodeBuildBuilds(ctx context.Context, sc actions.Scope, limit int) ([]actions.CodeBuildBuild, error)
 	LookupRunnerDevice(ctx context.Context, who auth.Principal, userCode, ip string) (actions.RunnerDevice, error)
 	DecideRunnerDevice(ctx context.Context, who auth.Principal, userCode string, d actions.RunnerDeviceDecision, ip string) error
 	CreateRegistrationToken(ctx context.Context, who auth.Principal, sc actions.Scope) (actions.RegistrationToken, error)
@@ -151,6 +156,11 @@ type actionsResponse interface {
 	v1gen.SetInstanceActionsRunnerWakeResponseObject
 	v1gen.DeleteInstanceActionsRunnerWakeResponseObject
 	v1gen.WakeInstanceActionsRunnerResponseObject
+	v1gen.GetInstanceActionsCodeBuildResponseObject
+	v1gen.SetInstanceActionsCodeBuildResponseObject
+	v1gen.DeleteInstanceActionsCodeBuildResponseObject
+	v1gen.TestInstanceActionsCodeBuildResponseObject
+	v1gen.ListInstanceActionsCodeBuildBuildsResponseObject
 	v1gen.GetActionsRunnerDeviceResponseObject
 	v1gen.DecideActionsRunnerDeviceResponseObject
 }
