@@ -96,6 +96,8 @@ func (p todoProblem) VisitCreateRepoTodoItemResponse(w http.ResponseWriter) erro
 func (p todoProblem) VisitUpdateRepoTodoItemResponse(w http.ResponseWriter) error { return p.write(w) }
 func (p todoProblem) VisitListRepoTodoPeopleResponse(w http.ResponseWriter) error { return p.write(w) }
 func (p todoProblem) VisitListMyTodosResponse(w http.ResponseWriter) error        { return p.write(w) }
+func (p todoProblem) VisitDeleteOrgTodoItemResponse(w http.ResponseWriter) error  { return p.write(w) }
+func (p todoProblem) VisitDeleteRepoTodoItemResponse(w http.ResponseWriter) error { return p.write(w) }
 
 var errTodoNotFound = errors.New("todo list not found")
 var errTodoItemNotFound = errors.New("todo item not found")
@@ -424,6 +426,43 @@ func (s todoScope) editItem(ctx context.Context, edit todoEdit) (v1gen.TodoItemS
 		return v1gen.TodoItemSavedJSONResponse{Body: out, Headers: v1gen.TodoItemSavedResponseHeaders{CacheControl: &cacheControl}}, nil
 	}
 	return v1gen.TodoItemSavedJSONResponse{}, errTodoConflict
+}
+
+// remove drops one item from the latest revision, retrying like editItem.
+func (s todoScope) remove(ctx context.Context, id uuid.UUID) (v1gen.TodoBoardJSONResponse, error) {
+	for range 5 {
+		row, err := s.snapshot(ctx)
+		if err != nil {
+			return v1gen.TodoBoardJSONResponse{}, err
+		}
+		categories, err := decodeTodoCategories(row.Categories)
+		if err != nil {
+			return v1gen.TodoBoardJSONResponse{}, err
+		}
+		items, err := decodeTodoItems(row)
+		if err != nil {
+			return v1gen.TodoBoardJSONResponse{}, err
+		}
+		at := slices.IndexFunc(items, func(it storedTodoItem) bool { return it.ID == id })
+		if at < 0 {
+			return v1gen.TodoBoardJSONResponse{}, errTodoItemNotFound
+		}
+		items = slices.Delete(slices.Clone(items), at, at+1)
+		revision, err := s.save(ctx, row.Revision, categories, items)
+		if errors.Is(err, errTodoConflict) {
+			continue
+		}
+		if err != nil {
+			return v1gen.TodoBoardJSONResponse{}, err
+		}
+		board, err := s.board(ctx, revision, categories, items)
+		if err != nil {
+			return v1gen.TodoBoardJSONResponse{}, err
+		}
+		cacheControl := "no-store"
+		return v1gen.TodoBoardJSONResponse{Body: board, Headers: v1gen.TodoBoardResponseHeaders{CacheControl: &cacheControl}}, nil
+	}
+	return v1gen.TodoBoardJSONResponse{}, errTodoConflict
 }
 
 func todoCategoryExists(categories []v1gen.TodoCategory, id uuid.UUID) bool {
@@ -768,6 +807,30 @@ func (s *v1Server) UpdateRepoTodoItem(ctx context.Context, req v1gen.UpdateRepoT
 		return todoFailure(err)
 	}
 	return v1gen.UpdateRepoTodoItem200JSONResponse{TodoItemSavedJSONResponse: out}, nil
+}
+
+func (s *v1Server) DeleteOrgTodoItem(ctx context.Context, req v1gen.DeleteOrgTodoItemRequestObject) (v1gen.DeleteOrgTodoItemResponseObject, error) {
+	scope, err := s.todoScope(ctx, "", req.Org, false)
+	if err != nil {
+		return todoFailure(err)
+	}
+	out, err := scope.remove(ctx, req.ItemId)
+	if err != nil {
+		return todoFailure(err)
+	}
+	return v1gen.DeleteOrgTodoItem200JSONResponse{TodoBoardJSONResponse: out}, nil
+}
+
+func (s *v1Server) DeleteRepoTodoItem(ctx context.Context, req v1gen.DeleteRepoTodoItemRequestObject) (v1gen.DeleteRepoTodoItemResponseObject, error) {
+	scope, err := s.todoScope(ctx, req.Owner, req.Name, true)
+	if err != nil {
+		return todoFailure(err)
+	}
+	out, err := scope.remove(ctx, req.ItemId)
+	if err != nil {
+		return todoFailure(err)
+	}
+	return v1gen.DeleteRepoTodoItem200JSONResponse{TodoBoardJSONResponse: out}, nil
 }
 
 func (s *v1Server) ListOrgTodoPeople(ctx context.Context, req v1gen.ListOrgTodoPeopleRequestObject) (v1gen.ListOrgTodoPeopleResponseObject, error) {

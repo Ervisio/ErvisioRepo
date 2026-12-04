@@ -11869,6 +11869,9 @@ type ServerInterface interface {
 	// CreateOrgTodoItem Add one item at the end of the shared Todo list
 	// (POST /orgs/{org}/todo/items)
 	CreateOrgTodoItem(w http.ResponseWriter, r *http.Request, org OrgName)
+	// DeleteOrgTodoItem Remove one item from the shared Todo list
+	// (DELETE /orgs/{org}/todo/items/{itemId})
+	DeleteOrgTodoItem(w http.ResponseWriter, r *http.Request, org OrgName, itemId TodoItemId)
 	// UpdateOrgTodoItem Change some fields of one item
 	// (PATCH /orgs/{org}/todo/items/{itemId})
 	UpdateOrgTodoItem(w http.ResponseWriter, r *http.Request, org OrgName, itemId TodoItemId)
@@ -12454,6 +12457,9 @@ type ServerInterface interface {
 	// CreateRepoTodoItem Add one item at the end of the shared Todo list
 	// (POST /repos/{owner}/{name}/todo/items)
 	CreateRepoTodoItem(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
+	// DeleteRepoTodoItem Remove one item from the shared Todo list
+	// (DELETE /repos/{owner}/{name}/todo/items/{itemId})
+	DeleteRepoTodoItem(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, itemId TodoItemId)
 	// UpdateRepoTodoItem Change some fields of one item
 	// (PATCH /repos/{owner}/{name}/todo/items/{itemId})
 	UpdateRepoTodoItem(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, itemId TodoItemId)
@@ -13795,6 +13801,12 @@ func (_ Unimplemented) CreateOrgTodoItem(w http.ResponseWriter, r *http.Request,
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// DeleteOrgTodoItem Remove one item from the shared Todo list
+// (DELETE /orgs/{org}/todo/items/{itemId})
+func (_ Unimplemented) DeleteOrgTodoItem(w http.ResponseWriter, r *http.Request, org OrgName, itemId TodoItemId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // UpdateOrgTodoItem Change some fields of one item
 // (PATCH /orgs/{org}/todo/items/{itemId})
 func (_ Unimplemented) UpdateOrgTodoItem(w http.ResponseWriter, r *http.Request, org OrgName, itemId TodoItemId) {
@@ -14962,6 +14974,12 @@ func (_ Unimplemented) PutRepoTodo(w http.ResponseWriter, r *http.Request, owner
 // CreateRepoTodoItem Add one item at the end of the shared Todo list
 // (POST /repos/{owner}/{name}/todo/items)
 func (_ Unimplemented) CreateRepoTodoItem(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteRepoTodoItem Remove one item from the shared Todo list
+// (DELETE /repos/{owner}/{name}/todo/items/{itemId})
+func (_ Unimplemented) DeleteRepoTodoItem(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, itemId TodoItemId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -21383,6 +21401,47 @@ func (siw *ServerInterfaceWrapper) CreateOrgTodoItem(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateOrgTodoItem(w, r, org)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteOrgTodoItem operation middleware
+func (siw *ServerInterfaceWrapper) DeleteOrgTodoItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "org" -------------
+	var org OrgName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "org", chi.URLParam(r, "org"), &org, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "org", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId TodoItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteOrgTodoItem(w, r, org, itemId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -32583,6 +32642,58 @@ func (siw *ServerInterfaceWrapper) CreateRepoTodoItem(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// DeleteRepoTodoItem operation middleware
+func (siw *ServerInterfaceWrapper) DeleteRepoTodoItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId TodoItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:write"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteRepoTodoItem(w, r, owner, name, itemId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // UpdateRepoTodoItem operation middleware
 func (siw *ServerInterfaceWrapper) UpdateRepoTodoItem(w http.ResponseWriter, r *http.Request) {
 
@@ -36926,6 +37037,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/orgs/{org}/todo/items", wrapper.CreateOrgTodoItem)
 	})
 	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/orgs/{org}/todo/items/{itemId}", wrapper.DeleteOrgTodoItem)
+	})
+	r.Group(func(r chi.Router) {
 		r.Patch(options.BaseURL+"/orgs/{org}/todo/items/{itemId}", wrapper.UpdateOrgTodoItem)
 	})
 	r.Group(func(r chi.Router) {
@@ -37068,6 +37182,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/repos/{owner}/{name}/todo/items", wrapper.CreateRepoTodoItem)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/repos/{owner}/{name}/todo/items/{itemId}", wrapper.DeleteRepoTodoItem)
 	})
 	r.Group(func(r chi.Router) {
 		r.Patch(options.BaseURL+"/repos/{owner}/{name}/todo/items/{itemId}", wrapper.UpdateRepoTodoItem)
@@ -50478,6 +50595,65 @@ type CreateOrgTodoItemdefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response CreateOrgTodoItemdefaultApplicationProblemPlusJSONResponse) VisitCreateOrgTodoItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteOrgTodoItemRequestObject struct {
+	Org    OrgName    `json:"org"`
+	ItemId TodoItemId `json:"itemId"`
+}
+
+type DeleteOrgTodoItemResponseObject interface {
+	VisitDeleteOrgTodoItemResponse(w http.ResponseWriter) error
+}
+
+type DeleteOrgTodoItem200JSONResponse struct{ TodoBoardJSONResponse }
+
+func (response DeleteOrgTodoItem200JSONResponse) VisitDeleteOrgTodoItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.CacheControl != nil {
+		w.Header().Set("Cache-Control", fmt.Sprint(*response.Headers.CacheControl))
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteOrgTodoItem404ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteOrgTodoItem404ApplicationProblemPlusJSONResponse) VisitDeleteOrgTodoItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteOrgTodoItemdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DeleteOrgTodoItemdefaultApplicationProblemPlusJSONResponse) VisitDeleteOrgTodoItemResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -69806,6 +69982,66 @@ func (response CreateRepoTodoItemdefaultApplicationProblemPlusJSONResponse) Visi
 	return err
 }
 
+type DeleteRepoTodoItemRequestObject struct {
+	Owner  RepoOwner  `json:"owner"`
+	Name   RepoName   `json:"name"`
+	ItemId TodoItemId `json:"itemId"`
+}
+
+type DeleteRepoTodoItemResponseObject interface {
+	VisitDeleteRepoTodoItemResponse(w http.ResponseWriter) error
+}
+
+type DeleteRepoTodoItem200JSONResponse struct{ TodoBoardJSONResponse }
+
+func (response DeleteRepoTodoItem200JSONResponse) VisitDeleteRepoTodoItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.CacheControl != nil {
+		w.Header().Set("Cache-Control", fmt.Sprint(*response.Headers.CacheControl))
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRepoTodoItem404ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteRepoTodoItem404ApplicationProblemPlusJSONResponse) VisitDeleteRepoTodoItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRepoTodoItemdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DeleteRepoTodoItemdefaultApplicationProblemPlusJSONResponse) VisitDeleteRepoTodoItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type UpdateRepoTodoItemRequestObject struct {
 	Owner  RepoOwner  `json:"owner"`
 	Name   RepoName   `json:"name"`
@@ -77569,6 +77805,9 @@ type StrictServerInterface interface {
 	// CreateOrgTodoItem Add one item at the end of the shared Todo list
 	// (POST /orgs/{org}/todo/items)
 	CreateOrgTodoItem(ctx context.Context, request CreateOrgTodoItemRequestObject) (CreateOrgTodoItemResponseObject, error)
+	// DeleteOrgTodoItem Remove one item from the shared Todo list
+	// (DELETE /orgs/{org}/todo/items/{itemId})
+	DeleteOrgTodoItem(ctx context.Context, request DeleteOrgTodoItemRequestObject) (DeleteOrgTodoItemResponseObject, error)
 	// UpdateOrgTodoItem Change some fields of one item
 	// (PATCH /orgs/{org}/todo/items/{itemId})
 	UpdateOrgTodoItem(ctx context.Context, request UpdateOrgTodoItemRequestObject) (UpdateOrgTodoItemResponseObject, error)
@@ -78154,6 +78393,9 @@ type StrictServerInterface interface {
 	// CreateRepoTodoItem Add one item at the end of the shared Todo list
 	// (POST /repos/{owner}/{name}/todo/items)
 	CreateRepoTodoItem(ctx context.Context, request CreateRepoTodoItemRequestObject) (CreateRepoTodoItemResponseObject, error)
+	// DeleteRepoTodoItem Remove one item from the shared Todo list
+	// (DELETE /repos/{owner}/{name}/todo/items/{itemId})
+	DeleteRepoTodoItem(ctx context.Context, request DeleteRepoTodoItemRequestObject) (DeleteRepoTodoItemResponseObject, error)
 	// UpdateRepoTodoItem Change some fields of one item
 	// (PATCH /repos/{owner}/{name}/todo/items/{itemId})
 	UpdateRepoTodoItem(ctx context.Context, request UpdateRepoTodoItemRequestObject) (UpdateRepoTodoItemResponseObject, error)
@@ -83292,6 +83534,33 @@ func (sh *strictHandler) CreateOrgTodoItem(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateOrgTodoItemResponseObject); ok {
 		if err := validResponse.VisitCreateOrgTodoItemResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteOrgTodoItem operation middleware
+func (sh *strictHandler) DeleteOrgTodoItem(w http.ResponseWriter, r *http.Request, org OrgName, itemId TodoItemId) {
+	var request DeleteOrgTodoItemRequestObject
+
+	request.Org = org
+	request.ItemId = itemId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteOrgTodoItem(ctx, request.(DeleteOrgTodoItemRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteOrgTodoItem")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteOrgTodoItemResponseObject); ok {
+		if err := validResponse.VisitDeleteOrgTodoItemResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -89171,6 +89440,34 @@ func (sh *strictHandler) CreateRepoTodoItem(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateRepoTodoItemResponseObject); ok {
 		if err := validResponse.VisitCreateRepoTodoItemResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteRepoTodoItem operation middleware
+func (sh *strictHandler) DeleteRepoTodoItem(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, itemId TodoItemId) {
+	var request DeleteRepoTodoItemRequestObject
+
+	request.Owner = owner
+	request.Name = name
+	request.ItemId = itemId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteRepoTodoItem(ctx, request.(DeleteRepoTodoItemRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteRepoTodoItem")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteRepoTodoItemResponseObject); ok {
+		if err := validResponse.VisitDeleteRepoTodoItemResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -2740,7 +2740,12 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Remove one item from the shared Todo list
+         * @description Only organization members can use this list. Everyone else gets 404. The removal is merged into the latest revision, so
+         *     concurrent edits of other items never conflict.
+         */
+        delete: operations["deleteOrgTodoItem"];
         options?: never;
         head?: never;
         /**
@@ -3547,7 +3552,12 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Remove one item from the shared Todo list
+         * @description Same access as the list: everyone else gets 404. The removal is merged into the latest revision, so
+         *     concurrent edits of other items never conflict.
+         */
+        delete: operations["deleteRepoTodoItem"];
         options?: never;
         head?: never;
         /**
@@ -17467,6 +17477,23 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    deleteOrgTodoItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: components["parameters"]["OrgName"];
+                itemId: components["parameters"]["TodoItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["TodoBoard"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     updateOrgTodoItem: {
         parameters: {
             query?: never;
@@ -18712,6 +18739,25 @@ export interface operations {
         responses: {
             201: components["responses"]["TodoItemSaved"];
             400: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteRepoTodoItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                itemId: components["parameters"]["TodoItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["TodoBoard"];
+            404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

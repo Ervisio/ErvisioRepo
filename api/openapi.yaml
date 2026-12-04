@@ -4013,6 +4013,22 @@ paths:
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteOrgTodoItem
+      tags: [todo]
+      summary: Remove one item from the shared Todo list
+      description: |
+        Only organization members can use this list. Everyone else gets 404. The removal is merged into the latest revision, so
+        concurrent edits of other items never conflict.
+      security:
+        - session: []
+      responses:
+        "200":
+          $ref: "#/components/responses/TodoBoard"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
   /orgs/{org}/todo/people:
     parameters:
       - $ref: "#/components/parameters/OrgName"
@@ -5224,6 +5240,23 @@ paths:
           $ref: "#/components/responses/TodoItemSaved"
         "400":
           $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteRepoTodoItem
+      tags: [todo]
+      summary: Remove one item from the shared Todo list
+      description: |
+        Same access as the list: everyone else gets 404. The removal is merged into the latest revision, so
+        concurrent edits of other items never conflict.
+      security:
+        - session: []
+        - token: [repo:write]
+      responses:
+        "200":
+          $ref: "#/components/responses/TodoBoard"
         "404":
           $ref: "#/components/responses/Problem"
         default:

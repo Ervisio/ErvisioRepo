@@ -12,7 +12,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 - **ToDo** tab in repositories (`/owner/name/todo`) with the open count, shown only to people who can open the list: list or Kanban, tabs Open · Mine · Overdue · Done, category filter, quick add line, inline detail, drag and drop to reorder or change status, and keyboard moves in the row menu.
 - **My ToDo** (`/todo`, in the site menu): what is assigned to you, and what you wrote for nobody, across every list you can open, grouped by repository or organization.
 - Quick add from anywhere with `N` or **New ▸ New ToDo**: title and list, with `@user`, `!high`/`!medium`/`!low` and a day (today, tomorrow, `YYYY-MM-DD`, `DD/MM`) understood in the title.
-- API: `POST /repos/{owner}/{name}/todo/items`, `PATCH /repos/{owner}/{name}/todo/items/{itemId}`, `GET /repos/{owner}/{name}/todo/people` and the same under `/orgs/{org}/todo`; `GET /user/todos?state=open|done|all`; `Repo.openTodoCount` from `GET /repos/{owner}/{name}`. `TodoItem` gains `status`, `assigneeId`/`assignee`, `due`, `priority`, `notes`, `links`, `createdBy`, `createdAt`, `updatedAt`.
+- API: `POST /repos/{owner}/{name}/todo/items`, `PATCH` and `DELETE /repos/{owner}/{name}/todo/items/{itemId}`, `GET /repos/{owner}/{name}/todo/people` and the same under `/orgs/{org}/todo`; `GET /user/todos?state=open|done|all`; `Repo.openTodoCount` from `GET /repos/{owner}/{name}`. `TodoItem` gains `status`, `assigneeId`/`assignee`, `due`, `priority`, `notes`, `links`, `createdBy`, `createdAt`, `updatedAt`.
 
 ### Changed
 
