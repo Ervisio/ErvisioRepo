@@ -6,6 +6,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.29.0] - 2026-12-04
+
 ### Changed
 
 - Release pages redesigned around platforms and file types. The list opens on the latest release with a **Quick download** card (a button for the visitor's platform, the preferred file of the other platforms, or "not available"), then section links, the files grouped by macOS, Windows, Linux and Other with the extension as a coloured label, names truncated in the middle so the extension stays visible, architecture, size, downloads and a short SHA256 with copy, and **Copy SHA256SUMS**. **Source code** (archives, browse at the tag, `git clone --branch` command) and **Verification** (checksum and signature files, `shasum` command when a SHA256SUMS file is attached) have their own sections; the previous releases show their file types and a ⋯ menu with Edit and Delete for writers. A release page has the same shape, with a breadcrumb, a notice and link when a newer latest release exists, and the subscribe, edit, delete and upload actions.
