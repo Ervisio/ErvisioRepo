@@ -73,7 +73,7 @@ type Querier interface {
 	// The addresses already asked to the provider at host.
 	CheckedExternalAccountEmails(ctx context.Context, arg CheckedExternalAccountEmailsParams) ([]string, error)
 	// Takes the oldest queued job a runner can run: every runs-on label among
-	// the runner labels, the repository inside the runner scope and the matrix
+	// the runner labels (match_labels), the repository inside the runner scope and the matrix
 	// max-parallel not reached. A runner started for one job (job_id) takes
 	// only that one.
 	ClaimActionsJob(ctx context.Context, arg ClaimActionsJobParams) (ActionsJob, error)
@@ -1264,7 +1264,9 @@ type Querier interface {
 	SetActionsJobStatus(ctx context.Context, arg SetActionsJobStatusParams) error
 	SetActionsRunStatus(ctx context.Context, arg SetActionsRunStatusParams) error
 	SetActionsRunnerCapacity(ctx context.Context, arg SetActionsRunnerCapacityParams) error
+	SetActionsRunnerCustomLabels(ctx context.Context, arg SetActionsRunnerCustomLabelsParams) (ActionsRunner, error)
 	SetActionsRunnerDevicePoll(ctx context.Context, arg SetActionsRunnerDevicePollParams) error
+	// auto_labels are derived from the report (size-*, gpu, kvm).
 	SetActionsRunnerMetrics(ctx context.Context, arg SetActionsRunnerMetricsParams) error
 	SetActionsRunnerPaused(ctx context.Context, arg SetActionsRunnerPausedParams) (ActionsRunner, error)
 	SetActionsRunnerWake(ctx context.Context, arg SetActionsRunnerWakeParams) (ActionsRunner, error)

@@ -20,6 +20,7 @@ const metricsTimeout = 5 * time.Second
 // failure never stops the call that carries the report.
 type metricsCollector struct {
 	dir    string // its filesystem is the reported disk
+	kvm    bool   // job containers get /dev/kvm
 	logger *slog.Logger
 
 	mu        sync.Mutex
@@ -27,12 +28,12 @@ type metricsCollector struct {
 	gpuFailed bool
 }
 
-func newMetricsCollector(stateFile string, logger *slog.Logger) *metricsCollector {
+func newMetricsCollector(stateFile string, kvm bool, logger *slog.Logger) *metricsCollector {
 	dir := "."
 	if stateFile != "" {
 		dir = filepath.Dir(stateFile)
 	}
-	return &metricsCollector{dir: dir, logger: logger}
+	return &metricsCollector{dir: dir, kvm: kvm, logger: logger}
 }
 
 // collect returns the current usage. It never fails.
@@ -40,6 +41,9 @@ func (c *metricsCollector) collect(ctx context.Context) (m *runnerv1.RunnerMetri
 	host, _ := os.Hostname()
 	m = &runnerv1.RunnerMetrics{Hostname: host, Os: runtime.GOOS, Arch: runtime.GOARCH,
 		CpuCount: int32(runtime.NumCPU())} //nolint:gosec // CPU count fits
+	if c.kvm {
+		m.Kvm = &c.kvm
+	}
 	defer func() {
 		if r := recover(); r != nil {
 			c.logger.Debug("runner metrics", "panic", r)

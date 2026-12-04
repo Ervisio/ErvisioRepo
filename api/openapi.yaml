@@ -13289,6 +13289,44 @@ paths:
           $ref: "#/components/responses/Unavailable"
         default:
           $ref: "#/components/responses/Problem"
+  /admin/actions/runners/{runnerId}/labels:
+    parameters:
+      - $ref: "#/components/parameters/ActionsRunnerId"
+    put:
+      operationId: setInstanceActionsRunnerLabels
+      tags: [actions]
+      summary: Set the custom labels of a self-hosted runner
+      description: |
+        Custom labels are set by an administrator and kept across restarts
+        of the runner. A job is taken by a runner that has every label of
+        its runs-on among the labels it declares, its custom labels and its
+        automatic labels (size-*, gpu, kvm). Recorded in the audit log.
+      security:
+        - session: [admin]
+        - token: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActionsRunnerLabels"
+      responses:
+        "200":
+          description: The runner
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionsRunner"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
   /admin/actions/runners/{runnerId}/update:
     parameters:
       - $ref: "#/components/parameters/ActionsRunnerId"
@@ -14929,14 +14967,28 @@ components:
           items: {type: string, maxLength: 39}
     ActionsRunner:
       type: object
-      required: [id, name, scope, labels, version, ephemeral, online, busy, paused, status, running, capacity, createdAt,
-        jobs, updateAvailable, updatePending, selfUpdate]
+      required: [id, name, scope, labels, customLabels, autoLabels, version, ephemeral, online, busy, paused, status,
+        running, capacity, createdAt, jobs, updateAvailable, updatePending, selfUpdate]
       properties:
         id: {type: string, format: uuid}
         name: {type: string}
         scope: {type: string, description: "instance, org:<name> or repo:<owner>/<name>"}
         labels:
           type: array
+          description: Labels the runner declares, as name:docker://image or name:host
+          items: {type: string}
+        customLabels:
+          type: array
+          description: Labels an administrator set on the runner
+          items: {type: string}
+        autoLabels:
+          type: array
+          description: |
+            Labels the server derives from the latest resource report:
+            size-small (2 CPUs, 3 GiB), size-medium (4, 7 GiB), size-large
+            (8, 15 GiB) and size-xlarge (16, 30 GiB), each up to the size of
+            the machine; gpu when it has a GPU; kvm when job containers get
+            /dev/kvm
           items: {type: string}
         version: {type: string}
         ephemeral: {type: boolean}
@@ -15162,6 +15214,15 @@ components:
       required: [paused]
       properties:
         paused: {type: boolean}
+    ActionsRunnerLabels:
+      type: object
+      required: [labels]
+      properties:
+        labels:
+          type: array
+          maxItems: 64
+          description: Label names, lower case, without ":", "=", "," or spaces; the list replaces the current one
+          items: {type: string, maxLength: 255}
     ActionsRunnerDevice:
       type: object
       required: [userCode, hostname, os, arch, cpus, memoryBytes, docker, version, name, labels, capacity,

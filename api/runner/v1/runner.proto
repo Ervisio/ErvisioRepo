@@ -248,6 +248,9 @@ message RunnerMetrics {
   optional int64 disk_used_bytes = 9;
   optional int64 disk_total_bytes = 10;
   repeated RunnerGPU gpus = 11;
+  // kvm: job containers get /dev/kvm (hardware virtualization, for Android
+  // emulators and VMs).
+  optional bool kvm = 12;
 }
 
 message RunnerGPU {

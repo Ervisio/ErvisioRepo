@@ -6,6 +6,12 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Runner labels set by the admin**: Admin > Runners > ⋯ > Edit labels sets custom labels on an instance runner (for example `emulator`), kept across restarts and matched like the labels the runner declares. API: `PUT /admin/actions/runners/{runnerId}/labels`; audit action `actions.runner_labels_set`. Migration 00630.
+- **Automatic runner labels** from the latest resource report: `size-small`, `size-medium`, `size-large`, `size-xlarge` (each size the machine reaches in CPUs and memory), `gpu` and `kvm` (job containers get `/dev/kvm`; runner.proto `RunnerMetrics.kvm`). `ActionsRunner` gains `customLabels` and `autoLabels`.
+- `ervisio-runner`: a job matched through a label the runner does not declare runs on its first Docker label or, on a runner with only host labels (Windows), on the host.
+
 ## [1.31.1] - 2026-12-04
 
 ### Fixed

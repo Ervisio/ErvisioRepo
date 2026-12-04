@@ -92,7 +92,7 @@ func NewDaemon(cfg *config.Config, st *State, version string, logger *slog.Logge
 		client:     client,
 		logger:     logger,
 		version:    version,
-		metrics:    newMetricsCollector(cfg.Runner.StateFile, logger),
+		metrics:    newMetricsCollector(cfg.Runner.StateFile, cfg.Container.PassesKVM() && labels.HasDocker(), logger),
 		running:    map[string]context.CancelFunc{},
 		selfUpdate: SelfUpdateSupported(st.Ephemeral),
 		exec: &executor{

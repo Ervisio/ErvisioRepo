@@ -4428,18 +4428,29 @@ type ActionsRunList struct {
 
 // ActionsRunner defines model for ActionsRunner.
 type ActionsRunner struct {
-	Busy bool `json:"busy"`
+	// AutoLabels Labels the server derives from the latest resource report:
+	// size-small (2 CPUs, 3 GiB), size-medium (4, 7 GiB), size-large
+	// (8, 15 GiB) and size-xlarge (16, 30 GiB), each up to the size of
+	// the machine; gpu when it has a GPU; kvm when job containers get
+	// /dev/kvm
+	AutoLabels []string `json:"autoLabels"`
+	Busy       bool     `json:"busy"`
 
 	// Capacity Jobs it runs at the same time as it reported; 0 when unknown
-	Capacity  int                `json:"capacity"`
-	CreatedAt time.Time          `json:"createdAt"`
-	Ephemeral bool               `json:"ephemeral"`
-	Id        openapi_types.UUID `json:"id"`
+	Capacity  int       `json:"capacity"`
+	CreatedAt time.Time `json:"createdAt"`
+
+	// CustomLabels Labels an administrator set on the runner
+	CustomLabels []string           `json:"customLabels"`
+	Ephemeral    bool               `json:"ephemeral"`
+	Id           openapi_types.UUID `json:"id"`
 
 	// Jobs Jobs running on the runner now, oldest first
-	Jobs       []ActionsRunnerJob `json:"jobs"`
-	Labels     []string           `json:"labels"`
-	LastSeenAt *time.Time         `json:"lastSeenAt,omitempty"`
+	Jobs []ActionsRunnerJob `json:"jobs"`
+
+	// Labels Labels the runner declares, as name:docker://image or name:host
+	Labels     []string   `json:"labels"`
+	LastSeenAt *time.Time `json:"lastSeenAt,omitempty"`
 
 	// Metrics Latest resource usage reported by the runner (absent until it reports).
 	// Fields the runner could not measure are omitted.
@@ -4564,6 +4575,12 @@ type ActionsRunnerJobRepo struct {
 	FullName string `json:"fullName"`
 	Name     string `json:"name"`
 	Owner    string `json:"owner"`
+}
+
+// ActionsRunnerLabels defines model for ActionsRunnerLabels.
+type ActionsRunnerLabels struct {
+	// Labels Label names, lower case, without ":", "=", "," or spaces; the list replaces the current one
+	Labels []string `json:"labels"`
 }
 
 // ActionsRunnerMetrics Latest resource usage reported by the runner (absent until it reports).
@@ -11012,6 +11029,9 @@ type DecideActionsRunnerDeviceJSONRequestBody = ActionsRunnerDeviceDecision
 // SetInstanceActionsCodeBuildJSONRequestBody defines body for SetInstanceActionsCodeBuild for application/json ContentType.
 type SetInstanceActionsCodeBuildJSONRequestBody = ActionsCodeBuildSettings
 
+// SetInstanceActionsRunnerLabelsJSONRequestBody defines body for SetInstanceActionsRunnerLabels for application/json ContentType.
+type SetInstanceActionsRunnerLabelsJSONRequestBody = ActionsRunnerLabels
+
 // SetInstanceActionsRunnerPausedJSONRequestBody defines body for SetInstanceActionsRunnerPaused for application/json ContentType.
 type SetInstanceActionsRunnerPausedJSONRequestBody = ActionsRunnerPause
 
@@ -11609,6 +11629,9 @@ type ServerInterface interface {
 	// DeleteInstanceActionsRunner Remove a self-hosted runner
 	// (DELETE /admin/actions/runners/{runnerId})
 	DeleteInstanceActionsRunner(w http.ResponseWriter, r *http.Request, runnerId ActionsRunnerId)
+	// SetInstanceActionsRunnerLabels Set the custom labels of a self-hosted runner
+	// (PUT /admin/actions/runners/{runnerId}/labels)
+	SetInstanceActionsRunnerLabels(w http.ResponseWriter, r *http.Request, runnerId ActionsRunnerId)
 	// SetInstanceActionsRunnerPaused Pause or resume a self-hosted runner
 	// (PUT /admin/actions/runners/{runnerId}/paused)
 	SetInstanceActionsRunnerPaused(w http.ResponseWriter, r *http.Request, runnerId ActionsRunnerId)
@@ -13073,6 +13096,12 @@ func (_ Unimplemented) UpdateInstanceActionsRunners(w http.ResponseWriter, r *ht
 // DeleteInstanceActionsRunner Remove a self-hosted runner
 // (DELETE /admin/actions/runners/{runnerId})
 func (_ Unimplemented) DeleteInstanceActionsRunner(w http.ResponseWriter, r *http.Request, runnerId ActionsRunnerId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SetInstanceActionsRunnerLabels Set the custom labels of a self-hosted runner
+// (PUT /admin/actions/runners/{runnerId}/labels)
+func (_ Unimplemented) SetInstanceActionsRunnerLabels(w http.ResponseWriter, r *http.Request, runnerId ActionsRunnerId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -16159,6 +16188,40 @@ func (siw *ServerInterfaceWrapper) DeleteInstanceActionsRunner(w http.ResponseWr
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DeleteInstanceActionsRunner(w, r, runnerId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetInstanceActionsRunnerLabels operation middleware
+func (siw *ServerInterfaceWrapper) SetInstanceActionsRunnerLabels(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "runnerId" -------------
+	var runnerId ActionsRunnerId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "runnerId", chi.URLParam(r, "runnerId"), &runnerId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "runnerId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"admin"})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"admin"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetInstanceActionsRunnerLabels(w, r, runnerId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -38331,6 +38394,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/admin/actions/runners/{runnerId}/paused", wrapper.SetInstanceActionsRunnerPaused)
 	})
 	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/actions/runners/{runnerId}/labels", wrapper.SetInstanceActionsRunnerLabels)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/actions/runners/{runnerId}/update", wrapper.UpdateInstanceActionsRunner)
 	})
 	r.Group(func(r chi.Router) {
@@ -39414,6 +39480,109 @@ type DeleteInstanceActionsRunnerdefaultApplicationProblemPlusJSONResponse struct
 }
 
 func (response DeleteInstanceActionsRunnerdefaultApplicationProblemPlusJSONResponse) VisitDeleteInstanceActionsRunnerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetInstanceActionsRunnerLabelsRequestObject struct {
+	RunnerId ActionsRunnerId `json:"runnerId"`
+	Body     *SetInstanceActionsRunnerLabelsJSONRequestBody
+}
+
+type SetInstanceActionsRunnerLabelsResponseObject interface {
+	VisitSetInstanceActionsRunnerLabelsResponse(w http.ResponseWriter) error
+}
+
+type SetInstanceActionsRunnerLabels200JSONResponse ActionsRunner
+
+func (response SetInstanceActionsRunnerLabels200JSONResponse) VisitSetInstanceActionsRunnerLabelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetInstanceActionsRunnerLabels403ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response SetInstanceActionsRunnerLabels403ApplicationProblemPlusJSONResponse) VisitSetInstanceActionsRunnerLabelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetInstanceActionsRunnerLabels404ApplicationProblemPlusJSONResponse Problem
+
+func (response SetInstanceActionsRunnerLabels404ApplicationProblemPlusJSONResponse) VisitSetInstanceActionsRunnerLabelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetInstanceActionsRunnerLabels422ApplicationProblemPlusJSONResponse Problem
+
+func (response SetInstanceActionsRunnerLabels422ApplicationProblemPlusJSONResponse) VisitSetInstanceActionsRunnerLabelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetInstanceActionsRunnerLabels503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response SetInstanceActionsRunnerLabels503ApplicationProblemPlusJSONResponse) VisitSetInstanceActionsRunnerLabelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetInstanceActionsRunnerLabelsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SetInstanceActionsRunnerLabelsdefaultApplicationProblemPlusJSONResponse) VisitSetInstanceActionsRunnerLabelsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -78137,6 +78306,9 @@ type StrictServerInterface interface {
 	// DeleteInstanceActionsRunner Remove a self-hosted runner
 	// (DELETE /admin/actions/runners/{runnerId})
 	DeleteInstanceActionsRunner(ctx context.Context, request DeleteInstanceActionsRunnerRequestObject) (DeleteInstanceActionsRunnerResponseObject, error)
+	// SetInstanceActionsRunnerLabels Set the custom labels of a self-hosted runner
+	// (PUT /admin/actions/runners/{runnerId}/labels)
+	SetInstanceActionsRunnerLabels(ctx context.Context, request SetInstanceActionsRunnerLabelsRequestObject) (SetInstanceActionsRunnerLabelsResponseObject, error)
 	// SetInstanceActionsRunnerPaused Pause or resume a self-hosted runner
 	// (PUT /admin/actions/runners/{runnerId}/paused)
 	SetInstanceActionsRunnerPaused(ctx context.Context, request SetInstanceActionsRunnerPausedRequestObject) (SetInstanceActionsRunnerPausedResponseObject, error)
@@ -79852,6 +80024,39 @@ func (sh *strictHandler) DeleteInstanceActionsRunner(w http.ResponseWriter, r *h
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeleteInstanceActionsRunnerResponseObject); ok {
 		if err := validResponse.VisitDeleteInstanceActionsRunnerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetInstanceActionsRunnerLabels operation middleware
+func (sh *strictHandler) SetInstanceActionsRunnerLabels(w http.ResponseWriter, r *http.Request, runnerId ActionsRunnerId) {
+	var request SetInstanceActionsRunnerLabelsRequestObject
+
+	request.RunnerId = runnerId
+
+	var body SetInstanceActionsRunnerLabelsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetInstanceActionsRunnerLabels(ctx, request.(SetInstanceActionsRunnerLabelsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetInstanceActionsRunnerLabels")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetInstanceActionsRunnerLabelsResponseObject); ok {
+		if err := validResponse.VisitSetInstanceActionsRunnerLabelsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

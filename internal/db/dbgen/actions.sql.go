@@ -144,7 +144,7 @@ type ClaimActionsJobParams struct {
 }
 
 // Takes the oldest queued job a runner can run: every runs-on label among
-// the runner labels, the repository inside the runner scope and the matrix
+// the runner labels (match_labels), the repository inside the runner scope and the matrix
 // max-parallel not reached. A runner started for one job (job_id) takes
 // only that one.
 func (q *Queries) ClaimActionsJob(ctx context.Context, arg ClaimActionsJobParams) (ActionsJob, error) {
@@ -211,19 +211,19 @@ WHERE rn.wake_enabled AND NOT rn.paused AND rn.wake_url <> ''
       SELECT 1 FROM actions_jobs j
       JOIN repos r ON r.id = j.repo_id
       WHERE j.status = 'queued'
-        AND j.runs_on <@ rn.labels
+        AND j.runs_on <@ rn.match_labels
         AND (rn.scope = 'instance'
              OR (rn.scope = 'org' AND r.owner_id = rn.owner_id)
              OR (rn.scope = 'repo' AND j.repo_id = rn.repo_id))
         AND (j.updated_at < $3 OR NOT EXISTS (
             SELECT 1 FROM actions_runners o
             WHERE o.id <> rn.id AND o.online AND NOT o.paused AND o.last_seen_at >= $2
-              AND j.runs_on <@ o.labels
+              AND j.runs_on <@ o.match_labels
               AND (o.scope = 'instance'
                    OR (o.scope = 'org' AND r.owner_id = o.owner_id)
                    OR (o.scope = 'repo' AND j.repo_id = o.repo_id))))
   )
-RETURNING rn.id, rn.name, rn.scope, rn.owner_id, rn.repo_id, rn.labels, rn.raw_labels, rn.version, rn.ephemeral, rn.credential_hash, rn.online, rn.last_seen_at, rn.created_by, rn.created_at, rn.updated_at, rn.paused, rn.capacity, rn.metrics, rn.metrics_at, rn.update_version, rn.update_requested_at, rn.update_error, rn.self_update, rn.wake_enabled, rn.wake_url, rn.wake_header, rn.wake_token, rn.wake_cooldown, rn.wake_next_at, rn.last_wake_at, rn.wake_status, rn.wake_error, rn.job_id
+RETURNING rn.id, rn.name, rn.scope, rn.owner_id, rn.repo_id, rn.labels, rn.raw_labels, rn.version, rn.ephemeral, rn.credential_hash, rn.online, rn.last_seen_at, rn.created_by, rn.created_at, rn.updated_at, rn.paused, rn.capacity, rn.metrics, rn.metrics_at, rn.update_version, rn.update_requested_at, rn.update_error, rn.self_update, rn.wake_enabled, rn.wake_url, rn.wake_header, rn.wake_token, rn.wake_cooldown, rn.wake_next_at, rn.last_wake_at, rn.wake_status, rn.wake_error, rn.job_id, rn.custom_labels, rn.auto_labels, rn.match_labels
 `
 
 type ClaimActionsRunnerWakesParams struct {
@@ -280,6 +280,9 @@ func (q *Queries) ClaimActionsRunnerWakes(ctx context.Context, arg ClaimActionsR
 			&i.WakeStatus,
 			&i.WakeError,
 			&i.JobID,
+			&i.CustomLabels,
+			&i.AutoLabels,
+			&i.MatchLabels,
 		); err != nil {
 			return nil, err
 		}
@@ -555,7 +558,7 @@ UPDATE actions_runners
 SET version = $1, labels = $2, raw_labels = $3, capacity = $4, self_update = $5,
     online = true, last_seen_at = now(), updated_at = now()
 WHERE id = $6
-RETURNING id, name, scope, owner_id, repo_id, labels, raw_labels, version, ephemeral, credential_hash, online, last_seen_at, created_by, created_at, updated_at, paused, capacity, metrics, metrics_at, update_version, update_requested_at, update_error, self_update, wake_enabled, wake_url, wake_header, wake_token, wake_cooldown, wake_next_at, last_wake_at, wake_status, wake_error, job_id
+RETURNING id, name, scope, owner_id, repo_id, labels, raw_labels, version, ephemeral, credential_hash, online, last_seen_at, created_by, created_at, updated_at, paused, capacity, metrics, metrics_at, update_version, update_requested_at, update_error, self_update, wake_enabled, wake_url, wake_header, wake_token, wake_cooldown, wake_next_at, last_wake_at, wake_status, wake_error, job_id, custom_labels, auto_labels, match_labels
 `
 
 type DeclareActionsRunnerParams struct {
@@ -611,6 +614,9 @@ func (q *Queries) DeclareActionsRunner(ctx context.Context, arg DeclareActionsRu
 		&i.WakeStatus,
 		&i.WakeError,
 		&i.JobID,
+		&i.CustomLabels,
+		&i.AutoLabels,
+		&i.MatchLabels,
 	)
 	return i, err
 }
@@ -1162,7 +1168,7 @@ func (q *Queries) GetActionsRunForUpdate(ctx context.Context, id uuid.UUID) (Act
 }
 
 const getActionsRunner = `-- name: GetActionsRunner :one
-SELECT id, name, scope, owner_id, repo_id, labels, raw_labels, version, ephemeral, credential_hash, online, last_seen_at, created_by, created_at, updated_at, paused, capacity, metrics, metrics_at, update_version, update_requested_at, update_error, self_update, wake_enabled, wake_url, wake_header, wake_token, wake_cooldown, wake_next_at, last_wake_at, wake_status, wake_error, job_id FROM actions_runners WHERE id = $1
+SELECT id, name, scope, owner_id, repo_id, labels, raw_labels, version, ephemeral, credential_hash, online, last_seen_at, created_by, created_at, updated_at, paused, capacity, metrics, metrics_at, update_version, update_requested_at, update_error, self_update, wake_enabled, wake_url, wake_header, wake_token, wake_cooldown, wake_next_at, last_wake_at, wake_status, wake_error, job_id, custom_labels, auto_labels, match_labels FROM actions_runners WHERE id = $1
 `
 
 func (q *Queries) GetActionsRunner(ctx context.Context, id uuid.UUID) (ActionsRunner, error) {
@@ -1202,12 +1208,15 @@ func (q *Queries) GetActionsRunner(ctx context.Context, id uuid.UUID) (ActionsRu
 		&i.WakeStatus,
 		&i.WakeError,
 		&i.JobID,
+		&i.CustomLabels,
+		&i.AutoLabels,
+		&i.MatchLabels,
 	)
 	return i, err
 }
 
 const getActionsRunnerByCredential = `-- name: GetActionsRunnerByCredential :one
-SELECT id, name, scope, owner_id, repo_id, labels, raw_labels, version, ephemeral, credential_hash, online, last_seen_at, created_by, created_at, updated_at, paused, capacity, metrics, metrics_at, update_version, update_requested_at, update_error, self_update, wake_enabled, wake_url, wake_header, wake_token, wake_cooldown, wake_next_at, last_wake_at, wake_status, wake_error, job_id FROM actions_runners WHERE credential_hash = $1
+SELECT id, name, scope, owner_id, repo_id, labels, raw_labels, version, ephemeral, credential_hash, online, last_seen_at, created_by, created_at, updated_at, paused, capacity, metrics, metrics_at, update_version, update_requested_at, update_error, self_update, wake_enabled, wake_url, wake_header, wake_token, wake_cooldown, wake_next_at, last_wake_at, wake_status, wake_error, job_id, custom_labels, auto_labels, match_labels FROM actions_runners WHERE credential_hash = $1
 `
 
 func (q *Queries) GetActionsRunnerByCredential(ctx context.Context, credentialHash []byte) (ActionsRunner, error) {
@@ -1247,6 +1256,9 @@ func (q *Queries) GetActionsRunnerByCredential(ctx context.Context, credentialHa
 		&i.WakeStatus,
 		&i.WakeError,
 		&i.JobID,
+		&i.CustomLabels,
+		&i.AutoLabels,
+		&i.MatchLabels,
 	)
 	return i, err
 }
@@ -1371,7 +1383,7 @@ func (q *Queries) GetPendingActionsRunnerDeviceForUpdate(ctx context.Context, us
 const holdActionsRunnerWake = `-- name: HoldActionsRunnerWake :one
 UPDATE actions_runners SET wake_next_at = now() + make_interval(secs => $1::int)
 WHERE id = $2 AND wake_url <> ''
-RETURNING id, name, scope, owner_id, repo_id, labels, raw_labels, version, ephemeral, credential_hash, online, last_seen_at, created_by, created_at, updated_at, paused, capacity, metrics, metrics_at, update_version, update_requested_at, update_error, self_update, wake_enabled, wake_url, wake_header, wake_token, wake_cooldown, wake_next_at, last_wake_at, wake_status, wake_error, job_id
+RETURNING id, name, scope, owner_id, repo_id, labels, raw_labels, version, ephemeral, credential_hash, online, last_seen_at, created_by, created_at, updated_at, paused, capacity, metrics, metrics_at, update_version, update_requested_at, update_error, self_update, wake_enabled, wake_url, wake_header, wake_token, wake_cooldown, wake_next_at, last_wake_at, wake_status, wake_error, job_id, custom_labels, auto_labels, match_labels
 `
 
 type HoldActionsRunnerWakeParams struct {
@@ -1417,6 +1429,9 @@ func (q *Queries) HoldActionsRunnerWake(ctx context.Context, arg HoldActionsRunn
 		&i.WakeStatus,
 		&i.WakeError,
 		&i.JobID,
+		&i.CustomLabels,
+		&i.AutoLabels,
+		&i.MatchLabels,
 	)
 	return i, err
 }
@@ -1748,7 +1763,7 @@ INSERT INTO actions_runners (id, name, scope, owner_id, repo_id, labels, raw_lab
     credential_hash, online, last_seen_at, created_by, job_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
     $10, true, now(), $11, $12)
-RETURNING id, name, scope, owner_id, repo_id, labels, raw_labels, version, ephemeral, credential_hash, online, last_seen_at, created_by, created_at, updated_at, paused, capacity, metrics, metrics_at, update_version, update_requested_at, update_error, self_update, wake_enabled, wake_url, wake_header, wake_token, wake_cooldown, wake_next_at, last_wake_at, wake_status, wake_error, job_id
+RETURNING id, name, scope, owner_id, repo_id, labels, raw_labels, version, ephemeral, credential_hash, online, last_seen_at, created_by, created_at, updated_at, paused, capacity, metrics, metrics_at, update_version, update_requested_at, update_error, self_update, wake_enabled, wake_url, wake_header, wake_token, wake_cooldown, wake_next_at, last_wake_at, wake_status, wake_error, job_id, custom_labels, auto_labels, match_labels
 `
 
 type InsertActionsRunnerParams struct {
@@ -1818,6 +1833,9 @@ func (q *Queries) InsertActionsRunner(ctx context.Context, arg InsertActionsRunn
 		&i.WakeStatus,
 		&i.WakeError,
 		&i.JobID,
+		&i.CustomLabels,
+		&i.AutoLabels,
+		&i.MatchLabels,
 	)
 	return i, err
 }
@@ -2538,7 +2556,7 @@ func (q *Queries) ListActionsRunKeys(ctx context.Context, arg ListActionsRunKeys
 }
 
 const listActionsRunners = `-- name: ListActionsRunners :many
-SELECT id, name, scope, owner_id, repo_id, labels, raw_labels, version, ephemeral, credential_hash, online, last_seen_at, created_by, created_at, updated_at, paused, capacity, metrics, metrics_at, update_version, update_requested_at, update_error, self_update, wake_enabled, wake_url, wake_header, wake_token, wake_cooldown, wake_next_at, last_wake_at, wake_status, wake_error, job_id FROM actions_runners
+SELECT id, name, scope, owner_id, repo_id, labels, raw_labels, version, ephemeral, credential_hash, online, last_seen_at, created_by, created_at, updated_at, paused, capacity, metrics, metrics_at, update_version, update_requested_at, update_error, self_update, wake_enabled, wake_url, wake_header, wake_token, wake_cooldown, wake_next_at, last_wake_at, wake_status, wake_error, job_id, custom_labels, auto_labels, match_labels FROM actions_runners
 WHERE scope = $1
   AND owner_id IS NOT DISTINCT FROM $2::uuid
   AND repo_id IS NOT DISTINCT FROM $3::uuid
@@ -2596,6 +2614,9 @@ func (q *Queries) ListActionsRunners(ctx context.Context, arg ListActionsRunners
 			&i.WakeStatus,
 			&i.WakeError,
 			&i.JobID,
+			&i.CustomLabels,
+			&i.AutoLabels,
+			&i.MatchLabels,
 		); err != nil {
 			return nil, err
 		}
@@ -2608,7 +2629,7 @@ func (q *Queries) ListActionsRunners(ctx context.Context, arg ListActionsRunners
 }
 
 const listActionsRunnersForRepo = `-- name: ListActionsRunnersForRepo :many
-SELECT id, name, scope, owner_id, repo_id, labels, raw_labels, version, ephemeral, credential_hash, online, last_seen_at, created_by, created_at, updated_at, paused, capacity, metrics, metrics_at, update_version, update_requested_at, update_error, self_update, wake_enabled, wake_url, wake_header, wake_token, wake_cooldown, wake_next_at, last_wake_at, wake_status, wake_error, job_id FROM actions_runners
+SELECT id, name, scope, owner_id, repo_id, labels, raw_labels, version, ephemeral, credential_hash, online, last_seen_at, created_by, created_at, updated_at, paused, capacity, metrics, metrics_at, update_version, update_requested_at, update_error, self_update, wake_enabled, wake_url, wake_header, wake_token, wake_cooldown, wake_next_at, last_wake_at, wake_status, wake_error, job_id, custom_labels, auto_labels, match_labels FROM actions_runners
 WHERE scope = 'instance' OR (scope = 'org' AND owner_id = $1) OR (scope = 'repo' AND repo_id = $2)
 ORDER BY scope, name, id
 `
@@ -2662,6 +2683,9 @@ func (q *Queries) ListActionsRunnersForRepo(ctx context.Context, arg ListActions
 			&i.WakeStatus,
 			&i.WakeError,
 			&i.JobID,
+			&i.CustomLabels,
+			&i.AutoLabels,
+			&i.MatchLabels,
 		); err != nil {
 			return nil, err
 		}
@@ -3674,7 +3698,7 @@ UPDATE actions_runners
 SET last_wake_at = now(), wake_status = $1, wake_error = $2,
     wake_next_at = now() + make_interval(secs => $3::int)
 WHERE id = $4
-RETURNING id, name, scope, owner_id, repo_id, labels, raw_labels, version, ephemeral, credential_hash, online, last_seen_at, created_by, created_at, updated_at, paused, capacity, metrics, metrics_at, update_version, update_requested_at, update_error, self_update, wake_enabled, wake_url, wake_header, wake_token, wake_cooldown, wake_next_at, last_wake_at, wake_status, wake_error, job_id
+RETURNING id, name, scope, owner_id, repo_id, labels, raw_labels, version, ephemeral, credential_hash, online, last_seen_at, created_by, created_at, updated_at, paused, capacity, metrics, metrics_at, update_version, update_requested_at, update_error, self_update, wake_enabled, wake_url, wake_header, wake_token, wake_cooldown, wake_next_at, last_wake_at, wake_status, wake_error, job_id, custom_labels, auto_labels, match_labels
 `
 
 type RecordActionsRunnerWakeParams struct {
@@ -3726,6 +3750,9 @@ func (q *Queries) RecordActionsRunnerWake(ctx context.Context, arg RecordActions
 		&i.WakeStatus,
 		&i.WakeError,
 		&i.JobID,
+		&i.CustomLabels,
+		&i.AutoLabels,
+		&i.MatchLabels,
 	)
 	return i, err
 }
@@ -3743,7 +3770,7 @@ const requestActionsRunnerUpdate = `-- name: RequestActionsRunnerUpdate :one
 UPDATE actions_runners
 SET update_version = $1, update_requested_at = now(), update_error = '', updated_at = now()
 WHERE id = $2
-RETURNING id, name, scope, owner_id, repo_id, labels, raw_labels, version, ephemeral, credential_hash, online, last_seen_at, created_by, created_at, updated_at, paused, capacity, metrics, metrics_at, update_version, update_requested_at, update_error, self_update, wake_enabled, wake_url, wake_header, wake_token, wake_cooldown, wake_next_at, last_wake_at, wake_status, wake_error, job_id
+RETURNING id, name, scope, owner_id, repo_id, labels, raw_labels, version, ephemeral, credential_hash, online, last_seen_at, created_by, created_at, updated_at, paused, capacity, metrics, metrics_at, update_version, update_requested_at, update_error, self_update, wake_enabled, wake_url, wake_header, wake_token, wake_cooldown, wake_next_at, last_wake_at, wake_status, wake_error, job_id, custom_labels, auto_labels, match_labels
 `
 
 type RequestActionsRunnerUpdateParams struct {
@@ -3788,6 +3815,9 @@ func (q *Queries) RequestActionsRunnerUpdate(ctx context.Context, arg RequestAct
 		&i.WakeStatus,
 		&i.WakeError,
 		&i.JobID,
+		&i.CustomLabels,
+		&i.AutoLabels,
+		&i.MatchLabels,
 	)
 	return i, err
 }
@@ -3943,6 +3973,59 @@ func (q *Queries) SetActionsRunnerCapacity(ctx context.Context, arg SetActionsRu
 	return err
 }
 
+const setActionsRunnerCustomLabels = `-- name: SetActionsRunnerCustomLabels :one
+UPDATE actions_runners SET custom_labels = $1, updated_at = now() WHERE id = $2 RETURNING id, name, scope, owner_id, repo_id, labels, raw_labels, version, ephemeral, credential_hash, online, last_seen_at, created_by, created_at, updated_at, paused, capacity, metrics, metrics_at, update_version, update_requested_at, update_error, self_update, wake_enabled, wake_url, wake_header, wake_token, wake_cooldown, wake_next_at, last_wake_at, wake_status, wake_error, job_id, custom_labels, auto_labels, match_labels
+`
+
+type SetActionsRunnerCustomLabelsParams struct {
+	CustomLabels []string
+	ID           uuid.UUID
+}
+
+func (q *Queries) SetActionsRunnerCustomLabels(ctx context.Context, arg SetActionsRunnerCustomLabelsParams) (ActionsRunner, error) {
+	row := q.db.QueryRow(ctx, setActionsRunnerCustomLabels, arg.CustomLabels, arg.ID)
+	var i ActionsRunner
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Scope,
+		&i.OwnerID,
+		&i.RepoID,
+		&i.Labels,
+		&i.RawLabels,
+		&i.Version,
+		&i.Ephemeral,
+		&i.CredentialHash,
+		&i.Online,
+		&i.LastSeenAt,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Paused,
+		&i.Capacity,
+		&i.Metrics,
+		&i.MetricsAt,
+		&i.UpdateVersion,
+		&i.UpdateRequestedAt,
+		&i.UpdateError,
+		&i.SelfUpdate,
+		&i.WakeEnabled,
+		&i.WakeUrl,
+		&i.WakeHeader,
+		&i.WakeToken,
+		&i.WakeCooldown,
+		&i.WakeNextAt,
+		&i.LastWakeAt,
+		&i.WakeStatus,
+		&i.WakeError,
+		&i.JobID,
+		&i.CustomLabels,
+		&i.AutoLabels,
+		&i.MatchLabels,
+	)
+	return i, err
+}
+
 const setActionsRunnerDevicePoll = `-- name: SetActionsRunnerDevicePoll :exec
 UPDATE actions_runner_devices SET last_poll_at = $1, interval_seconds = $2 WHERE id = $3
 `
@@ -3959,21 +4042,23 @@ func (q *Queries) SetActionsRunnerDevicePoll(ctx context.Context, arg SetActions
 }
 
 const setActionsRunnerMetrics = `-- name: SetActionsRunnerMetrics :exec
-UPDATE actions_runners SET metrics = $1, metrics_at = now() WHERE id = $2
+UPDATE actions_runners SET metrics = $1, metrics_at = now(), auto_labels = $2 WHERE id = $3
 `
 
 type SetActionsRunnerMetricsParams struct {
-	Metrics []byte
-	ID      uuid.UUID
+	Metrics    []byte
+	AutoLabels []string
+	ID         uuid.UUID
 }
 
+// auto_labels are derived from the report (size-*, gpu, kvm).
 func (q *Queries) SetActionsRunnerMetrics(ctx context.Context, arg SetActionsRunnerMetricsParams) error {
-	_, err := q.db.Exec(ctx, setActionsRunnerMetrics, arg.Metrics, arg.ID)
+	_, err := q.db.Exec(ctx, setActionsRunnerMetrics, arg.Metrics, arg.AutoLabels, arg.ID)
 	return err
 }
 
 const setActionsRunnerPaused = `-- name: SetActionsRunnerPaused :one
-UPDATE actions_runners SET paused = $1, updated_at = now() WHERE id = $2 RETURNING id, name, scope, owner_id, repo_id, labels, raw_labels, version, ephemeral, credential_hash, online, last_seen_at, created_by, created_at, updated_at, paused, capacity, metrics, metrics_at, update_version, update_requested_at, update_error, self_update, wake_enabled, wake_url, wake_header, wake_token, wake_cooldown, wake_next_at, last_wake_at, wake_status, wake_error, job_id
+UPDATE actions_runners SET paused = $1, updated_at = now() WHERE id = $2 RETURNING id, name, scope, owner_id, repo_id, labels, raw_labels, version, ephemeral, credential_hash, online, last_seen_at, created_by, created_at, updated_at, paused, capacity, metrics, metrics_at, update_version, update_requested_at, update_error, self_update, wake_enabled, wake_url, wake_header, wake_token, wake_cooldown, wake_next_at, last_wake_at, wake_status, wake_error, job_id, custom_labels, auto_labels, match_labels
 `
 
 type SetActionsRunnerPausedParams struct {
@@ -4018,6 +4103,9 @@ func (q *Queries) SetActionsRunnerPaused(ctx context.Context, arg SetActionsRunn
 		&i.WakeStatus,
 		&i.WakeError,
 		&i.JobID,
+		&i.CustomLabels,
+		&i.AutoLabels,
+		&i.MatchLabels,
 	)
 	return i, err
 }
@@ -4027,7 +4115,7 @@ UPDATE actions_runners
 SET wake_enabled = $1, wake_url = $2, wake_header = $3, wake_token = $4,
     wake_cooldown = $5, wake_next_at = NULL, wake_error = '', updated_at = now()
 WHERE id = $6
-RETURNING id, name, scope, owner_id, repo_id, labels, raw_labels, version, ephemeral, credential_hash, online, last_seen_at, created_by, created_at, updated_at, paused, capacity, metrics, metrics_at, update_version, update_requested_at, update_error, self_update, wake_enabled, wake_url, wake_header, wake_token, wake_cooldown, wake_next_at, last_wake_at, wake_status, wake_error, job_id
+RETURNING id, name, scope, owner_id, repo_id, labels, raw_labels, version, ephemeral, credential_hash, online, last_seen_at, created_by, created_at, updated_at, paused, capacity, metrics, metrics_at, update_version, update_requested_at, update_error, self_update, wake_enabled, wake_url, wake_header, wake_token, wake_cooldown, wake_next_at, last_wake_at, wake_status, wake_error, job_id, custom_labels, auto_labels, match_labels
 `
 
 type SetActionsRunnerWakeParams struct {
@@ -4083,6 +4171,9 @@ func (q *Queries) SetActionsRunnerWake(ctx context.Context, arg SetActionsRunner
 		&i.WakeStatus,
 		&i.WakeError,
 		&i.JobID,
+		&i.CustomLabels,
+		&i.AutoLabels,
+		&i.MatchLabels,
 	)
 	return i, err
 }

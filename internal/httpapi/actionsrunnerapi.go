@@ -80,6 +80,25 @@ func (s *v1Server) SetInstanceActionsRunnerPaused(ctx context.Context, req v1gen
 	return v1gen.SetInstanceActionsRunnerPaused200JSONResponse(actionsDTORunner(r)), nil
 }
 
+func (s *v1Server) SetInstanceActionsRunnerLabels(ctx context.Context, req v1gen.SetInstanceActionsRunnerLabelsRequestObject) (v1gen.SetInstanceActionsRunnerLabelsResponseObject, error) {
+	if s.actions == nil {
+		return errActionsUnavailable, nil
+	}
+	if req.Body == nil {
+		return badRequest("missing body"), nil
+	}
+	who := principal(ctx)
+	sc, err := s.actions.InstanceScope(who)
+	if err != nil {
+		return actionsFail(err, http.MethodPut, "")
+	}
+	r, err := s.actions.SetRunnerLabels(ctx, who, sc, req.RunnerId, req.Body.Labels, clientOf(ctx).IP)
+	if err != nil {
+		return actionsFail(err, http.MethodPut, "")
+	}
+	return v1gen.SetInstanceActionsRunnerLabels200JSONResponse(actionsDTORunner(r)), nil
+}
+
 // UpdateInstanceActionsRunner asks one instance runner to update itself
 // to the server version.
 func (s *v1Server) UpdateInstanceActionsRunner(ctx context.Context, req v1gen.UpdateInstanceActionsRunnerRequestObject) (v1gen.UpdateInstanceActionsRunnerResponseObject, error) {

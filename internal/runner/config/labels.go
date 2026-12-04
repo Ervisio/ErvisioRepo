@@ -119,7 +119,8 @@ func (l Label) Platform() string {
 
 // PickPlatform chooses the backend of a job: the label the server matched
 // (preferred), then the first runs-on entry this runner knows, then the
-// first docker label as a fallback.
+// first docker label, then the first label. The fallbacks serve labels the
+// server adds (custom and automatic ones), which the runner does not know.
 func (ls Labels) PickPlatform(matched string, runsOn []string) string {
 	if l, ok := ls.Find(matched); ok {
 		return l.Platform()
@@ -134,5 +135,18 @@ func (ls Labels) PickPlatform(matched string, runsOn []string) string {
 			return l.Platform()
 		}
 	}
+	if len(ls) > 0 {
+		return ls[0].Platform()
+	}
 	return ""
+}
+
+// HasDocker reports whether a label runs jobs in docker containers.
+func (ls Labels) HasDocker() bool {
+	for _, l := range ls {
+		if l.Scheme == SchemeDocker {
+			return true
+		}
+	}
+	return false
 }

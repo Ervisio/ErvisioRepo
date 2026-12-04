@@ -242,6 +242,15 @@ export function useWakeRunner() {
   });
 }
 
+/** Instance only (admin): replace the custom labels of a runner. */
+export function useSetRunnerLabels() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, labels }: { id: string; labels: string[] }) => request<ActionsRunner>("PUT", `/admin/actions/runners/${enc(id)}/labels`, { labels }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["actions-cfg", "instance", "runners"] }),
+  });
+}
+
 /* AWS CodeBuild reserve of runners: instance only (admin). */
 
 const codeBuildPath = "/admin/actions/codebuild";

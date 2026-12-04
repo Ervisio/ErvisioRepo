@@ -33,6 +33,44 @@ type RunnerMetrics struct {
 	DiskUsedBytes    *int64      `json:"disk_used_bytes,omitempty"`
 	DiskTotalBytes   *int64      `json:"disk_total_bytes,omitempty"`
 	GPUs             []RunnerGPU `json:"gpus,omitempty"`
+	// KVM: job containers get /dev/kvm.
+	KVM bool `json:"kvm,omitempty"`
+}
+
+// runnerSizes are the size labels a machine gets, smallest first: each one
+// it reaches in both CPUs and memory (so "at least this size").
+var runnerSizes = []struct {
+	label string
+	cpus  int
+	gib   int64
+}{
+	{"size-small", 2, 3},
+	{"size-medium", 4, 7},
+	{"size-large", 8, 15},
+	{"size-xlarge", 16, 30},
+}
+
+// autoLabels derives the labels of a machine from its resource report:
+// size-*, gpu when it has one, kvm when job containers get /dev/kvm.
+func autoLabels(m *RunnerMetrics) []string {
+	out := []string{}
+	if m == nil {
+		return out
+	}
+	if m.MemoryTotalBytes != nil {
+		for _, z := range runnerSizes {
+			if m.CPUCount >= z.cpus && *m.MemoryTotalBytes >= z.gib<<30 {
+				out = append(out, z.label)
+			}
+		}
+	}
+	if len(m.GPUs) > 0 {
+		out = append(out, "gpu")
+	}
+	if m.KVM {
+		out = append(out, "kvm")
+	}
+	return out
 }
 
 // RunnerGPU is one GPU of a runner machine.
@@ -100,6 +138,7 @@ func metricsFromProto(m *runnerv1.RunnerMetrics) *RunnerMetrics {
 		MemoryTotalBytes: bytesVal(m.GetMemoryTotalBytes(), m.MemoryTotalBytes != nil),
 		DiskUsedBytes:    bytesVal(m.GetDiskUsedBytes(), m.DiskUsedBytes != nil),
 		DiskTotalBytes:   bytesVal(m.GetDiskTotalBytes(), m.DiskTotalBytes != nil),
+		KVM:              m.GetKvm(),
 	}
 	if l := m.GetLoad1(); m.Load1 != nil && l >= 0 && !math.IsNaN(l) && !math.IsInf(l, 0) {
 		l = math.Round(l*100) / 100
@@ -129,7 +168,8 @@ func (r *RunnerService) saveMetrics(ctx context.Context, id uuid.UUID, m *runner
 		r.s.log.Warn("runner metrics", "runner_id", id, "err", err)
 		return
 	}
-	if err := r.s.q.SetActionsRunnerMetrics(ctx, dbgen.SetActionsRunnerMetricsParams{Metrics: data, ID: id}); err != nil {
+	err = r.s.q.SetActionsRunnerMetrics(ctx, dbgen.SetActionsRunnerMetricsParams{Metrics: data, AutoLabels: autoLabels(mt), ID: id})
+	if err != nil {
 		r.s.log.Warn("runner metrics", "runner_id", id, "err", err)
 	}
 }

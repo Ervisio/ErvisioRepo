@@ -366,7 +366,7 @@ func (c Container) DockerOptions() string {
 		n := strconv.FormatInt(c.NoFile, 10)
 		parts = append(parts, "--ulimit=nofile="+n+":"+n)
 	}
-	if c.KVM && c.localDocker() && hasKVM() {
+	if c.PassesKVM() {
 		parts = append(parts, "--device="+kvmDevice)
 	}
 	return strings.Join(parts, " ")
@@ -378,6 +378,10 @@ const (
 	maxNoFile     = 1 << 20
 	kvmDevice     = "/dev/kvm"
 )
+
+// PassesKVM reports whether job containers get /dev/kvm: kvm is on, Docker
+// runs on this machine and the machine has the device.
+func (c Container) PassesKVM() bool { return c.KVM && c.localDocker() && hasKVM() }
 
 // localDocker reports whether the Docker daemon runs on this machine, so
 // its devices are this machine's.

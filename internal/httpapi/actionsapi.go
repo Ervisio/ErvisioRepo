@@ -58,6 +58,7 @@ type Actions interface {
 	ListRepoRunners(ctx context.Context, who auth.Principal, sc actions.Scope) ([]actions.Runner, error)
 	DeleteRunner(ctx context.Context, sc actions.Scope, id uuid.UUID) error
 	SetRunnerPaused(ctx context.Context, who auth.Principal, sc actions.Scope, id uuid.UUID, paused bool, ip string) (actions.Runner, error)
+	SetRunnerLabels(ctx context.Context, who auth.Principal, sc actions.Scope, id uuid.UUID, labels []string, ip string) (actions.Runner, error)
 	RequestRunnerUpdate(ctx context.Context, who auth.Principal, sc actions.Scope, id uuid.UUID, ip string) (actions.Runner, error)
 	RequestRunnerUpdates(ctx context.Context, who auth.Principal, sc actions.Scope, ip string) (int, string, error)
 	SetRunnerWake(ctx context.Context, who auth.Principal, sc actions.Scope, id uuid.UUID, in actions.RunnerWakeSettings, ip string) (actions.Runner, error)
@@ -151,6 +152,7 @@ type actionsResponse interface {
 	v1gen.SetRepoActionsRunnerPausedResponseObject
 	v1gen.SetOrgActionsRunnerPausedResponseObject
 	v1gen.SetInstanceActionsRunnerPausedResponseObject
+	v1gen.SetInstanceActionsRunnerLabelsResponseObject
 	v1gen.UpdateInstanceActionsRunnerResponseObject
 	v1gen.UpdateInstanceActionsRunnersResponseObject
 	v1gen.SetInstanceActionsRunnerWakeResponseObject
@@ -225,7 +227,8 @@ func actionsDTOEnvironment(e actions.Environment) v1gen.ActionsEnvironment {
 }
 
 func actionsDTORunner(r actions.Runner) v1gen.ActionsRunner {
-	return v1gen.ActionsRunner{Id: r.ID, Name: r.Name, Scope: r.Scope, Labels: nonNil(r.Labels), Version: r.Version,
+	return v1gen.ActionsRunner{Id: r.ID, Name: r.Name, Scope: r.Scope, Labels: nonNil(r.Labels),
+		CustomLabels: nonNil(r.CustomLabels), AutoLabels: nonNil(r.AutoLabels), Version: r.Version,
 		Ephemeral: r.Ephemeral, Online: r.Online, Busy: r.Busy, Paused: r.Paused,
 		Status: v1gen.ActionsRunnerStatus(r.Status), Running: r.Running, Capacity: r.Capacity,
 		LastSeenAt: r.LastSeenAt, CreatedAt: r.CreatedAt, Metrics: actionsDTORunnerMetrics(r.Metrics),
@@ -1289,6 +1292,9 @@ func (p problemResponse) VisitSetOrgActionsRunnerPausedResponse(w http.ResponseW
 func (p problemResponse) VisitSetInstanceActionsRunnerPausedResponse(w http.ResponseWriter) error {
 	return p.write(w)
 }
+func (p problemResponse) VisitSetInstanceActionsRunnerLabelsResponse(w http.ResponseWriter) error {
+	return p.write(w)
+}
 func (p problemResponse) VisitUpdateInstanceActionsRunnerResponse(w http.ResponseWriter) error {
 	return p.write(w)
 }
@@ -1332,6 +1338,9 @@ func (m movedResponse) VisitSetOrgActionsRunnerPausedResponse(w http.ResponseWri
 	return m.write(w)
 }
 func (m movedResponse) VisitSetInstanceActionsRunnerPausedResponse(w http.ResponseWriter) error {
+	return m.write(w)
+}
+func (m movedResponse) VisitSetInstanceActionsRunnerLabelsResponse(w http.ResponseWriter) error {
 	return m.write(w)
 }
 func (m movedResponse) VisitGetActionsRunnerDeviceResponse(w http.ResponseWriter) error {

@@ -42,7 +42,11 @@ WHERE id = @id AND update_version = @version;
 UPDATE actions_runners SET capacity = @capacity WHERE id = @id AND capacity <> @capacity;
 
 -- name: SetActionsRunnerMetrics :exec
-UPDATE actions_runners SET metrics = @metrics, metrics_at = now() WHERE id = @id;
+-- auto_labels are derived from the report (size-*, gpu, kvm).
+UPDATE actions_runners SET metrics = @metrics, metrics_at = now(), auto_labels = @auto_labels WHERE id = @id;
+
+-- name: SetActionsRunnerCustomLabels :one
+UPDATE actions_runners SET custom_labels = @custom_labels, updated_at = now() WHERE id = @id RETURNING *;
 
 -- name: SetActionsRunnerPaused :one
 UPDATE actions_runners SET paused = @paused, updated_at = now() WHERE id = @id RETURNING *;
@@ -69,14 +73,14 @@ WHERE rn.wake_enabled AND NOT rn.paused AND rn.wake_url <> ''
       SELECT 1 FROM actions_jobs j
       JOIN repos r ON r.id = j.repo_id
       WHERE j.status = 'queued'
-        AND j.runs_on <@ rn.labels
+        AND j.runs_on <@ rn.match_labels
         AND (rn.scope = 'instance'
              OR (rn.scope = 'org' AND r.owner_id = rn.owner_id)
              OR (rn.scope = 'repo' AND j.repo_id = rn.repo_id))
         AND (j.updated_at < @busy_before OR NOT EXISTS (
             SELECT 1 FROM actions_runners o
             WHERE o.id <> rn.id AND o.online AND NOT o.paused AND o.last_seen_at >= @seen_before
-              AND j.runs_on <@ o.labels
+              AND j.runs_on <@ o.match_labels
               AND (o.scope = 'instance'
                    OR (o.scope = 'org' AND r.owner_id = o.owner_id)
                    OR (o.scope = 'repo' AND j.repo_id = o.repo_id))))
@@ -319,7 +323,7 @@ WHERE id = @id AND status <> 'completed';
 
 -- name: ClaimActionsJob :one
 -- Takes the oldest queued job a runner can run: every runs-on label among
--- the runner labels, the repository inside the runner scope and the matrix
+-- the runner labels (match_labels), the repository inside the runner scope and the matrix
 -- max-parallel not reached. A runner started for one job (job_id) takes
 -- only that one.
 WITH candidate AS (

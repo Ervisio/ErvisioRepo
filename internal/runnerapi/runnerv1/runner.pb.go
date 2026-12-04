@@ -1382,8 +1382,11 @@ type RunnerMetrics struct {
 	DiskUsedBytes  *int64       `protobuf:"varint,9,opt,name=disk_used_bytes,json=diskUsedBytes,proto3,oneof" json:"disk_used_bytes,omitempty"`
 	DiskTotalBytes *int64       `protobuf:"varint,10,opt,name=disk_total_bytes,json=diskTotalBytes,proto3,oneof" json:"disk_total_bytes,omitempty"`
 	Gpus           []*RunnerGPU `protobuf:"bytes,11,rep,name=gpus,proto3" json:"gpus,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// kvm: job containers get /dev/kvm (hardware virtualization, for Android
+	// emulators and VMs).
+	Kvm           *bool `protobuf:"varint,12,opt,name=kvm,proto3,oneof" json:"kvm,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RunnerMetrics) Reset() {
@@ -1491,6 +1494,13 @@ func (x *RunnerMetrics) GetGpus() []*RunnerGPU {
 		return x.Gpus
 	}
 	return nil
+}
+
+func (x *RunnerMetrics) GetKvm() bool {
+	if x != nil && x.Kvm != nil {
+		return *x.Kvm
+	}
+	return false
 }
 
 type RunnerGPU struct {
@@ -2162,7 +2172,7 @@ const file_v1_runner_proto_rawDesc = "" +
 	"\bcapacity\x18\x02 \x01(\x05R\bcapacity\x12:\n" +
 	"\ametrics\x18\x03 \x01(\v2 .ervisio.runner.v1.RunnerMetricsR\ametrics\x12!\n" +
 	"\fupdate_error\x18\x04 \x01(\tR\vupdateError\x120\n" +
-	"\x14update_error_version\x18\x05 \x01(\tR\x12updateErrorVersion\"\x8f\x04\n" +
+	"\x14update_error_version\x18\x05 \x01(\tR\x12updateErrorVersion\"\xae\x04\n" +
 	"\rRunnerMetrics\x12\x1a\n" +
 	"\bhostname\x18\x01 \x01(\tR\bhostname\x12\x0e\n" +
 	"\x02os\x18\x02 \x01(\tR\x02os\x12\x12\n" +
@@ -2176,13 +2186,15 @@ const file_v1_runner_proto_rawDesc = "" +
 	"\x0fdisk_used_bytes\x18\t \x01(\x03H\x04R\rdiskUsedBytes\x88\x01\x01\x12-\n" +
 	"\x10disk_total_bytes\x18\n" +
 	" \x01(\x03H\x05R\x0ediskTotalBytes\x88\x01\x01\x120\n" +
-	"\x04gpus\x18\v \x03(\v2\x1c.ervisio.runner.v1.RunnerGPUR\x04gpusB\x0e\n" +
+	"\x04gpus\x18\v \x03(\v2\x1c.ervisio.runner.v1.RunnerGPUR\x04gpus\x12\x15\n" +
+	"\x03kvm\x18\f \x01(\bH\x06R\x03kvm\x88\x01\x01B\x0e\n" +
 	"\f_cpu_percentB\b\n" +
 	"\x06_load1B\x14\n" +
 	"\x12_memory_used_bytesB\x15\n" +
 	"\x13_memory_total_bytesB\x12\n" +
 	"\x10_disk_used_bytesB\x13\n" +
-	"\x11_disk_total_bytes\"\xfe\x01\n" +
+	"\x11_disk_total_bytesB\x06\n" +
+	"\x04_kvm\"\xfe\x01\n" +
 	"\tRunnerGPU\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x124\n" +
 	"\x13utilization_percent\x18\x02 \x01(\x01H\x00R\x12utilizationPercent\x88\x01\x01\x12/\n" +

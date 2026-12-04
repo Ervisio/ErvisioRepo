@@ -4,6 +4,7 @@ import {
   useDeleteRunner,
   useRegistrationToken,
   useRunners,
+  useSetRunnerLabels,
   useSetRunnerPaused,
   useSetRunnerWake,
   useUpdateAllRunners,
@@ -144,6 +145,22 @@ function Meter({ value, text }: { value?: number; text?: string }) {
 /** labelName drops the backend of a raw runner label ("ubuntu-latest:docker://…" → "ubuntu-latest"). */
 const labelName = (l: string) => l.split(":")[0];
 
+/** Declared labels, then the ones an administrator set and the automatic ones; a name shows once. */
+function LabelChips({ runner: r }: { runner: ActionsRunner }) {
+  const t = useT("actions");
+  const seen = new Set(r.labels.map(labelName));
+  const extra = (names: string[]) => names.filter((l) => !seen.has(l) && seen.add(l));
+  const custom = extra(r.customLabels);
+  const auto = extra(r.autoLabels);
+  return (
+    <>
+      {r.labels.map((l) => <span key={l} className="ui-chip" title={l}>{labelName(l)}</span>)}
+      {custom.map((l) => <span key={l} className="ui-chip ui-chip-rev" title={t("runners.labels.kindCustom")}>{l}</span>)}
+      {auto.map((l) => <span key={l} className="ui-chip rn-lab-auto" title={t("runners.labels.kindAuto")}>{l}</span>)}
+    </>
+  );
+}
+
 export function Runners({ scope }: { scope: ActionsScope }) {
   const t = useT("actions");
   const list = useRunners(scope);
@@ -268,7 +285,7 @@ function RunnerTable({ scope, rows }: { scope: ActionsScope; rows: ActionsRunner
                       {r.ephemeral && <span className="ui-chip ui-chip-acc">{t("runners.ephemeral")}</span>}
                       <UpdateChip runner={r} />
                       <WakeChip runner={r} />
-                      {r.labels.map((l) => <span key={l} className="ui-chip" title={l}>{labelName(l)}</span>)}
+                      <LabelChips runner={r} />
                     </span>
                   </th>
                   <td><StatusChip runner={r} /></td>
@@ -310,11 +327,17 @@ function RowMenu({ scope, runner: r }: { scope: ActionsScope; runner: ActionsRun
   const update = useUpdateRunner();
   const wake = useWakeRunner();
   const [wakeOpen, setWakeOpen] = useState(false);
+  const [labelsOpen, setLabelsOpen] = useState(false);
   const meta = useMeta();
   const label = t("runners.menuOf", { name: r.name });
   const instance = scope.kind === "instance";
   return (
     <div onClick={(e) => e.stopPropagation()}>
+      {instance && (
+        <Dialog open={labelsOpen} onOpenChange={setLabelsOpen} title={t("runners.labels.title", { name: r.name })} description={t("runners.labels.hint")}>
+          {labelsOpen && <LabelsForm runner={r} close={() => setLabelsOpen(false)} />}
+        </Dialog>
+      )}
       {instance && (
         <Dialog open={wakeOpen} onOpenChange={setWakeOpen} title={t("runners.wake.title", { name: r.name })} description={t("runners.wake.hint")}>
           {wakeOpen && <WakeForm runner={r} close={() => setWakeOpen(false)} />}
@@ -341,6 +364,11 @@ function RowMenu({ scope, runner: r }: { scope: ActionsScope; runner: ActionsRun
           </MenuItem>
         )}
         {instance && (
+          <MenuItem icon="tag" onSelect={() => setLabelsOpen(true)}>
+            {t("runners.labels.action")}
+          </MenuItem>
+        )}
+        {instance && (
           <MenuItem icon="monitor" onSelect={() => setWakeOpen(true)}>
             {t("runners.wake.action")}
           </MenuItem>
@@ -363,6 +391,35 @@ function RowMenu({ scope, runner: r }: { scope: ActionsScope; runner: ActionsRun
         </MenuItem>
       </Menu>
     </div>
+  );
+}
+
+/** Custom labels of an instance runner; the automatic ones are derived by the server and only listed. */
+function LabelsForm({ runner: r, close }: { runner: ActionsRunner; close: () => void }) {
+  const t = useT("actions");
+  const notify = useNotify();
+  const save = useSetRunnerLabels();
+  const [text, setText] = useState(r.customLabels.join(", "));
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    const labels = [...new Set(text.split(/[\s,]+/).map((l) => l.trim().toLowerCase()).filter(Boolean))];
+    save.mutate({ id: r.id, labels }, { onSuccess: () => (notify.ok(t("runners.labels.saved")), close()), onError: notify.fail });
+  }
+
+  return (
+    <form className="acc-form" onSubmit={submit}>
+      <p className="ui-note">{r.autoLabels.length ? t("runners.labels.auto", { labels: r.autoLabels.join(", ") }) : t("runners.labels.autoNone")}</p>
+      <Input label={t("runners.labels.custom")} hint={t("runners.labels.customHint")} mono autoComplete="off" value={text} onChange={(e) => setText(e.target.value)} />
+      <div className="acc-actions">
+        <DialogClose asChild>
+          <Button variant="ghost">{t("runners.labels.cancel")}</Button>
+        </DialogClose>
+        <Button variant="primary" type="submit" disabled={save.isPending}>
+          {t("runners.labels.save")}
+        </Button>
+      </div>
+    </form>
   );
 }
 

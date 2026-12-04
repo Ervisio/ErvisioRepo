@@ -7950,6 +7950,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/actions/runners/{runnerId}/labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runnerId: components["parameters"]["ActionsRunnerId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the custom labels of a self-hosted runner
+         * @description Custom labels are set by an administrator and kept across restarts
+         *     of the runner. A job is taken by a runner that has every label of
+         *     its runs-on among the labels it declares, its custom labels and its
+         *     automatic labels (size-*, gpu, kvm). Recorded in the audit log.
+         */
+        put: operations["setInstanceActionsRunnerLabels"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/actions/runners/{runnerId}/update": {
         parameters: {
             query?: never;
@@ -8815,7 +8840,18 @@ export interface components {
             name: string;
             /** @description instance, org:<name> or repo:<owner>/<name> */
             scope: string;
+            /** @description Labels the runner declares, as name:docker://image or name:host */
             labels: string[];
+            /** @description Labels an administrator set on the runner */
+            customLabels: string[];
+            /**
+             * @description Labels the server derives from the latest resource report:
+             *     size-small (2 CPUs, 3 GiB), size-medium (4, 7 GiB), size-large
+             *     (8, 15 GiB) and size-xlarge (16, 30 GiB), each up to the size of
+             *     the machine; gpu when it has a GPU; kvm when job containers get
+             *     /dev/kvm
+             */
+            autoLabels: string[];
             version: string;
             ephemeral: boolean;
             online: boolean;
@@ -9073,6 +9109,10 @@ export interface components {
         };
         ActionsRunnerPause: {
             paused: boolean;
+        };
+        ActionsRunnerLabels: {
+            /** @description Label names, lower case, without ":", "=", "," or spaces; the list replaces the current one */
+            labels: string[];
         };
         ActionsRunnerDevice: {
             /** @description XXXX-XXXX */
@@ -26782,6 +26822,37 @@ export interface operations {
             };
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    setInstanceActionsRunnerLabels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runnerId: components["parameters"]["ActionsRunnerId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActionsRunnerLabels"];
+            };
+        };
+        responses: {
+            /** @description The runner */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionsRunner"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };

@@ -254,6 +254,9 @@ type ActionsRunner struct {
 	WakeStatus        int32
 	WakeError         string
 	JobID             uuid.NullUUID
+	CustomLabels      []string
+	AutoLabels        []string
+	MatchLabels       []string
 }
 
 type ActionsRunnerDevice struct {

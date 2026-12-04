@@ -268,7 +268,7 @@ func (r *RunnerService) claim(ctx context.Context, d *Deps, rn dbgen.ActionsRunn
 	s := r.s
 	token, hash := newSecretToken(auth.JobTokenPrefix)
 	job, err := s.q.ClaimActionsJob(ctx, dbgen.ClaimActionsJobParams{RunnerID: nullID(rn.ID), TokenHash: hash,
-		Labels: rn.Labels, Scope: rn.Scope, OwnerID: rn.OwnerID.UUID, RepoID: rn.RepoID.UUID, JobID: rn.JobID})
+		Labels: rn.MatchLabels, Scope: rn.Scope, OwnerID: rn.OwnerID.UUID, RepoID: rn.RepoID.UUID, JobID: rn.JobID})
 	if isNoRows(err) || (err != nil && ctx.Err() != nil) {
 		return nil, nil
 	}
@@ -707,15 +707,20 @@ func (s *Service) LookupJobToken(ctx context.Context, token string) (auth.Princi
 
 // Runner is a registered runner as shown to users.
 type Runner struct {
-	ID        uuid.UUID
-	Name      string
-	Scope     string
-	Labels    []string
-	Version   string
-	Ephemeral bool
-	Online    bool
-	Busy      bool
-	Paused    bool
+	ID    uuid.UUID
+	Name  string
+	Scope string
+	// Labels are declared by the runner (name:docker://image, name:host);
+	// CustomLabels are set by an administrator; AutoLabels are derived
+	// from the resource report (size-*, gpu, kvm).
+	Labels       []string
+	CustomLabels []string
+	AutoLabels   []string
+	Version      string
+	Ephemeral    bool
+	Online       bool
+	Busy         bool
+	Paused       bool
 	// Status is offline, paused, idle, online (running below capacity)
 	// or busy (every slot taken).
 	Status string
@@ -743,7 +748,8 @@ type Runner struct {
 
 func (s *Service) runnerFrom(ctx context.Context, rn dbgen.ActionsRunner, running int) Runner {
 	out := Runner{ID: rn.ID, Name: rn.Name, Scope: s.runnerScope(ctx, rn.Scope, rn.OwnerID, rn.RepoID),
-		Labels: rn.RawLabels, Version: rn.Version, Ephemeral: rn.Ephemeral, CreatedAt: rn.CreatedAt.Time,
+		Labels: rn.RawLabels, CustomLabels: rn.CustomLabels, AutoLabels: rn.AutoLabels,
+		Version: rn.Version, Ephemeral: rn.Ephemeral, CreatedAt: rn.CreatedAt.Time,
 		Busy: running > 0, Paused: rn.Paused, Running: running, Capacity: int(rn.Capacity), Metrics: runnerMetrics(rn)}
 	updateFields(&out, rn)
 	wakeFields(&out, rn)
@@ -833,9 +839,47 @@ func (s *Service) scopedRunner(ctx context.Context, sc Scope, id uuid.UUID) (dbg
 
 // Audit actions of runner administration.
 const (
-	ActionRunnerPaused  = "actions.runner_paused"
-	ActionRunnerResumed = "actions.runner_resumed"
+	ActionRunnerPaused    = "actions.runner_paused"
+	ActionRunnerResumed   = "actions.runner_resumed"
+	ActionRunnerLabelsSet = "actions.runner_labels_set"
 )
+
+// SetRunnerLabels replaces the custom labels of a runner registered at a
+// scope. They are kept across restarts of the runner and count like the
+// labels it declares when jobs are matched.
+func (s *Service) SetRunnerLabels(ctx context.Context, who auth.Principal, sc Scope, id uuid.UUID, labels []string, ip string) (Runner, error) {
+	if _, err := s.scopedRunner(ctx, sc, id); err != nil {
+		return Runner{}, err
+	}
+	names, err := labelNames(labels)
+	if err != nil {
+		return Runner{}, err
+	}
+	var rn dbgen.ActionsRunner
+	err = s.tx(ctx, func(q *dbgen.Queries) error {
+		var err error
+		if rn, err = q.SetActionsRunnerCustomLabels(ctx, dbgen.SetActionsRunnerCustomLabelsParams{CustomLabels: names, ID: id}); err != nil {
+			return fmt.Errorf("set runner labels: %w", err)
+		}
+		return audit.Record(ctx, q, audit.Event{Actor: who.UserID, Action: ActionRunnerLabelsSet, TargetType: "actions_runner",
+			TargetID: id.String(), IP: ip, OrgID: sc.auditOrg(),
+			Data: map[string]any{"name": rn.Name, "scope": sc.label, "labels": names}})
+	})
+	if isNoRows(err) {
+		return Runner{}, ErrNotFound
+	}
+	if err != nil {
+		return Runner{}, err
+	}
+	s.log.Info("actions runner labels set", "runner_id", id, "labels", names, "by", who.Username)
+	// A runner may now match queued jobs.
+	s.hub.fireTasks()
+	list, err := s.runnersFrom(ctx, who, []dbgen.ActionsRunner{rn})
+	if err != nil {
+		return Runner{}, err
+	}
+	return list[0], nil
+}
 
 // SetRunnerPaused pauses or resumes a runner registered at a scope. A
 // paused runner finishes its jobs and gets no new ones.

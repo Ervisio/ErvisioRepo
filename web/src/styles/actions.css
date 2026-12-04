@@ -172,6 +172,7 @@
 .rn-name:hover { text-decoration: underline; }
 .rn-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .rn-labs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.rn-lab-auto { box-shadow: inset 0 0 0 1px var(--line); background: none; }
 .rn-m { display: flex; flex-direction: column; gap: 4px; min-width: 100px; font-size: 12px; color: var(--ink2); white-space: nowrap; }
 .rn-bar { display: block; height: 6px; overflow: hidden; border-radius: 3px; background: var(--raise); }
 .rn-bar i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
