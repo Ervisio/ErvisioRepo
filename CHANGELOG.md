@@ -6,6 +6,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.31.1] - 2026-12-04
+
 ### Fixed
 
 - A job that a runner stops at its `timeout-minutes` now ends as **timed out** (clock icon, "Timed out after …") instead of failed: the runner protocol has no timed out result, so the server recognises a failure reported after the whole timeout.
