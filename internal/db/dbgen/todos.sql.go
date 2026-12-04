@@ -11,6 +11,26 @@ import (
 	"github.com/google/uuid"
 )
 
+const countOpenSharedTodoItems = `-- name: CountOpenSharedTodoItems :one
+SELECT count(*)::bigint FROM shared_todos t
+CROSS JOIN LATERAL jsonb_array_elements(t.items) AS i(item)
+WHERE (t.repo_id = $1::uuid OR t.org_id = $2::uuid)
+  AND NOT COALESCE((i.item->>'completed')::boolean, false)
+`
+
+type CountOpenSharedTodoItemsParams struct {
+	RepoID uuid.NullUUID
+	OrgID  uuid.NullUUID
+}
+
+// Items of one list that are not done yet.
+func (q *Queries) CountOpenSharedTodoItems(ctx context.Context, arg CountOpenSharedTodoItemsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countOpenSharedTodoItems, arg.RepoID, arg.OrgID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const getSharedTodo = `-- name: GetSharedTodo :one
 SELECT revision, categories, items FROM shared_todos
 WHERE repo_id = $1::uuid OR org_id = $2::uuid
@@ -51,6 +71,205 @@ func (q *Queries) GetSharedTodoPreference(ctx context.Context, arg GetSharedTodo
 	var collapsed bool
 	err := row.Scan(&collapsed)
 	return collapsed, err
+}
+
+const listSharedTodoItemsForUser = `-- name: ListSharedTodoItemsForUser :many
+SELECT t.repo_id, t.org_id, t.categories, i.item::jsonb AS item, i.ord::bigint AS position,
+       COALESCE(rn.name, onm.name, '')::text AS owner_name, COALESCE(r.name, '')::text AS repo_name
+FROM shared_todos t
+CROSS JOIN LATERAL jsonb_array_elements(t.items) WITH ORDINALITY AS i(item, ord)
+LEFT JOIN repos r ON r.id = t.repo_id
+LEFT JOIN namespaces rn ON rn.id = r.owner_id
+LEFT JOIN namespaces onm ON onm.id = t.org_id
+WHERE (t.items @> jsonb_build_array(jsonb_build_object('assigneeId', $1::text))
+    OR t.items @> jsonb_build_array(jsonb_build_object('createdById', $1::text)))
+  AND (i.item->>'assigneeId' = $1::text
+    OR (i.item->>'createdById' = $1::text AND COALESCE(i.item->>'assigneeId', '') = ''))
+`
+
+type ListSharedTodoItemsForUserRow struct {
+	RepoID     uuid.NullUUID
+	OrgID      uuid.NullUUID
+	Categories []byte
+	Item       []byte
+	Position   int64
+	OwnerName  string
+	RepoName   string
+}
+
+// Items assigned to the user and unassigned items the user created, on every
+// list, with the list's categories and names. The caller checks access per
+// list before returning anything.
+func (q *Queries) ListSharedTodoItemsForUser(ctx context.Context, userID string) ([]ListSharedTodoItemsForUserRow, error) {
+	rows, err := q.db.Query(ctx, listSharedTodoItemsForUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSharedTodoItemsForUserRow{}
+	for rows.Next() {
+		var i ListSharedTodoItemsForUserRow
+		if err := rows.Scan(
+			&i.RepoID,
+			&i.OrgID,
+			&i.Categories,
+			&i.Item,
+			&i.Position,
+			&i.OwnerName,
+			&i.RepoName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTodoLinkedIssues = `-- name: ListTodoLinkedIssues :many
+SELECT i.number, i.kind, i.title, i.state, (p.merged_at IS NOT NULL)::boolean AS merged
+FROM issues i
+LEFT JOIN pull_requests p ON p.issue_id = i.id
+WHERE i.repo_id = $1 AND i.number = ANY($2::bigint[])
+`
+
+type ListTodoLinkedIssuesParams struct {
+	RepoID  uuid.UUID
+	Numbers []int64
+}
+
+type ListTodoLinkedIssuesRow struct {
+	Number int64
+	Kind   string
+	Title  string
+	State  string
+	Merged bool
+}
+
+// Title and state of the issues and pull requests a list links to.
+func (q *Queries) ListTodoLinkedIssues(ctx context.Context, arg ListTodoLinkedIssuesParams) ([]ListTodoLinkedIssuesRow, error) {
+	rows, err := q.db.Query(ctx, listTodoLinkedIssues, arg.RepoID, arg.Numbers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTodoLinkedIssuesRow{}
+	for rows.Next() {
+		var i ListTodoLinkedIssuesRow
+		if err := rows.Scan(
+			&i.Number,
+			&i.Kind,
+			&i.Title,
+			&i.State,
+			&i.Merged,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTodoOrgPeople = `-- name: ListTodoOrgPeople :many
+SELECT u.id, n.name AS username, u.display_name, u.avatar_url
+FROM org_members m
+JOIN users u ON u.id = m.user_id
+JOIN namespaces n ON n.id = u.id
+WHERE m.org_id = $1 AND u.suspended_at IS NULL AND n.kind = 'user'
+ORDER BY n.name_lower
+LIMIT 1000
+`
+
+type ListTodoOrgPeopleRow struct {
+	ID          uuid.UUID
+	Username    string
+	DisplayName string
+	AvatarUrl   string
+}
+
+// Active members of an organization.
+func (q *Queries) ListTodoOrgPeople(ctx context.Context, orgID uuid.UUID) ([]ListTodoOrgPeopleRow, error) {
+	rows, err := q.db.Query(ctx, listTodoOrgPeople, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTodoOrgPeopleRow{}
+	for rows.Next() {
+		var i ListTodoOrgPeopleRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Username,
+			&i.DisplayName,
+			&i.AvatarUrl,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTodoRepoPeople = `-- name: ListTodoRepoPeople :many
+SELECT u.id, n.name AS username, u.display_name, u.avatar_url
+FROM users u
+JOIN namespaces n ON n.id = u.id
+WHERE u.suspended_at IS NULL AND n.kind = 'user' AND u.id IN (
+    SELECT r.owner_id FROM repos r WHERE r.id = $1
+    UNION SELECT c.user_id FROM repo_collaborators c WHERE c.repo_id = $1
+    UNION SELECT tm.user_id FROM team_members tm JOIN team_repos tr ON tr.team_id = tm.team_id
+        WHERE tr.repo_id = $1
+    UNION SELECT m.user_id FROM org_members m
+        JOIN repos r ON r.owner_id = m.org_id
+        JOIN orgs o ON o.id = m.org_id
+        WHERE r.id = $1 AND (m.role IN ('owner', 'admin') OR o.base_permission <> 'none')
+)
+ORDER BY n.name_lower
+LIMIT 1000
+`
+
+type ListTodoRepoPeopleRow struct {
+	ID          uuid.UUID
+	Username    string
+	DisplayName string
+	AvatarUrl   string
+}
+
+// Active users who can open the Todo list of a repository: the personal
+// owner, collaborators, members of teams granted on it and the members of the
+// owning organization who get at least read from their role or the base
+// permission. Mirrors authz.RepoPermission with private visibility.
+func (q *Queries) ListTodoRepoPeople(ctx context.Context, repoID uuid.UUID) ([]ListTodoRepoPeopleRow, error) {
+	rows, err := q.db.Query(ctx, listTodoRepoPeople, repoID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTodoRepoPeopleRow{}
+	for rows.Next() {
+		var i ListTodoRepoPeopleRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Username,
+			&i.DisplayName,
+			&i.AvatarUrl,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const saveSharedTodo = `-- name: SaveSharedTodo :one

@@ -2704,6 +2704,78 @@ export interface paths {
         patch: operations["patchOrgTodo"];
         trace?: never;
     };
+    "/orgs/{org}/todo/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: components["parameters"]["OrgName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add one item at the end of the shared Todo list
+         * @description Only organization members can use this list. Everyone else gets 404. The server merges the item into the latest revision, so no
+         *     revision is needed. createdBy, createdAt and updatedAt are set here.
+         */
+        post: operations["createOrgTodoItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{org}/todo/items/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: components["parameters"]["OrgName"];
+                itemId: components["parameters"]["TodoItemId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change some fields of one item
+         * @description Only organization members can use this list. Everyone else gets 404. Absent fields keep their value; an empty string clears
+         *     categoryId, assigneeId, due and notes. The change is merged into the
+         *     latest revision, so concurrent edits of other items never conflict.
+         */
+        patch: operations["updateOrgTodoItem"];
+        trace?: never;
+    };
+    "/orgs/{org}/todo/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: components["parameters"]["OrgName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * People who can be assigned an item of this list
+         * @description Only organization members can use this list. Everyone else gets 404. The people who can open the list: for a repository its owner,
+         *     collaborators, teams and organization members with access; for an
+         *     organization its members. Sorted by username.
+         */
+        get: operations["listOrgTodoPeople"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/orgs/{org}/avatar": {
         parameters: {
             query?: never;
@@ -3032,6 +3104,32 @@ export interface paths {
          * @description Restricted users cannot create repositories (403). The quota of the owner applies (409).
          */
         post: operations["createUserRepo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/user/todos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Todo items of the signed-in user across the lists they can open
+         * @description Items assigned to the caller, plus the unassigned items the caller
+         *     created, on every repository list the caller can open (ownership,
+         *     collaboration, team or organization membership, regardless of
+         *     visibility) and, with a session, on the lists of the caller's
+         *     organizations. Each list is checked for access, so lists of
+         *     repositories the caller cannot open never appear. Ordered by due date
+         *     (items without one last), then by list and position.
+         */
+        get: operations["listMyTodos"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3409,6 +3507,84 @@ export interface paths {
         patch: operations["patchRepoTodo"];
         trace?: never;
     };
+    "/repos/{owner}/{name}/todo/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add one item at the end of the shared Todo list
+         * @description Same access as the list: everyone else gets 404. The server merges the item into the latest revision, so no
+         *     revision is needed. createdBy, createdAt and updatedAt are set here.
+         */
+        post: operations["createRepoTodoItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/todo/items/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                itemId: components["parameters"]["TodoItemId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change some fields of one item
+         * @description Same access as the list: everyone else gets 404. Absent fields keep their value; an empty string clears
+         *     categoryId, assigneeId, due and notes. The change is merged into the
+         *     latest revision, so concurrent edits of other items never conflict.
+         */
+        patch: operations["updateRepoTodoItem"];
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/todo/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * People who can be assigned an item of this list
+         * @description Same access as the list: everyone else gets 404. The people who can open the list: for a repository its owner,
+         *     collaborators, teams and organization members with access; for an
+         *     organization its members. Sorted by username.
+         */
+        get: operations["listRepoTodoPeople"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/repos/{owner}/{name}": {
         parameters: {
             query?: never;
@@ -3424,7 +3600,8 @@ export interface paths {
          * A repository
          * @description Repositories the caller cannot read answer 404. The old path of a
          *     renamed or transferred repository answers 301 with the new location.
-         *     Only this operation fills openIssuesCount and openPullsCount.
+         *     Only this operation fills openIssuesCount and openPullsCount, and
+         *     openTodoCount when the caller can open the repository Todo list.
          */
         get: operations["getRepo"];
         put?: never;
@@ -8008,20 +8185,147 @@ export interface components {
             id: string;
             name: string;
         };
+        /**
+         * @description To do, in progress or done. done always goes with completed true.
+         * @enum {string}
+         */
+        TodoStatus: "todo" | "doing" | "done";
+        /** @enum {string} */
+        TodoPriority: "none" | "low" | "medium" | "high";
+        TodoLink: {
+            /** @enum {string} */
+            kind: "issue" | "pull" | "branch" | "commit";
+            /** @description Issue or pull request number, branch name, or commit SHA (4 to 64 hex digits). */
+            ref: string;
+            /** @description owner/name of the target repository. Defaults to the repository of the list; required on organization lists. */
+            repo?: string;
+            /** @description Title of the issue or pull request, when it exists and the caller can read its repository. */
+            readonly title?: string;
+            /**
+             * @description State of the issue or pull request, with the same condition as title.
+             * @enum {string}
+             */
+            readonly state?: "open" | "closed" | "merged";
+        };
+        /**
+         * @description An item as clients write it. Clients that know the fields below send
+         *     status on every item; for an item written without status (an older
+         *     client) the server keeps the stored status, assignee, due date,
+         *     priority, notes and links, and derives status from completed.
+         */
         TodoItemWrite: {
             /** Format: uuid */
             id: string;
             title: string;
+            /** @description Must equal status == done when status is sent. */
             completed: boolean;
             /**
              * Format: uuid
              * @description Absent for uncategorized items
              */
             categoryId?: string;
+            status?: components["schemas"]["TodoStatus"];
+            /**
+             * Format: uuid
+             * @description Someone who can open the list. Absent when nobody is assigned.
+             */
+            assigneeId?: string;
+            /**
+             * Format: date
+             * @description Due day (no time); absent when there is none.
+             */
+            due?: string;
+            priority?: components["schemas"]["TodoPriority"];
+            /** @description Markdown */
+            notes?: string;
+            links?: components["schemas"]["TodoLink"][];
         };
         TodoItem: components["schemas"]["TodoItemWrite"] & {
             /** @description The member who checked this item. Absent when unchecked or attribution is unavailable. */
             readonly completedBy?: components["schemas"]["UserSummary"];
+            /** Format: date-time */
+            readonly completedAt?: string;
+            /** @description The assignee's profile; absent when unassigned or the account is no longer active. */
+            readonly assignee?: components["schemas"]["UserSummary"];
+            /** @description Who added the item; absent for items added before attribution. */
+            readonly createdBy?: components["schemas"]["UserSummary"];
+            /** Format: date-time */
+            readonly createdAt?: string;
+            /** Format: date-time */
+            readonly updatedAt?: string;
+        };
+        TodoItemCreate: {
+            /**
+             * Format: uuid
+             * @description Optional client-chosen ID; generated when absent.
+             */
+            id?: string;
+            title: string;
+            status?: components["schemas"]["TodoStatus"];
+            /** Format: uuid */
+            categoryId?: string;
+            /** Format: uuid */
+            assigneeId?: string;
+            /** Format: date */
+            due?: string;
+            priority?: components["schemas"]["TodoPriority"];
+            notes?: string;
+            links?: components["schemas"]["TodoLink"][];
+        };
+        /** @description Only the fields present change. An empty string clears categoryId, assigneeId, due and notes. */
+        TodoItemPatch: {
+            title?: string;
+            status?: components["schemas"]["TodoStatus"];
+            /** @description Category ID */
+            categoryId?: string;
+            /** @description User ID */
+            assigneeId?: string;
+            /** @description YYYY-MM-DD */
+            due?: string;
+            priority?: components["schemas"]["TodoPriority"];
+            notes?: string;
+            /** @description Replaces every link. */
+            links?: components["schemas"]["TodoLink"][];
+        };
+        TodoItemSaved: {
+            item: components["schemas"]["TodoItem"];
+            board: components["schemas"]["TodoBoard"];
+        };
+        TodoPerson: {
+            /** Format: uuid */
+            id: string;
+            username: string;
+            displayName: string;
+            /** @description Absolute https URL of the avatar; empty when unset */
+            avatarUrl: string;
+        };
+        TodoBoardRef: {
+            /** @enum {string} */
+            kind: "repo" | "org";
+            /** @description Owner of the repository; absent for organization lists */
+            owner?: string;
+            /** @description Repository name */
+            name: string;
+            /** @description owner/name */
+            fullName: string;
+        };
+        MyTodo: {
+            board: components["schemas"]["TodoBoardRef"];
+            category?: components["schemas"]["TodoCategory"];
+            item: components["schemas"]["TodoItem"];
+        };
+        MyTodoList: {
+            items: components["schemas"]["MyTodo"][];
+            /**
+             * Format: int64
+             * @description Items of the caller not done yet
+             */
+            openCount: number;
+            /**
+             * Format: int64
+             * @description Done items of the caller
+             */
+            doneCount: number;
         };
         TodoBoardWrite: {
             /**
@@ -11157,6 +11461,12 @@ export interface components {
              * @description Open pull requests; only set by getRepo
              */
             openPullsCount?: number;
+            /**
+             * Format: int64
+             * @description Todo items not done yet; only set by getRepo, and only when the
+             *     caller can open the repository Todo list (absent otherwise).
+             */
+            openTodoCount?: number;
             parent?: components["schemas"]["RepoParent"];
             upstream?: components["schemas"]["RepoUpstreamRef"];
             import?: components["schemas"]["RepoImportRef"];
@@ -12777,6 +13087,16 @@ export interface components {
                 "application/json": components["schemas"]["TodoBoard"];
             };
         };
+        /** @description The saved item and the whole list at its new revision */
+        TodoItemSaved: {
+            headers: {
+                "Cache-Control"?: "no-store";
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["TodoItemSaved"];
+            };
+        };
         /** @description Shared list with the viewer's private display preference */
         TodoView: {
             headers: {
@@ -12834,6 +13154,7 @@ export interface components {
         };
     };
     parameters: {
+        TodoItemId: string;
         /** @description Required for the scoped hub cookie. When present, only the hub cookie can authenticate this account; there is no fallback to a browser session. */
         ErvisioCodeShareAccountId: string;
         /** @description Pass the previous page's nextBeforeId to continue. */
@@ -12925,6 +13246,16 @@ export interface components {
         TodoPreference: {
             content: {
                 "application/json": components["schemas"]["TodoPreference"];
+            };
+        };
+        TodoItemCreate: {
+            content: {
+                "application/json": components["schemas"]["TodoItemCreate"];
+            };
+        };
+        TodoItemPatch: {
+            content: {
+                "application/json": components["schemas"]["TodoItemPatch"];
             };
         };
     };
@@ -17120,6 +17451,64 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    createOrgTodoItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: components["parameters"]["OrgName"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["TodoItemCreate"];
+        responses: {
+            201: components["responses"]["TodoItemSaved"];
+            400: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateOrgTodoItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: components["parameters"]["OrgName"];
+                itemId: components["parameters"]["TodoItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["TodoItemPatch"];
+        responses: {
+            200: components["responses"]["TodoItemSaved"];
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listOrgTodoPeople: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: components["parameters"]["OrgName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Assignable people */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TodoPerson"][];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     uploadOrgAvatar: {
         parameters: {
             query?: never;
@@ -17719,6 +18108,31 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    listMyTodos: {
+        parameters: {
+            query?: {
+                /** @description open (default): to do and in progress; done: completed; all: both */
+                state?: "open" | "done" | "all";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's items with their list and category */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyTodoList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     listUserIssues: {
         parameters: {
             query?: {
@@ -18279,6 +18693,70 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createRepoTodoItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["TodoItemCreate"];
+        responses: {
+            201: components["responses"]["TodoItemSaved"];
+            400: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateRepoTodoItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                itemId: components["parameters"]["TodoItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["TodoItemPatch"];
+        responses: {
+            200: components["responses"]["TodoItemSaved"];
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listRepoTodoPeople: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Assignable people */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TodoPerson"][];
+                };
             };
             default: components["responses"]["Problem"];
         };

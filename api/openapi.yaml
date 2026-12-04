@@ -3967,6 +3967,79 @@ paths:
           description: Preference saved
         default:
           $ref: "#/components/responses/Problem"
+  /orgs/{org}/todo/items:
+    parameters:
+      - $ref: "#/components/parameters/OrgName"
+    post:
+      operationId: createOrgTodoItem
+      tags: [todo]
+      summary: Add one item at the end of the shared Todo list
+      description: |
+        Only organization members can use this list. Everyone else gets 404. The server merges the item into the latest revision, so no
+        revision is needed. createdBy, createdAt and updatedAt are set here.
+      security:
+        - session: []
+      requestBody:
+        $ref: "#/components/requestBodies/TodoItemCreate"
+      responses:
+        "201":
+          $ref: "#/components/responses/TodoItemSaved"
+        "400":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/todo/items/{itemId}:
+    parameters:
+      - $ref: "#/components/parameters/OrgName"
+      - $ref: "#/components/parameters/TodoItemId"
+    patch:
+      operationId: updateOrgTodoItem
+      tags: [todo]
+      summary: Change some fields of one item
+      description: |
+        Only organization members can use this list. Everyone else gets 404. Absent fields keep their value; an empty string clears
+        categoryId, assigneeId, due and notes. The change is merged into the
+        latest revision, so concurrent edits of other items never conflict.
+      security:
+        - session: []
+      requestBody:
+        $ref: "#/components/requestBodies/TodoItemPatch"
+      responses:
+        "200":
+          $ref: "#/components/responses/TodoItemSaved"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/todo/people:
+    parameters:
+      - $ref: "#/components/parameters/OrgName"
+    get:
+      operationId: listOrgTodoPeople
+      tags: [todo]
+      summary: People who can be assigned an item of this list
+      description: |
+        Only organization members can use this list. Everyone else gets 404. The people who can open the list: for a repository its owner,
+        collaborators, teams and organization members with access; for an
+        organization its members. Sorted by username.
+      security:
+        - session: []
+      responses:
+        "200":
+          description: Assignable people
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TodoPerson"
+        default:
+          $ref: "#/components/responses/Problem"
   /orgs/{org}/avatar:
     parameters:
       - $ref: "#/components/parameters/OrgName"
@@ -4492,6 +4565,42 @@ paths:
           $ref: "#/components/responses/Problem"
         "409":
           $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /user/todos:
+    get:
+      operationId: listMyTodos
+      tags: [todo]
+      summary: Todo items of the signed-in user across the lists they can open
+      description: |
+        Items assigned to the caller, plus the unassigned items the caller
+        created, on every repository list the caller can open (ownership,
+        collaboration, team or organization membership, regardless of
+        visibility) and, with a session, on the lists of the caller's
+        organizations. Each list is checked for access, so lists of
+        repositories the caller cannot open never appear. Ordered by due date
+        (items without one last), then by list and position.
+      security:
+        - session: []
+        - token: [repo:read]
+      parameters:
+        - name: state
+          in: query
+          description: "open (default): to do and in progress; done: completed; all: both"
+          schema:
+            type: string
+            enum: [open, done, all]
+            x-enum-varnames: [MyTodoStateOpen, MyTodoStateDone, MyTodoStateAll]
+      responses:
+        "200":
+          description: The caller's items with their list and category
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyTodoList"
         default:
           $ref: "#/components/responses/Problem"
   /user/issues:
@@ -5069,6 +5178,85 @@ paths:
           description: Preference saved
         default:
           $ref: "#/components/responses/Problem"
+  /repos/{owner}/{name}/todo/items:
+    parameters:
+      - $ref: "#/components/parameters/RepoOwner"
+      - $ref: "#/components/parameters/RepoName"
+    post:
+      operationId: createRepoTodoItem
+      tags: [todo]
+      summary: Add one item at the end of the shared Todo list
+      description: |
+        Same access as the list: everyone else gets 404. The server merges the item into the latest revision, so no
+        revision is needed. createdBy, createdAt and updatedAt are set here.
+      security:
+        - session: []
+        - token: [repo:write]
+      requestBody:
+        $ref: "#/components/requestBodies/TodoItemCreate"
+      responses:
+        "201":
+          $ref: "#/components/responses/TodoItemSaved"
+        "400":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /repos/{owner}/{name}/todo/items/{itemId}:
+    parameters:
+      - $ref: "#/components/parameters/RepoOwner"
+      - $ref: "#/components/parameters/RepoName"
+      - $ref: "#/components/parameters/TodoItemId"
+    patch:
+      operationId: updateRepoTodoItem
+      tags: [todo]
+      summary: Change some fields of one item
+      description: |
+        Same access as the list: everyone else gets 404. Absent fields keep their value; an empty string clears
+        categoryId, assigneeId, due and notes. The change is merged into the
+        latest revision, so concurrent edits of other items never conflict.
+      security:
+        - session: []
+        - token: [repo:write]
+      requestBody:
+        $ref: "#/components/requestBodies/TodoItemPatch"
+      responses:
+        "200":
+          $ref: "#/components/responses/TodoItemSaved"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /repos/{owner}/{name}/todo/people:
+    parameters:
+      - $ref: "#/components/parameters/RepoOwner"
+      - $ref: "#/components/parameters/RepoName"
+    get:
+      operationId: listRepoTodoPeople
+      tags: [todo]
+      summary: People who can be assigned an item of this list
+      description: |
+        Same access as the list: everyone else gets 404. The people who can open the list: for a repository its owner,
+        collaborators, teams and organization members with access; for an
+        organization its members. Sorted by username.
+      security:
+        - session: []
+        - token: [repo:read]
+      responses:
+        "200":
+          description: Assignable people
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TodoPerson"
+        default:
+          $ref: "#/components/responses/Problem"
   /repos/{owner}/{name}:
     parameters:
       - $ref: "#/components/parameters/RepoOwner"
@@ -5080,7 +5268,8 @@ paths:
       description: |
         Repositories the caller cannot read answer 404. The old path of a
         renamed or transferred repository answers 301 with the new location.
-        Only this operation fills openIssuesCount and openPullsCount.
+        Only this operation fills openIssuesCount and openPullsCount, and
+        openTodoCount when the caller can open the repository Todo list.
       security:
         - session: [anonymous]
         - token: [repo:read]
@@ -13488,6 +13677,11 @@ components:
         operations that list the token scheme accept it, and the token must
         hold every scope listed there. Tokens skip the CSRF check.
   parameters:
+    TodoItemId:
+      name: itemId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
     ErvisioCodeShareAccountId:
       name: accountId
       in: query
@@ -13905,6 +14099,18 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/TodoPreference"
+    TodoItemCreate:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/TodoItemCreate"
+    TodoItemPatch:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/TodoItemPatch"
   responses:
     TodoBoard:
       description: Updated shared list
@@ -13915,6 +14121,15 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/TodoBoard"
+    TodoItemSaved:
+      description: The saved item and the whole list at its new revision
+      headers:
+        Cache-Control:
+          schema: {type: string, enum: [no-store]}
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/TodoItemSaved"
     TodoView:
       description: Shared list with the viewer's private display preference
       headers:
@@ -13973,24 +14188,182 @@ components:
       properties:
         id: {type: string, format: uuid}
         name: {type: string, minLength: 1, maxLength: 80}
+    TodoStatus:
+      type: string
+      enum: [todo, doing, done]
+      x-enum-varnames: [TodoStatusTodo, TodoStatusDoing, TodoStatusDone]
+      description: To do, in progress or done. done always goes with completed true.
+    TodoPriority:
+      type: string
+      enum: [none, low, medium, high]
+      x-enum-varnames: [TodoPriorityNone, TodoPriorityLow, TodoPriorityMedium, TodoPriorityHigh]
+    TodoLink:
+      type: object
+      required: [kind, ref]
+      properties:
+        kind:
+          type: string
+          enum: [issue, pull, branch, commit]
+          x-enum-varnames: [TodoLinkIssue, TodoLinkPull, TodoLinkBranch, TodoLinkCommit]
+        ref:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Issue or pull request number, branch name, or commit SHA (4 to 64 hex digits).
+        repo:
+          type: string
+          maxLength: 140
+          description: owner/name of the target repository. Defaults to the repository of the list; required on organization lists.
+        title:
+          type: string
+          readOnly: true
+          description: Title of the issue or pull request, when it exists and the caller can read its repository.
+        state:
+          type: string
+          readOnly: true
+          enum: [open, closed, merged]
+          x-enum-varnames: [TodoLinkOpen, TodoLinkClosed, TodoLinkMerged]
+          description: State of the issue or pull request, with the same condition as title.
     TodoItemWrite:
       type: object
       required: [id, title, completed]
+      description: |
+        An item as clients write it. Clients that know the fields below send
+        status on every item; for an item written without status (an older
+        client) the server keeps the stored status, assignee, due date,
+        priority, notes and links, and derives status from completed.
       properties:
         id: {type: string, format: uuid}
         title: {type: string, minLength: 1, maxLength: 240}
-        completed: {type: boolean}
+        completed: {type: boolean, description: Must equal status == done when status is sent.}
         categoryId: {type: string, format: uuid, description: Absent for uncategorized items}
+        status:
+          $ref: "#/components/schemas/TodoStatus"
+        assigneeId:
+          type: string
+          format: uuid
+          description: Someone who can open the list. Absent when nobody is assigned.
+        due:
+          type: string
+          format: date
+          description: Due day (no time); absent when there is none.
+        priority:
+          $ref: "#/components/schemas/TodoPriority"
+        notes: {type: string, maxLength: 4000, description: Markdown}
+        links:
+          type: array
+          maxItems: 8
+          items:
+            $ref: "#/components/schemas/TodoLink"
     TodoItem:
       allOf:
         - $ref: "#/components/schemas/TodoItemWrite"
         - type: object
+          description: Responses always fill status and priority.
           properties:
             completedBy:
               description: The member who checked this item. Absent when unchecked or attribution is unavailable.
               readOnly: true
               allOf:
                 - $ref: "#/components/schemas/UserSummary"
+            completedAt: {type: string, format: date-time, readOnly: true}
+            assignee:
+              description: The assignee's profile; absent when unassigned or the account is no longer active.
+              readOnly: true
+              allOf:
+                - $ref: "#/components/schemas/UserSummary"
+            createdBy:
+              description: Who added the item; absent for items added before attribution.
+              readOnly: true
+              allOf:
+                - $ref: "#/components/schemas/UserSummary"
+            createdAt: {type: string, format: date-time, readOnly: true}
+            updatedAt: {type: string, format: date-time, readOnly: true}
+    TodoItemCreate:
+      type: object
+      required: [title]
+      properties:
+        id: {type: string, format: uuid, description: Optional client-chosen ID; generated when absent.}
+        title: {type: string, minLength: 1, maxLength: 240}
+        status:
+          $ref: "#/components/schemas/TodoStatus"
+        categoryId: {type: string, format: uuid}
+        assigneeId: {type: string, format: uuid}
+        due: {type: string, format: date}
+        priority:
+          $ref: "#/components/schemas/TodoPriority"
+        notes: {type: string, maxLength: 4000}
+        links:
+          type: array
+          maxItems: 8
+          items:
+            $ref: "#/components/schemas/TodoLink"
+    TodoItemPatch:
+      type: object
+      description: Only the fields present change. An empty string clears categoryId, assigneeId, due and notes.
+      properties:
+        title: {type: string, minLength: 1, maxLength: 240}
+        status:
+          $ref: "#/components/schemas/TodoStatus"
+        categoryId: {type: string, description: Category ID, or empty for uncategorized}
+        assigneeId: {type: string, description: User ID, or empty for nobody}
+        due: {type: string, description: YYYY-MM-DD, or empty for no due date}
+        priority:
+          $ref: "#/components/schemas/TodoPriority"
+        notes: {type: string, maxLength: 4000}
+        links:
+          type: array
+          maxItems: 8
+          description: Replaces every link.
+          items:
+            $ref: "#/components/schemas/TodoLink"
+    TodoItemSaved:
+      type: object
+      required: [item, board]
+      properties:
+        item:
+          $ref: "#/components/schemas/TodoItem"
+        board:
+          $ref: "#/components/schemas/TodoBoard"
+    TodoPerson:
+      type: object
+      required: [id, username, displayName, avatarUrl]
+      properties:
+        id: {type: string, format: uuid}
+        username: {type: string}
+        displayName: {type: string}
+        avatarUrl: {type: string, description: Absolute https URL of the avatar; empty when unset}
+    TodoBoardRef:
+      type: object
+      required: [kind, name, fullName]
+      properties:
+        kind:
+          type: string
+          enum: [repo, org]
+          x-enum-varnames: [TodoBoardRepo, TodoBoardOrg]
+        owner: {type: string, description: Owner of the repository; absent for organization lists}
+        name: {type: string, description: Repository name, or organization name}
+        fullName: {type: string, description: owner/name, or the organization name}
+    MyTodo:
+      type: object
+      required: [board, item]
+      properties:
+        board:
+          $ref: "#/components/schemas/TodoBoardRef"
+        category:
+          $ref: "#/components/schemas/TodoCategory"
+        item:
+          $ref: "#/components/schemas/TodoItem"
+    MyTodoList:
+      type: object
+      required: [items, openCount, doneCount]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/MyTodo"
+        openCount: {type: integer, format: int64, description: Items of the caller not done yet, whatever the state filter}
+        doneCount: {type: integer, format: int64, description: Done items of the caller, whatever the state filter}
     TodoBoardWrite:
       type: object
       required: [revision, categories, items]
@@ -17851,6 +18224,12 @@ components:
           type: integer
           format: int64
           description: Open pull requests; only set by getRepo
+        openTodoCount:
+          type: integer
+          format: int64
+          description: |
+            Todo items not done yet; only set by getRepo, and only when the
+            caller can open the repository Todo list (absent otherwise).
         parent:
           $ref: "#/components/schemas/RepoParent"
         upstream:

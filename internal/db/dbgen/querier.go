@@ -127,6 +127,8 @@ type Querier interface {
 	CountOAuthAppSecrets(ctx context.Context, appID uuid.UUID) (int64, error)
 	CountOAuthAppUsers(ctx context.Context, appID uuid.UUID) (int64, error)
 	CountOAuthAppsByOwner(ctx context.Context, ownerID uuid.NullUUID) (int64, error)
+	// Items of one list that are not done yet.
+	CountOpenSharedTodoItems(ctx context.Context, arg CountOpenSharedTodoItemsParams) (int64, error)
 	// Open issues and open pull requests of a repository (repository tab counts).
 	CountOpenWork(ctx context.Context, repoID uuid.UUID) (CountOpenWorkRow, error)
 	CountOrgOwners(ctx context.Context, orgID uuid.UUID) (int64, error)
@@ -942,6 +944,10 @@ type Querier interface {
 	ListRetiredGenerations(ctx context.Context, repoID uuid.UUID) ([]GitGenerationsRetired, error)
 	// The jobs running on a set of runners, with their run, oldest first.
 	ListRunningActionsJobsOfRunners(ctx context.Context, runnerIds []uuid.UUID) ([]ListRunningActionsJobsOfRunnersRow, error)
+	// Items assigned to the user and unassigned items the user created, on every
+	// list, with the list's categories and names. The caller checks access per
+	// list before returning anything.
+	ListSharedTodoItemsForUser(ctx context.Context, userID string) ([]ListSharedTodoItemsForUserRow, error)
 	ListStaleActionsUploadOwners(ctx context.Context, arg ListStaleActionsUploadOwnersParams) ([]string, error)
 	// Users who starred a repository, latest first.
 	ListStargazers(ctx context.Context, arg ListStargazersParams) ([]ListStargazersRow, error)
@@ -960,6 +966,15 @@ type Querier interface {
 	ListTeamRepos(ctx context.Context, teamID uuid.UUID) ([]ListTeamReposRow, error)
 	ListTeams(ctx context.Context, orgID uuid.UUID) ([]ListTeamsRow, error)
 	ListTimedOutActionsJobs(ctx context.Context) ([]ListTimedOutActionsJobsRow, error)
+	// Title and state of the issues and pull requests a list links to.
+	ListTodoLinkedIssues(ctx context.Context, arg ListTodoLinkedIssuesParams) ([]ListTodoLinkedIssuesRow, error)
+	// Active members of an organization.
+	ListTodoOrgPeople(ctx context.Context, orgID uuid.UUID) ([]ListTodoOrgPeopleRow, error)
+	// Active users who can open the Todo list of a repository: the personal
+	// owner, collaborators, members of teams granted on it and the members of the
+	// owning organization who get at least read from their role or the base
+	// permission. Mirrors authz.RepoPermission with private visibility.
+	ListTodoRepoPeople(ctx context.Context, repoID uuid.UUID) ([]ListTodoRepoPeopleRow, error)
 	// Completed jobs whose log is still in Postgres.
 	ListUnarchivedActionsJobs(ctx context.Context, before pgtype.Timestamptz) ([]uuid.UUID, error)
 	// Stored LFS objects that no repository references any more (the oid is

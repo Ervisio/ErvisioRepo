@@ -2994,6 +2994,114 @@ func (e TimelineSourceKind) Valid() bool {
 	}
 }
 
+// Defines values for TodoBoardRefKind.
+const (
+	TodoBoardOrg  TodoBoardRefKind = "org"
+	TodoBoardRepo TodoBoardRefKind = "repo"
+)
+
+// Valid indicates whether the value is a known member of the TodoBoardRefKind enum.
+func (e TodoBoardRefKind) Valid() bool {
+	switch e {
+	case TodoBoardOrg:
+		return true
+	case TodoBoardRepo:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TodoLinkKind.
+const (
+	TodoLinkBranch TodoLinkKind = "branch"
+	TodoLinkCommit TodoLinkKind = "commit"
+	TodoLinkIssue  TodoLinkKind = "issue"
+	TodoLinkPull   TodoLinkKind = "pull"
+)
+
+// Valid indicates whether the value is a known member of the TodoLinkKind enum.
+func (e TodoLinkKind) Valid() bool {
+	switch e {
+	case TodoLinkBranch:
+		return true
+	case TodoLinkCommit:
+		return true
+	case TodoLinkIssue:
+		return true
+	case TodoLinkPull:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TodoLinkState.
+const (
+	TodoLinkClosed TodoLinkState = "closed"
+	TodoLinkMerged TodoLinkState = "merged"
+	TodoLinkOpen   TodoLinkState = "open"
+)
+
+// Valid indicates whether the value is a known member of the TodoLinkState enum.
+func (e TodoLinkState) Valid() bool {
+	switch e {
+	case TodoLinkClosed:
+		return true
+	case TodoLinkMerged:
+		return true
+	case TodoLinkOpen:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TodoPriority.
+const (
+	TodoPriorityHigh   TodoPriority = "high"
+	TodoPriorityLow    TodoPriority = "low"
+	TodoPriorityMedium TodoPriority = "medium"
+	TodoPriorityNone   TodoPriority = "none"
+)
+
+// Valid indicates whether the value is a known member of the TodoPriority enum.
+func (e TodoPriority) Valid() bool {
+	switch e {
+	case TodoPriorityHigh:
+		return true
+	case TodoPriorityLow:
+		return true
+	case TodoPriorityMedium:
+		return true
+	case TodoPriorityNone:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TodoStatus.
+const (
+	TodoStatusDoing TodoStatus = "doing"
+	TodoStatusDone  TodoStatus = "done"
+	TodoStatusTodo  TodoStatus = "todo"
+)
+
+// Valid indicates whether the value is a known member of the TodoStatus enum.
+func (e TodoStatus) Valid() bool {
+	switch e {
+	case TodoStatusDoing:
+		return true
+	case TodoStatusDone:
+		return true
+	case TodoStatusTodo:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TreeEntryType.
 const (
 	TreeEntryTypeBlob      TreeEntryType = "blob"
@@ -3798,6 +3906,27 @@ func (e ListUserIssuesParamsState) Valid() bool {
 	case ListUserIssuesParamsStateClosed:
 		return true
 	case ListUserIssuesParamsStateOpen:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListMyTodosParamsState.
+const (
+	MyTodoStateAll  ListMyTodosParamsState = "all"
+	MyTodoStateDone ListMyTodosParamsState = "done"
+	MyTodoStateOpen ListMyTodosParamsState = "open"
+)
+
+// Valid indicates whether the value is a known member of the ListMyTodosParamsState enum.
+func (e ListMyTodosParamsState) Valid() bool {
+	switch e {
+	case MyTodoStateAll:
+		return true
+	case MyTodoStateDone:
+		return true
+	case MyTodoStateOpen:
 		return true
 	default:
 		return false
@@ -6822,6 +6951,23 @@ type MilestoneUpdate struct {
 // MilestoneUpdateState defines model for MilestoneUpdate.State.
 type MilestoneUpdateState string
 
+// MyTodo defines model for MyTodo.
+type MyTodo struct {
+	Board    TodoBoardRef  `json:"board"`
+	Category *TodoCategory `json:"category,omitempty"`
+	Item     TodoItem      `json:"item"`
+}
+
+// MyTodoList defines model for MyTodoList.
+type MyTodoList struct {
+	// DoneCount Done items of the caller
+	DoneCount int64    `json:"doneCount"`
+	Items     []MyTodo `json:"items"`
+
+	// OpenCount Items of the caller not done yet
+	OpenCount int64 `json:"openCount"`
+}
+
 // NotificationCount defines model for NotificationCount.
 type NotificationCount struct {
 	Unread int64 `json:"unread"`
@@ -8061,7 +8207,11 @@ type Repo struct {
 
 	// OpenPullsCount Open pull requests; only set by getRepo
 	OpenPullsCount *int64 `json:"openPullsCount,omitempty"`
-	Owner          string `json:"owner"`
+
+	// OpenTodoCount Todo items not done yet; only set by getRepo, and only when the
+	// caller can open the repository Todo list (absent otherwise).
+	OpenTodoCount *int64 `json:"openTodoCount,omitempty"`
+	Owner         string `json:"owner"`
 
 	// OwnerAvatarUrl Absolute https URL of the avatar of the owner (user or organization); empty when unset
 	OwnerAvatarUrl string        `json:"ownerAvatarUrl"`
@@ -8934,6 +9084,22 @@ type TodoBoard struct {
 	Revision int64 `json:"revision"`
 }
 
+// TodoBoardRef defines model for TodoBoardRef.
+type TodoBoardRef struct {
+	// FullName owner/name
+	FullName string           `json:"fullName"`
+	Kind     TodoBoardRefKind `json:"kind"`
+
+	// Name Repository name
+	Name string `json:"name"`
+
+	// Owner Owner of the repository; absent for organization lists
+	Owner *string `json:"owner,omitempty"`
+}
+
+// TodoBoardRefKind defines model for TodoBoardRef.Kind.
+type TodoBoardRefKind string
+
 // TodoBoardWrite defines model for TodoBoardWrite.
 type TodoBoardWrite struct {
 	Categories []TodoCategory `json:"categories"`
@@ -8953,29 +9119,155 @@ type TodoCategory struct {
 
 // TodoItem defines model for TodoItem.
 type TodoItem struct {
+	// Assignee The assignee's profile; absent when unassigned or the account is no longer active.
+	Assignee *UserSummary `json:"assignee,omitempty"`
+
+	// AssigneeId Someone who can open the list. Absent when nobody is assigned.
+	AssigneeId *openapi_types.UUID `json:"assigneeId,omitempty"`
+
 	// CategoryId Absent for uncategorized items
 	CategoryId *openapi_types.UUID `json:"categoryId,omitempty"`
-	Completed  bool                `json:"completed"`
+
+	// Completed Must equal status == done when status is sent.
+	Completed   bool       `json:"completed"`
+	CompletedAt *time.Time `json:"completedAt,omitempty"`
 
 	// CompletedBy The member who checked this item. Absent when unchecked or attribution is unavailable.
-	CompletedBy *UserSummary       `json:"completedBy,omitempty"`
-	Id          openapi_types.UUID `json:"id"`
-	Title       string             `json:"title"`
+	CompletedBy *UserSummary `json:"completedBy,omitempty"`
+	CreatedAt   *time.Time   `json:"createdAt,omitempty"`
+
+	// CreatedBy Who added the item; absent for items added before attribution.
+	CreatedBy *UserSummary `json:"createdBy,omitempty"`
+
+	// Due Due day (no time); absent when there is none.
+	Due   *openapi_types.Date `json:"due,omitempty"`
+	Id    openapi_types.UUID  `json:"id"`
+	Links *[]TodoLink         `json:"links,omitempty"`
+
+	// Notes Markdown
+	Notes    *string       `json:"notes,omitempty"`
+	Priority *TodoPriority `json:"priority,omitempty"`
+
+	// Status To do, in progress or done. done always goes with completed true.
+	Status    *TodoStatus `json:"status,omitempty"`
+	Title     string      `json:"title"`
+	UpdatedAt *time.Time  `json:"updatedAt,omitempty"`
 }
 
-// TodoItemWrite defines model for TodoItemWrite.
+// TodoItemCreate defines model for TodoItemCreate.
+type TodoItemCreate struct {
+	AssigneeId *openapi_types.UUID `json:"assigneeId,omitempty"`
+	CategoryId *openapi_types.UUID `json:"categoryId,omitempty"`
+	Due        *openapi_types.Date `json:"due,omitempty"`
+
+	// Id Optional client-chosen ID; generated when absent.
+	Id       *openapi_types.UUID `json:"id,omitempty"`
+	Links    *[]TodoLink         `json:"links,omitempty"`
+	Notes    *string             `json:"notes,omitempty"`
+	Priority *TodoPriority       `json:"priority,omitempty"`
+
+	// Status To do, in progress or done. done always goes with completed true.
+	Status *TodoStatus `json:"status,omitempty"`
+	Title  string      `json:"title"`
+}
+
+// TodoItemPatch Only the fields present change. An empty string clears categoryId, assigneeId, due and notes.
+type TodoItemPatch struct {
+	// AssigneeId User ID
+	AssigneeId *string `json:"assigneeId,omitempty"`
+
+	// CategoryId Category ID
+	CategoryId *string `json:"categoryId,omitempty"`
+
+	// Due YYYY-MM-DD
+	Due *string `json:"due,omitempty"`
+
+	// Links Replaces every link.
+	Links    *[]TodoLink   `json:"links,omitempty"`
+	Notes    *string       `json:"notes,omitempty"`
+	Priority *TodoPriority `json:"priority,omitempty"`
+
+	// Status To do, in progress or done. done always goes with completed true.
+	Status *TodoStatus `json:"status,omitempty"`
+	Title  *string     `json:"title,omitempty"`
+}
+
+// TodoItemSaved defines model for TodoItemSaved.
+type TodoItemSaved struct {
+	Board TodoBoard `json:"board"`
+	Item  TodoItem  `json:"item"`
+}
+
+// TodoItemWrite An item as clients write it. Clients that know the fields below send
+// status on every item; for an item written without status (an older
+// client) the server keeps the stored status, assignee, due date,
+// priority, notes and links, and derives status from completed.
 type TodoItemWrite struct {
+	// AssigneeId Someone who can open the list. Absent when nobody is assigned.
+	AssigneeId *openapi_types.UUID `json:"assigneeId,omitempty"`
+
 	// CategoryId Absent for uncategorized items
 	CategoryId *openapi_types.UUID `json:"categoryId,omitempty"`
-	Completed  bool                `json:"completed"`
-	Id         openapi_types.UUID  `json:"id"`
-	Title      string              `json:"title"`
+
+	// Completed Must equal status == done when status is sent.
+	Completed bool `json:"completed"`
+
+	// Due Due day (no time); absent when there is none.
+	Due   *openapi_types.Date `json:"due,omitempty"`
+	Id    openapi_types.UUID  `json:"id"`
+	Links *[]TodoLink         `json:"links,omitempty"`
+
+	// Notes Markdown
+	Notes    *string       `json:"notes,omitempty"`
+	Priority *TodoPriority `json:"priority,omitempty"`
+
+	// Status To do, in progress or done. done always goes with completed true.
+	Status *TodoStatus `json:"status,omitempty"`
+	Title  string      `json:"title"`
+}
+
+// TodoLink defines model for TodoLink.
+type TodoLink struct {
+	Kind TodoLinkKind `json:"kind"`
+
+	// Ref Issue or pull request number, branch name, or commit SHA (4 to 64 hex digits).
+	Ref string `json:"ref"`
+
+	// Repo owner/name of the target repository. Defaults to the repository of the list; required on organization lists.
+	Repo *string `json:"repo,omitempty"`
+
+	// State State of the issue or pull request, with the same condition as title.
+	State *TodoLinkState `json:"state,omitempty"`
+
+	// Title Title of the issue or pull request, when it exists and the caller can read its repository.
+	Title *string `json:"title,omitempty"`
+}
+
+// TodoLinkKind defines model for TodoLink.Kind.
+type TodoLinkKind string
+
+// TodoLinkState State of the issue or pull request, with the same condition as title.
+type TodoLinkState string
+
+// TodoPerson defines model for TodoPerson.
+type TodoPerson struct {
+	// AvatarUrl Absolute https URL of the avatar; empty when unset
+	AvatarUrl   string             `json:"avatarUrl"`
+	DisplayName string             `json:"displayName"`
+	Id          openapi_types.UUID `json:"id"`
+	Username    string             `json:"username"`
 }
 
 // TodoPreference defines model for TodoPreference.
 type TodoPreference struct {
 	Collapsed bool `json:"collapsed"`
 }
+
+// TodoPriority defines model for TodoPriority.
+type TodoPriority string
+
+// TodoStatus To do, in progress or done. done always goes with completed true.
+type TodoStatus string
 
 // TodoView defines model for TodoView.
 type TodoView struct {
@@ -9567,6 +9859,9 @@ type SubjectRepo = string
 
 // TeamName defines model for TeamName.
 type TeamName = string
+
+// TodoItemId defines model for TodoItemId.
+type TodoItemId = openapi_types.UUID
 
 // Username defines model for Username.
 type Username = string
@@ -10453,6 +10748,15 @@ type ListMyReposParams struct {
 	Limit  *PageLimit  `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// ListMyTodosParams defines parameters for ListMyTodos.
+type ListMyTodosParams struct {
+	// State open (default): to do and in progress; done: completed; all: both
+	State *ListMyTodosParamsState `form:"state,omitempty" json:"state,omitempty"`
+}
+
+// ListMyTodosParamsState defines parameters for ListMyTodos.
+type ListMyTodosParamsState string
+
 // ListProfileActivityParams defines parameters for ListProfileActivity.
 type ListProfileActivityParams struct {
 	Offset *PageOffset `form:"offset,omitempty" json:"offset,omitempty"`
@@ -10656,6 +10960,12 @@ type PatchOrgTodoJSONRequestBody = TodoPreference
 // PutOrgTodoJSONRequestBody defines body for PutOrgTodo for application/json ContentType.
 type PutOrgTodoJSONRequestBody = TodoBoardWrite
 
+// CreateOrgTodoItemJSONRequestBody defines body for CreateOrgTodoItem for application/json ContentType.
+type CreateOrgTodoItemJSONRequestBody = TodoItemCreate
+
+// UpdateOrgTodoItemJSONRequestBody defines body for UpdateOrgTodoItem for application/json ContentType.
+type UpdateOrgTodoItemJSONRequestBody = TodoItemPatch
+
 // CreateRemoteCredentialJSONRequestBody defines body for CreateRemoteCredential for application/json ContentType.
 type CreateRemoteCredentialJSONRequestBody = RemoteCredentialCreate
 
@@ -10841,6 +11151,12 @@ type PatchRepoTodoJSONRequestBody = TodoPreference
 
 // PutRepoTodoJSONRequestBody defines body for PutRepoTodo for application/json ContentType.
 type PutRepoTodoJSONRequestBody = TodoBoardWrite
+
+// CreateRepoTodoItemJSONRequestBody defines body for CreateRepoTodoItem for application/json ContentType.
+type CreateRepoTodoItemJSONRequestBody = TodoItemCreate
+
+// UpdateRepoTodoItemJSONRequestBody defines body for UpdateRepoTodoItem for application/json ContentType.
+type UpdateRepoTodoItemJSONRequestBody = TodoItemPatch
 
 // TransferRepoJSONRequestBody defines body for TransferRepo for application/json ContentType.
 type TransferRepoJSONRequestBody = RepoTransfer
@@ -11550,6 +11866,15 @@ type ServerInterface interface {
 	// PutOrgTodo Replace the shared Todo contents at the specified revision
 	// (PUT /orgs/{org}/todo)
 	PutOrgTodo(w http.ResponseWriter, r *http.Request, org OrgName)
+	// CreateOrgTodoItem Add one item at the end of the shared Todo list
+	// (POST /orgs/{org}/todo/items)
+	CreateOrgTodoItem(w http.ResponseWriter, r *http.Request, org OrgName)
+	// UpdateOrgTodoItem Change some fields of one item
+	// (PATCH /orgs/{org}/todo/items/{itemId})
+	UpdateOrgTodoItem(w http.ResponseWriter, r *http.Request, org OrgName, itemId TodoItemId)
+	// ListOrgTodoPeople People who can be assigned an item of this list
+	// (GET /orgs/{org}/todo/people)
+	ListOrgTodoPeople(w http.ResponseWriter, r *http.Request, org OrgName)
 	// ListRemoteCredentials Saved credentials of a user or organization for Git remotes
 	// (GET /remote-credentials)
 	ListRemoteCredentials(w http.ResponseWriter, r *http.Request, params ListRemoteCredentialsParams)
@@ -12126,6 +12451,15 @@ type ServerInterface interface {
 	// PutRepoTodo Replace the shared Todo contents at the specified revision
 	// (PUT /repos/{owner}/{name}/todo)
 	PutRepoTodo(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
+	// CreateRepoTodoItem Add one item at the end of the shared Todo list
+	// (POST /repos/{owner}/{name}/todo/items)
+	CreateRepoTodoItem(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
+	// UpdateRepoTodoItem Change some fields of one item
+	// (PATCH /repos/{owner}/{name}/todo/items/{itemId})
+	UpdateRepoTodoItem(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, itemId TodoItemId)
+	// ListRepoTodoPeople People who can be assigned an item of this list
+	// (GET /repos/{owner}/{name}/todo/people)
+	ListRepoTodoPeople(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
 	// TransferRepo Move a repository to another user or organization
 	// (POST /repos/{owner}/{name}/transfer)
 	TransferRepo(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
@@ -12393,6 +12727,9 @@ type ServerInterface interface {
 	// RevokeSession Revoke a session
 	// (DELETE /user/sessions/{id})
 	RevokeSession(w http.ResponseWriter, r *http.Request, id CredentialID)
+	// ListMyTodos Todo items of the signed-in user across the lists they can open
+	// (GET /user/todos)
+	ListMyTodos(w http.ResponseWriter, r *http.Request, params ListMyTodosParams)
 	// ListAccessTokens Personal access tokens of the account
 	// (GET /user/tokens)
 	ListAccessTokens(w http.ResponseWriter, r *http.Request)
@@ -13449,6 +13786,24 @@ func (_ Unimplemented) PatchOrgTodo(w http.ResponseWriter, r *http.Request, org 
 // PutOrgTodo Replace the shared Todo contents at the specified revision
 // (PUT /orgs/{org}/todo)
 func (_ Unimplemented) PutOrgTodo(w http.ResponseWriter, r *http.Request, org OrgName) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateOrgTodoItem Add one item at the end of the shared Todo list
+// (POST /orgs/{org}/todo/items)
+func (_ Unimplemented) CreateOrgTodoItem(w http.ResponseWriter, r *http.Request, org OrgName) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateOrgTodoItem Change some fields of one item
+// (PATCH /orgs/{org}/todo/items/{itemId})
+func (_ Unimplemented) UpdateOrgTodoItem(w http.ResponseWriter, r *http.Request, org OrgName, itemId TodoItemId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListOrgTodoPeople People who can be assigned an item of this list
+// (GET /orgs/{org}/todo/people)
+func (_ Unimplemented) ListOrgTodoPeople(w http.ResponseWriter, r *http.Request, org OrgName) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -14604,6 +14959,24 @@ func (_ Unimplemented) PutRepoTodo(w http.ResponseWriter, r *http.Request, owner
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// CreateRepoTodoItem Add one item at the end of the shared Todo list
+// (POST /repos/{owner}/{name}/todo/items)
+func (_ Unimplemented) CreateRepoTodoItem(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateRepoTodoItem Change some fields of one item
+// (PATCH /repos/{owner}/{name}/todo/items/{itemId})
+func (_ Unimplemented) UpdateRepoTodoItem(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, itemId TodoItemId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListRepoTodoPeople People who can be assigned an item of this list
+// (GET /repos/{owner}/{name}/todo/people)
+func (_ Unimplemented) ListRepoTodoPeople(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // TransferRepo Move a repository to another user or organization
 // (POST /repos/{owner}/{name}/transfer)
 func (_ Unimplemented) TransferRepo(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
@@ -15135,6 +15508,12 @@ func (_ Unimplemented) ListSessions(w http.ResponseWriter, r *http.Request) {
 // RevokeSession Revoke a session
 // (DELETE /user/sessions/{id})
 func (_ Unimplemented) RevokeSession(w http.ResponseWriter, r *http.Request, id CredentialID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListMyTodos Todo items of the signed-in user across the lists they can open
+// (GET /user/todos)
+func (_ Unimplemented) ListMyTodos(w http.ResponseWriter, r *http.Request, params ListMyTodosParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -20972,6 +21351,111 @@ func (siw *ServerInterfaceWrapper) PutOrgTodo(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PutOrgTodo(w, r, org)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateOrgTodoItem operation middleware
+func (siw *ServerInterfaceWrapper) CreateOrgTodoItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "org" -------------
+	var org OrgName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "org", chi.URLParam(r, "org"), &org, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "org", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateOrgTodoItem(w, r, org)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateOrgTodoItem operation middleware
+func (siw *ServerInterfaceWrapper) UpdateOrgTodoItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "org" -------------
+	var org OrgName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "org", chi.URLParam(r, "org"), &org, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "org", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId TodoItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateOrgTodoItem(w, r, org, itemId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListOrgTodoPeople operation middleware
+func (siw *ServerInterfaceWrapper) ListOrgTodoPeople(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "org" -------------
+	var org OrgName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "org", chi.URLParam(r, "org"), &org, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "org", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListOrgTodoPeople(w, r, org)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -32056,6 +32540,144 @@ func (siw *ServerInterfaceWrapper) PutRepoTodo(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// CreateRepoTodoItem operation middleware
+func (siw *ServerInterfaceWrapper) CreateRepoTodoItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:write"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateRepoTodoItem(w, r, owner, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateRepoTodoItem operation middleware
+func (siw *ServerInterfaceWrapper) UpdateRepoTodoItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId TodoItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:write"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateRepoTodoItem(w, r, owner, name, itemId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListRepoTodoPeople operation middleware
+func (siw *ServerInterfaceWrapper) ListRepoTodoPeople(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:read"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListRepoTodoPeople(w, r, owner, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // TransferRepo operation middleware
 func (siw *ServerInterfaceWrapper) TransferRepo(w http.ResponseWriter, r *http.Request) {
 
@@ -35196,6 +35818,47 @@ func (siw *ServerInterfaceWrapper) RevokeSession(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// ListMyTodos operation middleware
+func (siw *ServerInterfaceWrapper) ListMyTodos(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:read"})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListMyTodosParams
+
+	// ------------- Optional query parameter "state" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "state", r.URL.Query(), &params.State, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "state"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "state", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMyTodos(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListAccessTokens operation middleware
 func (siw *ServerInterfaceWrapper) ListAccessTokens(w http.ResponseWriter, r *http.Request) {
 
@@ -36260,6 +36923,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/orgs/{org}/todo", wrapper.PutOrgTodo)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/orgs/{org}/todo/items", wrapper.CreateOrgTodoItem)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/orgs/{org}/todo/items/{itemId}", wrapper.UpdateOrgTodoItem)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/orgs/{org}/todo/people", wrapper.ListOrgTodoPeople)
+	})
+	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/orgs/{org}/avatar", wrapper.DeleteOrgAvatar)
 	})
 	r.Group(func(r chi.Router) {
@@ -36326,6 +36998,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/user/repos", wrapper.CreateUserRepo)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/user/todos", wrapper.ListMyTodos)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/user/issues", wrapper.ListUserIssues)
 	})
 	r.Group(func(r chi.Router) {
@@ -36390,6 +37065,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/repos/{owner}/{name}/todo", wrapper.PutRepoTodo)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/repos/{owner}/{name}/todo/items", wrapper.CreateRepoTodoItem)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/repos/{owner}/{name}/todo/items/{itemId}", wrapper.UpdateRepoTodoItem)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/repos/{owner}/{name}/todo/people", wrapper.ListRepoTodoPeople)
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/repos/{owner}/{name}", wrapper.DeleteRepo)
@@ -37190,6 +37874,15 @@ type TodoBoardJSONResponse struct {
 	Body TodoBoard
 
 	Headers TodoBoardResponseHeaders
+}
+
+type TodoItemSavedResponseHeaders struct {
+	CacheControl *string
+}
+type TodoItemSavedJSONResponse struct {
+	Body TodoItemSaved
+
+	Headers TodoItemSavedResponseHeaders
 }
 
 type TodoViewResponseHeaders struct {
@@ -49726,6 +50419,188 @@ type PutOrgTododefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response PutOrgTododefaultApplicationProblemPlusJSONResponse) VisitPutOrgTodoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateOrgTodoItemRequestObject struct {
+	Org  OrgName `json:"org"`
+	Body *CreateOrgTodoItemJSONRequestBody
+}
+
+type CreateOrgTodoItemResponseObject interface {
+	VisitCreateOrgTodoItemResponse(w http.ResponseWriter) error
+}
+
+type CreateOrgTodoItem201JSONResponse struct{ TodoItemSavedJSONResponse }
+
+func (response CreateOrgTodoItem201JSONResponse) VisitCreateOrgTodoItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.CacheControl != nil {
+		w.Header().Set("Cache-Control", fmt.Sprint(*response.Headers.CacheControl))
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateOrgTodoItem400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response CreateOrgTodoItem400ApplicationProblemPlusJSONResponse) VisitCreateOrgTodoItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateOrgTodoItemdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CreateOrgTodoItemdefaultApplicationProblemPlusJSONResponse) VisitCreateOrgTodoItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateOrgTodoItemRequestObject struct {
+	Org    OrgName    `json:"org"`
+	ItemId TodoItemId `json:"itemId"`
+	Body   *UpdateOrgTodoItemJSONRequestBody
+}
+
+type UpdateOrgTodoItemResponseObject interface {
+	VisitUpdateOrgTodoItemResponse(w http.ResponseWriter) error
+}
+
+type UpdateOrgTodoItem200JSONResponse struct{ TodoItemSavedJSONResponse }
+
+func (response UpdateOrgTodoItem200JSONResponse) VisitUpdateOrgTodoItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.CacheControl != nil {
+		w.Header().Set("Cache-Control", fmt.Sprint(*response.Headers.CacheControl))
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateOrgTodoItem400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateOrgTodoItem400ApplicationProblemPlusJSONResponse) VisitUpdateOrgTodoItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateOrgTodoItem404ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateOrgTodoItem404ApplicationProblemPlusJSONResponse) VisitUpdateOrgTodoItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateOrgTodoItemdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response UpdateOrgTodoItemdefaultApplicationProblemPlusJSONResponse) VisitUpdateOrgTodoItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOrgTodoPeopleRequestObject struct {
+	Org OrgName `json:"org"`
+}
+
+type ListOrgTodoPeopleResponseObject interface {
+	VisitListOrgTodoPeopleResponse(w http.ResponseWriter) error
+}
+
+type ListOrgTodoPeople200ResponseHeaders struct {
+	CacheControl *string
+}
+
+type ListOrgTodoPeople200JSONResponse struct {
+	Body    []TodoPerson
+	Headers ListOrgTodoPeople200ResponseHeaders
+}
+
+func (response ListOrgTodoPeople200JSONResponse) VisitListOrgTodoPeopleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.CacheControl != nil {
+		w.Header().Set("Cache-Control", fmt.Sprint(*response.Headers.CacheControl))
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOrgTodoPeopledefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListOrgTodoPeopledefaultApplicationProblemPlusJSONResponse) VisitListOrgTodoPeopleResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -68871,6 +69746,191 @@ func (response PutRepoTododefaultApplicationProblemPlusJSONResponse) VisitPutRep
 	return err
 }
 
+type CreateRepoTodoItemRequestObject struct {
+	Owner RepoOwner `json:"owner"`
+	Name  RepoName  `json:"name"`
+	Body  *CreateRepoTodoItemJSONRequestBody
+}
+
+type CreateRepoTodoItemResponseObject interface {
+	VisitCreateRepoTodoItemResponse(w http.ResponseWriter) error
+}
+
+type CreateRepoTodoItem201JSONResponse struct{ TodoItemSavedJSONResponse }
+
+func (response CreateRepoTodoItem201JSONResponse) VisitCreateRepoTodoItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.CacheControl != nil {
+		w.Header().Set("Cache-Control", fmt.Sprint(*response.Headers.CacheControl))
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRepoTodoItem400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response CreateRepoTodoItem400ApplicationProblemPlusJSONResponse) VisitCreateRepoTodoItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRepoTodoItemdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CreateRepoTodoItemdefaultApplicationProblemPlusJSONResponse) VisitCreateRepoTodoItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRepoTodoItemRequestObject struct {
+	Owner  RepoOwner  `json:"owner"`
+	Name   RepoName   `json:"name"`
+	ItemId TodoItemId `json:"itemId"`
+	Body   *UpdateRepoTodoItemJSONRequestBody
+}
+
+type UpdateRepoTodoItemResponseObject interface {
+	VisitUpdateRepoTodoItemResponse(w http.ResponseWriter) error
+}
+
+type UpdateRepoTodoItem200JSONResponse struct{ TodoItemSavedJSONResponse }
+
+func (response UpdateRepoTodoItem200JSONResponse) VisitUpdateRepoTodoItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.CacheControl != nil {
+		w.Header().Set("Cache-Control", fmt.Sprint(*response.Headers.CacheControl))
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRepoTodoItem400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateRepoTodoItem400ApplicationProblemPlusJSONResponse) VisitUpdateRepoTodoItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRepoTodoItem404ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateRepoTodoItem404ApplicationProblemPlusJSONResponse) VisitUpdateRepoTodoItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRepoTodoItemdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response UpdateRepoTodoItemdefaultApplicationProblemPlusJSONResponse) VisitUpdateRepoTodoItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRepoTodoPeopleRequestObject struct {
+	Owner RepoOwner `json:"owner"`
+	Name  RepoName  `json:"name"`
+}
+
+type ListRepoTodoPeopleResponseObject interface {
+	VisitListRepoTodoPeopleResponse(w http.ResponseWriter) error
+}
+
+type ListRepoTodoPeople200ResponseHeaders struct {
+	CacheControl *string
+}
+
+type ListRepoTodoPeople200JSONResponse struct {
+	Body    []TodoPerson
+	Headers ListRepoTodoPeople200ResponseHeaders
+}
+
+func (response ListRepoTodoPeople200JSONResponse) VisitListRepoTodoPeopleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.CacheControl != nil {
+		w.Header().Set("Cache-Control", fmt.Sprint(*response.Headers.CacheControl))
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRepoTodoPeopledefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListRepoTodoPeopledefaultApplicationProblemPlusJSONResponse) VisitListRepoTodoPeopleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type TransferRepoRequestObject struct {
 	Owner RepoOwner `json:"owner"`
 	Name  RepoName  `json:"name"`
@@ -75296,6 +76356,55 @@ func (response RevokeSessiondefaultApplicationProblemPlusJSONResponse) VisitRevo
 	return err
 }
 
+type ListMyTodosRequestObject struct {
+	Params ListMyTodosParams
+}
+
+type ListMyTodosResponseObject interface {
+	VisitListMyTodosResponse(w http.ResponseWriter) error
+}
+
+type ListMyTodos200ResponseHeaders struct {
+	CacheControl *string
+}
+
+type ListMyTodos200JSONResponse struct {
+	Body    MyTodoList
+	Headers ListMyTodos200ResponseHeaders
+}
+
+func (response ListMyTodos200JSONResponse) VisitListMyTodosResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.CacheControl != nil {
+		w.Header().Set("Cache-Control", fmt.Sprint(*response.Headers.CacheControl))
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMyTodosdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListMyTodosdefaultApplicationProblemPlusJSONResponse) VisitListMyTodosResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListAccessTokensRequestObject struct {
 }
 
@@ -76457,6 +77566,15 @@ type StrictServerInterface interface {
 	// PutOrgTodo Replace the shared Todo contents at the specified revision
 	// (PUT /orgs/{org}/todo)
 	PutOrgTodo(ctx context.Context, request PutOrgTodoRequestObject) (PutOrgTodoResponseObject, error)
+	// CreateOrgTodoItem Add one item at the end of the shared Todo list
+	// (POST /orgs/{org}/todo/items)
+	CreateOrgTodoItem(ctx context.Context, request CreateOrgTodoItemRequestObject) (CreateOrgTodoItemResponseObject, error)
+	// UpdateOrgTodoItem Change some fields of one item
+	// (PATCH /orgs/{org}/todo/items/{itemId})
+	UpdateOrgTodoItem(ctx context.Context, request UpdateOrgTodoItemRequestObject) (UpdateOrgTodoItemResponseObject, error)
+	// ListOrgTodoPeople People who can be assigned an item of this list
+	// (GET /orgs/{org}/todo/people)
+	ListOrgTodoPeople(ctx context.Context, request ListOrgTodoPeopleRequestObject) (ListOrgTodoPeopleResponseObject, error)
 	// ListRemoteCredentials Saved credentials of a user or organization for Git remotes
 	// (GET /remote-credentials)
 	ListRemoteCredentials(ctx context.Context, request ListRemoteCredentialsRequestObject) (ListRemoteCredentialsResponseObject, error)
@@ -77033,6 +78151,15 @@ type StrictServerInterface interface {
 	// PutRepoTodo Replace the shared Todo contents at the specified revision
 	// (PUT /repos/{owner}/{name}/todo)
 	PutRepoTodo(ctx context.Context, request PutRepoTodoRequestObject) (PutRepoTodoResponseObject, error)
+	// CreateRepoTodoItem Add one item at the end of the shared Todo list
+	// (POST /repos/{owner}/{name}/todo/items)
+	CreateRepoTodoItem(ctx context.Context, request CreateRepoTodoItemRequestObject) (CreateRepoTodoItemResponseObject, error)
+	// UpdateRepoTodoItem Change some fields of one item
+	// (PATCH /repos/{owner}/{name}/todo/items/{itemId})
+	UpdateRepoTodoItem(ctx context.Context, request UpdateRepoTodoItemRequestObject) (UpdateRepoTodoItemResponseObject, error)
+	// ListRepoTodoPeople People who can be assigned an item of this list
+	// (GET /repos/{owner}/{name}/todo/people)
+	ListRepoTodoPeople(ctx context.Context, request ListRepoTodoPeopleRequestObject) (ListRepoTodoPeopleResponseObject, error)
 	// TransferRepo Move a repository to another user or organization
 	// (POST /repos/{owner}/{name}/transfer)
 	TransferRepo(ctx context.Context, request TransferRepoRequestObject) (TransferRepoResponseObject, error)
@@ -77300,6 +78427,9 @@ type StrictServerInterface interface {
 	// RevokeSession Revoke a session
 	// (DELETE /user/sessions/{id})
 	RevokeSession(ctx context.Context, request RevokeSessionRequestObject) (RevokeSessionResponseObject, error)
+	// ListMyTodos Todo items of the signed-in user across the lists they can open
+	// (GET /user/todos)
+	ListMyTodos(ctx context.Context, request ListMyTodosRequestObject) (ListMyTodosResponseObject, error)
 	// ListAccessTokens Personal access tokens of the account
 	// (GET /user/tokens)
 	ListAccessTokens(ctx context.Context, request ListAccessTokensRequestObject) (ListAccessTokensResponseObject, error)
@@ -82129,6 +83259,99 @@ func (sh *strictHandler) PutOrgTodo(w http.ResponseWriter, r *http.Request, org 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PutOrgTodoResponseObject); ok {
 		if err := validResponse.VisitPutOrgTodoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateOrgTodoItem operation middleware
+func (sh *strictHandler) CreateOrgTodoItem(w http.ResponseWriter, r *http.Request, org OrgName) {
+	var request CreateOrgTodoItemRequestObject
+
+	request.Org = org
+
+	var body CreateOrgTodoItemJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateOrgTodoItem(ctx, request.(CreateOrgTodoItemRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateOrgTodoItem")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateOrgTodoItemResponseObject); ok {
+		if err := validResponse.VisitCreateOrgTodoItemResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateOrgTodoItem operation middleware
+func (sh *strictHandler) UpdateOrgTodoItem(w http.ResponseWriter, r *http.Request, org OrgName, itemId TodoItemId) {
+	var request UpdateOrgTodoItemRequestObject
+
+	request.Org = org
+	request.ItemId = itemId
+
+	var body UpdateOrgTodoItemJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateOrgTodoItem(ctx, request.(UpdateOrgTodoItemRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateOrgTodoItem")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateOrgTodoItemResponseObject); ok {
+		if err := validResponse.VisitUpdateOrgTodoItemResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListOrgTodoPeople operation middleware
+func (sh *strictHandler) ListOrgTodoPeople(w http.ResponseWriter, r *http.Request, org OrgName) {
+	var request ListOrgTodoPeopleRequestObject
+
+	request.Org = org
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListOrgTodoPeople(ctx, request.(ListOrgTodoPeopleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListOrgTodoPeople")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListOrgTodoPeopleResponseObject); ok {
+		if err := validResponse.VisitListOrgTodoPeopleResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -87921,6 +89144,102 @@ func (sh *strictHandler) PutRepoTodo(w http.ResponseWriter, r *http.Request, own
 	}
 }
 
+// CreateRepoTodoItem operation middleware
+func (sh *strictHandler) CreateRepoTodoItem(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	var request CreateRepoTodoItemRequestObject
+
+	request.Owner = owner
+	request.Name = name
+
+	var body CreateRepoTodoItemJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateRepoTodoItem(ctx, request.(CreateRepoTodoItemRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateRepoTodoItem")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateRepoTodoItemResponseObject); ok {
+		if err := validResponse.VisitCreateRepoTodoItemResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateRepoTodoItem operation middleware
+func (sh *strictHandler) UpdateRepoTodoItem(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, itemId TodoItemId) {
+	var request UpdateRepoTodoItemRequestObject
+
+	request.Owner = owner
+	request.Name = name
+	request.ItemId = itemId
+
+	var body UpdateRepoTodoItemJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateRepoTodoItem(ctx, request.(UpdateRepoTodoItemRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateRepoTodoItem")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateRepoTodoItemResponseObject); ok {
+		if err := validResponse.VisitUpdateRepoTodoItemResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListRepoTodoPeople operation middleware
+func (sh *strictHandler) ListRepoTodoPeople(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	var request ListRepoTodoPeopleRequestObject
+
+	request.Owner = owner
+	request.Name = name
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListRepoTodoPeople(ctx, request.(ListRepoTodoPeopleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListRepoTodoPeople")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListRepoTodoPeopleResponseObject); ok {
+		if err := validResponse.VisitListRepoTodoPeopleResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // TransferRepo operation middleware
 func (sh *strictHandler) TransferRepo(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
 	var request TransferRepoRequestObject
@@ -90421,6 +91740,32 @@ func (sh *strictHandler) RevokeSession(w http.ResponseWriter, r *http.Request, i
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RevokeSessionResponseObject); ok {
 		if err := validResponse.VisitRevokeSessionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListMyTodos operation middleware
+func (sh *strictHandler) ListMyTodos(w http.ResponseWriter, r *http.Request, params ListMyTodosParams) {
+	var request ListMyTodosRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListMyTodos(ctx, request.(ListMyTodosRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMyTodos")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListMyTodosResponseObject); ok {
+		if err := validResponse.VisitListMyTodosResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

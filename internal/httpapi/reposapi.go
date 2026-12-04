@@ -321,6 +321,11 @@ func (s *v1Server) GetRepo(ctx context.Context, req v1gen.GetRepoRequestObject) 
 		}
 		out.OpenIssuesCount, out.OpenPullsCount = &is, &ps
 	}
+	if n, ok, err := s.repoOpenTodos(ctx, r.Owner, r.Name); err != nil {
+		return nil, err
+	} else if ok {
+		out.OpenTodoCount = &n
+	}
 	rel, err := s.repos.Relations(ctx, principal(ctx), r)
 	if err != nil {
 		return nil, err
