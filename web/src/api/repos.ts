@@ -10,6 +10,10 @@ export type RepoUpdate = S["RepoUpdate"];
 export type RepoTransfer = S["RepoTransfer"];
 export type Visibility = S["Visibility"];
 export type PresenceState = S["PresenceState"];
+export type RepoSizes = S["RepoSizes"];
+
+/** Size of the repository itself: Git and LFS objects. The Actions cache and the other data are shown apart. */
+export const repoSize = (s: RepoSizes) => s.git + s.lfs;
 
 const enc = encodeURIComponent;
 const repoPath = (owner: string, name: string) => `/repos/${enc(owner)}/${enc(name)}`;

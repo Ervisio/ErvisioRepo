@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   useDeleteRepo,
   useDeleteRepoAvatar,
@@ -10,6 +10,7 @@ import {
   useTransferRepo,
   useUpdateRepo,
   useUploadRepoAvatar,
+  repoSize,
   type Repo,
   type Visibility,
 } from "../../api/repos.ts";
@@ -32,7 +33,13 @@ import {
   SettingsLayout,
   SettingsSection,
   Select,
+  Table,
+  TableBody,
+  TableHead,
+  Td,
+  Th,
   Toggle,
+  Tr,
   useDraft,
   type SettingsNavGroup,
   type SettingsNavItem,
@@ -43,6 +50,7 @@ import { formatBytes } from "../code/common.tsx";
 import { useBranches } from "../../api/code.ts";
 import { repoHooks } from "../../api/settings.ts";
 import { Entries, Environments, GitHubActionsImport } from "../actions/Settings.tsx";
+import { CachesSection } from "../actions/Caches.tsx";
 import { Runners } from "../actions/Runners.tsx";
 import { Webhooks } from "../settings/Webhooks.tsx";
 import { Collaborators, Labels, Milestones } from "./RepoAccess.tsx";
@@ -52,7 +60,7 @@ import { UpstreamSettings } from "../imports/UpstreamSettings.tsx";
 import { visibilities } from "./RepoList.tsx";
 import { BranchProtections, TagRules } from "./RulesSettings.tsx";
 
-export const repoSettingsSections = ["collaborators", "labels", "milestones", "protection", "tags", "hooks", "github", "remote", "upstream", "secrets", "variables", "environments", "runners"] as const;
+export const repoSettingsSections = ["collaborators", "labels", "milestones", "protection", "tags", "hooks", "github", "remote", "upstream", "secrets", "variables", "environments", "runners", "caches"] as const;
 export type RepoSettingsSection = (typeof repoSettingsSections)[number];
 
 const visibilityIcon: Record<Visibility, SettingsNavItem["icon"]> = { public: "globe", internal: "users", private: "lock" };
@@ -84,9 +92,6 @@ function General({ repo }: { repo: Repo }) {
   return (
     <SettingsSection title={t("settings.general")}>
       <SettingsCard>
-        <SettingRow label={t("size.total")} description={t("size.total.hint")}>
-          <span className="ui-num">{formatBytes(repo.totalSizeBytes)}</span>
-        </SettingRow>
         <SettingRow label={t("settings.image")} description={t("settings.image.hint")}>
           <ImagePicker
             preview={<AvatarImg src={repo.avatarUrl} className="st-ph-org">{repo.name.slice(0, 1).toUpperCase()}</AvatarImg>}
@@ -199,6 +204,51 @@ function PresenceSetting({ repo }: { repo: Repo }) {
   );
 }
 
+/** What the repository stores by kind: Git + LFS make its size, the other data is kept with it and counts in the total. */
+function StorageUsage({ repo }: { repo: Repo }) {
+  const t = useT("repos");
+  const s = repo.sizes;
+  const row = (label: ReactNode, bytes: number, strong = false, title?: string) => (
+    <Tr>
+      <Td title={title}>{strong ? <b>{label}</b> : label}</Td>
+      <Td className="ui-num">{strong ? <b>{formatBytes(bytes)}</b> : formatBytes(bytes)}</Td>
+    </Tr>
+  );
+  return (
+    <SettingsSection title={t("size.breakdown.title")} description={t("size.breakdown.hint")}>
+      <Table>
+        <TableHead>
+          <Tr>
+            <Th>{t("size.breakdown.kind")}</Th>
+            <Th className="ui-num">{t("size.breakdown.bytes")}</Th>
+          </Tr>
+        </TableHead>
+        <TableBody>
+          {row(t("size.kind.git"), s.git)}
+          {row(t("size.kind.lfs"), s.lfs)}
+          {row(t("size.kind.repo"), repoSize(s), true)}
+          {row(t("size.kind.releases"), s.releases)}
+          {row(t("size.kind.attachments"), s.attachments)}
+          {row(t("size.kind.actionsArtifacts"), s.actionsArtifacts)}
+          {row(t("size.kind.actionsLogs"), s.actionsLogs)}
+          {row(
+            <>
+              {t("size.kind.actionsCache")} ·{" "}
+              <Link to="/$owner/$name/settings" params={{ owner: repo.owner, name: repo.name }} search={{ section: "caches" }}>
+                {t("size.cache.manage")}
+              </Link>
+            </>,
+            s.actionsCache,
+            false,
+            t("size.cache.hint"),
+          )}
+          {row(t("size.total"), repo.totalSizeBytes, true, t("size.total.hint"))}
+        </TableBody>
+      </Table>
+    </SettingsSection>
+  );
+}
+
 /** Transfer and delete, kept apart at the bottom of the General page. */
 function Danger({ repo }: { repo: Repo }) {
   const t = useT("repos");
@@ -272,7 +322,7 @@ function useGroups(): SettingsNavGroup[] {
     { title: t("settings.group.repo"), items: [item("general", "gear"), item("collaborators", "users")] },
     { title: t("settings.group.issues"), items: [item("labels", "layers"), item("milestones", "clock")] },
     { title: t("settings.group.code"), items: [item("protection", "shield"), item("tags", "tag"), item("hooks", "bell"), item("github", "branch"), item("remote", "link"), item("upstream", "fork")] },
-    { title: t("settings.group.actions"), items: [item("secrets", "lock"), item("variables", "code"), item("environments", "grid"), item("runners", "cpu")] },
+    { title: t("settings.group.actions"), items: [item("secrets", "lock"), item("variables", "code"), item("environments", "grid"), item("runners", "cpu"), item("caches", "db")] },
   ];
 }
 
@@ -318,6 +368,7 @@ export function RepoSettings({ owner, name, section }: { owner: string; name: st
               <General key={r.updatedAt} repo={r} />
               <DefaultBranch key={r.defaultBranch} repo={r} />
               <PresenceSetting repo={r} />
+              <StorageUsage repo={r} />
               <Danger repo={r} />
             </>
           )}
@@ -335,6 +386,7 @@ export function RepoSettings({ owner, name, section }: { owner: string; name: st
           {section === "variables" && <Entries scope={scope} kind="variables" />}
           {section === "environments" && <Environments owner={r.owner} name={r.name} />}
           {section === "runners" && <Runners scope={scope} />}
+          {section === "caches" && <CachesSection owner={r.owner} name={r.name} />}
         </SettingsLayout>
       ) : (
         <EmptyState icon="lock" title={t("settings.forbidden")} />

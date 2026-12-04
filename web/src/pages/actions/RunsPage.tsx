@@ -1,7 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
 import { RUNS_PER_PAGE, useDispatch, useRuns, useWorkflows, type ActionsRun, type ActionsWorkflow, type RunFilter } from "../../api/actions.ts";
-import { canWrite } from "../../api/code.ts";
+import { canMaintain, canWrite } from "../../api/code.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
 import { BotMark, Button, Dialog, DialogClose, EmptyState, Icon, Input, Select } from "../../ui/index.ts";
@@ -22,29 +22,38 @@ export function RunsPage({ owner, name, search }: { owner: string; name: string;
   );
 }
 
-/** Workflow sidebar (round 023 A): all workflows, one entry per workflow, then the management links. */
-function WorkflowNav({ repo, search, go }: { repo: Repo; search: RunsSearch; go: (patch: Partial<RunsSearch>) => void }) {
+/**
+ * Workflow sidebar (round 023 A): all workflows, one entry per workflow, then the management links
+ * (caches for maintainers, runners for admins). page names the management page being shown.
+ */
+export function WorkflowNav({ repo, search, go, page }: { repo: Repo; search: RunsSearch; go: (patch: Partial<RunsSearch>) => void; page?: "caches" }) {
   const t = useT("actions");
   const workflows = useWorkflows(repo.owner, repo.name);
   return (
     <nav className="ax-nav" aria-label={t("workflows.label")}>
       <h2>{t("run.actions")}</h2>
-      <button type="button" className="ax-ni" aria-current={!search.workflow ? "page" : undefined} onClick={() => go({ workflow: undefined })}>
+      <button type="button" className="ax-ni" aria-current={!page && !search.workflow ? "page" : undefined} onClick={() => go({ workflow: undefined })}>
         {t("workflows.all")}
       </button>
       {workflows.data?.map((w) => (
-        <button key={w.path} type="button" className="ax-ni" aria-current={w.path === search.workflow ? "page" : undefined} title={w.path} onClick={() => go({ workflow: w.path })}>
+        <button key={w.path} type="button" className="ax-ni" aria-current={!page && w.path === search.workflow ? "page" : undefined} title={w.path} onClick={() => go({ workflow: w.path })}>
           <span className="ax-ell">{w.name || w.path}</span>
         </button>
       ))}
       {workflows.isSuccess && workflows.data.length === 0 && <p className="ui-note ax-nnote">{t("workflows.none")}</p>}
-      {repo.permission === "admin" && (
+      {canMaintain(repo.permission) && (
         <>
           <h3>{t("nav.manage")}</h3>
-          <Link className="ax-ni" to="/$owner/$name/settings" params={{ owner: repo.owner, name: repo.name }} search={{ section: "runners" }}>
-            <Icon name="cpu" />
-            {t("runners.title")}
+          <Link className="ax-ni" to="/$owner/$name/actions/caches" params={{ owner: repo.owner, name: repo.name }} aria-current={page === "caches" ? "page" : undefined}>
+            <Icon name="db" />
+            {t("caches.title")}
           </Link>
+          {repo.permission === "admin" && (
+            <Link className="ax-ni" to="/$owner/$name/settings" params={{ owner: repo.owner, name: repo.name }} search={{ section: "runners" }}>
+              <Icon name="cpu" />
+              {t("runners.title")}
+            </Link>
+          )}
         </>
       )}
     </nav>

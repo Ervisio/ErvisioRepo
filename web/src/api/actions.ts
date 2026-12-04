@@ -25,6 +25,9 @@ export type ActionsRunnerDevice = S["ActionsRunnerDevice"];
 export type ActionsRunnerDeviceDecision = S["ActionsRunnerDeviceDecision"];
 export type ActionsGitHubImport = S["ActionsGitHubImport"];
 export type ActionsGitHubImportRequest = S["ActionsGitHubImportRequest"];
+export type ActionsCache = S["ActionsCache"];
+export type ActionsCacheList = S["ActionsCacheList"];
+export type ActionsCacheDeleted = S["ActionsCacheDeleted"];
 
 const enc = encodeURIComponent;
 export const RUNS_PER_PAGE = 30;
@@ -100,6 +103,44 @@ export const useReviewDeployment = (owner: string, name: string) =>
 export const useDispatch = (owner: string, name: string) =>
   useActionsMutation<{ workflow: string; ref?: string; inputs?: Record<string, string> }, void>(owner, name, ({ workflow, ...body }) =>
     request("POST", `${repoBase(owner, name)}/actions/workflows/${enc(workflow)}/dispatches`, body),
+  );
+
+/* Build caches (actions/cache) of a repository: maintainers only. */
+
+export const CACHES_PER_PAGE = 30;
+export type CacheSort = "lastUsed" | "created" | "size";
+export type CacheFilter = { key?: string; ref?: string; sort?: CacheSort; page?: number };
+
+export const useCaches = (owner: string, name: string, f: CacheFilter) =>
+  useQuery({
+    queryKey: ["actions", owner, name, "caches", f],
+    queryFn: () =>
+      request<ActionsCacheList>(
+        "GET",
+        `${repoBase(owner, name)}/actions/caches${qs({ key: f.key, ref: f.ref, sort: f.sort, offset: ((f.page ?? 1) - 1) * CACHES_PER_PAGE, limit: CACHES_PER_PAGE })}`,
+      ),
+    placeholderData: keepPreviousData,
+  });
+
+/** After a deletion: the cache list and the repository sizes (Actions cache figure) are stale. */
+function useCacheMutation<V, R>(owner: string, name: string, fn: (v: V) => Promise<R>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["actions", owner, name, "caches"] });
+      void qc.invalidateQueries({ queryKey: ["repos"] });
+    },
+  });
+}
+
+export const useDeleteCache = (owner: string, name: string) =>
+  useCacheMutation<number, void>(owner, name, (id) => request("DELETE", `${repoBase(owner, name)}/actions/caches/${id}`));
+
+/** Deletes the entries with exactly key and/or ref; all deletes every entry. */
+export const useDeleteCaches = (owner: string, name: string) =>
+  useCacheMutation<{ key?: string; ref?: string; all?: boolean }, ActionsCacheDeleted>(owner, name, (f) =>
+    request<ActionsCacheDeleted>("DELETE", `${repoBase(owner, name)}/actions/caches${qs({ key: f.key, ref: f.ref, all: f.all })}`),
   );
 
 /* Secrets and variables: repository, organization (and, for the repository, per environment). */

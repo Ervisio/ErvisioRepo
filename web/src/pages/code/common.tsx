@@ -1,10 +1,10 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import { Link, useLocation, useParams } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { isHydrating, useBranches, useHydration, useTags, type CommitUser } from "../../api/code.ts";
+import { canMaintain, isHydrating, useBranches, useHydration, useTags, type CommitUser } from "../../api/code.ts";
 import { ApiError } from "../../api/http.ts";
 import { isUnauthenticated, useSession } from "../../api/identity.ts";
-import { useRepo, type Repo } from "../../api/repos.ts";
+import { repoSize, useRepo, type Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Badge, Button, EmptyState, Icon, Menu, MenuItem, MenuLabel, MenuSeparator, Page, Person } from "../../ui/index.ts";
 import { useLayout } from "../../ui/shell/layout.ts";
@@ -73,11 +73,7 @@ export function RepoFrame({ owner, name, tab, section = "code", actions, head = 
       actions={
         <>
           <Badge tone={r.visibility === "public" ? "ok" : "neutral"}>{tr(`visibility.${r.visibility}`)}</Badge>
-          {tab === "code" && head && (
-            <span title={tr("size.total.hint")}>
-              <Badge tone="neutral">{tr("size.totalValue", { size: formatBytes(r.totalSizeBytes) })}</Badge>
-            </span>
-          )}
+          {tab === "code" && head && <SizeBadges repo={r} />}
           {actions}
           <StarButton repo={r} />
           <PinButton owner={r.owner} name={r.name} />
@@ -376,6 +372,39 @@ export function formatBytes(n: number): string {
     i++;
   }
   return `${i === 0 ? v : v.toFixed(1)} ${units[i]}`;
+}
+
+/**
+ * Size of a repository as shown to users: Git + LFS, with a hint naming both, and the Actions cache
+ * apart. The cache figure is left out when it is empty, unless the caller can manage Actions.
+ */
+export function useRepoSize(repo: Repo) {
+  const tr = useT("repos");
+  const s = repo.sizes;
+  const manage = canMaintain(repo.permission);
+  return {
+    text: tr("size.value", { size: formatBytes(repoSize(s)) }),
+    hint: tr("size.hint", { git: formatBytes(s.git), lfs: formatBytes(s.lfs) }),
+    cache: s.actionsCache > 0 || manage ? tr("size.cache", { size: formatBytes(s.actionsCache) }) : undefined,
+    cacheHint: tr("size.cache.hint"),
+    manage,
+  };
+}
+
+function SizeBadges({ repo }: { repo: Repo }) {
+  const size = useRepoSize(repo);
+  return (
+    <>
+      <span title={size.hint}>
+        <Badge tone="neutral">{size.text}</Badge>
+      </span>
+      {size.cache && (
+        <span title={size.cacheHint}>
+          <Badge tone="neutral">{size.cache}</Badge>
+        </span>
+      )}
+    </>
+  );
 }
 
 /** Parent directory of a path ("" for top-level entries). */

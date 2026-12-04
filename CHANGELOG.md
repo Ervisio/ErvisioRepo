@@ -8,11 +8,13 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Actions build caches can be deleted per repository. **Actions > Caches** (in the workflow sidebar, for maintainers and admins) and **Settings > Actions > Caches** list the actions/cache entries with key, branch, size and last use, filter them by key and branch, sort them, and delete one entry or all of them after a confirmation.
 - API: `GET /repos/{owner}/{name}/actions/caches` (filters `key`, `ref`, `sort`, `direction`, with the usage, limit and refs of the repository), `DELETE /repos/{owner}/{name}/actions/caches` (exact `key` and/or `ref`, or `all=true`) and `DELETE /repos/{owner}/{name}/actions/caches/{cacheId}`, for maintainers and admins. Deleting frees the stored objects at once, the repository sizes drop accordingly, and each deletion is recorded in the audit log (`actions.cache_deleted`, `actions.caches_deleted`). The GitHub-compatible `/api/v3` gains `GET /repos/{owner}/{repo}/actions/caches`, `DELETE /repos/{owner}/{repo}/actions/caches?key=&ref=`, `DELETE /repos/{owner}/{repo}/actions/caches/{cache_id}` and `GET /repos/{owner}/{repo}/actions/cache/usage`.
 - API: `Repo` and the admin `HotRepo` gain `sizes` (`git`, `lfs`, `releases`, `attachments`, `actionsArtifacts`, `actionsLogs`, `actionsCache`), computed like `totalSizeBytes`, which stays for compatibility as their sum.
 
 ### Changed
 
+- The repository size is Git + LFS: the repository home, the header badge and the repository lists show it with a hint giving both figures. The Actions cache is shown beside it (**Actions cache: X**) when it holds data or the viewer maintains the repository, and links maintainers to the caches. **Settings > General** shows the full breakdown (Git, LFS, release assets, attachments, Actions artifacts, logs and cache, and the total) with a link to the caches. **Admin > Storage** lists Git + LFS as the size and keeps the total in its own column.
 - The GitHub-compatible repository `size` (REST) and `diskUsage` (GraphQL) count Git and LFS only, as on GitHub, instead of the total.
 
 ## [1.27.0] - 2026-12-02

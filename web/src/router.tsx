@@ -4,6 +4,7 @@ import { Protected } from "./auth/Protected.tsx";
 import { AdminAudit } from "./pages/AdminAudit.tsx";
 import { AdminRunners } from "./pages/AdminRunners.tsx";
 import { AdminUpdates } from "./pages/admin/AdminUpdates.tsx";
+import { CachesPage } from "./pages/actions/Caches.tsx";
 import { RunPage } from "./pages/actions/RunPage.tsx";
 import { RunsPage, type RunsSearch } from "./pages/actions/RunsPage.tsx";
 import { AdminStorage } from "./pages/AdminStorage.tsx";
@@ -498,6 +499,14 @@ const actionsRoute = createRoute({
     return <RunsPage owner={p.owner} name={p.name} search={actionsRoute.useSearch()} />;
   },
 });
+const actionCachesRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: "/$owner/$name/actions/caches",
+  component: function ActionCaches() {
+    const p = actionCachesRoute.useParams();
+    return guard(<CachesPage owner={p.owner} name={p.name} />);
+  },
+});
 const actionRunRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: "/$owner/$name/actions/runs/$runId",
@@ -537,6 +546,7 @@ export const router = createRouter({
       releaseEditRoute,
       releaseTagRoute,
       actionsRoute,
+      actionCachesRoute,
       actionRunRoute,
       repoSettingsRoute,
       catalogRoute,

@@ -6,7 +6,7 @@ import type { Repo } from "../../api/repos.ts";
 import { currentLocale } from "../../i18n/locale.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Badge, Icon, Person, type IconName } from "../../ui/index.ts";
-import { formatBytes, When } from "./common.tsx";
+import { useRepoSize, When } from "./common.tsx";
 
 const SHOWN_CONTRIBUTORS = 12;
 const visibilityIcon: Record<Repo["visibility"], IconName> = { private: "lock", internal: "shield", public: "users" };
@@ -38,6 +38,7 @@ function Group({ title, count, to, children }: { title: string; count?: string; 
 function About({ repo, hasReadme }: { repo: Repo; hasReadme: boolean }) {
   const t = useT("code");
   const tr = useT("repos");
+  const size = useRepoSize(repo);
   return (
     <Group title={t("side.about")}>
       {repo.description ? <p className="rp-sd">{repo.description}</p> : <p className="rp-sd rp-none">{t("side.noDescription")}</p>}
@@ -58,10 +59,22 @@ function About({ repo, hasReadme }: { repo: Repo; hasReadme: boolean }) {
             {t("side.defaultBranch")} <b>{repo.defaultBranch}</b>
           </span>
         </li>
-        <li title={tr("size.total.hint")}>
+        <li title={size.hint}>
           <Icon name="db" />
-          <span>{tr("size.totalValue", { size: formatBytes(repo.totalSizeBytes) })}</span>
+          <span>{size.text}</span>
         </li>
+        {size.cache && (
+          <li title={size.cacheHint}>
+            <Icon name="layers" />
+            {size.manage ? (
+              <Link to="/$owner/$name/actions/caches" params={{ owner: repo.owner, name: repo.name }}>
+                {size.cache}
+              </Link>
+            ) : (
+              <span>{size.cache}</span>
+            )}
+          </li>
+        )}
         <li>
           <Icon name="star" />
           <span>

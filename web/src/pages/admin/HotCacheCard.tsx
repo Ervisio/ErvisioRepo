@@ -4,6 +4,7 @@ import {
   useHotRepos, usePutHotCache,
   type HotRepo, type StorageHotCache, type StorageStatus,
 } from "../../api/useStorage.ts";
+import { repoSize } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Badge, Button, Card, EmptyState, Icon, Input, SettingRow, Table, TableBody, TableHead, Td, Th, Toggle, Tr } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
@@ -51,7 +52,12 @@ function RepoLocationRow({ repo, asOf, primary, replicas }: { repo: HotRepo; asO
           {repo.ephemeral && <Badge tone="info">{t("storage.repos.ephemeral")}</Badge>}
         </span>
       </Td>
-      <Td className="ui-num">{formatBytes(repo.totalSizeBytes)}</Td>
+      <Td className="ui-num" title={t("storage.repos.sizeHint", { git: formatBytes(repo.sizes.git), lfs: formatBytes(repo.sizes.lfs) })}>
+        {formatBytes(repoSize(repo.sizes))}
+      </Td>
+      <Td className="ui-num" title={t("storage.repos.totalHint", { cache: formatBytes(repo.sizes.actionsCache) })}>
+        {formatBytes(repo.totalSizeBytes)}
+      </Td>
       <Td>
         {primary === ""
           ? t("storage.repos.where.localOnly")
@@ -253,6 +259,7 @@ export function HotCacheCard({ setting, caches }: { setting: StorageHotCache; ca
                 <Th>{t("storage.repos.col.repo")}</Th>
                 <Th>{t("storage.repos.col.state")}</Th>
                 <Th className="ui-num">{t("storage.repos.col.size")}</Th>
+                <Th className="ui-num">{t("storage.repos.col.total")}</Th>
                 <Th>{t("storage.repos.col.where")}</Th>
                 <Th>{t("storage.hot.col.used")}</Th>
                 <Th>{t("storage.hot.col.evict")}</Th>

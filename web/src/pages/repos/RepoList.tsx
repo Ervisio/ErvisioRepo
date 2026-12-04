@@ -6,7 +6,7 @@ import { useCreateRepo, useForkRepo, useStar, type Repo, type Visibility } from 
 import { useT } from "../../i18n/useT.ts";
 import { Button, Dialog, Icon, Input, Select } from "../../ui/index.ts";
 import { RepoImage } from "../../ui/AvatarImg.tsx";
-import { formatBytes, When } from "../code/common.tsx";
+import { useRepoSize, When } from "../code/common.tsx";
 import { PinButton } from "./PinButton.tsx";
 import { Async, useNotify } from "../account/common.tsx";
 import type { UseQueryResult } from "@tanstack/react-query";
@@ -60,6 +60,7 @@ export function Sparkline({ weeks }: { weeks: number[] }) {
 /** One repository in GitHub style: name, visibility, description, language, stars, last update; star, pin and activity on the side. */
 export function RepoRow({ repo: r, showOwner, pin = true, lang, weeks }: { repo: Repo; showOwner?: boolean; pin?: boolean; lang?: { language: string; color: string }; weeks?: number[] }) {
   const t = useT("repos");
+  const size = useRepoSize(r);
   return (
     <li className="rl-row">
       <div className="rl-main">
@@ -81,7 +82,8 @@ export function RepoRow({ repo: r, showOwner, pin = true, lang, weeks }: { repo:
             </span>
           )}
           <span>{t("list.updated")} <When iso={r.updatedAt} /></span>
-          <span title={t("size.total.hint")}>{t("size.totalValue", { size: formatBytes(r.totalSizeBytes) })}</span>
+          <span title={size.hint}>{size.text}</span>
+          {size.cache && <span title={size.cacheHint}>{size.cache}</span>}
         </p>
       </div>
       <div className="rl-side">
