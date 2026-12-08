@@ -1,4 +1,4 @@
-import { isLate, localDay, statusOf, type TodoBoard, type TodoCategory, type TodoItem, type TodoStatus } from "../../api/todos.ts";
+import { isLate, localDay, statusOf, type TodoBoard, type TodoCategory, type TodoItem, type TodoPriority, type TodoStatus } from "../../api/todos.ts";
 
 /* Pure operations on a shared list; the pages send the result with PUT (order, categories, deletions). */
 
@@ -83,5 +83,27 @@ export function inCategory(item: TodoItem, category: string | undefined) {
 export function counts(items: TodoItem[], me: string | undefined, today = localDay()): Record<Filter, number> {
   const out: Record<Filter, number> = { open: 0, mine: 0, late: 0, done: 0 };
   for (const item of items) for (const f of ["open", "mine", "late", "done"] as const) if (matches(item, f, me, today)) out[f]++;
+  return out;
+}
+
+const priorityRank: Record<TodoPriority, number> = { high: 0, medium: 1, low: 2, none: 3 };
+export const agendaGroups = ["late", "today", "next"] as const;
+export type AgendaGroup = (typeof agendaGroups)[number];
+
+/**
+ * Open items by urgency: due day (undated last), then priority, then list order.
+ * Items in `first` lead their group.
+ */
+export function agenda(items: TodoItem[], first: (item: TodoItem) => boolean, today = localDay()): Record<AgendaGroup, TodoItem[]> {
+  const out: Record<AgendaGroup, TodoItem[]> = { late: [], today: [], next: [] };
+  for (const item of items) {
+    if (statusOf(item) === "done") continue;
+    out[!item.due || item.due > today ? "next" : item.due < today ? "late" : "today"].push(item);
+  }
+  const order = (a: TodoItem, b: TodoItem) =>
+    Number(first(b)) - Number(first(a)) ||
+    (a.due ?? "9999").localeCompare(b.due ?? "9999") ||
+    priorityRank[a.priority ?? "none"] - priorityRank[b.priority ?? "none"];
+  for (const group of agendaGroups) out[group].sort(order);
   return out;
 }

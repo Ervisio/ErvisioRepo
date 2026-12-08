@@ -122,5 +122,19 @@
   "quick.orgList": "{org} (organization)",
   "quick.added": "ToDo added to {list}",
   "quick.denied": "You cannot add ToDo to this list.",
-  "quick.noLists": "No list available: open a repository or an organization first."
+  "quick.noLists": "No list available: open a repository or an organization first.",
+  "dock.show": "Show",
+  "dock.all": "All",
+  "dock.openOne": "1 open",
+  "dock.lateOne": "1 late",
+  "dock.late": "{count} late",
+  "dock.openList": "Open full list",
+  "dock.minimize": "Minimize",
+  "dock.placeholder": "Add a ToDo…  @user !high tomorrow",
+  "dock.group.late": "Late",
+  "dock.group.today": "Today",
+  "dock.group.next": "Next",
+  "dock.progress": "{done} of {total} done",
+  "dock.viewAll": "View all {count} in ToDo",
+  "dock.viewList": "Go to ToDo"
 }

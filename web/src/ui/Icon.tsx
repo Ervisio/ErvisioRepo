@@ -22,6 +22,7 @@ const paths = {
   search: <><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></>,
   down: <path d="m6 9 6 6 6-6" />,
   right: <path d="m9 6 6 6-6 6" />,
+  expand: <path d="M14.25 3.75h6v6M19.8 4.2l-7.05 7.05M9.75 20.25h-6v-6M4.2 19.8l7.05-7.05" />,
   lock: <><rect x="5" y="11" width="14" height="10" rx="3" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>,
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   sidebar: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /></>,

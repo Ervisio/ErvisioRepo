@@ -7,6 +7,7 @@ import { Button, Card, EmptyState, Icon, Menu, MenuItem, MenuSeparator } from ".
 import { useLayout } from "../../ui/shell/layout.ts";
 import { EmptyRepoCard } from "../repos/RepoPage.tsx";
 import { RepoImportBanner } from "../imports/RepoBits.tsx";
+import { TodoDock } from "../todo/TodoDock.tsx";
 import { AuthorAvatar, AuthorName, Crumb, dirOf, Gate, RefSwitcher, RepoFrame, shortSha, When } from "./common.tsx";
 import { CodeLayout } from "./FileTree.tsx";
 import { Readme } from "./Readme.tsx";
@@ -111,10 +112,13 @@ function TreeBody({ repo, refName, path }: { repo: Repo; refName: string; path: 
   );
   if (!console_) return content;
   return (
-    <div className="rp-home">
-      <div className="rp-main">{content}</div>
-      <RepoSidebar repo={repo} refName={refName} hasReadme={!!tree.data?.readme} />
-    </div>
+    <>
+      <div className="rp-home">
+        <div className="rp-main">{content}</div>
+        <RepoSidebar repo={repo} refName={refName} hasReadme={!!tree.data?.readme} />
+      </div>
+      <TodoDock repo={repo} />
+    </>
   );
 }
 

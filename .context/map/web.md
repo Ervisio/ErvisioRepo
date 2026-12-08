@@ -130,3 +130,9 @@ Related:
 
 ## Markdown code blocks (2026-12-08)
 - lib/markdown.tsx wraps every `<pre>` in `CodeBlock` (ui/code/CodeBlock.tsx, `.md-code`/`.md-copy` in code.css): copy button on the rendered text. Block margins go on `.md-code`, not on `pre`.
+
+## ToDo dock (2026-12-08, round 002 A)
+- pages/todo/TodoDock.tsx (`.td-dock*` at the end of todo.css): floating pill + panel on the repository root Code view, Console only; signed in and `repo.openTodoCount !== undefined`. Rendered by TreePage beside `.rp-home`.
+- Uses `useBoard`, `AddLine` (new `placeholder` prop) and `agenda()` (board.ts: late / today / next, 6 rows). It claims N through `useClaimQuickTodo`. The panel is a region, not a dialog: QuickTodo ignores N while any `[role=dialog]` exists.
+- Open state in localStorage `erepo.todoDock` (ignored at load under 720px). The pill stays with nothing open, so the add line is reachable.
+- `--raise` is translucent in classic Console: floating surfaces layer it over `--surface`. Red text on `--err-s` is mixed 25% toward `--ink` for AA.

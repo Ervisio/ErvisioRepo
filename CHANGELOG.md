@@ -8,6 +8,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Floating ToDo dock on the repository code page** (Console layout): a pill at the bottom right shows the open and late items of the repository list and opens a small panel (a bottom sheet on phones) to add items with `@user !high tomorrow`, check them off and jump to the full list. `N` opens it, `Escape` closes it, and it remembers whether it was open.
 - **Copy button on code blocks**: every code block rendered from Markdown (READMEs, file preview, issue and pull request comments, release notes, update notes) has a copy button in its top-right corner, shown on hover or keyboard focus and always on touch screens.
 
 ### Fixed
