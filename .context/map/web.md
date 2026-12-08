@@ -127,3 +127,6 @@ Related:
 - pages/todo/: `TodoList.tsx` (`useBoard`, `AddLine` with token parsing, `TodoGroups`, `TodoRow`, `RowMenu`, `useDrag` native DnD, `useBoardDialogs`, `DetailDialog`), `TodoDetail.tsx` (inline detail, every control PATCHes), `TodoKanban.tsx`, `bits.tsx`, `board.ts` (pure list operations, filters, counts), `parse.ts` (`@user`, `!high`, today/tomorrow, dates), `QuickAdd.tsx`, `SharedTodo.tsx` (org panel in OrgAside), `todo.css` (`td-*`; `.todo-panel` for the org aside).
 - ui/shell/QuickTodo.tsx: provider in AppShell owns the N shortcut (not in fields, not with a dialog/menu open, signed in only) and opens `dialogs.NewTodo`; `useClaimQuickTodo(fn)` lets the repo tab take N to focus its add line. ConsoleShell New menu has "New ToDo".
 - The Code toolbar ToDo button and its dialog are gone. Omitted: org item deep link (My ToDo rows of org lists open the org page), link titles in My ToDo (not resolved there), dragging between the open and done sections of the list view.
+
+## Markdown code blocks (2026-12-08)
+- lib/markdown.tsx wraps every `<pre>` in `CodeBlock` (ui/code/CodeBlock.tsx, `.md-code`/`.md-copy` in code.css): copy button on the rendered text. Block margins go on `.md-code`, not on `pre`.

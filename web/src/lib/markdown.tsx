@@ -4,6 +4,7 @@
 // `sanitize`): unknown tags are unwrapped, dangerous ones dropped with their content, and only
 // known attributes with checked values and http(s)/mailto/relative links survive.
 import { createElement, type CSSProperties, type ReactNode } from "react";
+import { CodeBlock } from "../ui/code/CodeBlock.tsx";
 
 export type MarkdownContext = {
   /** Maps a relative link target to an in-app URL. */
@@ -649,7 +650,10 @@ function element(el: Element, ctx: MarkdownContext, depth: number, key: string):
   if (VOID.has(tag)) return createElement(tag, props);
   const node = createElement(tag, props, ...children(el, ctx, depth, tag, key));
   // Tables scroll inside their own box instead of widening the page.
-  return tag === "table" ? createElement("div", { key, className: "md-table" }, node) : node;
+  if (tag === "table") return createElement("div", { key, className: "md-table" }, node);
+  // Code blocks (fenced, indented or raw <pre>) get a copy button that stays put while they scroll.
+  if (tag === "pre") return <CodeBlock key={key}>{node}</CodeBlock>;
+  return node;
 }
 
 function taskBox(el: Element, key: string): ReactNode {

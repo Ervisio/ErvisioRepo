@@ -6,6 +6,14 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Copy button on code blocks**: every code block rendered from Markdown (READMEs, file preview, issue and pull request comments, release notes, update notes) has a copy button in its top-right corner, shown on hover or keyboard focus and always on touch screens.
+
+### Fixed
+
+- Long lines in the code blocks of release notes scroll inside the block instead of overflowing it.
+
 ## [1.32.1] - 2026-12-08
 
 ### Added

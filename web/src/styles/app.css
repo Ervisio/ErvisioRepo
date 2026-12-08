@@ -139,7 +139,8 @@ h1, h2, h3 { letter-spacing: -.01em; }
 [data-layout="console"] .rp-md p, [data-layout="console"] .rp-md ul, [data-layout="console"] .rp-md ol { margin: 0 0 1.1em; }
 [data-layout="console"] .rp-md li + li { margin-top: .35em; }
 [data-layout="console"] .rp-md h1, [data-layout="console"] .rp-md h2, [data-layout="console"] .rp-md h3 { font-weight: 600; letter-spacing: -.015em; margin: 2em 0 .7em; }
-[data-layout="console"] .rp-md pre { padding: 14px 18px; margin: 0 0 1.3em; font: 400 13px/1.5 var(--mono); }
+[data-layout="console"] .rp-md pre { padding: 14px 18px; font: 400 13px/1.5 var(--mono); }
+[data-layout="console"] .rp-md :where(.md-code) { margin: 0 0 1.3em; }
 [data-layout="console"] .rp-md pre code { font: inherit; color: var(--ink); }
 
 @media (max-width: 720px) {
