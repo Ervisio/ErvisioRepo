@@ -6,6 +6,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.32.1] - 2026-12-08
+
 ### Added
 
 - `ervisio-repo lfs relink --all | <owner>/<repo> [--dry-run]`: makes repositories reference again the stored Git LFS objects their pointers name and no repository references, the links the LFS GC dropped (see Fixed). Objects referenced by other repositories are left to a normal upload. Run it once after upgrading, before the unreferenced content is old enough for the GC to delete it (14 days after its last storage change).
