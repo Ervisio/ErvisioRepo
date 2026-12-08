@@ -6,6 +6,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.33.0] - 2026-12-08
+
 ### Added
 
 - **Media in diffs**: commits, compare and pull request files show the old and new version of images, audio, video and PDF files side by side (Git LFS objects included); SVG files have a Code / Preview switch.
