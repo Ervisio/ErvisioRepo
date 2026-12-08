@@ -20,6 +20,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -64,6 +65,9 @@ type Store struct {
 	opts    Options
 	client  *s3.Client
 	presign *s3.PresignClient
+	// bareIfMatch: the server matches If-Match only without quotes (see
+	// condWrite).
+	bareIfMatch atomic.Bool
 }
 
 var (
@@ -168,27 +172,15 @@ func (s *Store) PutConditional(ctx context.Context, key string, r io.Reader, siz
 	return s.put(ctx, key, r, size, c, o)
 }
 
-func condHeaders(c blob.Condition) (ifMatch, ifNoneMatch *string) {
-	if c.IfMatch != "" {
-		ifMatch = aws.String(c.IfMatch)
-	}
-	if c.IfNoneMatch {
-		ifNoneMatch = aws.String("*")
-	}
-	return ifMatch, ifNoneMatch
-}
-
 func (s *Store) put(ctx context.Context, key string, r io.Reader, size int64, c blob.Condition, o blob.PutOpts) (blob.Info, error) {
 	if err := blob.ValidateKey(key); err != nil {
 		return blob.Info{}, err
 	}
 	if c.IfMatch != "" {
-		// Some implementations (MinIO) accept If-Match on a missing object
-		// instead of answering 404/412. Checking first closes that gap except
-		// for a concurrent delete, which the journal manifest never does.
-		if _, err := s.Stat(ctx, key); errors.Is(err, blob.ErrNotFound) {
-			return blob.Info{}, fmt.Errorf("s3 %s: put %s: %w", s.opts.Name, key, blob.ErrPreconditionFailed)
-		} else if err != nil {
+		// Checking first also closes the missing-object gap of some
+		// implementations, except for a concurrent delete, which the
+		// journal manifest never does.
+		if err := s.checkIfMatch(ctx, key, c.IfMatch); err != nil {
 			return blob.Info{}, err
 		}
 	}
@@ -211,21 +203,25 @@ func (s *Store) put(ctx context.Context, key string, r io.Reader, size int64, c 
 	if int64(buf.Len()) > s.opts.MultipartThreshold {
 		return s.putMultipart(ctx, key, vr, buf.Bytes(), size, c, o)
 	}
-	ifMatch, ifNoneMatch := condHeaders(c)
-	in := &s3.PutObjectInput{
-		Bucket:        aws.String(s.opts.Bucket),
-		Key:           s.objKey(key),
-		Body:          bytes.NewReader(buf.Bytes()),
-		ContentLength: aws.Int64(int64(buf.Len())),
-		IfMatch:       ifMatch,
-		IfNoneMatch:   ifNoneMatch,
-	}
-	if o.ContentType != "" {
-		in.ContentType = aws.String(o.ContentType)
-	}
-	out, err := s.client.PutObject(ctx, in)
+	var out *s3.PutObjectOutput
+	err = s.condWrite(ctx, "put", key, c, func(ifMatch, ifNoneMatch *string) error {
+		in := &s3.PutObjectInput{
+			Bucket:        aws.String(s.opts.Bucket),
+			Key:           s.objKey(key),
+			Body:          bytes.NewReader(buf.Bytes()),
+			ContentLength: aws.Int64(int64(buf.Len())),
+			IfMatch:       ifMatch,
+			IfNoneMatch:   ifNoneMatch,
+		}
+		if o.ContentType != "" {
+			in.ContentType = aws.String(o.ContentType)
+		}
+		var err error
+		out, err = s.client.PutObject(ctx, in)
+		return err
+	})
 	if err != nil {
-		return blob.Info{}, s.mapCondErr("put", key, err, c)
+		return blob.Info{}, err
 	}
 	return blob.Info{Key: key, Size: int64(buf.Len()), ETag: aws.ToString(out.ETag), ModTime: time.Now()}, nil
 }
@@ -290,15 +286,19 @@ func (s *Store) putMultipart(ctx context.Context, key string, vr *blob.VerifyRea
 			break
 		}
 	}
-	ifMatch, ifNoneMatch := condHeaders(c)
-	out, err := s.client.CompleteMultipartUpload(ctx, &s3.CompleteMultipartUploadInput{
-		Bucket: aws.String(s.opts.Bucket), Key: s.objKey(key), UploadId: uploadID,
-		MultipartUpload: &types.CompletedMultipartUpload{Parts: parts},
-		IfMatch:         ifMatch,
-		IfNoneMatch:     ifNoneMatch,
+	var out *s3.CompleteMultipartUploadOutput
+	err = s.condWrite(ctx, "put: complete multipart", key, c, func(ifMatch, ifNoneMatch *string) error {
+		var err error
+		out, err = s.client.CompleteMultipartUpload(ctx, &s3.CompleteMultipartUploadInput{
+			Bucket: aws.String(s.opts.Bucket), Key: s.objKey(key), UploadId: uploadID,
+			MultipartUpload: &types.CompletedMultipartUpload{Parts: parts},
+			IfMatch:         ifMatch,
+			IfNoneMatch:     ifNoneMatch,
+		})
+		return err
 	})
 	if err != nil {
-		return blob.Info{}, s.mapCondErr("put: complete multipart", key, err, c)
+		return blob.Info{}, err
 	}
 	return blob.Info{Key: key, Size: total, ETag: aws.ToString(out.ETag), ModTime: time.Now()}, nil
 }

@@ -6,6 +6,18 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `ervisio-repo lfs relink --all | <owner>/<repo> [--dry-run]`: makes repositories reference again the stored Git LFS objects their pointers name and no repository references, the links the LFS GC dropped (see Fixed). Objects referenced by other repositories are left to a normal upload. Run it once after upgrading, before the unreferenced content is old enough for the GC to delete it (14 days after its last storage change).
+
+### Fixed
+
+- **Git journal on Hetzner Object Storage (Ceph RGW)**: the manifest compare-and-swap always failed with 412, because Ceph compares `If-Match` without the quotes HTTP puts around the ETag. No push reached the journal after the git primary moved there, and every retry uploaded a new pack that nothing referenced, so the bucket and its replicas grew by hundreds of GB. The S3 driver now checks the current ETag first and, when a write is refused although the ETag still matches, retries once with the bare ETag and keeps using the form that worked.
+- Git journal: a flush that loses the manifest compare-and-swap reuses the pack it uploaded instead of packing and uploading a new one.
+- Git journal jobs no longer pile up: at most one sweep sync per repository and one sweep and GC job wait in the queue (tens of thousands of them blocked webhooks, Actions reports and replication).
+- Git journal sync, compaction, maintenance and GC jobs get time limits that fit their work (2 h, 6 h, 4 h, 2 h) instead of River's one minute, which cut short the compaction of any large repository and the GC of a long journal; the GC deletes 8 objects at a time.
+- **Git LFS downloads failing with 404 "object does not exist"**: the LFS GC did not see the pointers in a repository (`git cat-file` looked up the whole `rev-list` line, path included), so it dropped every object link 14 days after the upload and would have deleted the content 14 days later. The scan reads the object ids correctly, and a scan that finds no pointer in a repository with LFS objects now leaves the repository alone.
+
 ## [1.32.0] - 2026-12-04
 
 ### Added

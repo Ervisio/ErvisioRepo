@@ -112,6 +112,8 @@ TODO: verificare che l'entrypoint dell'immagine inoltri `restore` (l'entrypoint 
 
 **Perso solo il disco locale.** Le copie calde sono una cache. Avvia il server; i repository si scaldano dal journal all'accesso. `ervisio-repo prewarm <owner>/<repo>` oppure `--all` lo fa in anticipo.
 
+**Oggetti Git LFS che rispondono 404 pur essendo nello storage.** Il repository ha perso il collegamento agli oggetti (il GC LFS fino alla 1.32.0 eliminava i collegamenti che non riusciva a vedere). `ervisio-repo lfs relink <owner>/<repo>` oppure `--all` (repository caldi) ricollega gli oggetti nello storage che i puntatori del repository nominano e che nessun repository referenzia; `--dry-run` si limita a contarli. Gli oggetti referenziati da un altro repository, o assenti dallo storage, vanno caricati normalmente: `git lfs push --all origin` da un clone che li ha.
+
 **Repository corrotto.** Meglio farlo riscaldare di nuovo dal journal che ripararlo sul posto. TODO: non c'è un comando CLI per fare eviction di un solo repository; confermare l'azione via API admin o UI. Con `storage.paranoid = true` un repository che non supera `git fsck` viene rifiutato all'hydration, e il danno non si propaga.
 
 **Master key persa.** Senza la chiave, target cifrati e credenziali cifrate sono irrecuperabili. Se hai il kit, importalo. Se non hai né l'una né l'altro, tutto ciò che sta nei target con `encrypt = true` è perso; i target non cifrati e il database restano leggibili, ma le credenziali delle connessioni GitHub e i segreti 2FA vanno reinseriti o azzerati.

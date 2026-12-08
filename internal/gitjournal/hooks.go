@@ -113,7 +113,7 @@ func (j *Journal) PreReceive(ctx context.Context, s *githooks.Session, updates [
 	if err != nil {
 		return err
 	}
-	st.pre = &pending{baseSeq: h.m.RefsSeq, seg: seg, idx: idx}
+	st.pre = &pending{baseSeq: h.m.RefsSeq, gen: h.m.Generation, seg: seg, idx: idx}
 	return nil
 }
 

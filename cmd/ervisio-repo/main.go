@@ -43,6 +43,9 @@ const usage = `Usage:
                                            progress of the objects moving to a promoted primary
   ervisio-repo prewarm --all | <owner>/<repo> [--config <path>]
                                            hydrate cold repositories
+  ervisio-repo lfs relink --all | <owner>/<repo> [--dry-run] [--config <path>]
+                                           link again the stored LFS objects a repository's
+                                           pointers name (recovery after the 1.32.0 LFS GC)
   ervisio-repo restore [--config <path>] [--dump <key>] [--skip-db]
                                            restore the database, reconcile repositories
   ervisio-repo recovery-kit export --out <file> [--config <path>] [--passphrase-file <f>]
@@ -127,6 +130,8 @@ func dispatch(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		return storageCmd(ctx, args, stdout, stderr)
 	case "prewarm":
 		return prewarmCmd(ctx, args, stdout, stderr)
+	case "lfs":
+		return lfsCmd(ctx, args, stdout, stderr)
 	case "restore":
 		return restoreCmd(ctx, args, stdout, stderr)
 	case "recovery-kit":

@@ -112,6 +112,8 @@ TODO: verify the image entrypoint passes `restore` through (the entrypoint is `t
 
 **Lost local disk only.** Hot copies are a cache. Start the server; repositories hydrate from the journal on access. `ervisio-repo prewarm <owner>/<repo>` or `--all` does it ahead of time.
 
+**Git LFS objects answer 404 although they are stored.** The repository lost the link to them (the LFS GC of 1.32.0 and earlier dropped links it could not see). `ervisio-repo lfs relink <owner>/<repo>` or `--all` (hot repositories) links again the stored objects that the repository's pointers name and no repository references; `--dry-run` only counts them. Objects referenced by another repository, or not stored at all, need a normal upload: `git lfs push --all origin` from a clone that has them.
+
 **Corrupted repository.** Mark it for re-hydration from the journal rather than repairing in place. TODO: no CLI command to evict one repository; confirm the admin API or UI action. With `storage.paranoid = true` a repository failing `git fsck` is refused at hydration, which limits the spread.
 
 **Lost master key.** Without the key, encrypted targets and sealed credentials are unrecoverable. If you have the kit, import it. If you have neither, everything stored in `encrypt = true` targets is lost; unencrypted targets and the database remain readable, but GitHub connection credentials and 2FA secrets must be re-entered or reset.

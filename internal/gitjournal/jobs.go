@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
 	"github.com/Ervisio/ErvisioRepo/internal/git"
@@ -39,7 +41,23 @@ const (
 	sweepBatch  = 500
 	gcBatch     = 200
 	repackLimit = 4 * time.Hour
+
+	// Job time limits (River's default is one minute). A sync packs and
+	// uploads what the journal lacks, a compaction repacks first, and the
+	// GC lists and deletes the objects of every repository.
+	syncTimeout    = packTimeout
+	compactTimeout = repackLimit + packTimeout
+	gcTimeout      = 2 * time.Hour
+	// gcParallel bounds the concurrent deletions of the GC.
+	gcParallel = 8
 )
+
+// pendingStates are the job states in which a periodic or sweep job must
+// not be enqueued again: one waiting or running copy is enough.
+var pendingStates = []rivertype.JobState{ //nolint:gochecknoglobals
+	rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRetryable,
+	rivertype.JobStateRunning, rivertype.JobStateScheduled,
+}
 
 // SyncArgs replicates the hot refs of a repository to the journal.
 type SyncArgs struct {
@@ -50,12 +68,13 @@ type SyncArgs struct {
 // Kind implements river.JobArgs.
 func (SyncArgs) Kind() string { return "gitjournal_sync" }
 
-// InsertOpts deduplicates sweep enqueues; push enqueues are never dropped,
-// since a running sync may predate the push.
+// InsertOpts keeps at most one unfinished sweep sync per repository, so a
+// repository whose sync keeps failing does not pile up a job every sweep;
+// push enqueues are never dropped, since a running sync may predate the push.
 func (a SyncArgs) InsertOpts() river.InsertOpts {
 	o := river.InsertOpts{MaxAttempts: 20}
 	if a.Sweep {
-		o.UniqueOpts = river.UniqueOpts{ByArgs: true, ByPeriod: SweepInterval}
+		o.UniqueOpts = river.UniqueOpts{ByArgs: true, ByState: pendingStates}
 	}
 	return o
 }
@@ -65,6 +84,11 @@ type SweepArgs struct{}
 
 // Kind implements river.JobArgs.
 func (SweepArgs) Kind() string { return "gitjournal_sweep" }
+
+// InsertOpts: a sweep waiting in a busy queue is not enqueued again.
+func (SweepArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{UniqueOpts: river.UniqueOpts{ByState: pendingStates}}
+}
 
 // CompactArgs rewrites the journal of a repository as one base pack.
 type CompactArgs struct {
@@ -97,6 +121,12 @@ type GCArgs struct{}
 
 // Kind implements river.JobArgs.
 func (GCArgs) Kind() string { return "gitjournal_gc" }
+
+// InsertOpts: one GC at a time, and a failed run is retried by the next
+// periodic run (the GC resumes where the previous one stopped).
+func (GCArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{MaxAttempts: 1, UniqueOpts: river.UniqueOpts{ByState: pendingStates}}
+}
 
 // JobsOption registers the journal workers and periodic jobs.
 func JobsOption(j *Journal) jobs.Option {
@@ -151,6 +181,9 @@ type syncWorker struct {
 	river.WorkerDefaults[SyncArgs]
 	j *Journal
 }
+
+// Timeout implements river.Worker.
+func (*syncWorker) Timeout(*river.Job[SyncArgs]) time.Duration { return syncTimeout }
 
 func (w *syncWorker) Work(ctx context.Context, job *river.Job[SyncArgs]) error {
 	return w.j.Sync(ctx, job.Args.RepoID)
@@ -213,6 +246,9 @@ type compactWorker struct {
 	river.WorkerDefaults[CompactArgs]
 	j *Journal
 }
+
+// Timeout implements river.Worker.
+func (*compactWorker) Timeout(*river.Job[CompactArgs]) time.Duration { return compactTimeout }
 
 func (w *compactWorker) Work(ctx context.Context, job *river.Job[CompactArgs]) error {
 	return w.j.Compact(ctx, job.Args.RepoID, false)
@@ -302,6 +338,9 @@ type maintenanceWorker struct {
 	j *Journal
 }
 
+// Timeout implements river.Worker.
+func (*maintenanceWorker) Timeout(*river.Job[MaintenanceArgs]) time.Duration { return repackLimit }
+
 func (w *maintenanceWorker) Work(ctx context.Context, job *river.Job[MaintenanceArgs]) error {
 	return w.j.Maintain(ctx, job.Args.RepoID)
 }
@@ -331,6 +370,9 @@ type gcWorker struct {
 	river.WorkerDefaults[GCArgs]
 	j *Journal
 }
+
+// Timeout implements river.Worker.
+func (*gcWorker) Timeout(*river.Job[GCArgs]) time.Duration { return gcTimeout }
 
 func (w *gcWorker) Work(ctx context.Context, _ *river.Job[GCArgs]) error {
 	return w.j.GC(ctx)
@@ -461,12 +503,35 @@ func (j *Journal) pruneGenerations(ctx context.Context, repo uuid.UUID, m *gitst
 	return nil
 }
 
+// deleteKeys deletes keys from class, gcParallel at a time.
 func deleteKeys(ctx context.Context, class *tier.Class, keys []string) error {
-	var errs []error
+	var (
+		mu   sync.Mutex
+		errs []error
+		wg   sync.WaitGroup
+	)
+	work := make(chan string)
+	for range min(gcParallel, len(keys)) {
+		wg.Go(func() {
+			for k := range work {
+				if err := class.Delete(ctx, k); err != nil && !errors.Is(err, blob.ErrNotFound) {
+					mu.Lock()
+					errs = append(errs, err)
+					mu.Unlock()
+				}
+			}
+		})
+	}
 	for _, k := range keys {
-		if err := class.Delete(ctx, k); err != nil && !errors.Is(err, blob.ErrNotFound) {
-			errs = append(errs, err)
+		if ctx.Err() != nil {
+			break
 		}
+		work <- k
+	}
+	close(work)
+	wg.Wait()
+	if err := ctx.Err(); err != nil {
+		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }

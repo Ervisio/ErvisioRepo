@@ -180,6 +180,13 @@ func (s *Server) gcRepo(ctx context.Context, repoID uuid.UUID, before time.Time)
 	if err != nil {
 		return fmt.Errorf("list lfs objects: %w", err)
 	}
+	if len(refs) == 0 && len(rows) > 0 {
+		// A repository that stopped using LFS altogether is rare; a scan
+		// that saw nothing is more likely wrong, and dropping every row
+		// would make the objects undownloadable. Keep them.
+		s.o.Log.WarnContext(ctx, "git lfs gc: no pointer found, repository skipped", "repo", repoID, "objects", len(rows))
+		return nil
+	}
 	var seen []string
 	removed := 0
 	for _, r := range rows {
@@ -323,17 +330,21 @@ func smallBlobs(ctx context.Context, path string) ([]string, error) {
 	cr, cw := io.Pipe()
 	catErrc := make(chan error, 1)
 	go func() {
+		// rev-list prints "<oid> <path>": %(rest) makes cat-file split the
+		// line and look up the oid alone (without it, every blob with a
+		// path is reported missing).
 		err := git.Exec(ctx, git.Cmd{RepoPath: path,
-			Args:  []string{"cat-file", "--batch-check=%(objecttype) %(objectname) %(objectsize)"},
+			Args:  []string{"cat-file", "--batch-check=%(objecttype) %(objectname) %(objectsize) %(rest)"},
 			Stdin: pr, Stdout: cw})
 		_ = cw.CloseWithError(err)
 		catErrc <- err
 	}()
 	var out []string
 	sc := bufio.NewScanner(cr)
+	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
 	for sc.Scan() {
-		f := strings.Fields(sc.Text())
-		if len(f) != 3 || f[0] != "blob" {
+		f := strings.SplitN(sc.Text(), " ", 4)
+		if len(f) < 3 || f[0] != "blob" {
 			continue
 		}
 		if n, err := strconv.Atoi(f[2]); err == nil && n <= maxPointerLen {

@@ -164,12 +164,20 @@ func hasPack(m *gitstore.Manifest, sha string) bool {
 	return false
 }
 
-// pending is a segment uploaded by pre-receive for the push that follows
-// journal state baseSeq.
+// pending is a segment uploaded for the push that follows journal state
+// baseSeq of generation gen: by pre-receive, or by a flush attempt that
+// lost the manifest compare-and-swap.
 type pending struct {
 	baseSeq int64
+	gen     int64
 	seg     *gitstore.Segment // nil: the push adds no object
 	idx     *git.PackIndex    // index of seg, nil when unknown
+}
+
+// applies reports whether p can be committed on top of the manifest m.
+func (p *pending) applies(m *gitstore.Manifest) bool {
+	return p != nil && p.baseSeq == m.RefsSeq && p.gen == m.Generation &&
+		(p.seg == nil || p.seg.Seq == m.RefsSeq+1)
 }
 
 // flush brings the remote journal up to the refs of the hot repository at
@@ -195,7 +203,7 @@ func (j *Journal) flush(ctx context.Context, repo uuid.UUID, path string, pre *p
 		seq := h.m.RefsSeq + 1
 		var seg *gitstore.Segment
 		var idx *git.PackIndex
-		if pre != nil && pre.baseSeq == h.m.RefsSeq && (pre.seg == nil || pre.seg.Seq == seq) {
+		if pre.applies(h.m) {
 			seg, idx = pre.seg, pre.idx
 		} else {
 			exclude, err := existing(ctx, path, nil, h.tips())
@@ -206,6 +214,10 @@ func (j *Journal) flush(ctx context.Context, repo uuid.UUID, path string, pre *p
 				return false, err
 			}
 		}
+		// The packed objects stay valid while the manifest keeps this seq
+		// and generation: a retry after a lost compare-and-swap reuses them
+		// instead of uploading a new pack.
+		packed := &pending{baseSeq: h.m.RefsSeq, gen: h.m.Generation, seg: seg, idx: idx}
 		pack := ""
 		if seg != nil {
 			pack = seg.SHA
@@ -226,7 +238,7 @@ func (j *Journal) flush(ctx context.Context, repo uuid.UUID, path string, pre *p
 		err = j.store.SaveManifest(ctx, m)
 		if errors.Is(err, gitstore.ErrConflict) && attempt+1 < casAttempts {
 			j.log.WarnContext(ctx, "git manifest changed concurrently, retrying", "repo", repo)
-			pre = nil
+			pre = packed
 			continue
 		}
 		if err != nil {
