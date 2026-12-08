@@ -42,8 +42,8 @@ export function StarButton({ repo }: { repo: Repo }) {
   );
 }
 
-/** Activity of the last weeks as a line; flat when nothing happened. */
-export function Sparkline({ weeks }: { weeks: number[] }) {
+/** Activity of the last weeks as a line; flat when nothing happened. With `area` the space under it is tinted. */
+export function Sparkline({ weeks, area }: { weeks: number[]; area?: boolean }) {
   const t = useT("repos");
   if (weeks.length < 2) return null;
   const max = Math.max(1, ...weeks);
@@ -51,7 +51,8 @@ export function Sparkline({ weeks }: { weeks: number[] }) {
   const d = weeks.map((v, i) => `${i === 0 ? "M" : "L"}${(i * step).toFixed(1)} ${(25 - (v / max) * 22).toFixed(1)}`).join(" ");
   const total = weeks.reduce((a, b) => a + b, 0);
   return (
-    <svg className="rl-spark" viewBox="0 0 150 28" preserveAspectRatio="none" role="img" aria-label={t("list.activity", { count: total, weeks: weeks.length })}>
+    <svg className="rl-spark" data-quiet={total === 0 || undefined} viewBox="0 0 150 28" preserveAspectRatio="none" role="img" aria-label={t("list.activity", { count: total, weeks: weeks.length })}>
+      {area && <path d={`${d} V28 H0 Z`} fill="currentColor" opacity=".1" />}
       <path d={d} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
     </svg>
   );

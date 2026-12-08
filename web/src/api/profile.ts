@@ -52,8 +52,8 @@ export const useUserStarred = (username: string, enabled = true) =>
     queryFn: () => request<StarredRepo[]>("GET", `/users/${enc(username)}/starred?limit=100`),
   });
 
-export const useOrgLanguages = (org: string) =>
-  useQuery({ queryKey: ["orgs", org, "languages"], staleTime: 5 * 60_000, queryFn: () => request<OrgLanguages>("GET", `/orgs/${enc(org)}/languages`) });
+export const useOrgLanguages = (org: string, enabled = true) =>
+  useQuery({ queryKey: ["orgs", org, "languages"], enabled, staleTime: 5 * 60_000, queryFn: () => request<OrgLanguages>("GET", `/orgs/${enc(org)}/languages`) });
 
 /** Weekly event counts of the given repositories (the last 16 weeks, oldest first), keyed by repository ID. */
 export function useWeeklyActivity(ids: string[]) {

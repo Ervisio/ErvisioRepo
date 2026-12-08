@@ -4,7 +4,7 @@ Entry points:
 - web/src/router.tsx: TanStack Router tree. Signed-out routes sit under "bare" (no shell); everything else under "shell", which wraps AppShell and passes the shell dialogs (NewRepo, NewOrg, NewTodo) so the kit never imports pages.
 - web/src/ui/shell/AppShell.tsx: picks the shell from the active layout (data-layout on <html>): console (default), foglio, corsie.
 - web/src/ui/shell/ConsoleShell.tsx: the default shell (redesign 2026-11-17, round 015 B). header.tb-top: TopRow (SiteMenu popover = useNavItems, logo, Where = RepoSwitch / org / globalPageKey label, SearchTrigger pill .tb-find, New .tb-new, Bell .tb-dot, avatar) and Tabs (repo or org only; global pages have no second row). Repo tabs = repoTabs(): main (Code, Issues, PRs, Actions, Releases) + More + Settings. More and the site menu are `NavPopover`: native popover of links, no menu roles.
-- web/src/styles/app.css: console block uses tb-* classes; .tb-main is a 920 px centred column, widened to 1160 px when it holds .page-body-aside or .st. The window scrolls (virtual code rows rely on it). .sb-kt survives only for Home.
+- web/src/styles/app.css: console block uses tb-* classes; .tb-main is a 920 px centred column, widened to 1160 px when it holds .page-body-aside or .st. The window scrolls (virtual code rows rely on it).
 - web/src/styles/tokens.css: console tokens are scoped to :root[data-layout="console"] (and its light variant), remapping core surfaces; use --acc-fill + --on-accent for filled accent, never raw --accent behind text.
 - web/src/ui/shell/nav.tsx: single source of nav data for all three shells (global items, admin block, repo groups, org tabs, shell context). Add nav entries here, not in the shells.
 - web/src/ui/shell/layout.ts + useAppearance.ts: effective layout = user preference (/user/preferences) || /meta defaultLayout || console; theme from the same preference (data-theme). localStorage only caches for first paint. Appearance section in account settings.
@@ -55,7 +55,7 @@ Related:
 - Issue/PR detail (pages/work/Conversation.tsx, common.tsx; `.wk-*` in work.css): grid `.wk-dgrid` = timeline + 300px sticky side column. Side = Status box (issue state, or merge readiness + merge button; the old timeline merge box is gone) then metadata groups with one pencil each. Under ~900px the side goes on top and metadata fold into `<details>`.
 - Actions run (pages/actions/RunPage.tsx, JobLog.tsx; `.ax-*`): job list left (selection via the `job` search param), steps as expandable rows, log split per step; `##[error]` lines highlighted. Graph and gantt views removed.
 - Settings frame (ui/SettingsLayout.tsx, `.st-*` in ui.css): `Page compact` title, search only with 13+ items, sections as boxes, danger zone = error border. Admin has no top-bar tabs any more (AdminFrame left menu only).
-- Console widths: `.tb-main` 1060px for repository, detail and settings pages; home 1160px.
+- Console widths: `.tb-main` 1060px for repository, detail and settings pages; home 1264px.
 - Repository home sidebar (pages/code/RepoSidebar.tsx, Console only, root view only): About, Releases (first page of useReleases, shows 30+ when full), Contributors (useContributors -> GET /repos/{owner}/{name}/contributors, internal/gitbrowse/contributors.go), Languages (useLanguages -> GET .../languages, internal/gitbrowse/languages.go: bytes per extension from one ls-tree, built-in table, server folds <0.1% into "Other" which the UI translates). Home column 1216px.
 
 ## GitHub-style rework (2026-11-16)
@@ -75,7 +75,7 @@ Related:
 - Tokens: `--b-r` 14 (containers), `--b-rc` 10 (controls), `--b-gap`; filled state pills `--st-open/--st-merged/--st-closed` + `--on-state` (GitHub hex per DESIGN contrast notes).
 - ui.css end block: in Console, Button/Input/Select/Card/Table/Tabs/Badge are ring-less soft surfaces (34 px controls on --surface; inside a card fields go --bg, buttons --raise; Tabs = segmented). The GitHub ring rule now skips Console for those.
 - Reusable primitives (any area): `.ui-box` + `.ui-in` (surface box with inner --bg list), `.ui-box-h`, `.ui-li` row, `.ui-n` count, `.ui-chip` (+ -ok -err -warn -acc -rev), `.ui-seg`/`.ui-segi` (aria-pressed or aria-current), `.ui-sech` (section title + count + link), `.ui-state` (+ -merged -closed -draft), `.ui-udot`, `.ui-tm`, `.ui-st-*` icon colours.
-- Home (`.db-*`, 1340 px): tiles = useUserIssues review_requested / assigned issues / created prs + useUserRuns failure; activity; repos; Instance (admin: runners, jobs, storage bytes). Omitted for lack of data: repo issue/PR counts, "For you / Following", "changes requested", oldest review time.
+- Home: see "Home (2026-12-08, round 003 B)" at the end (the `.db-*` dashboard is gone).
 - Notifications (`.nt-*`, full width, 100dvh − 61px): views unread / review / assigned / all (`filter` search; review and assigned filter the loaded page by reason); preview fetches useIssue / usePull. Omitted: Saved (no API), checks list.
 - Tab counts: Issues and Pull requests show `openIssuesCount` / `openPullsCount` (GET repo only; issue/PR mutations invalidate ["repos","one",owner,name]). No release count.
 
@@ -136,3 +136,10 @@ Related:
 - Uses `useBoard`, `AddLine` (new `placeholder` prop) and `agenda()` (board.ts: late / today / next, 6 rows). It claims N through `useClaimQuickTodo`. The panel is a region, not a dialog: QuickTodo ignores N while any `[role=dialog]` exists.
 - Open state in localStorage `erepo.todoDock` (ignored at load under 720px). The pill stays with nothing open, so the add line is reachable.
 - `--raise` is translucent in classic Console: floating surfaces layer it over `--surface`. Red text on `--err-s` is mixed 25% toward `--ink` for AA.
+
+## Home (2026-12-08, round 003 B)
+- pages/Home.tsx composes pages/home/: Header (greeting, summary links, 20-week strip from useContributions, repository combobox, New/Import), Repos (`Launchpad`: useUserPins, else 6 latest of useMyRepos; recent chips; `RepoGrid`/`RepoAvatar`), Queues (three `.ui-box` columns, 4 rows, 3 on phones), Feed (useUserActivity grouped by day, CSS columns, "older" up to 100), Welcome (no repos and nothing pending), `useBrief` (queries shared by summary and columns). `.hp-*` in app.css, 1264 px; small secondary text uses --ink2.
+- Data: useUserIssues review_requested / mentioned / assigned / created PRs; useMyTodos (due today or late); useUserRuns failure, last 7 days of the first 20; admin only useRunners (instance) and useStorageStatus; useWeeklyActivity for sparklines; Welcome adds useSSHKeys, useMyOrgs, useExploreRepos.
+- Card language only for organization repositories (useOrgLanguages never restores a cold repository; the per-repository languages endpoint would).
+- No global issue/PR/run lists: reviews and assigned open the notification views, the runs footer opens the failed runs of the latest failing repository, your pull requests have no "all" link.
+- Omitted (no data or route): storage split by category, commit count of mirrored pushes, activity filter, comment counts and "asked for logs" notes, ToDo priority in rows, documentation and workflow links of the first-steps page.

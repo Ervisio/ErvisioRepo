@@ -34,6 +34,7 @@ export const useUserActivity = (p: { offset?: number; limit?: number }) =>
   useQuery({
     queryKey: ["user", "activity", p],
     queryFn: () => request<ActivityItem[]>("GET", `/user/activity${qs(p)}`),
+    placeholderData: keepPreviousData,
   });
 
 export const PIN_LIMIT = 12;

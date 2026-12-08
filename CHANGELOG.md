@@ -13,6 +13,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 - **Floating ToDo dock on the repository code page** (Console layout): a pill at the bottom right shows the open and late items of the repository list and opens a small panel (a bottom sheet on phones) to add items with `@user !high tomorrow`, check them off and jump to the full list. `N` opens it, `Escape` closes it, and it remembers whether it was open.
 - **Copy button on code blocks**: every code block rendered from Markdown (READMEs, file preview, issue and pull request comments, release notes, update notes) has a copy button in its top-right corner, shown on hover or keyboard focus and always on touch screens.
 
+### Changed
+
+- **New home page, repositories first**: a greeting with a one-line summary of what is waiting (each figure is a link), a strip with the contributions of the last 20 weeks and a large "Jump to repository" field; pinned repositories as cards with activity sparkline (the latest updated ones when nothing is pinned) and recent ones as chips; three columns for reviews and mentions, your work (due ToDo items, assigned issues, your pull requests) and what to keep an eye on (failed runs of the last 7 days, plus runners, jobs and storage for administrators); activity grouped by day. Someone with no repository and nothing pending gets first steps, push commands and the popular repositories instead.
+
 ### Fixed
 
 - Long lines in the code blocks of release notes scroll inside the block instead of overflowing it.
