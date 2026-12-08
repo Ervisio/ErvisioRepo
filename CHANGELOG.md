@@ -8,6 +8,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Media in diffs**: commits, compare and pull request files show the old and new version of images, audio, video and PDF files side by side (Git LFS objects included); SVG files have a Code / Preview switch.
+- **SVG and PDF previews** on file pages. SVG is drawn as an image, so its scripts never run; PDF uses the browser's viewer, with a link to open the file where the browser has none.
 - **Floating ToDo dock on the repository code page** (Console layout): a pill at the bottom right shows the open and late items of the repository list and opens a small panel (a bottom sheet on phones) to add items with `@user !high tomorrow`, check them off and jump to the full list. `N` opens it, `Escape` closes it, and it remembers whether it was open.
 - **Copy button on code blocks**: every code block rendered from Markdown (READMEs, file preview, issue and pull request comments, release notes, update notes) has a copy button in its top-right corner, shown on hover or keyboard focus and always on touch screens.
 

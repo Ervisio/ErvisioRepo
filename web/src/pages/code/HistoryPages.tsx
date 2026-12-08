@@ -200,6 +200,7 @@ function CommitBody({ repo, sha }: { repo: Repo; sha: string }) {
           <div className="cd-page">
           <DiffView
             diff={diff}
+            source={{ owner, name, base: c.parents[0] ?? "", head: c.sha }}
             header={
               <header className="cd-h">
                 <AuthorAvatar name={c.author.name} user={c.author.user} size={44} />

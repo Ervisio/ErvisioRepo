@@ -41,6 +41,7 @@ function CompareBody({ repo, base, head }: { repo: Repo; base: string; head: str
           {(c) => (
             <DiffView
               diff={c.diff}
+              source={{ owner, name, base: c.mergeBase, head: c.head.commit }}
               header={
                 <section className="cd-cmp" aria-label={t("compare.title", { base: c.base.name, head: c.head.name })}>
                   <div className="cm-top">

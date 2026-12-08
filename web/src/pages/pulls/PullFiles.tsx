@@ -92,6 +92,7 @@ export function PullFiles({ repo, pr, header }: { repo: Repo; pr: PullRequest; h
             <>
               <DiffView
                 diff={d}
+                source={{ owner: repo.owner, name: repo.name, base: pr.mergeBase, head: pr.head.sha }}
                 header={header}
                 toolbar={
                   <>

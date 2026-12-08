@@ -90,6 +90,9 @@ func ParseLFSPointer(b []byte) (*LFSPointer, bool) {
 	return p, true
 }
 
+// PDFType is previewed even when the file has no binary bytes.
+const PDFType = "application/pdf"
+
 // rawBinaryTypes preserves Raw's existing MIME types. SVG is active content
 // when navigated to directly and is never allowed as a preview.
 var rawBinaryTypes = map[string]string{
@@ -98,7 +101,7 @@ var rawBinaryTypes = map[string]string{
 	".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".wav": "audio/wav",
 	".ogg": "audio/ogg", ".oga": "audio/ogg", ".opus": "audio/ogg", ".flac": "audio/flac",
 	".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm", ".ogv": "video/ogg",
-	".mov": "video/quicktime", ".pdf": "application/pdf",
+	".mov": "video/quicktime", ".pdf": PDFType,
 }
 
 var additionalMediaTypes = map[string]string{
@@ -115,9 +118,6 @@ func MediaType(name string) string {
 	ext := strings.ToLower(path.Ext(name))
 	if t := additionalMediaTypes[ext]; t != "" {
 		return t
-	}
-	if ext == ".pdf" {
-		return ""
 	}
 	return rawBinaryTypes[ext]
 }
@@ -145,11 +145,9 @@ func (b *Blob) classify(data []byte) {
 }
 
 func (b *Blob) setPreviewType() {
-	if b.Binary || b.LFS != nil {
-		if t := MediaType(b.Path); t != "" {
-			b.ContentType = t
-			return
-		}
+	if t := MediaType(b.Path); t != "" && (b.Binary || b.LFS != nil || t == PDFType) {
+		b.ContentType = t
+		return
 	}
 	b.ContentType = ContentType(b.Path, b.Binary)
 }

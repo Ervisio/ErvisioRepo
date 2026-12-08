@@ -1,8 +1,10 @@
 import { useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
-import type { Diff, DiffLine, FileDiff } from "../../api/code.ts";
+import { rawUrl, type Diff, type DiffLine, type FileDiff } from "../../api/code.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Icon } from "../Icon.tsx";
 import { columns, ROW } from "./CodeView.tsx";
+import { mediaKindOfPath, type MediaKind } from "./media.ts";
+import { MediaView } from "./MediaView.tsx";
 import { useVirtualRows } from "./virtual.ts";
 
 /** Changed span of a line [start, end) for the word-level highlight. */
@@ -226,6 +228,35 @@ export function DiffBody({ file }: { file: FileDiff }) {
 
 export const filePath = (f: FileDiff) => (f.status === "deleted" ? f.oldPath : f.newPath);
 
+/** Where the two sides of a diff can be read from, to preview media files. */
+export type DiffSource = { owner: string; name: string; base: string; head: string };
+
+/** The old and new version of a media file side by side; one column for an added or deleted file. */
+function MediaDiff({ file, kind, source }: { file: FileDiff; kind: MediaKind; source: DiffSource }) {
+  const t = useT("code");
+  const sides = [
+    { side: "before", ref: source.base, path: file.oldPath, show: file.status !== "added" },
+    { side: "after", ref: source.head, path: file.newPath, show: file.status !== "deleted" },
+  ] as const;
+  return (
+    <div className="dv-media">
+      {sides.map(({ side, ref, path, show }) => {
+        if (!show || !ref) return null;
+        // SVG is read as text and drawn by the client; the other kinds use the media preview of the server.
+        const src = rawUrl(source.owner, source.name, ref, path, kind === "svg" ? undefined : { preview: true });
+        return (
+          <figure key={side} className={`dv-media-${side}`}>
+            <figcaption>{t(`diff.media.${side}`)}</figcaption>
+            <div className="cx-media-stage">
+              <MediaView key={src} kind={kind} path={path} src={src} download={src} />
+            </div>
+          </figure>
+        );
+      })}
+    </div>
+  );
+}
+
 const statusIcon: Record<FileDiff["status"], string> = {
   added: "ui-st-open",
   modified: "ui-st-warn",
@@ -248,9 +279,13 @@ function Blocks({ add, del }: { add: number; del: number }) {
   );
 }
 
-function FileCard({ file, index, mode, actions }: { file: FileDiff; index: number; mode: DiffMode; actions?: ReactNode }) {
+function FileCard({ file, index, mode, actions, source }: { file: FileDiff; index: number; mode: DiffMode; actions?: ReactNode; source?: DiffSource }) {
   const t = useT("code");
   const [open, setOpen] = useState(file.status !== "deleted");
+  const kind = source && mediaKindOfPath(filePath(file));
+  // An SVG has a source diff too: show it first, the picture on request.
+  const [rendered, setRendered] = useState(false);
+  const media = kind && (kind !== "svg" || rendered || file.binary);
   const renamed = (file.status === "renamed" || file.status === "copied") && file.oldPath !== file.newPath;
   return (
     <section className="dv-file" id={`diff-${index}`} aria-label={filePath(file)}>
@@ -261,13 +296,22 @@ function FileCard({ file, index, mode, actions }: { file: FileDiff; index: numbe
         <span className="dv-path">{renamed ? `${file.oldPath} → ${file.newPath}` : filePath(file)}</span>
         {file.status !== "modified" && <span className="ui-chip">{t(`diff.status.${file.status}`)}</span>}
         <span className="dv-fr">
+          {kind === "svg" && !file.binary && open && (
+            <span className="ui-seg" role="group" aria-label={t("blob.viewLabel")}>
+              {([false, true] as const).map((v) => (
+                <button key={String(v)} type="button" className="ui-segi" aria-pressed={rendered === v} onClick={() => setRendered(v)}>
+                  {t(v ? "blob.view.preview" : "blob.view.code")}
+                </button>
+              ))}
+            </span>
+          )}
           <span className="dv-p">+{file.additions}</span>
           <span className="dv-m">−{file.deletions}</span>
           <Blocks add={file.additions} del={file.deletions} />
           {actions}
         </span>
       </div>
-      {open && <FileBody file={file} mode={mode} />}
+      {open && (media ? <MediaDiff file={file} kind={kind} source={source!} /> : <FileBody file={file} mode={mode} />)}
     </section>
   );
 }
@@ -293,8 +337,9 @@ function groups(files: FileDiff[], filter: string) {
  * main column, which shows `header`, a bar (summary, `toolbar`, Unified / Split) and one
  * card per file. `fileActions` adds controls to each file header.
  */
-export function DiffView({ diff, fileActions, header, toolbar }: {
+export function DiffView({ diff, source, fileActions, header, toolbar }: {
   diff: Diff;
+  source?: DiffSource;
   fileActions?: (f: FileDiff) => ReactNode;
   header?: ReactNode;
   toolbar?: ReactNode;
@@ -363,7 +408,7 @@ export function DiffView({ diff, fileActions, header, toolbar }: {
         {diff.files.length === 0 && <p className="ui-note acc-pad">{t("diff.empty")}</p>}
         {diff.truncated && <p className="ui-note acc-pad" role="status">{t("diff.truncated")}</p>}
         {diff.files.map((f, i) => (
-          <FileCard key={`${i}-${mode}`} file={f} index={i} mode={mode} actions={fileActions?.(f)} />
+          <FileCard key={`${i}-${mode}`} file={f} index={i} mode={mode} actions={fileActions?.(f)} source={source} />
         ))}
       </div>
     </div>

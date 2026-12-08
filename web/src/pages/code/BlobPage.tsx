@@ -14,6 +14,8 @@ import { AuthorName, CopyButton, Crumb, dirOf, formatBytes, Gate, RepoFrame, sho
 import { CodeLayout } from "./FileTree.tsx";
 import { LastCommit } from "./TreePage.tsx";
 import { isMarkdown, useInAppLinks, useMarkdownContext } from "./Readme.tsx";
+import { isSVG, type MediaKind } from "../../ui/code/media.ts";
+import { MediaView } from "../../ui/code/MediaView.tsx";
 
 export type BlobMode = "code" | "blame" | "preview";
 
@@ -21,10 +23,13 @@ export type BlobMode = "code" | "blame" | "preview";
 export function BlobPage({ owner, name, refName, path, view }: { owner: string; name: string; refName?: string; path: string; view?: BlobMode }) {
   return (
     <RepoFrame owner={owner} name={name} tab="code" head={false}>
-      {(repo) => <BlobBody repo={repo} refName={refName || repo.defaultBranch} path={path} view={view ?? (isMarkdown(path) ? "preview" : "code")} />}
+      {(repo) => <BlobBody repo={repo} refName={refName || repo.defaultBranch} path={path} view={view ?? (hasPreview(path) ? "preview" : "code")} />}
     </RepoFrame>
   );
 }
+
+/** Text files with a rendered view next to their source. */
+const hasPreview = (path: string) => isMarkdown(path) || isSVG(path);
 
 /** Splits file content into lines; a final newline does not add an empty line. */
 export function splitLines(s: string): string[] {
@@ -109,7 +114,7 @@ function BlobBox({ repo, blob: b, refName, path, view, onView }: { repo: Repo; b
         <div className="cx-tb">
           {showSource && (
             <div className="ui-seg" role="group" aria-label={t("blob.viewLabel")}>
-              {(isMarkdown(path) ? (["preview", "code", "blame"] as const) : (["code", "blame"] as const)).map((m) => (
+              {(hasPreview(path) ? (["preview", "code", "blame"] as const) : (["code", "blame"] as const)).map((m) => (
                 <button key={m} type="button" className="ui-segi" aria-pressed={view === m} onClick={() => onView(m)}>
                   {t(`blob.view.${m}`)}
                 </button>
@@ -149,6 +154,10 @@ function BlobBox({ repo, blob: b, refName, path, view, onView }: { repo: Repo; b
         </div>
         {media ? (
           <MediaPreview key={preview} kind={media} blob={b} src={preview} download={download} />
+        ) : showSource && !b.lfs && view === "preview" && isSVG(path) ? (
+          <div className="cx-media-stage">
+            <MediaView key={b.ref.commit + b.path} kind="svg" path={b.path} src={rawUrl(owner, name, b.ref.commit, b.path)} download={raw} />
+          </div>
         ) : (
           <BlobContent repo={repo} blob={b} refName={refName} view={view} />
         )}
@@ -200,37 +209,19 @@ function BlobContent({ repo, blob: b, refName, view }: { repo: Repo; blob: BlobF
   );
 }
 
-function mediaKind(b: BlobFile): "image" | "audio" | "video" | undefined {
+function mediaKind(b: BlobFile): MediaKind | undefined {
+  if (b.contentType === "application/pdf") return "pdf";
   const kind = b.contentType.split("/", 1)[0];
   if (kind === "image" || kind === "audio" || kind === "video") return kind;
 }
 
-function MediaPreview({ kind, blob, src, download }: { kind: "image" | "audio" | "video"; blob: BlobFile; src: string; download: string }) {
+function MediaPreview({ kind, blob, src, download }: { kind: MediaKind; blob: BlobFile; src: string; download: string }) {
   const t = useT("code");
-  const [failed, setFailed] = useState(false);
-  const [showGIF, setShowGIF] = useState(false);
-  const gif = blob.contentType === "image/gif";
-  const filename = blob.path.split("/").pop();
-  const format = filename?.split(".").pop()?.toUpperCase();
-  const onError = () => setFailed(true);
-  const fallback = (
-    <p className="ui-note" role="status">
-      {t("blob.mediaUnavailable")} <a href={download} download={filename}>{t("blob.download")}</a>
-    </p>
-  );
+  const format = blob.path.split(".").pop()?.toUpperCase();
   return (
-    <div className="cx-media">
+    <div className={kind === "pdf" ? "cx-media cx-media-pdf" : "cx-media"}>
       <div className="cx-media-stage">
-        {gif && !failed && (
-          <Button onClick={() => setShowGIF(!showGIF)}>{t(showGIF ? "blob.hideGIF" : "blob.showGIF")}</Button>
-        )}
-        {failed ? fallback : kind === "video" ? (
-          <video src={src} controls playsInline preload="metadata" aria-label={filename} onError={onError}>{fallback}</video>
-        ) : kind === "audio" ? (
-          <audio src={src} controls preload="metadata" aria-label={filename} onError={onError}>{fallback}</audio>
-        ) : (!gif || showGIF) && (
-          <img src={src} alt={blob.path} onError={onError} />
-        )}
+        <MediaView kind={kind} path={blob.path} src={src} download={download} />
       </div>
       <dl className="cx-media-details">
         <div><dt>{t("blob.mediaType")}</dt><dd>{format}</dd></div>

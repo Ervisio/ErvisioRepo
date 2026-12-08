@@ -622,13 +622,11 @@ func serveRaw(w http.ResponseWriter, req *http.Request, d Deps) {
 	}
 	var pointer gitbrowse.Blob
 	err := d.Browse.RawContent(req.Context(), gitRepo(repo), q.Get("ref"), q.Get("path"), func(b gitbrowse.Blob, write gitbrowse.RawWrite) error {
-		if preview && (b.Binary || b.LFS != nil) {
-			if contentType := gitbrowse.MediaType(b.Path); contentType != "" {
-				b.ContentType = contentType
-				if b.LFS != nil {
-					pointer = b
-					return nil
-				}
+		if contentType := gitbrowse.MediaType(b.Path); preview && contentType != "" && (b.Binary || b.LFS != nil || contentType == gitbrowse.PDFType) {
+			b.ContentType = contentType
+			if b.LFS != nil {
+				pointer = b
+				return nil
 			}
 		}
 		return writeRaw(w, req, b, write, preview)
@@ -689,7 +687,7 @@ func writeRaw(w http.ResponseWriter, req *http.Request, b gitbrowse.Blob, write 
 }
 
 func isMedia(contentType string) bool {
-	return strings.HasPrefix(contentType, "image/") || isAudioVideo(contentType)
+	return strings.HasPrefix(contentType, "image/") || contentType == gitbrowse.PDFType || isAudioVideo(contentType)
 }
 
 func isAudioVideo(contentType string) bool {
@@ -720,6 +718,12 @@ func writeRawHeader(w http.ResponseWriter, b gitbrowse.Blob, etag string, span b
 	h.Set("Content-Type", contentType)
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+	pdf := preview && contentType == gitbrowse.PDFType
+	if pdf {
+		// The browser's PDF viewer runs in a frame of the file page; a sandbox would disable it.
+		h.Set("Content-Security-Policy", "default-src 'none'; object-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'")
+		h.Set("X-Frame-Options", "SAMEORIGIN")
+	}
 	h.Set("Cache-Control", "private, no-cache")
 	h.Set("ETag", etag)
 	if preview && isMedia(contentType) {
@@ -737,7 +741,7 @@ func writeRawHeader(w http.ResponseWriter, b gitbrowse.Blob, etag string, span b
 		h.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", span.Offset, span.Offset+span.Length-1, b.Size))
 	}
 	disposition := "attachment"
-	if !b.Binary || strings.HasPrefix(contentType, "image/") || av && preview {
+	if !b.Binary || strings.HasPrefix(contentType, "image/") || av && preview || pdf {
 		disposition = "inline"
 	}
 	name := b.Path[strings.LastIndexByte(b.Path, '/')+1:]
