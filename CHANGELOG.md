@@ -6,6 +6,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.34.0] - 2026-12-09
+
 ### Added
 
 - **Runner jobs get GitHub's system libraries**: `ervisio-runner` builds once per machine, from each label image, a local image with about 200 packages of GitHub's hosted Ubuntu images (OpenGL/EGL, X11 and XCB, GTK, Xvfb, fonts, libfuse2 for AppImage, cmake, ninja, clang, the common `-dev` libraries) and runs the job in it. Jobs no longer fail on `libGL.so.1: cannot open shared object file` and the like. 2-3 minutes and about 1 GB the first time; `container.extend_image = false` turns it off; if the build fails the job runs in the base image and its log says why.
