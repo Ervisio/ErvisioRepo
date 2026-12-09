@@ -103,6 +103,7 @@ func NewDaemon(cfg *config.Config, st *State, version string, logger *slog.Logge
 			version: version,
 			server:  server,
 			logger:  logger,
+			ext:     newExtImages(),
 		},
 	}, nil
 }
@@ -211,29 +212,35 @@ func (d *Daemon) declare(ctx context.Context) error {
 }
 
 // pollLoop fetches tasks while a slot is free. It returns nil when ctx is
-// cancelled or the ephemeral job has finished.
+// cancelled or the ephemeral job has finished. Slots are numbered: a job
+// keeps the caches of its slot to itself (see executor.execute).
 func (d *Daemon) pollLoop(ctx, jobsCtx context.Context) error {
-	slots := make(chan struct{}, d.cfg.Runner.Capacity)
+	slots := make(chan int, d.cfg.Runner.Capacity)
+	for i := range d.cfg.Runner.Capacity {
+		slots <- i
+	}
 	var tasksVersion int64
 	failures := 0
 	for {
+		var slot int
 		select {
 		case <-ctx.Done():
 			return nil
-		case slots <- struct{}{}:
+		case slot = <-slots:
 		}
+		release := func() { slots <- slot }
 		if d.draining.Load() {
-			<-slots
+			release()
 			return nil
 		}
 
 		task, version, err := d.fetch(ctx, tasksVersion)
 		switch {
 		case err != nil && ctx.Err() != nil:
-			<-slots
+			release()
 			return nil
 		case err != nil:
-			<-slots
+			release()
 			if isAuthError(err) {
 				return ErrUnauthorized
 			}
@@ -250,14 +257,14 @@ func (d *Daemon) pollLoop(ctx, jobsCtx context.Context) error {
 			tasksVersion = version
 		}
 		if task == nil {
-			<-slots
+			release()
 			if !sleep(ctx, d.cfg.Runner.FetchInterval.D()) {
 				return nil
 			}
 			continue
 		}
 
-		done := d.start(jobsCtx, task, func() { <-slots })
+		done := d.start(jobsCtx, task, slot, release)
 		if d.state.Ephemeral {
 			d.logger.Info("ephemeral runner: no more tasks will be fetched", "task_id", task.GetId())
 			select {
@@ -289,7 +296,7 @@ func (d *Daemon) fetch(ctx context.Context, version int64) (*runnerv1.Task, int6
 
 // start runs task in the background and calls release when it ends. The
 // returned channel is closed at the end of the job.
-func (d *Daemon) start(jobsCtx context.Context, task *runnerv1.Task, release func()) <-chan struct{} {
+func (d *Daemon) start(jobsCtx context.Context, task *runnerv1.Task, slot int, release func()) <-chan struct{} {
 	id := task.GetId()
 	jctx, cancel := context.WithCancel(jobsCtx)
 	d.mu.Lock()
@@ -320,7 +327,7 @@ func (d *Daemon) start(jobsCtx context.Context, task *runnerv1.Task, release fun
 			d.lastActive.Store(time.Now().UnixNano())
 			cancel()
 		}()
-		d.exec.run(jctx, task)
+		d.exec.run(jctx, task, slot)
 	}()
 	return done
 }

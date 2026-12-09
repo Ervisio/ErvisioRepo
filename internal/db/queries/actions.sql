@@ -407,6 +407,19 @@ WHERE j.status = 'in_progress'
   AND (rn.id IS NULL OR NOT rn.online OR COALESCE(j.last_update_at, j.started_at) < @before)
 LIMIT 200;
 
+-- name: ListQueueExpiredActionsJobs :many
+-- Jobs that waited for a runner since before the cutoff.
+SELECT id, run_id, runs_on FROM actions_jobs
+WHERE status = 'queued' AND updated_at < @before
+ORDER BY created_at, id
+LIMIT 200;
+
+-- name: GetActionsRunnerVersionByJobToken :one
+-- Version reported by the runner of the job a job token belongs to.
+SELECT rn.version FROM actions_jobs j
+JOIN actions_runners rn ON rn.id = j.runner_id
+WHERE j.token_hash = @token_hash;
+
 -- name: ListTimedOutActionsJobs :many
 SELECT id, run_id FROM actions_jobs
 WHERE status = 'in_progress' AND started_at + make_interval(mins => timeout_minutes) < now()

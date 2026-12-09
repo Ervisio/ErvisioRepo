@@ -74,6 +74,7 @@ export const FIELDS: Record<string, Field & { page: PageId }> = {
   'actions.default_actions_url': { page: 'actions', kind: 'enum', options: ['github', 'mirror-only'] },
   'actions.max_job_timeout': { page: 'actions', kind: 'dur', min: 60, max: 72 * H },
   'actions.runner_offline_after': { page: 'actions', kind: 'dur', seconds: true, min: 40, max: H },
+  'actions.max_queue_time': { page: 'actions', kind: 'dur', min: 0, max: 720 * H },
   'actions.registration_token_ttl': { page: 'actions', kind: 'dur', min: 60, max: 720 * H },
   'actions.max_jobs_per_run': { page: 'actions', kind: 'int', min: 1, max: 10000 },
   'actions.cache_max_repo_size': { page: 'actions', kind: 'size', min: MiB },

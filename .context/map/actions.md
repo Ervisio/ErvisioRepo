@@ -28,9 +28,11 @@ Invariants:
 - Jobs timeout: min(timeout-minutes, max_job_timeout (default 6h)); jobs with no timeout use max.
 - Max jobs per run: actions.max_jobs_per_run (default 512), matrix included.
 - Archive: completed job logs moved to storage after completion; sweep archives lost-job logs after 15 min.
-Config (internal/config/config.go, section [actions]): enabled (default true), default_actions_url ("github" | "mirror-only", default "github"), max_job_timeout (6h), runner_offline_after (2m), registration_token_ttl (1h), max_jobs_per_run (512).
+Config (internal/config/config.go, section [actions]): enabled (default true), default_actions_url ("github" | "mirror-only", default "github"), max_job_timeout (6h), runner_offline_after (2m), max_queue_time (24h), registration_token_ttl (1h), max_jobs_per_run (512).
 Gotchas:
-- act hardcodes GITHUB_API_URL=<server>/api/v1; httpapi/router.go jobAPIAlias rewrites /api/v1/ requests carrying an erj_ token (Bearer or token scheme) to /api/v3 (ghapi.Prefix). Other /api/v1 traffic is untouched. Do not remove the alias.
+- jobAPIAlias (httpapi/router.go) rewrites /api/v1/ requests carrying an erj_ token to /api/v3 ONLY when Deps.ActionsLegacyJobAPI (Service.LegacyJobAPI: job's runner version < 1.14.2, query GetActionsRunnerVersionByJobToken) says so; newer runners' act already uses /api/v3, and scripts calling the native v1 API with GITHUB_TOKEN must reach it (native ReleaseCreate uses `tag`, v3 `tag_name`).
+- actions.max_queue_time (default 24h, 0 off, editable): sweep failQueuedTooLong fails jobs queued since updated_at < cutoff with a server log row. Never write server log rows to a still-queued job: appendLog skips runner rows below log_length.
+- GitHub self-hosted runner REST (list/get/delete/registration-token, repo + org) lives in internal/ghapi/runners.go over ListRepoRunners/ListRunners/OwnerScope.
 - Without security.master_key_file: secrets cannot be stored (ErrNoMasterKey; secrets() skips sealed secrets), and runtime tokens use a random key.
 - Actions are a separate river-driven pipeline: do not start jobs or run plan logic from HTTP handlers; enqueue via s.enqueue.
 - Fork/permission checks happen in service methods, not in the router; a new endpoint must call repoFor or manageRepo.

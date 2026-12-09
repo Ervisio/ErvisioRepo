@@ -82,6 +82,8 @@ type Config struct {
 	InsecureSkipTLS       bool                         // whether to skip verifying TLS certificate of the Gitea instance
 	MaxParallel           int                          // max parallel jobs to run across all workflows (0 = no limit, uses CPU count)
 	AllocatePTY           bool                         // allocate a pseudo-TTY for each step's process
+	ToolCacheVolume       string                       // Ervisio patch: docker volume mounted at /opt/hostedtoolcache (default act-toolcache)
+	HostToolCache         string                       // Ervisio patch: tool cache directory of host jobs (default <ActionCacheDir>/tool_cache)
 }
 
 // GetToken: Adapt to Gitea

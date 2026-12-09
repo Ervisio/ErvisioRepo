@@ -160,6 +160,11 @@ type Actions interface {
 	Dispatch(ctx context.Context, who auth.Principal, owner, name, workflow, ref string, inputs map[string]any) (dbgen.ActionsRun, error)
 
 	RepoScope(ctx context.Context, who auth.Principal, owner, name, environment string) (actions.Scope, error)
+	OwnerScope(ctx context.Context, who auth.Principal, owner string) (actions.Scope, error)
+	ListRunners(ctx context.Context, who auth.Principal, sc actions.Scope) ([]actions.Runner, error)
+	ListRepoRunners(ctx context.Context, who auth.Principal, sc actions.Scope) ([]actions.Runner, error)
+	DeleteRunner(ctx context.Context, sc actions.Scope, id uuid.UUID) error
+	CreateRegistrationToken(ctx context.Context, who auth.Principal, sc actions.Scope) (actions.RegistrationToken, error)
 	ListSecrets(ctx context.Context, sc actions.Scope) ([]actions.Secret, error)
 	SetSecret(ctx context.Context, who auth.Principal, sc actions.Scope, name, value string) (actions.Secret, error)
 	DeleteSecret(ctx context.Context, sc actions.Scope, name string) error

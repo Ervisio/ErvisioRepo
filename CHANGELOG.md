@@ -6,6 +6,24 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Runner jobs get GitHub's system libraries**: `ervisio-runner` builds once per machine, from each label image, a local image with about 200 packages of GitHub's hosted Ubuntu images (OpenGL/EGL, X11 and XCB, GTK, Xvfb, fonts, libfuse2 for AppImage, cmake, ninja, clang, the common `-dev` libraries) and runs the job in it. Jobs no longer fail on `libGL.so.1: cannot open shared object file` and the like. 2-3 minutes and about 1 GB the first time; `container.extend_image = false` turns it off; if the build fails the job runs in the base image and its log says why.
+- **Queue time limit**: a job no runner picks up within `actions.max_queue_time` (default 24 h, as on GitHub; 0 turns it off, editable in Admin > Settings) fails with a log line naming the labels nobody serves. Jobs asking for labels no runner has (for example `macos-latest` without a Mac runner) no longer keep their run in progress forever.
+- **GitHub API for self-hosted runners**: `GET /repos/{owner}/{repo}/actions/runners`, `GET /orgs/{org}/actions/runners`, the single runner, `DELETE` and `POST .../runners/registration-token` under `/api/v3`, so `gh`, `eg` and octokit scripts can list and manage runners.
+- New Windows runners also get the `windows-latest` label, new macOS runners `macos-latest`, new arm64 Linux runners `ubuntu-24.04-arm` and `ubuntu-22.04-arm`.
+
+### Changed
+
+- New runner configurations default to `cpus = "auto"` and `memory = "auto"`: a job gets the whole machine as on GitHub (no CPU limit, the memory less 1 GiB or an eighth for the runner and Docker) instead of 2 CPUs and 4 GB, which killed large Go, Rust and Gradle builds. Existing configurations keep their values; set `auto` there to switch.
+
+### Fixed
+
+- **Parallel jobs breaking each other's tools**: each runner slot now has its own tool cache. `actions/setup-go` (and the other setup actions) delete and rewrite a tool while caching it, so a job of another slot using the same version lost files mid-build (`package crypto/mlkem is not in std`).
+- **`shell: bash` on Windows runners** finds Git Bash (next to the `git` on PATH or in the usual install folders) when `bash` is not on PATH or is WSL's launcher, as on GitHub's Windows images; composite actions such as `dtolnay/rust-toolchain` failed with `Cannot find: bash in PATH`. `shell: pwsh` falls back to Windows PowerShell when PowerShell 7 is not installed.
+- Calls to ErvisioRepo's own `/api/v1` made with a job token (`GITHUB_TOKEN`) reach that API again: they were all rewritten to the GitHub-compatible `/api/v3`, so for example `POST /api/v1/repos/{owner}/{repo}/releases` with `tag` answered 422 "tag_name is required". The rewrite now applies only to jobs of runners older than 1.14.2, whose act sends GitHub API calls to `/api/v1`.
+- The release image workflow logs in to ghcr.io with the `GHCR_TOKEN` secret and `GHCR_USER` variable when they exist, since the job token of ErvisioRepo cannot push there.
+
 ## [1.33.0] - 2026-12-08
 
 ### Added

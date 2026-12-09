@@ -38,6 +38,7 @@ type executor struct {
 	version string
 	server  string // server URL, used when the task context has none
 	logger  *slog.Logger
+	ext     *extImages
 }
 
 // taskIDRe guards the task id before it becomes part of paths and
@@ -47,9 +48,9 @@ var taskIDRe = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 // repoRe guards owner/name before it becomes part of the workspace path.
 var repoRe = regexp.MustCompile(`^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$`)
 
-// run executes task and always reports a final result. ctx cancellation
-// (server cancel, forced shutdown) cancels the job.
-func (e *executor) run(ctx context.Context, task *runnerv1.Task) {
+// run executes task in a job slot of the runner and always reports a final
+// result. ctx cancellation (server cancel, forced shutdown) cancels the job.
+func (e *executor) run(ctx context.Context, task *runnerv1.Task, slot int) {
 	timeout := e.cfg.Runner.JobTimeout.D()
 	if m := task.GetTimeoutMinutes(); m > 0 {
 		timeout = time.Duration(m) * time.Minute
@@ -78,7 +79,7 @@ func (e *executor) run(ctx context.Context, task *runnerv1.Task) {
 	defer stopAlert()
 
 	start := time.Now()
-	err := e.execute(ctx, task, rep)
+	err := e.execute(ctx, task, rep, slot)
 	lastWords := ""
 	if err != nil {
 		lastWords = err.Error()
@@ -92,7 +93,7 @@ func (e *executor) run(ctx context.Context, task *runnerv1.Task) {
 	e.logger.Info("job finished", "task_id", task.GetId(), "result", rep.Result().String(), "duration", time.Since(start).Round(time.Millisecond).String())
 }
 
-func (e *executor) execute(ctx context.Context, task *runnerv1.Task, rep *report.Reporter) (err error) {
+func (e *executor) execute(ctx context.Context, task *runnerv1.Task, rep *report.Reporter, slot int) (err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			e.logger.Error("job panicked", "task_id", task.GetId(), "panic", fmt.Sprint(p))
@@ -128,6 +129,13 @@ func (e *executor) execute(ctx context.Context, task *runnerv1.Task, rep *report
 	hostMode := platform == "-self-hosted"
 	if hostMode && !e.cfg.Host.Enabled {
 		return fmt.Errorf("label %q needs the host backend, which is disabled", task.GetLabel())
+	}
+	forcePull := e.cfg.Container.ForcePull
+	if !hostMode && e.cfg.Container.ExtendImage {
+		if image := e.ext.prepare(ctx, platform, forcePull, rep); image != platform {
+			// The extended image exists only here; prepare pulled its base.
+			platform, forcePull = image, false
+		}
 	}
 
 	repo := tc["repository"].GetStringValue()
@@ -228,7 +236,7 @@ func (e *executor) execute(ctx context.Context, task *runnerv1.Task, rep *report
 		BindWorkdir:           false,
 		ActionCacheDir:        e.cfg.Runner.CacheDir,
 		ReuseContainers:       false,
-		ForcePull:             e.cfg.Container.ForcePull,
+		ForcePull:             forcePull,
 		ForceRebuild:          e.cfg.Container.ForceRebuild,
 		LogOutput:             true,
 		Env:                   env,
@@ -238,7 +246,7 @@ func (e *executor) execute(ctx context.Context, task *runnerv1.Task, rep *report
 		Token:                 task.GetToken(),
 		Privileged:            false,
 		ContainerDaemonSocket: e.cfg.Container.DockerHost,
-		ContainerOptions:      e.cfg.Container.DockerOptions(),
+		ContainerOptions:      e.cfg.Container.DockerOptions(memoryBytes()),
 		ContainerNetworkMode:  container.NetworkMode(e.cfg.Container.Network),
 		GitHubInstance:        instance,
 		AutoRemove:            true,
@@ -252,6 +260,8 @@ func (e *executor) execute(ctx context.Context, task *runnerv1.Task, rep *report
 		PlatformPicker:        func([]string) string { return platform },
 		ValidVolumes:          e.cfg.Container.ValidVolumes,
 		InsecureSkipTLS:       e.cfg.Server.InsecureTLS,
+		ToolCacheVolume:       toolCacheVolume(slot),
+		HostToolCache:         hostToolCache(e.cfg.Runner.CacheDir, slot),
 	}
 	if rc.DefaultActionInstance == "" {
 		rc.DefaultActionInstance = "https://github.com"
@@ -271,6 +281,24 @@ func (e *executor) execute(ctx context.Context, task *runnerv1.Task, rep *report
 		return fmt.Errorf("run job: %w", execErr)
 	}
 	return nil
+}
+
+// toolCacheVolume and hostToolCache give each job slot its own tool cache,
+// as each GitHub runner has: setup-* actions delete and rewrite a tool's
+// directory while caching it, under a job of another slot already using
+// it. Slot 0 keeps act's names, so existing caches stay in use.
+func toolCacheVolume(slot int) string {
+	if slot == 0 {
+		return ""
+	}
+	return fmt.Sprintf("act-toolcache-%d", slot)
+}
+
+func hostToolCache(cacheDir string, slot int) string {
+	if slot == 0 {
+		return ""
+	}
+	return filepath.Join(cacheDir, fmt.Sprintf("tool_cache-%d", slot))
 }
 
 func withSlash(s string) string {

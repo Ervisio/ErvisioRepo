@@ -594,6 +594,9 @@ func (*HostEnvironment) GetPathVariableName() string {
 
 func (e *HostEnvironment) DefaultPathVariable() string {
 	v, _ := os.LookupEnv(e.GetPathVariableName())
+	if runtime.GOOS == "windows" {
+		v = withGitBash(v) // Ervisio patch
+	}
 	return v
 }
 

@@ -141,6 +141,9 @@ type Actions struct {
 	// RunnerOfflineAfter marks a runner offline when it has not polled for
 	// this long; its running jobs fail after twice as long.
 	RunnerOfflineAfter Duration `toml:"runner_offline_after"`
+	// MaxQueueTime fails a job that waited this long for a runner; 0
+	// disables the limit.
+	MaxQueueTime Duration `toml:"max_queue_time"`
 	// RegistrationTokenTTL is the lifetime of runner registration tokens.
 	RegistrationTokenTTL Duration `toml:"registration_token_ttl"`
 	// MaxJobsPerRun bounds the jobs of one run (matrix included).
@@ -364,7 +367,7 @@ func Default() Config {
 			AppRegistration: AppRegistrationEveryone,
 		},
 		Actions: Actions{Enabled: true, DefaultActionsURL: "github", MaxJobTimeout: Duration(6 * time.Hour),
-			RunnerOfflineAfter: Duration(2 * time.Minute), RegistrationTokenTTL: Duration(time.Hour), MaxJobsPerRun: 512,
+			RunnerOfflineAfter: Duration(2 * time.Minute), MaxQueueTime: Duration(24 * time.Hour), RegistrationTokenTTL: Duration(time.Hour), MaxJobsPerRun: 512,
 			CacheMaxRepoSize: 10 << 30, CacheTTL: Duration(7 * 24 * time.Hour),
 			ArtifactRetention: Duration(90 * 24 * time.Hour), UnreleasedRetention: Duration(24 * time.Hour)},
 		Log: Log{Level: "info", Format: "json"},

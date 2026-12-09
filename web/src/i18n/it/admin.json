@@ -249,6 +249,8 @@
   "set.actions.max_job_timeout.d": "Limite massimo del timeout richiedibile da un workflow.",
   "set.actions.runner_offline_after": "Runner offline dopo",
   "set.actions.runner_offline_after.d": "Un runner senza heartbeat per questo tempo risulta offline.",
+  "set.actions.max_queue_time": "Attesa massima in coda",
+  "set.actions.max_queue_time.d": "Un job che attende un runner per questo tempo fallisce. 0 lo disattiva.",
   "set.actions.registration_token_ttl": "Validità del token di registrazione",
   "set.actions.registration_token_ttl.d": "Per quanto tempo un token di registrazione di un runner resta valido.",
   "set.actions.max_jobs_per_run": "Job massimi per esecuzione",

@@ -367,6 +367,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, ln net.Lis
 			wireActions(ctx, actionsSvc, ad, bus)
 			deps.ActionsRunner = actionsSvc.RunnerHandler()
 			deps.Actions = actionsSvc
+			deps.ActionsLegacyJobAPI = actionsSvc.LegacyJobAPI
 			deps.ActionsResults = results.handler
 			if results.artifacts != nil {
 				deps.ActionsArtifacts = results.artifacts

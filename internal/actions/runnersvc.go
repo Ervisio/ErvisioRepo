@@ -651,6 +651,24 @@ func (r *RunnerService) Deregister(ctx context.Context, req *connect.Request[run
 	return connect.NewResponse(&runnerv1.DeregisterResponse{}), nil
 }
 
+// legacyJobAPIBefore is the first runner version that sets GITHUB_API_URL
+// to /api/v3 itself; older runners hardcode /api/v1.
+const legacyJobAPIBefore = "1.14.2"
+
+// LegacyJobAPI reports whether the job token belongs to a job whose runner
+// predates legacyJobAPIBefore. Anything unknown (no job, no runner, a
+// development or unparsable version, a database error) answers false.
+func (s *Service) LegacyJobAPI(ctx context.Context, token string) bool {
+	version, err := s.q.GetActionsRunnerVersionByJobToken(ctx, auth.HashToken(token))
+	if err != nil {
+		if !isNoRows(err) {
+			s.log.Warn("job token runner version", "err", err)
+		}
+		return false
+	}
+	return olderVersion(version, legacyJobAPIBefore)
+}
+
 // LookupJobToken authenticates a job token (auth.JobTokenLookup): the
 // caller acts on the repository of the job only.
 func (s *Service) LookupJobToken(ctx context.Context, token string) (auth.Principal, error) {

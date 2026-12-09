@@ -42,23 +42,39 @@ func OSLabel() string {
 }
 
 // DefaultLabels are the labels of a new runner with the container
-// backend: the GitHub hosted names mapped to the act images, plus
-// self-hosted, linux and the architecture (jobs run in Linux containers).
+// backend: the GitHub hosted names mapped to the act images (on arm64 also
+// GitHub's -arm names), plus self-hosted, linux and the architecture (jobs
+// run in Linux containers).
 func DefaultLabels() []string {
-	return []string{
+	labels := []string{
 		"ubuntu-latest=docker://" + ImageUbuntu2404,
 		"ubuntu-24.04=docker://" + ImageUbuntu2404,
 		"ubuntu-22.04=docker://" + ImageUbuntu2204,
-		"self-hosted=docker://" + ImageUbuntu2404,
-		"linux=docker://" + ImageUbuntu2404,
-		ArchLabel() + "=docker://" + ImageUbuntu2404,
 	}
+	if runtime.GOARCH == "arm64" {
+		labels = append(labels,
+			"ubuntu-24.04-arm=docker://"+ImageUbuntu2404,
+			"ubuntu-22.04-arm=docker://"+ImageUbuntu2204)
+	}
+	return append(labels,
+		"self-hosted=docker://"+ImageUbuntu2404,
+		"linux=docker://"+ImageUbuntu2404,
+		ArchLabel()+"=docker://"+ImageUbuntu2404)
 }
 
 // HostLabels are the labels of a runner that runs jobs directly on this
-// machine: self-hosted, the OS and the architecture.
+// machine: self-hosted, the OS, the architecture and, on Windows and macOS,
+// GitHub's windows-latest / macos-latest, which workflows use far more than
+// the bare OS name.
 func HostLabels() []string {
-	return []string{"self-hosted=host", OSLabel() + "=host", ArchLabel() + "=host"}
+	labels := []string{"self-hosted=host", OSLabel() + "=host", ArchLabel() + "=host"}
+	switch runtime.GOOS {
+	case "windows":
+		labels = append(labels, "windows-latest=host")
+	case "darwin":
+		labels = append(labels, "macos-latest=host")
+	}
+	return labels
 }
 
 // DefaultCapacity is half the CPUs, at least one job.

@@ -144,6 +144,10 @@ type Deps struct {
 	// /api/actions/runner (long polls, outside the request timeout); nil
 	// leaves it unmounted.
 	ActionsRunner http.Handler
+	// ActionsLegacyJobAPI reports whether a job token belongs to a runner
+	// that still sends its job-token calls to /api/v1 (see jobAPIAlias);
+	// nil never aliases.
+	ActionsLegacyJobAPI func(ctx context.Context, token string) bool
 	// ActionsResults serves the actions/cache and artifact services
 	// (/twirp, /api/actions/results, /api/actions/cache; long uploads,
 	// outside the request timeout); nil leaves it unmounted.
@@ -203,7 +207,7 @@ func NewRouter(d Deps) http.Handler {
 	}
 
 	r := chi.NewRouter()
-	r.Use(middleware.RequestID, accessLog(d.Log), recoverer(d.Log), securityHeaders, metrics.middleware, jobAPIAlias)
+	r.Use(middleware.RequestID, accessLog(d.Log), recoverer(d.Log), securityHeaders, metrics.middleware, jobAPIAlias(d.ActionsLegacyJobAPI))
 	if d.Monitor != nil {
 		r.Use(countRequests(d.Monitor))
 	}
@@ -324,26 +328,36 @@ func readyz(d Deps) http.HandlerFunc {
 }
 
 // jobAPIAlias sends /api/v1 requests made with a job token to the
-// GitHub-compatible API: the act runtime hardcodes GITHUB_API_URL to
-// <server>/api/v1 (Gitea's API), while ErvisioRepo serves it at /api/v3.
-func jobAPIAlias(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if rest, ok := strings.CutPrefix(r.URL.Path, "/api/v1/"); ok && hasJobToken(r) {
-			r.URL.Path = ghapi.Prefix + "/" + rest
-			r.URL.RawPath = ""
-		}
-		next.ServeHTTP(w, r)
-	})
+// GitHub-compatible API when legacy says the token belongs to a runner
+// whose bundled act hardcodes GITHUB_API_URL to <server>/api/v1. Newer
+// runners use /api/v3 themselves, so their job-token calls reach the native
+// v1 API untouched.
+func jobAPIAlias(legacy func(ctx context.Context, token string) bool) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if rest, ok := strings.CutPrefix(r.URL.Path, "/api/v1/"); ok && legacy != nil {
+				if tok := jobToken(r); tok != "" && legacy(r.Context(), tok) {
+					r.URL.Path = ghapi.Prefix + "/" + rest
+					r.URL.RawPath = ""
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
-// hasJobToken reports whether the request carries a job token, in the
-// "Bearer" or "token" scheme the GitHub clients use.
-func hasJobToken(r *http.Request) bool {
+// jobToken returns the job token of the request, in the "Bearer" or
+// "token" scheme the GitHub clients use, or "" when there is none.
+func jobToken(r *http.Request) string {
 	scheme, cred, _ := strings.Cut(r.Header.Get("Authorization"), " ")
 	if !strings.EqualFold(scheme, "Bearer") && !strings.EqualFold(scheme, "token") {
-		return false
+		return ""
 	}
-	return strings.HasPrefix(strings.TrimSpace(cred), auth.JobTokenPrefix)
+	cred = strings.TrimSpace(cred)
+	if !strings.HasPrefix(cred, auth.JobTokenPrefix) {
+		return ""
+	}
+	return cred
 }
 
 // loopbackOnly admits only direct connections from the local host. A request

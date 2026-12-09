@@ -31,6 +31,21 @@ All code changes are marked `Ervisio patch`; new code is in
    transfer itself uses `ACTIONS_RESULTS_URL` and `ACTIONS_RUNTIME_TOKEN`,
    which point at ErvisioRepo.
 
+4. `act/runner/runner.go` (`Config`), `act/runner/run_context.go`: new
+   `ToolCacheVolume` (docker volume at `/opt/hostedtoolcache`, default
+   `act-toolcache`) and `HostToolCache` (tool cache of host jobs, default
+   `<ActionCacheDir>/tool_cache`). ervisio-runner gives each job slot its
+   own: setup-* actions delete and rewrite a tool's directory while caching
+   it, which broke a parallel job already using that tool.
+5. `act/runner/step_run.go` (`setupShell`, `pwshFallback` in `ervisio.go`):
+   on a Windows host without PowerShell 7, `shell: pwsh` runs with Windows
+   PowerShell, as the default shell already did.
+6. `act/container/host_environment.go` (`DefaultPathVariable`, helpers in
+   `host_environment_ervisio.go`): on Windows, when `bash` is missing from
+   PATH or is the WSL launcher, the bin directory of Git for Windows (next
+   to the `git` on PATH, then the usual install folders) goes first in the
+   job's PATH, so `shell: bash` finds Git Bash as on GitHub's images.
+
 ## Updating
 
 Copy the new release over this directory, apply the same trimming, re-apply

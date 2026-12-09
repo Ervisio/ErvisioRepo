@@ -95,7 +95,9 @@ type Container struct {
 	Network    string `toml:"network"`
 	Privileged bool   `toml:"privileged"`
 	// CPUs, Memory and PidsLimit are the cgroup limits of the job
-	// container ("" or 0 = unlimited).
+	// container ("" or 0 = unlimited). "auto" (the default) gives a job the
+	// whole machine as GitHub does: no CPU limit, and the memory of the
+	// machine less a reserve for the runner and Docker (see autoMemory).
 	CPUs            string `toml:"cpus"`
 	Memory          string `toml:"memory"`
 	PidsLimit       int64  `toml:"pids_limit"`
@@ -107,6 +109,10 @@ type Container struct {
 	// KVM passes /dev/kvm to job containers when this machine has it and
 	// Docker runs here (Android emulators and VMs need it).
 	KVM bool `toml:"kvm"`
+	// ExtendImage runs jobs of docker labels in their image plus the
+	// system libraries of GitHub's hosted Ubuntu images (OpenGL, X11, GTK,
+	// a virtual display, build tools), built once on this machine.
+	ExtendImage bool `toml:"extend_image"`
 	// ValidVolumes are the volumes and bind mounts jobs may mount
 	// (glob patterns).
 	ValidVolumes  []string `toml:"valid_volumes"`
@@ -149,12 +155,13 @@ func Default() Config {
 		},
 		Log: Log{Level: "info", Format: "json"},
 		Container: Container{
-			CPUs:            "2",
-			Memory:          "4g",
+			CPUs:            Auto,
+			Memory:          Auto,
 			PidsLimit:       4096,
 			NoNewPrivileges: true,
 			NoFile:          DefaultNoFile,
 			KVM:             true,
+			ExtendImage:     true,
 			WorkdirParent:   "workspace",
 		},
 		Host: Host{WorkdirParent: "/var/lib/ervisio-runner/host"},
@@ -285,11 +292,11 @@ func (c *Config) validate() []error {
 	if c.Log.Format != "json" && c.Log.Format != "text" {
 		add("log.format", "must be json or text")
 	}
-	if c.Container.CPUs != "" && !cpusRe.MatchString(c.Container.CPUs) {
-		add("container.cpus", "must be a decimal number such as \"2\" or \"1.5\"")
+	if c.Container.CPUs != "" && c.Container.CPUs != Auto && !cpusRe.MatchString(c.Container.CPUs) {
+		add("container.cpus", "must be \"auto\" or a decimal number such as \"2\" or \"1.5\"")
 	}
-	if c.Container.Memory != "" && !memoryRe.MatchString(c.Container.Memory) {
-		add("container.memory", "must be a docker size such as \"4g\" or \"512m\"")
+	if c.Container.Memory != "" && c.Container.Memory != Auto && !memoryRe.MatchString(c.Container.Memory) {
+		add("container.memory", "must be \"auto\" or a docker size such as \"4g\" or \"512m\"")
 	}
 	if c.Container.PidsLimit < 0 {
 		add("container.pids_limit", "must be 0 (unlimited) or positive")
@@ -347,14 +354,22 @@ func CheckURL(raw string) error {
 }
 
 // DockerOptions renders the cgroup limits and security options as the
-// "docker run" flags act merges into the job container.
-func (c Container) DockerOptions() string {
+// "docker run" flags act merges into the job container. hostMemory is the
+// memory of this machine in bytes (0 when unknown), for memory = "auto".
+func (c Container) DockerOptions(hostMemory int64) string {
 	var parts []string
-	if c.CPUs != "" && c.CPUs != "0" {
+	if c.CPUs != "" && c.CPUs != "0" && c.CPUs != Auto {
 		parts = append(parts, "--cpus="+c.CPUs)
 	}
-	if c.Memory != "" && c.Memory != "0" {
-		parts = append(parts, "--memory="+c.Memory)
+	memory := c.Memory
+	if memory == Auto {
+		memory = ""
+		if c.localDocker() {
+			memory = autoMemory(hostMemory)
+		}
+	}
+	if memory != "" && memory != "0" {
+		parts = append(parts, "--memory="+memory)
 	}
 	if c.PidsLimit > 0 {
 		parts = append(parts, "--pids-limit="+strconv.FormatInt(c.PidsLimit, 10))
@@ -370,6 +385,20 @@ func (c Container) DockerOptions() string {
 		parts = append(parts, "--device="+kvmDevice)
 	}
 	return strings.Join(parts, " ")
+}
+
+// Auto is the cpus and memory value that sizes a job to the machine.
+const Auto = "auto"
+
+// autoMemory is the memory limit of a job on a machine with total bytes:
+// all of it less 1 GiB or an eighth, whichever is more, so that a job over
+// it is killed before the runner or Docker. Empty (no limit) when unknown.
+func autoMemory(total int64) string {
+	limit := total - max(1<<30, total/8)
+	if limit < 512<<20 {
+		return ""
+	}
+	return strconv.FormatInt(limit, 10)
 }
 
 const (

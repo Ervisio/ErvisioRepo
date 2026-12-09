@@ -1,6 +1,14 @@
 package runner
 
-import "strings"
+import (
+	"context"
+	"maps"
+	"runtime"
+	"strings"
+
+	"gitea.com/gitea/runner/act/container"
+	"gitea.com/gitea/runner/act/lookpath"
+)
 
 // Ervisio patches (see third_party/gitea-runner/PATCHES.md).
 
@@ -59,5 +67,34 @@ func applyServerEnv(env, kept map[string]string, ra *remoteAction) {
 	}
 	for k, v := range kept {
 		env[k] = v
+	}
+}
+
+// toolCacheVolume is the docker volume holding /opt/hostedtoolcache. The
+// runner gives each of its job slots its own volume: setup-* actions delete
+// and rewrite a tool's directory while caching it, which breaks a parallel
+// job already using that tool.
+func (rc *RunContext) toolCacheVolume() string {
+	return firstNonEmpty(rc.Config.ToolCacheVolume, "act-toolcache")
+}
+
+// pwshFallback runs `shell: pwsh` steps of a Windows host job with Windows
+// PowerShell when PowerShell 7 is not installed, as the default shell
+// already does. GitHub's images have pwsh; most self-hosted machines don't.
+func (sr *stepRun) pwshFallback(ctx context.Context) {
+	rc := sr.RunContext
+	if sr.Step.Shell != "pwsh" || runtime.GOOS != "windows" {
+		return
+	}
+	if _, ok := rc.JobContainer.(*container.HostEnvironment); !ok {
+		return
+	}
+	lenv := &localEnv{env: maps.Clone(sr.env)}
+	if lenv.env == nil {
+		lenv.env = map[string]string{}
+	}
+	rc.ApplyExtraPath(ctx, &lenv.env)
+	if _, err := lookpath.LookPath2("pwsh", lenv); err != nil {
+		sr.Step.Shell = "powershell"
 	}
 }

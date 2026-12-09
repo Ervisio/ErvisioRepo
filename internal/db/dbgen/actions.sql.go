@@ -1298,6 +1298,20 @@ func (q *Queries) GetActionsRunnerDeviceByHashForUpdate(ctx context.Context, dev
 	return i, err
 }
 
+const getActionsRunnerVersionByJobToken = `-- name: GetActionsRunnerVersionByJobToken :one
+SELECT rn.version FROM actions_jobs j
+JOIN actions_runners rn ON rn.id = j.runner_id
+WHERE j.token_hash = $1
+`
+
+// Version reported by the runner of the job a job token belongs to.
+func (q *Queries) GetActionsRunnerVersionByJobToken(ctx context.Context, tokenHash []byte) (string, error) {
+	row := q.db.QueryRow(ctx, getActionsRunnerVersionByJobToken, tokenHash)
+	var version string
+	err := row.Scan(&version)
+	return version, err
+}
+
 const getActionsTasksVersion = `-- name: GetActionsTasksVersion :one
 SELECT version FROM actions_tasks_version WHERE id
 `
@@ -3259,6 +3273,40 @@ func (q *Queries) ListLiveActionsCodeBuildBuilds(ctx context.Context) ([]ListLiv
 			&i.CreatedAt,
 			&i.JobStatus,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listQueueExpiredActionsJobs = `-- name: ListQueueExpiredActionsJobs :many
+SELECT id, run_id, runs_on FROM actions_jobs
+WHERE status = 'queued' AND updated_at < $1
+ORDER BY created_at, id
+LIMIT 200
+`
+
+type ListQueueExpiredActionsJobsRow struct {
+	ID     uuid.UUID
+	RunID  uuid.UUID
+	RunsOn []string
+}
+
+// Jobs that waited for a runner since before the cutoff.
+func (q *Queries) ListQueueExpiredActionsJobs(ctx context.Context, before pgtype.Timestamptz) ([]ListQueueExpiredActionsJobsRow, error) {
+	rows, err := q.db.Query(ctx, listQueueExpiredActionsJobs, before)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListQueueExpiredActionsJobsRow{}
+	for rows.Next() {
+		var i ListQueueExpiredActionsJobsRow
+		if err := rows.Scan(&i.ID, &i.RunID, &i.RunsOn); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

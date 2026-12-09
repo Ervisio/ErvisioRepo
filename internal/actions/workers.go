@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -199,6 +200,9 @@ func (s *Service) sweep(ctx context.Context) error {
 			s.log.Warn("fail vanished job", "job_id", j.ID, "err", err)
 		}
 	}
+	if err := s.failQueuedTooLong(ctx, now); err != nil {
+		return err
+	}
 	timedOut, err := s.q.ListTimedOutActionsJobs(ctx)
 	if err != nil {
 		return fmt.Errorf("timed out jobs: %w", err)
@@ -243,4 +247,38 @@ func (s *Service) sweep(ctx context.Context) error {
 		s.log.Info("deleted used ephemeral runners", "count", n)
 	}
 	return nil
+}
+
+// failQueuedTooLong fails the jobs that waited longer than
+// actions.max_queue_time for a runner.
+func (s *Service) failQueuedTooLong(ctx context.Context, now time.Time) error {
+	limit := time.Duration(s.cfg.MaxQueueTime)
+	if limit <= 0 {
+		return nil
+	}
+	expired, err := s.q.ListQueueExpiredActionsJobs(ctx, ts(now.Add(-limit)))
+	if err != nil {
+		return fmt.Errorf("queue expired jobs: %w", err)
+	}
+	for _, j := range expired {
+		s.log.Warn("actions job waited too long for a runner", "job_id", j.ID, "run_id", j.RunID)
+		s.appendServerLog(ctx, j.ID, fmt.Sprintf("No runner with the labels %s picked up this job within %s.",
+			strings.Join(j.RunsOn, ", "), shortDuration(limit)))
+		if err := s.completeJob(ctx, j.ID, "failure"); err != nil {
+			s.log.Warn("fail queued job", "job_id", j.ID, "err", err)
+		}
+	}
+	return nil
+}
+
+// shortDuration formats d without zero tails: 24h, 1h30m, 90s.
+func shortDuration(d time.Duration) string {
+	out := d.Round(time.Second).String()
+	if strings.HasSuffix(out, "m0s") {
+		out = strings.TrimSuffix(out, "0s")
+	}
+	if strings.HasSuffix(out, "h0m") {
+		out = strings.TrimSuffix(out, "0m")
+	}
+	return out
 }

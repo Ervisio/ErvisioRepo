@@ -374,6 +374,8 @@ type Querier interface {
 	GetActionsRunner(ctx context.Context, id uuid.UUID) (ActionsRunner, error)
 	GetActionsRunnerByCredential(ctx context.Context, credentialHash []byte) (ActionsRunner, error)
 	GetActionsRunnerDeviceByHashForUpdate(ctx context.Context, deviceCodeHash []byte) (ActionsRunnerDevice, error)
+	// Version reported by the runner of the job a job token belongs to.
+	GetActionsRunnerVersionByJobToken(ctx context.Context, tokenHash []byte) (string, error)
 	GetActionsTasksVersion(ctx context.Context) (int64, error)
 	GetActiveErvisioCodeShare(ctx context.Context, arg GetActiveErvisioCodeShareParams) (GetActiveErvisioCodeShareRow, error)
 	GetAppByClientID(ctx context.Context, clientID string) (GetAppByClientIDRow, error)
@@ -918,6 +920,8 @@ type Querier interface {
 	ListPullReviewComments(ctx context.Context, arg ListPullReviewCommentsParams) ([]PullReviewComment, error)
 	// Submitted reviews plus the caller's own pending review.
 	ListPullReviews(ctx context.Context, arg ListPullReviewsParams) ([]PullReview, error)
+	// Jobs that waited for a runner since before the cutoff.
+	ListQueueExpiredActionsJobs(ctx context.Context, before pgtype.Timestamptz) ([]ListQueueExpiredActionsJobsRow, error)
 	ListReadableRepoIDs(ctx context.Context, arg ListReadableRepoIDsParams) ([]uuid.UUID, error)
 	ListReleaseAssets(ctx context.Context, releaseIds []uuid.UUID) ([]ReleaseAsset, error)
 	// Newest first; drafts only when include_drafts. An empty tag matches all.

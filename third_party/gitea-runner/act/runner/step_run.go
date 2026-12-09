@@ -345,6 +345,7 @@ func (sr *stepRun) setupShell(ctx context.Context) {
 			step.Shell = "sh"
 		}
 	}
+	sr.pwshFallback(ctx) // Ervisio patch
 }
 
 func (sr *stepRun) setupWorkingDirectory(ctx context.Context) {

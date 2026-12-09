@@ -75,10 +75,14 @@ docker_host = ""
 network = ""
 # Privileged containers are not supported.
 privileged = false
-# cgroup limits of each job container ("" / 0 = unlimited). Android (Gradle)
-# and large Rust builds need 8g or more: a job over the limit is killed.
-cpus = "2"
-memory = "4g"
+# cgroup limits of each job container ("" / 0 = unlimited). "auto" gives a
+# job the whole machine, as on GitHub: no CPU limit and the machine's memory
+# less 1 GiB (or an eighth) for the runner and Docker. Fixed values such as
+# cpus = "2", memory = "4g" share the machine between parallel jobs, but
+# Android (Gradle) and large Rust builds need 8g or more: a job over the
+# limit is killed.
+cpus = "auto"
+memory = "auto"
 pids_limit = 4096
 # Adds --security-opt=no-new-privileges. Docker's default seccomp profile is
 # always kept.
@@ -89,6 +93,10 @@ nofile = 65536
 # Pass /dev/kvm to job containers when this machine has it (Android
 # emulators, VMs).
 kvm = true
+# Run the jobs of docker labels in their image plus the system libraries of
+# GitHub's hosted Ubuntu images (OpenGL, X11, GTK, Xvfb, build tools). The
+# image is built once on this machine; apt-based images only.
+extend_image = true
 # Volumes and host paths jobs may mount (glob patterns). Empty allows only
 # the job's own workspace volumes.
 valid_volumes = []

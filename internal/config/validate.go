@@ -316,6 +316,9 @@ func (v *validator) actions(a *Actions) {
 	if a.RunnerOfflineAfter < Duration(40*time.Second) || a.RunnerOfflineAfter > Duration(time.Hour) {
 		v.add("actions.runner_offline_after", "must be between 40s and 1h")
 	}
+	if q := a.MaxQueueTime; q != 0 && (q < Duration(time.Minute) || q > Duration(720*time.Hour)) {
+		v.add("actions.max_queue_time", "must be 0 (off) or between 1m and 720h")
+	}
 	if a.RegistrationTokenTTL < Duration(time.Minute) || a.RegistrationTokenTTL > Duration(30*24*time.Hour) {
 		v.add("actions.registration_token_ttl", "must be between 1m and 720h")
 	}

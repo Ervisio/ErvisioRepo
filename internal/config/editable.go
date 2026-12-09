@@ -17,7 +17,7 @@ var Editable = []string{
 	"git.max_push_size", "git.idle_timeout", "git.max_duration", "git.requests_per_hour",
 	"ssh.enabled", "ssh.max_connections", "ssh.login_grace_time",
 	"actions.enabled", "actions.default_actions_url", "actions.max_job_timeout",
-	"actions.runner_offline_after", "actions.registration_token_ttl", "actions.max_jobs_per_run",
+	"actions.runner_offline_after", "actions.max_queue_time", "actions.registration_token_ttl", "actions.max_jobs_per_run",
 	"actions.cache_max_repo_size", "actions.cache_ttl", "actions.artifact_retention",
 	"actions.unreleased_retention",
 	"webhooks.allow_private", "webhooks.allowed_cidrs", "webhooks.timeout", "webhooks.max_attempts",
