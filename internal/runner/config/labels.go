@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -139,6 +140,26 @@ func (ls Labels) PickPlatform(matched string, runsOn []string) string {
 		return ls[0].Platform()
 	}
 	return ""
+}
+
+// WithMacOS adds the MacOSLabels the list lacks, in the image of its
+// ubuntu-latest label (the default image without one). Nothing is added
+// to a list without docker labels.
+func (ls Labels) WithMacOS() Labels {
+	if !ls.HasDocker() {
+		return ls
+	}
+	image := ImageUbuntu2404
+	if l, ok := ls.Find("ubuntu-latest"); ok && l.Scheme == SchemeDocker {
+		image = l.Image
+	}
+	out := slices.Clone(ls)
+	for _, name := range MacOSLabels {
+		if _, ok := ls.Find(name); !ok {
+			out = append(out, Label{Name: name, Scheme: SchemeDocker, Image: image})
+		}
+	}
+	return out
 }
 
 // HasDocker reports whether a label runs jobs in docker containers.

@@ -1,0 +1,30 @@
+#!/bin/sh
+# RUSTC_WRAPPER of the macOS image: before a macOS build it adds the
+# target's standard library to the rustup toolchain in use, since the
+# toolchains workflows install have only the Linux one.
+rustc=$1
+shift
+target=
+prev=
+for a in "$@"; do
+	case $prev in
+	--target) target=$a ;;
+	esac
+	case $a in
+	--target=*) target=${a#--target=} ;;
+	esac
+	prev=$a
+done
+case $target in
+*-apple-darwin)
+	sysroot=$("$rustc" --print sysroot 2>/dev/null)
+	case $sysroot in
+	*/toolchains/*)
+		if [ ! -d "$sysroot/lib/rustlib/$target/lib" ] && command -v rustup >/dev/null 2>&1; then
+			flock /tmp/.ervisio-rustup.lock rustup target add --toolchain "${sysroot##*/}" "$target" >&2
+		fi
+		;;
+	esac
+	;;
+esac
+exec "$rustc" "$@"

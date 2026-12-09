@@ -23,12 +23,12 @@ import (
 const extRecipe = "1"
 
 const (
-	extRepo       = "ervisio-runner/ext"
-	extBaseLabel  = "dev.ervisio.runner.ext-base"
-	extBuildLimit = 30 * time.Minute
-	// extRetryAfter spaces out new attempts after a failed build, which
+	extRepo         = "ervisio-runner/ext"
+	extBaseLabel    = "dev.ervisio.runner.ext-base"
+	localBuildLimit = 30 * time.Minute
+	// localRetryAfter spaces out new attempts after a failed build, which
 	// would otherwise slow down every job of that image.
-	extRetryAfter = time.Hour
+	localRetryAfter = time.Hour
 )
 
 // extPackages are packages of GitHub's hosted Ubuntu images that the act
@@ -73,60 +73,86 @@ var extPackages = []string{
 	"libfuse2t64|libfuse2", "desktop-file-utils", "appstream", "squashfs-tools",
 }
 
-// extImages builds the extended images of this machine, one at a time per
-// base image.
-type extImages struct {
+// extImage adds extPackages to a job image.
+var extImage = localImage{
+	repo:    extRepo,
+	label:   extBaseLabel,
+	version: extRecipe,
+	adds:    "the system libraries of GitHub's runner images",
+	context: func(base, stamp, user string) []contextFile {
+		return []contextFile{{name: "Dockerfile", data: extDockerfile(base, stamp, user)}}
+	},
+}
+
+// localImage is an image built on this machine on top of a job image.
+type localImage struct {
+	repo  string // local repository of the tags
+	label string // image label holding the stamp: base image ID and version
+	// version names the content: change it whenever context changes, so
+	// that runners rebuild.
+	version string
+	adds    string // what the image adds to its base, for the job log
+	// context returns the build context, Dockerfile included.
+	context func(base, stamp, user string) []contextFile
+}
+
+// localImages builds the local images of this machine, one at a time per
+// recipe and base image.
+type localImages struct {
 	mu     sync.Mutex
 	locks  map[string]*sync.Mutex
-	failed map[string]time.Time
+	failed map[string]buildFailure
 }
 
-func newExtImages() *extImages {
-	return &extImages{locks: map[string]*sync.Mutex{}, failed: map[string]time.Time{}}
+type buildFailure struct {
+	at  time.Time
+	err error
 }
 
-// prepare returns the image a job of the label image base runs in: base
-// with extPackages, built once on this machine and again when base
-// changes. On failure the job log says why and the job runs in base.
-func (x *extImages) prepare(ctx context.Context, base string, forcePull bool, rep *report.Reporter) string {
-	lock := x.lock(base)
+func newLocalImages() *localImages {
+	return &localImages{locks: map[string]*sync.Mutex{}, failed: map[string]buildFailure{}}
+}
+
+// prepare returns the tag of image built on base, building it once on this
+// machine and again when base changes. After a failure it does not try
+// again for localRetryAfter: a build would slow down every job of base.
+func (x *localImages) prepare(ctx context.Context, image localImage, base string, forcePull bool, rep *report.Reporter) (string, error) {
+	key := image.repo + " " + base
+	lock := x.lock(key)
 	lock.Lock()
 	defer lock.Unlock()
-	if x.recentFailure(base) {
-		return base
+	if f, ok := x.recentFailure(key); ok {
+		return "", fmt.Errorf("%w (build failed at %s, next attempt after %s)",
+			f.err, f.at.Format(time.TimeOnly), f.at.Add(localRetryAfter).Format(time.TimeOnly))
 	}
-	tag, err := x.ensure(ctx, base, forcePull, rep)
-	if err == nil {
-		return tag
-	}
-	if ctx.Err() == nil {
+	tag, err := x.ensure(ctx, image, base, forcePull, rep)
+	if err != nil && ctx.Err() == nil {
 		x.mu.Lock()
-		x.failed[base] = time.Now()
+		x.failed[key] = buildFailure{at: time.Now(), err: err}
 		x.mu.Unlock()
 	}
-	rep.Logf("could not add the system libraries of GitHub's runner images to %s, the job runs in it as is: %v", base, err)
-	return base
+	return tag, err
 }
 
-func (x *extImages) lock(base string) *sync.Mutex {
+func (x *localImages) lock(key string) *sync.Mutex {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	l, ok := x.locks[base]
+	l, ok := x.locks[key]
 	if !ok {
 		l = &sync.Mutex{}
-		x.locks[base] = l
+		x.locks[key] = l
 	}
 	return l
 }
 
-func (x *extImages) recentFailure(base string) bool {
+func (x *localImages) recentFailure(key string) (buildFailure, bool) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	t, ok := x.failed[base]
-	return ok && time.Since(t) < extRetryAfter
+	f, ok := x.failed[key]
+	return f, ok && time.Since(f.at) < localRetryAfter
 }
 
-func (x *extImages) ensure(ctx context.Context, base string, forcePull bool, rep *report.Reporter) (string, error) {
+func (x *localImages) ensure(ctx context.Context, image localImage, base string, forcePull bool, rep *report.Reporter) (string, error) {
 	out := &tailWriter{max: 15}
 	logger := logrus.New()
 	logger.SetOutput(out)
@@ -145,9 +171,9 @@ func (x *extImages) ensure(ctx context.Context, base string, forcePull bool, rep
 	if err != nil {
 		return "", fmt.Errorf("inspect %s: %w", base, err)
 	}
-	stamp := img.ID + "/" + extRecipe
-	tag := extTag(base)
-	if have, err := cli.ImageInspect(ctx, tag); err == nil && have.Config != nil && have.Config.Labels[extBaseLabel] == stamp {
+	stamp := img.ID + "/" + image.version
+	tag := localTag(image.repo, base)
+	if have, err := cli.ImageInspect(ctx, tag); err == nil && have.Config != nil && have.Config.Labels[image.label] == stamp {
 		return tag, nil
 	}
 
@@ -155,13 +181,13 @@ func (x *extImages) ensure(ctx context.Context, base string, forcePull bool, rep
 	if img.Config != nil {
 		user = img.Config.User
 	}
-	buildContext, err := dockerContext(extDockerfile(base, stamp, user))
+	buildContext, err := dockerContext(image.context(base, stamp, user))
 	if err != nil {
 		return "", err
 	}
-	rep.Logf("Adding the system libraries of GitHub's runner images to %s as %s: once per runner machine, it takes a few minutes", base, tag)
+	rep.Logf("Adding %s to %s as %s: once per runner machine, it takes a few minutes", image.adds, base, tag)
 	start := time.Now()
-	bctx, cancel := context.WithTimeout(ctx, extBuildLimit)
+	bctx, cancel := context.WithTimeout(ctx, localBuildLimit)
 	defer cancel()
 	err = container.NewDockerBuildExecutor(container.NewDockerBuildExecutorInput{
 		BuildContext: buildContext,
@@ -178,10 +204,10 @@ func (x *extImages) ensure(ctx context.Context, base string, forcePull bool, rep
 	return tag, nil
 }
 
-// extTag is the local tag of the extended image of base.
-func extTag(base string) string {
+// localTag is the tag of the image of repo built on base.
+func localTag(repo, base string) string {
 	sum := sha256.Sum256([]byte(base))
-	return extRepo + ":" + hex.EncodeToString(sum[:8])
+	return repo + ":" + hex.EncodeToString(sum[:8])
 }
 
 // extDockerfile installs extPackages on base as root, then restores the
@@ -209,15 +235,28 @@ func extDockerfile(base, stamp, user string) string {
 	return b.String()
 }
 
-// dockerContext is a build context holding only the Dockerfile.
-func dockerContext(dockerfile string) (*bytes.Buffer, error) {
+// contextFile is a file of a build context.
+type contextFile struct {
+	name string
+	mode int64 // 0 means 0644
+	data string
+}
+
+// dockerContext is the tar stream of a build context.
+func dockerContext(files []contextFile) (*bytes.Buffer, error) {
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
-	if err := tw.WriteHeader(&tar.Header{Name: "Dockerfile", Mode: 0o644, Size: int64(len(dockerfile))}); err != nil {
-		return nil, fmt.Errorf("build context: %w", err)
-	}
-	if _, err := tw.Write([]byte(dockerfile)); err != nil {
-		return nil, fmt.Errorf("build context: %w", err)
+	for _, f := range files {
+		mode := f.mode
+		if mode == 0 {
+			mode = 0o644
+		}
+		if err := tw.WriteHeader(&tar.Header{Name: f.name, Mode: mode, Size: int64(len(f.data))}); err != nil {
+			return nil, fmt.Errorf("build context: %w", err)
+		}
+		if _, err := tw.Write([]byte(f.data)); err != nil {
+			return nil, fmt.Errorf("build context: %w", err)
+		}
 	}
 	if err := tw.Close(); err != nil {
 		return nil, fmt.Errorf("build context: %w", err)

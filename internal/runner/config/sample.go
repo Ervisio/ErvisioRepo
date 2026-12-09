@@ -97,6 +97,11 @@ kvm = true
 # GitHub's hosted Ubuntu images (OpenGL, X11, GTK, Xvfb, build tools). The
 # image is built once on this machine; apt-based images only.
 extend_image = true
+# Take the jobs of GitHub's macOS runners (runs-on: macos-latest, macos-15,
+# macos-13, ...) on this Linux machine: they run in a container that builds
+# for macOS by default (cargo, maturin, the cc crate, go) and cannot run
+# what it builds. Built once on this machine; Linux docker runners only.
+macos = true
 # Volumes and host paths jobs may mount (glob patterns). Empty allows only
 # the job's own workspace volumes.
 valid_volumes = []

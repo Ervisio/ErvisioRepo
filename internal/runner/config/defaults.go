@@ -77,6 +77,34 @@ func HostLabels() []string {
 	return labels
 }
 
+// MacOSLabels are the macOS runner names of GitHub a Linux docker runner
+// declares when container.macos is on.
+var MacOSLabels = []string{
+	"macos-latest", "macos-26", "macos-15", "macos-14", "macos-13", "macos-15-intel",
+	"macos-latest-xlarge", "macos-latest-large",
+}
+
+// MacOSArch is the architecture of GitHub's macOS runner called name:
+// x86_64 for the Intel ones (macos-13, *-large, *-intel), aarch64 for the
+// others, "" when name is not a macOS runner name.
+func MacOSArch(name string) string {
+	rest, ok := strings.CutPrefix(strings.ToLower(name), "macos-")
+	if !ok {
+		return ""
+	}
+	switch {
+	case strings.HasSuffix(rest, "-xlarge"), strings.HasSuffix(rest, "-arm64"):
+		return "aarch64"
+	case strings.HasSuffix(rest, "-large"), strings.HasSuffix(rest, "-intel"):
+		return "x86_64"
+	}
+	switch rest {
+	case "13", "12", "11", "10.15":
+		return "x86_64"
+	}
+	return "aarch64"
+}
+
 // DefaultCapacity is half the CPUs, at least one job.
 func DefaultCapacity() int {
 	return min(max(runtime.NumCPU()/2, 1), 64)

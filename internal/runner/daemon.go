@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -76,6 +77,9 @@ func NewDaemon(cfg *config.Config, st *State, version string, logger *slog.Logge
 	if err != nil {
 		return nil, fmt.Errorf("labels: %w", err)
 	}
+	if cfg.Container.MacOS && runtime.GOOS == "linux" {
+		labels = labels.WithMacOS()
+	}
 	server := cfg.Server.URL
 	if server == "" {
 		server = st.URL
@@ -103,7 +107,7 @@ func NewDaemon(cfg *config.Config, st *State, version string, logger *slog.Logge
 			version: version,
 			server:  server,
 			logger:  logger,
-			ext:     newExtImages(),
+			images:  newLocalImages(),
 		},
 	}, nil
 }

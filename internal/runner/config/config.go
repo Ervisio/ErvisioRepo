@@ -113,6 +113,10 @@ type Container struct {
 	// system libraries of GitHub's hosted Ubuntu images (OpenGL, X11, GTK,
 	// a virtual display, build tools), built once on this machine.
 	ExtendImage bool `toml:"extend_image"`
+	// MacOS declares GitHub's macOS runner names on a Linux docker runner
+	// and runs their jobs in a container that builds for macOS (see
+	// internal/runner/macos.go).
+	MacOS bool `toml:"macos"`
 	// ValidVolumes are the volumes and bind mounts jobs may mount
 	// (glob patterns).
 	ValidVolumes  []string `toml:"valid_volumes"`
@@ -162,6 +166,7 @@ func Default() Config {
 			NoFile:          DefaultNoFile,
 			KVM:             true,
 			ExtendImage:     true,
+			MacOS:           true,
 			WorkdirParent:   "workspace",
 		},
 		Host: Host{WorkdirParent: "/var/lib/ervisio-runner/host"},

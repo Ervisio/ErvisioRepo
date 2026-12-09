@@ -1,0 +1,5 @@
+#!/bin/sh
+# Runner of macOS programs, for cargo (target runner) and go
+# (go_darwin_*_exec): this Linux container builds them but cannot run them.
+echo "::error::Cannot run ${1##*/}: it is a macOS program. This job asked for a macOS runner (runs-on: macos-*), which here is a Linux container that builds for macOS: it compiles macOS programs but cannot run them. Run this step on a Linux runner or on a Mac."
+exit 1

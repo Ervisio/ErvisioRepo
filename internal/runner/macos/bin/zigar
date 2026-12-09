@@ -1,0 +1,9 @@
+#!/bin/sh
+# Archiver for macOS objects, called as <arch>-apple-darwin-ar or
+# <arch>-apple-darwin-ranlib: zig's Mach-O linker cannot read the archives
+# GNU ar writes.
+zig=/opt/ervisio-macos/zig/zig
+case ${0##*/} in
+*-ranlib) exec "$zig" ranlib "$@" ;;
+esac
+exec "$zig" ar --format=darwin "$@"

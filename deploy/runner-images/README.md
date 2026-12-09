@@ -31,6 +31,37 @@ Each job slot (`runner.capacity`) has its own tool cache (`act-toolcache`,
 each GitHub runner has: `actions/setup-*` delete and rewrite a tool while
 caching it, which broke parallel jobs using the same version.
 
+## macOS jobs
+
+With `container.macos = true` (the default) every Linux runner with Docker also
+declares GitHub's macOS runner names: `macos-latest`, `macos-26`, `macos-15`,
+`macos-14`, `macos-13`, `macos-15-intel`, `macos-latest-xlarge` and
+`macos-latest-large`. Their jobs run in a Linux container whose default target
+is macOS: a local image `ervisio-runner/macos-<arch>:<hash>`, built once per
+machine on top of the job image (a few minutes, about 1.5 GB). `arch` is
+`x86_64` for the Intel names (`macos-13`, `*-large`, `*-intel`) and `aarch64`
+for the others.
+
+| Tool | In a macOS job |
+|------|----------------|
+| cargo, maturin | `CARGO_BUILD_TARGET=<arch>-apple-darwin`, linked by zig through cargo-zigbuild; artifacts land in `target/<arch>-apple-darwin/release`. A toolchain the workflow installs gets the macOS standard library on its first build. |
+| cc crate | `CC_<target>` and `CXX_<target>` point at zig. |
+| go | `GOOS=darwin`, `GOARCH=arm64` or `amd64` (no cgo). |
+| C and C++ | `aarch64-apple-darwin-cc`, `x86_64-apple-darwin-c++`, `zig cc -target aarch64-macos`. |
+| Mach-O files | `lipo`, `install_name_tool`, `otool`, `nm` (LLVM), `rcodesign` to sign and notarize. |
+
+`runner.os` stays `Linux`, since actions such as `setup-python` must install
+Linux tools, and `ERVISIO_MACOS_TARGET` holds the target: a step can skip itself
+with `if: env.ERVISIO_MACOS_TARGET == ''`. What does not work: running what the
+job built (`cargo test`, `go test`, `go run`, executing the program, installing
+the macOS wheel; cargo and go stop with an error that says why), Homebrew,
+Xcode (`xcodebuild`, `xcrun`, `hdiutil`) and Apple frameworks (CoreFoundation,
+Security, AppKit...): zig links without Apple's SDK, so crates such as
+`native-tls` or `security-framework` fail to link. These jobs need a real Mac
+(`macos-latest=host` on a Mac runner); set `container.macos = false` on the
+Linux runners to leave macOS jobs to it. If the image cannot be built the job
+fails, rather than building Linux programs.
+
 ## Custom images
 
 Any image works if it has `bash`/`sh`, `git` and, for JavaScript actions,
@@ -82,3 +113,18 @@ l'immagine di base. Ogni slot di `runner.capacity` ha la sua tool cache.
 Hanno un limite di 65536 file aperti (`nofile`, come sui runner ospitati da
 GitHub) e `/dev/kvm` quando la macchina lo ha (`kvm`, per gli emulatori
 Android). Le etichette `name=host` richiedono `[host] enabled = true`.
+
+Con `container.macos = true` (predefinito) i runner Linux con Docker prendono
+anche i job dei runner macOS di GitHub (`macos-latest`, `macos-26`, `macos-15`,
+`macos-14`, `macos-13`, `macos-15-intel`, `macos-latest-xlarge`,
+`macos-latest-large`). Girano in un container Linux che compila per macOS:
+cargo e maturin con `CARGO_BUILD_TARGET=aarch64-apple-darwin` (`x86_64` per
+`macos-13`, `*-large`, `*-intel`) e zig come linker, gli artifact in
+`target/<target>/release`; Go con `GOOS=darwin`; `lipo`, `otool`,
+`install_name_tool` e `rcodesign` per firmare e notarizzare. `runner.os` resta
+`Linux` e `ERVISIO_MACOS_TARGET` contiene il target. Non funzionano: eseguire
+quello che il job compila (`cargo test`, `go test`, installare la wheel macOS:
+cargo e go si fermano con un errore che spiega il motivo), Homebrew, Xcode e i
+framework Apple (CoreFoundation, Security, AppKit...), perché zig collega
+senza l'SDK di Apple. Per questi job serve un Mac vero; con
+`container.macos = false` i runner Linux li lasciano a lui.

@@ -6,6 +6,12 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.35.0] - 2026-12-09
+
+### Added
+
+- **macOS jobs on Linux runners**: Linux runners with Docker also take the jobs of GitHub's macOS runners (`macos-latest`, `macos-26`, `macos-15`, `macos-14`, `macos-13`, `macos-15-intel`, `macos-latest-xlarge`, `macos-latest-large`) and run them in a container that builds for macOS by default: cargo and maturin target `aarch64-apple-darwin` (`x86_64-apple-darwin` for the Intel names) and link with zig through cargo-zigbuild, the cc crate and Go (`GOOS=darwin`) follow, and `lipo`, `otool`, `install_name_tool` and `rcodesign` handle Mach-O files. The image is built once per machine (a few minutes, about 1.5 GB). Steps that run what the job built (`cargo test`, `go test`, the macOS wheel) fail with an error that says why, and Apple frameworks cannot be linked without Apple's SDK; `runner.os` stays `Linux` and `ERVISIO_MACOS_TARGET` holds the target. `container.macos = false` turns it off. Details in `deploy/runner-images/README.md`.
+
 ## [1.34.0] - 2026-12-09
 
 ### Added

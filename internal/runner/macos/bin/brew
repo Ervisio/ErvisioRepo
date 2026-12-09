@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "::error::Homebrew is not available: this job asked for a macOS runner (runs-on: macos-*), which here is a Linux container that builds for macOS. Install tools with apt-get (sudo apt-get install -y <package>), or skip the step when the ERVISIO_MACOS_TARGET variable is set."
+exit 1

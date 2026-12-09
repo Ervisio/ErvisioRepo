@@ -38,7 +38,7 @@ type executor struct {
 	version string
 	server  string // server URL, used when the task context has none
 	logger  *slog.Logger
-	ext     *extImages
+	images  *localImages
 }
 
 // taskIDRe guards the task id before it becomes part of paths and
@@ -132,10 +132,20 @@ func (e *executor) execute(ctx context.Context, task *runnerv1.Task, rep *report
 	}
 	forcePull := e.cfg.Container.ForcePull
 	if !hostMode && e.cfg.Container.ExtendImage {
-		if image := e.ext.prepare(ctx, platform, forcePull, rep); image != platform {
-			// The extended image exists only here; prepare pulled its base.
+		// The local images exist only here; prepare pulled their base.
+		if image, err := e.images.prepare(ctx, extImage, platform, forcePull, rep); err != nil {
+			rep.Logf("could not add the system libraries of GitHub's runner images to %s, the job runs in it as is: %v", platform, err)
+		} else {
 			platform, forcePull = image, false
 		}
+	}
+	if arch := macOSArch(task.GetLabel(), job.RunsOn()); arch != "" && !hostMode && e.cfg.Container.MacOS {
+		image, err := e.images.prepare(ctx, macImage(arch), platform, forcePull, rep)
+		if err != nil {
+			return fmt.Errorf("build the macOS cross-compilation image: %w", err)
+		}
+		platform, forcePull = image, false
+		rep.Logf("macOS job: this Linux runner builds for %s-apple-darwin by default and cannot run macOS programs; runner.os is Linux", arch)
 	}
 
 	repo := tc["repository"].GetStringValue()

@@ -1,0 +1,35 @@
+#!/bin/sh
+# C and C++ compiler and linker for macOS, called as <arch>-apple-darwin-cc
+# or <arch>-apple-darwin-c++: zig through cargo-zigbuild, which turns the
+# Apple flags of rustc and of the cc crate into ones zig accepts.
+dir=/opt/ervisio-macos
+name=${0##*/}
+# Without MACOSX_DEPLOYMENT_TARGET, rustc's minimum macOS versions: zig's
+# default is the latest macOS.
+case $name in
+aarch64-*) target=aarch64-macos cpu=-mcpu=apple_m1 version=${MACOSX_DEPLOYMENT_TARGET:-11.0} ;;
+*) target=x86_64-macos cpu= version=${MACOSX_DEPLOYMENT_TARGET:-10.12} ;;
+esac
+case $version in
+*.*) target=$target.$version ;;
+*) target=$target.$version.0 ;;
+esac
+case $name in
+*-c++) cmd=c++ ;;
+*) cmd=cc ;;
+esac
+
+# Links get the libiconv stubs Rust's standard library needs.
+link=yes
+for a in "$@"; do
+	case $a in
+	-c | -S | -E | -M | -MM) link= ;;
+	esac
+done
+if [ -n "$link" ]; then
+	set -- -L"$dir/lib" "$@"
+fi
+
+export CARGO_ZIGBUILD_ZIG_COMMAND="$dir/zig/zig"
+# shellcheck disable=SC2086 # $cpu is empty or one flag
+exec "$dir/bin/cargo-zigbuild" zig "$cmd" -- -g -fno-sanitize=all $cpu -target "$target" "$@"
