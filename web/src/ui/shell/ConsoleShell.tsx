@@ -328,13 +328,17 @@ function RepoTabs({ owner, name, admin }: { owner: string; name: string; admin: 
 function OrgTabs({ org, admin }: { org: string; admin: boolean }) {
   const tOrg = useT("org");
   const o = useOrg(org).data;
+  const signedIn = !!useSession().data;
   const search = useSearch({ strict: false }) as { tab?: string };
-  const isOwner = o?.role === "owner" || admin;
-  const canManage = isOwner || o?.role === "admin";
-  const active = search.tab === undefined ? "repos" : isOrgSettingsTab(search.tab) ? "settings" : search.tab;
+  const member = signedIn && (o?.role !== undefined || admin);
+  const isOwner = member && (o?.role === "owner" || admin);
+  const canManage = isOwner || (member && o?.role === "admin");
+  const tabs = orgTabs(canManage, isOwner, member);
+  const requested = search.tab && isOrgSettingsTab(search.tab) ? "settings" : search.tab;
+  const active = tabs.some((it) => it.tab === requested) ? requested : "repos";
   return (
     <>
-      {orgTabs(canManage, isOwner).map((it) => (
+      {tabs.map((it) => (
         <Link key={it.tab} to="/orgs/$org" params={{ org }} search={{ tab: it.tab }} className="tb-tab" aria-current={active === it.tab ? "page" : undefined}>
           <Icon name={it.icon} />
           {tOrg(`tab.${it.tab}`)}

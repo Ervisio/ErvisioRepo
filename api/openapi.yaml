@@ -3872,10 +3872,15 @@ paths:
       operationId: getOrg
       tags: [orgs]
       summary: An organization
-      description: Organizations the caller cannot see answer 404, as if they did not exist.
+      description: Public profile; organization settings are included only for members and instance admins.
+      security:
+        - session: [anonymous]
       responses:
         "200":
           description: Organization
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
           content:
             application/json:
               schema:
@@ -18827,7 +18832,7 @@ components:
       enum: [none, read, triage, write, maintain, admin]
     Org:
       type: object
-      required: [id, name, displayName, description, basePermission, require2fa, verified, avatarUrl, createdAt, updatedAt]
+      required: [id, name, displayName, description, verified, avatarUrl, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -18839,10 +18844,11 @@ components:
         description:
           type: string
         basePermission:
+          description: Included only for organization members and instance admins.
           $ref: "#/components/schemas/Permission"
         require2fa:
           type: boolean
-          description: Members must have a second factor; enforced from their next sign-in.
+          description: Included only for organization members and instance admins. Members must have a second factor; enforced from their next sign-in.
         verified:
           type: boolean
         role:

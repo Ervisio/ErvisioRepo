@@ -2661,7 +2661,7 @@ export interface paths {
         };
         /**
          * An organization
-         * @description Organizations the caller cannot see answer 404, as if they did not exist.
+         * @description Public profile; organization settings are included only for members and instance admins.
          */
         get: operations["getOrg"];
         put?: never;
@@ -11904,9 +11904,10 @@ export interface components {
             name: string;
             displayName: string;
             description: string;
-            basePermission: components["schemas"]["Permission"];
-            /** @description Members must have a second factor; enforced from their next sign-in. */
-            require2fa: boolean;
+            /** @description Included only for organization members and instance admins. */
+            basePermission?: components["schemas"]["Permission"];
+            /** @description Included only for organization members and instance admins. Members must have a second factor; enforced from their next sign-in. */
+            require2fa?: boolean;
             verified: boolean;
             role?: components["schemas"]["OrgRole"];
             /** @description Absolute https URL of the avatar image; empty when unset */
@@ -17570,6 +17571,7 @@ export interface operations {
             /** @description Organization */
             200: {
                 headers: {
+                    "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };
                 content: {

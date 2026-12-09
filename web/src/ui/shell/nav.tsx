@@ -128,7 +128,9 @@ export function repoSub(pathname: string): string {
 export type OrgTab = "repos" | "members" | "teams" | "invites" | "hooks" | "secrets" | "variables" | "runners" | "oauth-apps" | "apps" | "installations" | "credentials" | "settings";
 export type OrgNavItem = { tab: OrgTab; icon: IconName; section: Section };
 
-export function orgTabs(canManage: boolean, isOwner: boolean): OrgNavItem[] {
+/** Outsiders (signed out or non-members) only see the public repositories. */
+export function orgTabs(canManage: boolean, isOwner: boolean, member: boolean): OrgNavItem[] {
+  if (!member) return [{ tab: "repos", icon: "book", section: "code" }];
   return [
     { tab: "repos", icon: "book", section: "code" },
     { tab: "members", icon: "users", section: "pr" },

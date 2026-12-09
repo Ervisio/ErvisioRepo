@@ -20,6 +20,7 @@ import (
 type Orgs interface {
 	CreateOrg(ctx context.Context, who auth.Principal, in orgs.CreateOrgInput, c identity.Client) (orgs.Org, error)
 	GetOrg(ctx context.Context, who auth.Principal, name string) (orgs.Org, error)
+	GetPublicOrg(ctx context.Context, who auth.Principal, name string) (orgs.Org, error)
 	AuthorizeManage(ctx context.Context, who auth.Principal, name string) (orgs.Org, error)
 	SetAvatar(ctx context.Context, who auth.Principal, name, avatarURL string, c identity.Client) (orgs.Org, error)
 	ListMyOrgs(ctx context.Context, who auth.Principal) ([]orgs.Org, error)
@@ -77,9 +78,10 @@ func orgsFail(err error) (problemResponse, error) {
 }
 
 func orgDTO(o orgs.Org) v1gen.Org {
+	bp := v1gen.Permission(o.BasePermission)
 	out := v1gen.Org{
 		Id: o.ID, Name: o.Name, DisplayName: o.DisplayName, Description: o.Description,
-		BasePermission: v1gen.Permission(o.BasePermission), Require2fa: o.Require2FA, Verified: o.Verified,
+		BasePermission: &bp, Require2fa: &o.Require2FA, Verified: o.Verified,
 		AvatarUrl: o.AvatarURL, CreatedAt: o.CreatedAt, UpdatedAt: o.UpdatedAt,
 	}
 	if o.Role != "" {
@@ -216,11 +218,20 @@ func (s *v1Server) GetOrg(ctx context.Context, req v1gen.GetOrgRequestObject) (v
 	if s.orgs == nil {
 		return errOrgsUnavailable, nil
 	}
-	o, err := s.orgs.GetOrg(ctx, principal(ctx), req.Org)
+	who := principal(ctx)
+	o, err := s.orgs.GetPublicOrg(ctx, who, req.Org)
 	if err != nil {
 		return orgsFail(err)
 	}
-	return v1gen.GetOrg200JSONResponse(orgDTO(o)), nil
+	out := orgDTO(o)
+	if !o.Role.Member() && !who.IsAdmin() {
+		out.BasePermission = nil
+		out.Require2fa = nil
+	}
+	cacheControl := "no-store"
+	return v1gen.GetOrg200JSONResponse{
+		Body: out, Headers: v1gen.GetOrg200ResponseHeaders{CacheControl: &cacheControl},
+	}, nil
 }
 
 func (s *v1Server) UpdateOrg(ctx context.Context, req v1gen.UpdateOrgRequestObject) (v1gen.UpdateOrgResponseObject, error) {

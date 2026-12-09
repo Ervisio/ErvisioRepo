@@ -51,6 +51,9 @@
 .ui-select[data-placeholder] { color: var(--ink3); }
 .ui-select .ui-icon { color: var(--ink3); }
 .ui-card .ui-input, .ui-card .ui-select { background: var(--bg); }
+/* The dialog is a --surface container: step its fields to --bg so they stay visible at rest. */
+.ui-dialog .ui-input, .ui-dialog .ui-select { background: var(--bg); }
+.ui-dialog .ui-input:hover:not(:disabled), .ui-dialog .ui-select:hover:not([data-disabled]) { background: var(--raise); }
 
 /* Popover surface: Select list and Menu */
 .ui-pop {
@@ -420,7 +423,8 @@ img[data-zoom]:focus-visible { outline: 2px solid var(--hue); outline-offset: 2p
 :root[data-layout="console"] :is(.ui-input, .ui-select):focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
 :root[data-layout="console"] .ui-field-err .ui-input { box-shadow: inset 0 0 0 1px var(--err); }
 :root[data-layout="console"] .ui-field > label { font-weight: 600; }
-:root[data-layout="console"] :is(.ui-card, .ui-box, .ui-table-wrap) :is(.ui-input, .ui-select) { background: var(--bg); }
+:root[data-layout="console"] :is(.ui-card, .ui-box, .ui-table-wrap, .ui-dialog) :is(.ui-input, .ui-select) { background: var(--bg); }
+:root[data-layout="console"] .ui-dialog :is(.ui-input, .ui-select):hover:not(:disabled, [data-disabled]) { background: var(--raise); }
 :root[data-layout="console"] :is(.ui-card, .ui-box, .ui-table-wrap) .ui-btn-secondary { background: var(--raise); }
 :root[data-layout="console"] :is(.ui-card, .ui-box, .ui-table-wrap) .ui-btn-secondary:hover { background: color-mix(in srgb, var(--raise) 70%, var(--ink) 8%); filter: none; }
 :root[data-layout="console"] :is(.ui-card, .ui-box) { background: var(--surface); border-radius: var(--b-r); padding: 6px; box-shadow: none; }

@@ -7414,16 +7414,18 @@ type OidcRedirect struct {
 // Org defines model for Org.
 type Org struct {
 	// AvatarUrl Absolute https URL of the avatar image; empty when unset
-	AvatarUrl      string             `json:"avatarUrl"`
-	BasePermission Permission         `json:"basePermission"`
+	AvatarUrl string `json:"avatarUrl"`
+
+	// BasePermission Included only for organization members and instance admins.
+	BasePermission *Permission        `json:"basePermission,omitempty"`
 	CreatedAt      time.Time          `json:"createdAt"`
 	Description    string             `json:"description"`
 	DisplayName    string             `json:"displayName"`
 	Id             openapi_types.UUID `json:"id"`
 	Name           string             `json:"name"`
 
-	// Require2fa Members must have a second factor; enforced from their next sign-in.
-	Require2fa bool      `json:"require2fa"`
+	// Require2fa Included only for organization members and instance admins. Members must have a second factor; enforced from their next sign-in.
+	Require2fa *bool     `json:"require2fa,omitempty"`
 	Role       *OrgRole  `json:"role,omitempty"`
 	UpdatedAt  time.Time `json:"updatedAt"`
 	Verified   bool      `json:"verified"`
@@ -19894,7 +19896,7 @@ func (siw *ServerInterfaceWrapper) GetOrg(w http.ResponseWriter, r *http.Request
 
 	ctx := r.Context()
 
-	ctx = context.WithValue(ctx, SessionScopes, []string{})
+	ctx = context.WithValue(ctx, SessionScopes, []string{"anonymous"})
 
 	r = r.WithContext(ctx)
 
@@ -47521,15 +47523,25 @@ type GetOrgResponseObject interface {
 	VisitGetOrgResponse(w http.ResponseWriter) error
 }
 
-type GetOrg200JSONResponse Org
+type GetOrg200ResponseHeaders struct {
+	CacheControl *string
+}
+
+type GetOrg200JSONResponse struct {
+	Body    Org
+	Headers GetOrg200ResponseHeaders
+}
 
 func (response GetOrg200JSONResponse) VisitGetOrgResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.CacheControl != nil {
+		w.Header().Set("Cache-Control", fmt.Sprint(*response.Headers.CacheControl))
+	}
 	w.WriteHeader(200)
 	_, err := buf.WriteTo(w)
 	return err

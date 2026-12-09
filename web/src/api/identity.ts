@@ -172,8 +172,8 @@ export function useOrgAvatar(org: string) {
 /** Public profile of a user; works signed out. */
 export const useUserProfile = (username: string) =>
   useQuery({ queryKey: ["users", username, "profile"], retry: false, queryFn: () => request<UserProfile>("GET", `/users/${enc(username)}`) });
-export const useOrgMembers = (org: string) =>
-  useQuery({ queryKey: ["orgs", org, "members"], queryFn: () => request<OrgMember[]>("GET", `/orgs/${enc(org)}/members`) });
+export const useOrgMembers = (org: string, enabled = true) =>
+  useQuery({ enabled, queryKey: ["orgs", org, "members"], queryFn: () => request<OrgMember[]>("GET", `/orgs/${enc(org)}/members`) });
 export const useOrgTeams = (org: string) =>
   useQuery({ queryKey: ["orgs", org, "teams"], queryFn: () => request<Team[]>("GET", `/orgs/${enc(org)}/teams`) });
 export const useOrgInvites = (org: string, enabled: boolean) =>

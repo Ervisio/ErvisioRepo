@@ -6,6 +6,12 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Organization profiles are visible without a membership or account. The profile only lists repositories the viewer can access; member-only sections and settings remain protected.
+- Explore only highlights the selected tab instead of always highlighting Repositories.
+- Form fields in repository creation and other dialogs remain visible without hovering.
+
 ## [1.35.1] - 2026-12-09
 
 ### Fixed

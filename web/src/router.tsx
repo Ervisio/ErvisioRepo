@@ -216,7 +216,7 @@ const orgRoute = createRoute({
   component: function OrgRoute() {
     const { tab, app, installation } = orgRoute.useSearch();
     const navigate = orgRoute.useNavigate();
-    return guard(<OrgPage name={orgRoute.useParams().org} tab={tab ?? "repos"} app={app} installation={installation} onTab={(v) => void navigate({ search: { tab: v === "repos" ? undefined : v } })} />);
+    return <OrgPage name={orgRoute.useParams().org} tab={tab ?? "repos"} app={app} installation={installation} onTab={(v) => void navigate({ search: { tab: v === "repos" ? undefined : v } })} />;
   },
 });
 // App install flow (account, repositories, permissions); signed-in only.

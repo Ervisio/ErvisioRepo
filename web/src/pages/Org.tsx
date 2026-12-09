@@ -390,11 +390,11 @@ function Invites({ org, canManage }: { org: string; canManage: boolean }) {
 }
 
 /** Repositories tab: popular repositories as cards, then the full list with language filter and activity. */
-function OrgRepos({ org }: { org: string }) {
+function OrgRepos({ org, member }: { org: string; member: boolean }) {
   const t = useT("org");
   const repos = useOwnerRepos(org, "org");
-  const langs = useOrgLanguages(org);
-  const languages: RepoLanguages = new Map((langs.data?.repos ?? []).map((r) => [`${org}/${r.name}`, { language: r.language, color: r.color }]));
+  const langs = useOrgLanguages(org, member);
+  const languages: RepoLanguages = new Map((member ? langs.data?.repos ?? [] : []).map((r) => [`${org}/${r.name}`, { language: r.language, color: r.color }]));
   const top = popular(repos.data ?? [], 4);
   return (
     <>
@@ -413,9 +413,9 @@ function OrgRepos({ org }: { org: string }) {
 }
 
 /** GitHub-style organization header: square avatar, name, description, members and verified mark; Settings and New repository on the right. */
-function OrgHead({ org, isOwner, canCreate, onTab }: { org: Org; isOwner: boolean; canCreate: boolean; onTab: (tab: OrgTab) => void }) {
+function OrgHead({ org, isOwner, member, onTab }: { org: Org; isOwner: boolean; member: boolean; onTab: (tab: OrgTab) => void }) {
   const t = useT("org");
-  const members = useOrgMembers(org.name);
+  const members = useOrgMembers(org.name, member);
   return (
     <header className="oh">
       <AvatarImg src={org.avatarUrl} className="oh-av" zoom>{(org.displayName || org.name).slice(0, 1).toUpperCase()}</AvatarImg>
@@ -424,14 +424,14 @@ function OrgHead({ org, isOwner, canCreate, onTab }: { org: Org; isOwner: boolea
         {org.description && <p className="oh-desc">{org.description}</p>}
         <p className="oh-meta">
           <span className="ui-mono">@{org.name}</span>
-          {members.data && <span><Icon name="users" />{t("members.count", { count: members.data.length })}</span>}
+          {member && members.data && <span><Icon name="users" />{t("members.count", { count: members.data.length })}</span>}
           {org.verified && <span className="ui-chip ui-chip-ok"><Icon name="check" />{t("verified")}</span>}
-          {org.role && <span className="ui-chip">{t(`role.${org.role}`)}</span>}
+          {member && org.role && <span className="ui-chip">{t(`role.${org.role}`)}</span>}
         </p>
       </div>
       <div className="oh-act">
         {isOwner && <Button icon="gear" onClick={() => onTab("settings")}>{t("tab.settings")}</Button>}
-        {canCreate && <CreateRepoDialog org={org.name} />}
+        {member && <CreateRepoDialog org={org.name} />}
       </div>
     </header>
   );
@@ -511,14 +511,20 @@ function OrgAside({ org, canManage, onTab, showTodo }: { org: string; canManage:
   );
 }
 
-function Settings({ org }: { org: Org }) {
+type OrgWithSettings = Org & { basePermission: Permission; require2fa: boolean };
+
+function hasOrgSettings(org: Org): org is OrgWithSettings {
+  return org.basePermission !== undefined && org.require2fa !== undefined;
+}
+
+function Settings({ org }: { org: OrgWithSettings }) {
   const t = useT("org");
   const notify = useNotify();
   const navigate = useNavigate();
   const update = useUpdateOrg(org.name);
   const del = useDeleteOrg(org.name);
   const avatar = useOrgAvatar(org.name);
-  const draft = useDraft({ displayName: org.displayName, description: org.description, basePermission: org.basePermission as Permission, require2fa: org.require2fa });
+  const draft = useDraft({ displayName: org.displayName, description: org.description, basePermission: org.basePermission, require2fa: org.require2fa });
   const v = draft.value;
   const permLabel = (p: Permission) => t(`permission.${p}`);
 
@@ -595,7 +601,7 @@ function Settings({ org }: { org: Org }) {
 }
 
 /** Settings-type tabs share one SettingsLayout; the sidebar shows them as a single entry. */
-function OrgSettings({ org, tab, app, installation }: { org: Org; tab: OrgSettingsTab; app?: string; installation?: number }) {
+function OrgSettings({ org, tab, app, installation }: { org: OrgWithSettings; tab: OrgSettingsTab; app?: string; installation?: number }) {
   const t = useT("org");
   const navigate = useNavigate();
   const meta = useMeta().data;
@@ -658,7 +664,8 @@ export function OrgPage({ name, tab, app, installation, onTab }: { name: string;
   const tc = useT("common");
   const org = useOrg(name);
   const layout = useLayout();
-  const instanceAdmin = useSession().data?.role === "admin";
+  const session = useSession();
+  const instanceAdmin = session.data?.role === "admin";
 
   if (org.isPending) {
     return (
@@ -674,7 +681,7 @@ export function OrgPage({ name, tab, app, installation, onTab }: { name: string;
           icon="users"
           title={t("notFound.title")}
           description={t("notFound.hint")}
-          action={<Link to="/orgs" className="ui-btn ui-btn-secondary">{t("notFound.back")}</Link>}
+          action={session.data ? <Link to="/orgs" className="ui-btn ui-btn-secondary">{t("notFound.back")}</Link> : <Link to="/explore" className="ui-btn ui-btn-secondary">{t("notFound.explore")}</Link>}
         />
       </Page>
     );
@@ -690,11 +697,13 @@ export function OrgPage({ name, tab, app, installation, onTab }: { name: string;
   }
   const o = org.data;
   // The server enforces the rules; this only hides controls. Instance admins act as owners.
-  const isOwner = o.role === "owner" || instanceAdmin;
-  const canManage = isOwner || o.role === "admin";
+  const member = !!session.data && (o.role !== undefined || instanceAdmin);
+  const isOwner = member && (o.role === "owner" || instanceAdmin);
+  const canManage = isOwner || (member && o.role === "admin");
+  const tabs = orgTabs(canManage, isOwner, member);
   const settingsTab = isOrgSettingsTab(tab) && isOwner ? tab : undefined;
-  const current = settingsTab ? "settings" : orgTabs(canManage, isOwner).some((it) => it.tab === tab) ? tab : "repos";
-  if (settingsTab) {
+  const current = tabs.some((it) => it.tab === tab) && tab !== "settings" ? tab : "repos";
+  if (settingsTab && hasOrgSettings(o)) {
     return (
       <Page section="pr" title={o.displayName || o.name} quiet>
         <OrgSettings org={o} tab={settingsTab} app={app} installation={installation} />
@@ -705,21 +714,21 @@ export function OrgPage({ name, tab, app, installation, onTab }: { name: string;
     <Page section="pr" title={o.displayName || o.name} quiet>
       <div className="oa">
         <aside className="oa-id">
-          <OrgHead org={o} isOwner={isOwner} canCreate={o.role !== undefined || instanceAdmin} onTab={onTab} />
-          <OrgAside org={o.name} canManage={canManage} onTab={onTab} showTodo={current === "repos"} />
+          <OrgHead org={o} isOwner={isOwner} member={member} onTab={onTab} />
+          {member && <OrgAside org={o.name} canManage={canManage} onTab={onTab} showTodo={current === "repos"} />}
         </aside>
-        <Tabs value={current} onValueChange={(v) => onTab(v as OrgTab)}>
+        {member ? <Tabs value={current} onValueChange={(v) => onTab(v as OrgTab)}>
           {/* The console sidebar already lists these sections. */}
           {layout !== "console" && (
             <TabsList aria-label={t("tabs")}>
-              {orgTabs(canManage, isOwner).map((it) => <TabsTrigger key={it.tab} value={it.tab}>{t(`tab.${it.tab}`)}</TabsTrigger>)}
+              {tabs.map((it) => <TabsTrigger key={it.tab} value={it.tab}>{t(`tab.${it.tab}`)}</TabsTrigger>)}
             </TabsList>
           )}
-          <TabsContent value="repos"><OrgRepos org={o.name} /></TabsContent>
+          <TabsContent value="repos"><OrgRepos org={o.name} member={member} /></TabsContent>
           <TabsContent value="members"><Members org={o.name} canManage={canManage} /></TabsContent>
           <TabsContent value="teams"><Teams org={o.name} canManage={canManage} /></TabsContent>
           {canManage && <TabsContent value="invites"><Invites org={o.name} canManage={canManage} /></TabsContent>}
-        </Tabs>
+        </Tabs> : <div><OrgRepos org={o.name} member={false} /></div>}
       </div>
     </Page>
   );

@@ -137,9 +137,7 @@ type scope struct {
 	who   auth.Principal
 }
 
-// load resolves the organization name for the caller; organizations the
-// caller cannot see are ErrNotFound.
-func (s *Service) load(ctx context.Context, q *dbgen.Queries, who auth.Principal, name string) (scope, error) {
+func (s *Service) resolve(ctx context.Context, q *dbgen.Queries, who auth.Principal, name string) (scope, error) {
 	org, err := q.GetOrgDetails(ctx, name)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return scope{}, ErrNotFound
@@ -151,7 +149,15 @@ func (s *Service) load(ctx context.Context, q *dbgen.Queries, who auth.Principal
 	if err != nil {
 		return scope{}, err
 	}
-	sc := scope{org: org, actor: authz.Actor{Role: role, InstanceAdmin: who.IsAdmin()}, who: who}
+	return scope{org: org, actor: authz.Actor{Role: role, InstanceAdmin: who.IsAdmin()}, who: who}, nil
+}
+
+// load hides member-only organization resources from outsiders.
+func (s *Service) load(ctx context.Context, q *dbgen.Queries, who auth.Principal, name string) (scope, error) {
+	sc, err := s.resolve(ctx, q, who, name)
+	if err != nil {
+		return scope{}, err
+	}
 	if !sc.actor.CanView() {
 		return scope{}, ErrNotFound
 	}
@@ -244,6 +250,15 @@ func (s *Service) CreateOrg(ctx context.Context, who auth.Principal, in CreateOr
 // GetOrg returns an organization the caller can see.
 func (s *Service) GetOrg(ctx context.Context, who auth.Principal, name string) (Org, error) {
 	sc, err := s.load(ctx, s.q, who, name)
+	if err != nil {
+		return Org{}, err
+	}
+	return orgFrom(sc.org, sc.actor.Role), nil
+}
+
+// GetPublicOrg resolves an organization without granting access to its members or settings.
+func (s *Service) GetPublicOrg(ctx context.Context, who auth.Principal, name string) (Org, error) {
+	sc, err := s.resolve(ctx, s.q, who, name)
 	if err != nil {
 		return Org{}, err
 	}

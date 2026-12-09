@@ -1,6 +1,6 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { createLink, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useState, type ComponentPropsWithRef, type FormEvent } from "react";
 import { request } from "../../api/http.ts";
 import { useMyOrgs, useSession, type UserSummary } from "../../api/identity.ts";
 import { useExploreRepos } from "../../api/personal.ts";
@@ -16,6 +16,10 @@ export type ExploreView = "orgs" | "users";
 export type ExploreSearch = { q?: string; sort?: "name" | "stars"; view?: ExploreView; page?: number };
 
 const PER_PAGE = 20;
+
+const ExploreLink = createLink(function ExploreLink({ current, ...props }: ComponentPropsWithRef<"a"> & { current: boolean }) {
+  return <a {...props} aria-current={current ? "page" : undefined} />;
+});
 
 /** Explore: public repositories (reachable signed out), the organizations and the people the visitor can see. Filters live in the URL. */
 export function ExplorePage({ search }: { search: ExploreSearch }) {
@@ -41,9 +45,9 @@ export function ExplorePage({ search }: { search: ExploreSearch }) {
         <p className="px-t" aria-hidden="true">{t("explore.title")}</p>
         <nav className="ui-seg" aria-label={t("explore.views")}>
           {views.map((v) => (
-            <Link key={v.id ?? "repos"} to="/explore" search={{ view: v.id }} className="ui-segi" aria-current={view === v.id ? "page" : undefined} onClick={() => setDraft("")}>
+            <ExploreLink key={v.id ?? "repos"} to="/explore" search={{ view: v.id }} className="ui-segi" current={view === v.id} onClick={() => setDraft("")}>
               {v.label}
-            </Link>
+            </ExploreLink>
           ))}
         </nav>
       </header>
