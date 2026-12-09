@@ -6,6 +6,13 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.35.1] - 2026-12-09
+
+### Fixed
+
+- The personal dashboard lists and counts failed workflow runs only for repositories you own or can access through collaboration or organization membership. Public visibility alone no longer includes a repository.
+- An organization page stops loading as soon as the server says it is missing or inaccessible, and links back to your organizations without retrying.
+
 ## [1.35.0] - 2026-12-09
 
 ### Added

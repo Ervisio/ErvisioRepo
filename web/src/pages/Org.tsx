@@ -1,5 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
+import { ApiError } from "../api/http.ts";
 import {
   useCancelInvite,
   useCreateTeam,
@@ -663,6 +664,18 @@ export function OrgPage({ name, tab, app, installation, onTab }: { name: string;
     return (
       <Page section="pr" title={name}>
         <p role="status">{tc("state.loading")}</p>
+      </Page>
+    );
+  }
+  if (org.isError && org.error instanceof ApiError && (org.error.status === 404 || org.error.status === 403)) {
+    return (
+      <Page section="pr" title={name}>
+        <EmptyState
+          icon="users"
+          title={t("notFound.title")}
+          description={t("notFound.hint")}
+          action={<Link to="/orgs" className="ui-btn ui-btn-secondary">{t("notFound.back")}</Link>}
+        />
       </Page>
     );
   }

@@ -1,5 +1,8 @@
 {
   "error": "Could not load the organization",
+  "notFound.title": "Organization not found",
+  "notFound.hint": "It doesn't exist, or you are not a member of it.",
+  "notFound.back": "Back to my organizations",
   "verified": "Verified",
   "tabs": "Organization sections",
   "tab.members": "Members",

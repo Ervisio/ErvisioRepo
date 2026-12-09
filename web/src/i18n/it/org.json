@@ -1,5 +1,8 @@
 {
   "error": "Impossibile caricare l'organizzazione",
+  "notFound.title": "Organizzazione non trovata",
+  "notFound.hint": "Non esiste, oppure non ne fai parte.",
+  "notFound.back": "Torna alle mie organizzazioni",
   "verified": "Verificata",
   "tabs": "Sezioni dell'organizzazione",
   "tab.members": "Membri",

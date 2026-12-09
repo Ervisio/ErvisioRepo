@@ -12757,7 +12757,7 @@ type ServerInterface interface {
 	// GetCurrentUser The signed-in user
 	// (GET /user)
 	GetCurrentUser(w http.ResponseWriter, r *http.Request)
-	// ListUserActionsRuns Recent workflow runs across the repositories the signed-in user can read
+	// ListUserActionsRuns Recent workflow runs from repositories the signed-in user owns or has access to through collaboration or organization membership
 	// (GET /user/actions/runs)
 	ListUserActionsRuns(w http.ResponseWriter, r *http.Request, params ListUserActionsRunsParams)
 	// ListUserActivity Activity feed of the repositories the signed-in user can read
@@ -15355,7 +15355,7 @@ func (_ Unimplemented) GetCurrentUser(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListUserActionsRuns Recent workflow runs across the repositories the signed-in user can read
+// ListUserActionsRuns Recent workflow runs from repositories the signed-in user owns or has access to through collaboration or organization membership
 // (GET /user/actions/runs)
 func (_ Unimplemented) ListUserActionsRuns(w http.ResponseWriter, r *http.Request, params ListUserActionsRunsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -79434,7 +79434,7 @@ type StrictServerInterface interface {
 	// GetCurrentUser The signed-in user
 	// (GET /user)
 	GetCurrentUser(ctx context.Context, request GetCurrentUserRequestObject) (GetCurrentUserResponseObject, error)
-	// ListUserActionsRuns Recent workflow runs across the repositories the signed-in user can read
+	// ListUserActionsRuns Recent workflow runs from repositories the signed-in user owns or has access to through collaboration or organization membership
 	// (GET /user/actions/runs)
 	ListUserActionsRuns(ctx context.Context, request ListUserActionsRunsRequestObject) (ListUserActionsRunsResponseObject, error)
 	// ListUserActivity Activity feed of the repositories the signed-in user can read

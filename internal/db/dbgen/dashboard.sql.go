@@ -31,7 +31,15 @@ func (q *Queries) CountExploreRepos(ctx context.Context, pattern string) (int64,
 const countUserActionsRuns = `-- name: CountUserActionsRuns :one
 SELECT count(*)
 FROM actions_runs a
+JOIN repos r ON r.id = a.repo_id
 WHERE repo_readable(a.repo_id, $1::uuid, $2::boolean, $3::boolean)
+  AND (r.owner_id = $1::uuid
+       OR EXISTS (SELECT 1 FROM repo_collaborators c WHERE c.repo_id = r.id AND c.user_id = $1::uuid)
+       OR EXISTS (SELECT 1 FROM team_repos tr JOIN team_members tm ON tm.team_id = tr.team_id
+                  WHERE tr.repo_id = r.id AND tm.user_id = $1::uuid)
+       OR EXISTS (SELECT 1 FROM org_members m JOIN orgs o ON o.id = m.org_id
+                  WHERE m.org_id = r.owner_id AND m.user_id = $1::uuid
+                    AND (m.role IN ('owner', 'admin') OR (m.role = 'member' AND o.base_permission <> 'none'))))
   AND ($4::text = '' OR a.status = $4::text OR a.conclusion = $4::text)
 `
 
@@ -240,6 +248,13 @@ FROM actions_runs a
 JOIN repos r ON r.id = a.repo_id
 JOIN namespaces n ON n.id = r.owner_id
 WHERE repo_readable(r.id, $1::uuid, $2::boolean, $3::boolean)
+  AND (r.owner_id = $1::uuid
+       OR EXISTS (SELECT 1 FROM repo_collaborators c WHERE c.repo_id = r.id AND c.user_id = $1::uuid)
+       OR EXISTS (SELECT 1 FROM team_repos tr JOIN team_members tm ON tm.team_id = tr.team_id
+                  WHERE tr.repo_id = r.id AND tm.user_id = $1::uuid)
+       OR EXISTS (SELECT 1 FROM org_members m JOIN orgs o ON o.id = m.org_id
+                  WHERE m.org_id = r.owner_id AND m.user_id = $1::uuid
+                    AND (m.role IN ('owner', 'admin') OR (m.role = 'member' AND o.base_permission <> 'none'))))
   AND ($4::text = '' OR a.status = $4::text OR a.conclusion = $4::text)
 ORDER BY a.created_at DESC, a.id DESC
 LIMIT $6 OFFSET $5
@@ -260,8 +275,8 @@ type ListUserActionsRunsRow struct {
 	RepoName   string
 }
 
-// Recent workflow runs across the readable repositories. status matches the
-// run status or its conclusion (” = any).
+// Recent runs in repositories the viewer belongs to, which must also be readable.
+// status matches the run status or its conclusion (” = any).
 func (q *Queries) ListUserActionsRuns(ctx context.Context, arg ListUserActionsRunsParams) ([]ListUserActionsRunsRow, error) {
 	rows, err := q.db.Query(ctx, listUserActionsRuns,
 		arg.Viewer,
@@ -446,7 +461,7 @@ type ListUserIssuesRow struct {
 	Labels       []byte
 }
 
-// Home dashboard and explore page. Every listing filters repositories
+// Home dashboard and explore page. Listings filter repositories
 // through repo_readable(repo, viewer, all_repos, internal): all_repos =
 // instance admin; internal = the viewer is signed in and not restricted.
 // Issues and pull requests across the readable repositories. filter is

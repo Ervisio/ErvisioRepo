@@ -1,4 +1,4 @@
--- Home dashboard and explore page. Every listing filters repositories
+-- Home dashboard and explore page. Listings filter repositories
 -- through repo_readable(repo, viewer, all_repos, internal): all_repos =
 -- instance admin; internal = the viewer is signed in and not restricted.
 
@@ -49,13 +49,20 @@ WHERE repo_readable(r.id, sqlc.arg(viewer)::uuid, sqlc.arg(all_repos)::boolean, 
        END);
 
 -- name: ListUserActionsRuns :many
--- Recent workflow runs across the readable repositories. status matches the
--- run status or its conclusion ('' = any).
+-- Recent runs in repositories the viewer belongs to, which must also be readable.
+-- status matches the run status or its conclusion ('' = any).
 SELECT sqlc.embed(a), n.name AS owner_name, r.name AS repo_name
 FROM actions_runs a
 JOIN repos r ON r.id = a.repo_id
 JOIN namespaces n ON n.id = r.owner_id
 WHERE repo_readable(r.id, sqlc.arg(viewer)::uuid, sqlc.arg(all_repos)::boolean, sqlc.arg(internal)::boolean)
+  AND (r.owner_id = sqlc.arg(viewer)::uuid
+       OR EXISTS (SELECT 1 FROM repo_collaborators c WHERE c.repo_id = r.id AND c.user_id = sqlc.arg(viewer)::uuid)
+       OR EXISTS (SELECT 1 FROM team_repos tr JOIN team_members tm ON tm.team_id = tr.team_id
+                  WHERE tr.repo_id = r.id AND tm.user_id = sqlc.arg(viewer)::uuid)
+       OR EXISTS (SELECT 1 FROM org_members m JOIN orgs o ON o.id = m.org_id
+                  WHERE m.org_id = r.owner_id AND m.user_id = sqlc.arg(viewer)::uuid
+                    AND (m.role IN ('owner', 'admin') OR (m.role = 'member' AND o.base_permission <> 'none'))))
   AND (sqlc.arg(status)::text = '' OR a.status = sqlc.arg(status)::text OR a.conclusion = sqlc.arg(status)::text)
 ORDER BY a.created_at DESC, a.id DESC
 LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
@@ -63,7 +70,15 @@ LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
 -- name: CountUserActionsRuns :one
 SELECT count(*)
 FROM actions_runs a
+JOIN repos r ON r.id = a.repo_id
 WHERE repo_readable(a.repo_id, sqlc.arg(viewer)::uuid, sqlc.arg(all_repos)::boolean, sqlc.arg(internal)::boolean)
+  AND (r.owner_id = sqlc.arg(viewer)::uuid
+       OR EXISTS (SELECT 1 FROM repo_collaborators c WHERE c.repo_id = r.id AND c.user_id = sqlc.arg(viewer)::uuid)
+       OR EXISTS (SELECT 1 FROM team_repos tr JOIN team_members tm ON tm.team_id = tr.team_id
+                  WHERE tr.repo_id = r.id AND tm.user_id = sqlc.arg(viewer)::uuid)
+       OR EXISTS (SELECT 1 FROM org_members m JOIN orgs o ON o.id = m.org_id
+                  WHERE m.org_id = r.owner_id AND m.user_id = sqlc.arg(viewer)::uuid
+                    AND (m.role IN ('owner', 'admin') OR (m.role = 'member' AND o.base_permission <> 'none'))))
   AND (sqlc.arg(status)::text = '' OR a.status = sqlc.arg(status)::text OR a.conclusion = sqlc.arg(status)::text);
 
 -- name: InsertActivityEvent :exec

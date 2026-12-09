@@ -4666,7 +4666,7 @@ paths:
     get:
       operationId: listUserActionsRuns
       tags: [users]
-      summary: Recent workflow runs across the repositories the signed-in user can read
+      summary: Recent workflow runs from repositories the signed-in user owns or has access to through collaboration or organization membership
       security:
         - session: []
         - token: [repo:read]

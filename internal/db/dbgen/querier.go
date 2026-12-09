@@ -1020,8 +1020,8 @@ type Querier interface {
 	// own, those of organizations he owns or administers or whose base
 	// permission he receives, and those granted through teams or directly.
 	ListUserAccessibleRepos(ctx context.Context, arg ListUserAccessibleReposParams) ([]ListUserAccessibleReposRow, error)
-	// Recent workflow runs across the readable repositories. status matches the
-	// run status or its conclusion ('' = any).
+	// Recent runs in repositories the viewer belongs to, which must also be readable.
+	// status matches the run status or its conclusion ('' = any).
 	ListUserActionsRuns(ctx context.Context, arg ListUserActionsRunsParams) ([]ListUserActionsRunsRow, error)
 	// Newest first events of the readable repositories.
 	ListUserActivity(ctx context.Context, arg ListUserActivityParams) ([]ListUserActivityRow, error)
@@ -1031,7 +1031,7 @@ type Querier interface {
 	ListUserGPGKeys(ctx context.Context, userID uuid.UUID) ([]ListUserGPGKeysRow, error)
 	// Installations on the account of user_id or on organizations it belongs to.
 	ListUserInstallations(ctx context.Context, arg ListUserInstallationsParams) ([]ListUserInstallationsRow, error)
-	// Home dashboard and explore page. Every listing filters repositories
+	// Home dashboard and explore page. Listings filter repositories
 	// through repo_readable(repo, viewer, all_repos, internal): all_repos =
 	// instance admin; internal = the viewer is signed in and not restricted.
 	// Issues and pull requests across the readable repositories. filter is

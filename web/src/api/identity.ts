@@ -148,7 +148,12 @@ export const passkeyLoginFinish = (b: S["PasskeyLoginRequest"]) => request<User>
 
 // Organizations: members, teams, invitations.
 export const acceptOrgInvite = (token: string) => request<S["OrgInviteAccepted"]>("POST", "/orgs/invites/accept", { token });
-export const useOrg = (org: string) => useQuery({ queryKey: ["orgs", org], queryFn: () => request<Org>("GET", `/orgs/${enc(org)}`) });
+export const useOrg = (org: string) =>
+  useQuery({
+    queryKey: ["orgs", org],
+    queryFn: () => request<Org>("GET", `/orgs/${enc(org)}`),
+    retry: (count, err) => count < 3 && !(err instanceof ApiError && (err.status === 403 || err.status === 404)),
+  });
 export const useUpdateOrg = (org: string) =>
   useInvalidating<S["OrgUpdate"], Org>([["orgs", org]], (b) => request("PATCH", `/orgs/${enc(org)}`, b));
 /** Uploads (PUT) or removes (DELETE) the image of an organization; orgs and repositories show it at once. */

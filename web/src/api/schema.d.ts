@@ -3168,7 +3168,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Recent workflow runs across the repositories the signed-in user can read */
+        /** Recent workflow runs from repositories the signed-in user owns or has access to through collaboration or organization membership */
         get: operations["listUserActionsRuns"];
         put?: never;
         post?: never;

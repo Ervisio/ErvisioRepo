@@ -191,8 +191,8 @@ type RunList struct {
 	Items []Run
 }
 
-// Runs lists the recent workflow runs of the readable repositories. status
-// matches a run status or a conclusion (for example failure).
+// Runs lists recent workflow runs of readable repositories the user belongs to.
+// status matches a run status or a conclusion (for example failure).
 func (s *Service) Runs(ctx context.Context, who auth.Principal, status string, page, perPage int) (RunList, error) {
 	if err := requireUser(who); err != nil {
 		return RunList{}, err
