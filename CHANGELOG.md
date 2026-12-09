@@ -6,6 +6,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.35.2] - 2026-12-09
+
 ### Fixed
 
 - Organization profiles are visible without a membership or account. The profile only lists repositories the viewer can access; member-only sections and settings remain protected.
