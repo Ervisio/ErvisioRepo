@@ -54,6 +54,11 @@ type Principal struct {
 	// access is bounded by the App's permissions and limited to the
 	// repositories where the App is installed.
 	UserApp *UserAppGrant
+	// Connector is set for an access token of an MCP connector: it is only
+	// valid on /mcp (audience <base>/mcp), where the user's access is
+	// bounded by the grant's permissions and limited to the repositories
+	// it covers. Every other route refuses such tokens.
+	Connector *ConnectorGrant
 }
 
 // AppIdentity is an App authenticated with its JWT.
@@ -99,13 +104,15 @@ func (g *InstallationGrant) Covers(repoID, ownerID uuid.UUID) bool {
 }
 
 // AppPermissions returns the App permission set bounding the caller, if
-// any: an installation token or a user-to-server token.
+// any: an installation token, a user-to-server token or a connector token.
 func (p Principal) AppPermissions() (authz.AppPermissions, bool) {
 	switch {
 	case p.Installation != nil:
 		return p.Installation.Permissions, true
 	case p.UserApp != nil:
 		return p.UserApp.Permissions, true
+	case p.Connector != nil:
+		return p.Connector.Permissions, true
 	}
 	return nil, false
 }
@@ -154,14 +161,16 @@ func (p Principal) Actor() uuid.UUID {
 // WritesTo reports whether the caller may make signed-in changes (issues,
 // comments, pull requests) on repository repoID owned by ownerID: any
 // signed-in user, an Actions job token on its own repository, or an
-// installation on a repository it covers. The repository permission is
-// checked separately.
+// installation or a connector token on a repository it covers. The
+// repository permission is checked separately.
 func (p Principal) WritesTo(repoID, ownerID uuid.UUID) bool {
 	switch {
 	case p.Grant != nil:
 		return p.Grant.RepoID == repoID && p.Grant.Permission != "none"
 	case p.Installation != nil:
 		return p.Installation.Covers(repoID, ownerID)
+	case p.Connector != nil:
+		return p.UserID != uuid.Nil && p.Connector.Covers(repoID, ownerID)
 	}
 	return p.UserID != uuid.Nil
 }

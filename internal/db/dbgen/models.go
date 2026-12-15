@@ -508,6 +508,20 @@ type CommitStatus struct {
 	CreatedAt   pgtype.Timestamptz
 }
 
+type ConnectorGrant struct {
+	ID            uuid.UUID
+	UserID        uuid.UUID
+	AppID         uuid.UUID
+	Permissions   []byte
+	RepoSelection string
+	RepoIds       []uuid.UUID
+	OwnerIds      []uuid.UUID
+	Destructive   bool
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+	LastUsedAt    pgtype.Timestamptz
+}
+
 type Email struct {
 	ID           uuid.UUID
 	UserID       uuid.UUID
@@ -1037,6 +1051,8 @@ type OauthApp struct {
 	CreatedBy    uuid.NullUUID
 	CreatedAt    pgtype.Timestamptz
 	UpdatedAt    pgtype.Timestamptz
+	Kind         string
+	LastUsedAt   pgtype.Timestamptz
 }
 
 type OauthAppSecret struct {
@@ -1050,16 +1066,18 @@ type OauthAppSecret struct {
 }
 
 type OauthCode struct {
-	CodeHash      []byte
-	AppID         uuid.UUID
-	UserID        uuid.UUID
-	RedirectUri   string
-	RedirectGiven bool
-	Scopes        []string
-	CodeChallenge string
-	CreatedAt     pgtype.Timestamptz
-	ExpiresAt     pgtype.Timestamptz
-	UsedAt        pgtype.Timestamptz
+	CodeHash         []byte
+	AppID            uuid.UUID
+	UserID           uuid.UUID
+	RedirectUri      string
+	RedirectGiven    bool
+	Scopes           []string
+	CodeChallenge    string
+	CreatedAt        pgtype.Timestamptz
+	ExpiresAt        pgtype.Timestamptz
+	UsedAt           pgtype.Timestamptz
+	Resource         string
+	ConnectorGrantID uuid.NullUUID
 }
 
 type OauthDeviceCode struct {
@@ -1086,6 +1104,14 @@ type OauthGrant struct {
 	Scopes    []string
 	CreatedAt pgtype.Timestamptz
 	UpdatedAt pgtype.Timestamptz
+}
+
+type OauthRefreshToken struct {
+	TokenHash []byte
+	GrantID   uuid.UUID
+	CreatedAt pgtype.Timestamptz
+	ExpiresAt pgtype.Timestamptz
+	UsedAt    pgtype.Timestamptz
 }
 
 type OidcFlow struct {
@@ -1566,6 +1592,7 @@ type Token struct {
 	HubSessionHash        []byte
 	HubSessionExpiresAt   pgtype.Timestamptz
 	RemoteSessionMetadata []byte
+	ConnectorGrantID      uuid.NullUUID
 }
 
 type UsageCounter struct {

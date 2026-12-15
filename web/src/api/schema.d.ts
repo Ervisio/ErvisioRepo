@@ -2189,6 +2189,265 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/user/connector-consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check an MCP connector authorization request and describe it for the consent page
+         * @description Session only. GET /oauth/authorize sends the browser to the SPA route
+         *     /oauth/consent with the query of the authorization request, which
+         *     the page passes here. 404 for an unknown client_id and 400 for a
+         *     redirect_uri that is not registered: the page then never redirects.
+         *     Other invalid requests answer 409 with `url`, where the page
+         *     sends the browser back to the client with the OAuth error.
+         */
+        get: operations["getConnectorConsent"];
+        put?: never;
+        /**
+         * Authorize or deny an MCP connector
+         * @description Session only. Approving creates or replaces the connection of the
+         *     account with the client (permissions, repositories, destructive
+         *     flag) and returns the client's redirect_uri with a single-use code
+         *     (10 minutes); denying returns it with error=access_denied. The admin
+         *     area needs an instance admin. Without permissions, those preset by
+         *     the requested scopes apply.
+         */
+        post: operations["decideConnectorConsent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/user/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * AI connections of the account
+         * @description Session only. The MCP clients the account authorized, last used first.
+         */
+        get: operations["listConnections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/user/connections/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        /** One AI connection of the account */
+        get: operations["getConnection"];
+        put?: never;
+        post?: never;
+        /**
+         * Revoke an AI connection
+         * @description Deletes the grant with every access and refresh token of it.
+         */
+        delete: operations["revokeConnection"];
+        options?: never;
+        head?: never;
+        /**
+         * Change the permissions, repositories or destructive flag of an AI connection
+         * @description Session only. Its tokens use the new grant from their next request.
+         */
+        patch: operations["updateConnection"];
+        trace?: never;
+    };
+    "/admin/connectors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * MCP clients registered on the instance
+         * @description Instance admins only. Clients never used are removed 30 days after registration.
+         */
+        get: operations["listConnectorClients"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/connectors/{clientId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clientId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a registered MCP client
+         * @description Instance admins only. Revokes every connection and token of the client.
+         */
+        delete: operations["deleteConnectorClient"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/.well-known/oauth-protected-resource": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * OAuth protected resource metadata of /mcp (RFC 9728)
+         * @description Served at the root of the host, also as
+         *     /.well-known/oauth-protected-resource/mcp. 404 when mcp.enabled is
+         *     off. Hand-written (not part of the generated Go server).
+         */
+        get: operations["getProtectedResourceMetadata"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/.well-known/oauth-authorization-server": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * OAuth authorization server metadata of the MCP connectors (RFC 8414)
+         * @description 404 when mcp.enabled is off. Hand-written.
+         */
+        get: operations["getAuthorizationServerMetadata"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dynamic client registration of an MCP client (RFC 7591)
+         * @description Public clients only (token_endpoint_auth_method none; other methods
+         *     are replaced). redirect_uris must be https, or http on a loopback
+         *     address. Rate-limited per IP. 404 when mcp.enabled or
+         *     mcp.dynamic_registration is off. Errors use the RFC 7591 JSON shape.
+         *     Hand-written.
+         */
+        post: operations["registerConnectorClient"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Authorization endpoint of the MCP connectors
+         * @description Validates the request (PKCE S256 and resource=<base>/mcp required)
+         *     and redirects to the SPA consent page /oauth/consent with the same
+         *     query. Errors with a registered redirect_uri go back to the client
+         *     (RFC 6749 §4.1.2.1); others answer 400. Hand-written.
+         */
+        get: operations["authorizeConnector"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Token endpoint of the MCP connectors
+         * @description Form-encoded (RFC 6749). grant_type authorization_code (code,
+         *     redirect_uri, code_verifier, client_id) or refresh_token
+         *     (refresh_token, client_id). Access tokens last one hour and are only
+         *     valid on /mcp; refresh tokens rotate on every use, and presenting a
+         *     used one revokes the connection. Errors use the RFC 6749 JSON shape.
+         *     Hand-written.
+         */
+        post: operations["connectorToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Token revocation of the MCP connectors (RFC 7009)
+         * @description Form-encoded: token, client_id, optional token_type_hint. A refresh
+         *     token ends the whole connection, an access token only itself.
+         *     Unknown tokens answer 200 too. Hand-written.
+         */
+        post: operations["revokeConnectorToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/app-catalog": {
         parameters: {
             query?: never;
@@ -10623,6 +10882,172 @@ export interface components {
         OAuthRedirect: {
             url: string;
         };
+        /**
+         * @description Repository permissions (contents, issues, pull_requests, checks,
+         *     statuses, actions, secrets, variables, administration, workflows,
+         *     deployments; metadata is always read) and account areas (profile,
+         *     notifications, todos, orgs, admin) with level read or write
+         */
+        ConnectorPermissions: {
+            [key: string]: "read" | "write";
+        };
+        ConnectorClient: {
+            clientId: string;
+            /** @description Name the client declared at registration (not verified) */
+            name: string;
+            clientUri?: string;
+            logoUri?: string;
+            redirectUris: string[];
+            /** @description Hosts of the redirect URIs, to show next to the unverified name */
+            redirectHosts: string[];
+            /** @description Always true for self-registered clients */
+            unverified: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            lastUsedAt?: string;
+            /** @description Connections of the client (admin listing only) */
+            users?: number;
+        };
+        ConnectionRepo: {
+            /** Format: uuid */
+            id: string;
+            owner: string;
+            name: string;
+        };
+        ConnectionOwner: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description user or org */
+            kind: string;
+        };
+        Connection: {
+            /** Format: uuid */
+            id: string;
+            client: components["schemas"]["ConnectorClient"];
+            permissions: components["schemas"]["ConnectorPermissions"];
+            /** @enum {string} */
+            repoSelection: "all" | "selected";
+            /** @description Selected repositories (repoSelection selected) */
+            repos: components["schemas"]["ConnectionRepo"][];
+            /** @description Selected users and organizations, future repositories included */
+            owners: components["schemas"]["ConnectionOwner"][];
+            /** @description Deletions, transfers and visibility changes are allowed */
+            destructive: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: date-time */
+            lastUsedAt?: string;
+        };
+        ConnectionUpdate: {
+            permissions?: components["schemas"]["ConnectorPermissions"];
+            /** @enum {string} */
+            repoSelection?: "all" | "selected";
+            repoIds?: string[];
+            ownerIds?: string[];
+            destructive?: boolean;
+        };
+        ConnectorConsent: {
+            client: components["schemas"]["ConnectorClient"];
+            redirectUri: string;
+            /** @description The protected resource the tokens are bound to (<base>/mcp) */
+            resource: string;
+            /** @description Known scopes asked for (repo:read and user:read when none) */
+            requestedScopes: string[];
+            permissions: components["schemas"]["ConnectorPermissions"];
+            /** @description Repository permissions offered, in display order */
+            repositoryAreas: string[];
+            /** @description Account areas offered, in display order (admin only for instance admins) */
+            accountAreas: string[];
+            adminAvailable: boolean;
+            existing?: components["schemas"]["Connection"];
+        };
+        ConnectorConsentDecision: {
+            clientId: string;
+            redirectUri?: string;
+            responseType?: string;
+            scope?: string;
+            state?: string;
+            codeChallenge?: string;
+            codeChallengeMethod?: string;
+            resource?: string;
+            approve: boolean;
+            permissions?: components["schemas"]["ConnectorPermissions"];
+            /** @enum {string} */
+            repoSelection?: "all" | "selected";
+            repoIds?: string[];
+            ownerIds?: string[];
+            destructive?: boolean;
+        };
+        ProtectedResourceMetadata: {
+            resource: string;
+            authorization_servers: string[];
+            scopes_supported: string[];
+            bearer_methods_supported: string[];
+            resource_name?: string;
+        };
+        AuthorizationServerMetadata: {
+            issuer: string;
+            authorization_endpoint: string;
+            token_endpoint: string;
+            registration_endpoint?: string;
+            revocation_endpoint?: string;
+            scopes_supported?: string[];
+            response_types_supported: string[];
+            grant_types_supported: string[];
+            code_challenge_methods_supported: string[];
+            token_endpoint_auth_methods_supported: string[];
+            revocation_endpoint_auth_methods_supported?: string[];
+            authorization_response_iss_parameter_supported?: boolean;
+        };
+        ClientRegistration: {
+            redirect_uris: string[];
+            client_name?: string;
+            client_uri?: string;
+            logo_uri?: string;
+            grant_types?: string[];
+            response_types?: string[];
+            token_endpoint_auth_method?: string;
+            scope?: string;
+        };
+        RegisteredClient: {
+            client_id: string;
+            /** Format: int64 */
+            client_id_issued_at: number;
+            client_name: string;
+            client_uri?: string;
+            logo_uri?: string;
+            redirect_uris: string[];
+            grant_types: string[];
+            response_types: string[];
+            token_endpoint_auth_method: string;
+            scope?: string;
+        };
+        ConnectorTokenForm: {
+            /** @enum {string} */
+            grant_type: "authorization_code" | "refresh_token";
+            client_id: string;
+            code?: string;
+            redirect_uri?: string;
+            code_verifier?: string;
+            refresh_token?: string;
+            resource?: string;
+        };
+        ConnectorTokenResponse: {
+            access_token: string;
+            /** @enum {string} */
+            token_type: "Bearer";
+            expires_in: number;
+            refresh_token: string;
+            scope: string;
+        };
+        OAuthErrorBody: {
+            error: string;
+            error_description?: string;
+        };
         CreatedAccessToken: {
             token: components["schemas"]["AccessToken"];
             /** @description The token (erp_...), shown only once; send it as "Authorization Bearer" */
@@ -16712,6 +17137,414 @@ export interface operations {
             401: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
+        };
+    };
+    getConnectorConsent: {
+        parameters: {
+            query: {
+                client_id: string;
+                redirect_uri?: string;
+                response_type?: string;
+                scope?: string;
+                state?: string;
+                code_challenge?: string;
+                code_challenge_method?: string;
+                resource?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorConsent"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            /** @description Invalid request; send the browser to redirectUrl */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthRedirect"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    decideConnectorConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectorConsentDecision"];
+            };
+        };
+        responses: {
+            /** @description Where to go next */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthRedirect"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listConnections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Connections */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Connection"][];
+                };
+            };
+            401: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The connection */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Connection"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    revokeConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectionUpdate"];
+            };
+        };
+        responses: {
+            /** @description The connection */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Connection"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listConnectorClients: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Registered clients, last used first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorClient"][];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteConnectorClient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clientId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getProtectedResourceMetadata: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Metadata */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProtectedResourceMetadata"];
+                };
+            };
+            404: components["responses"]["Problem"];
+        };
+    };
+    getAuthorizationServerMetadata: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Metadata */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationServerMetadata"];
+                };
+            };
+            404: components["responses"]["Problem"];
+        };
+    };
+    registerConnectorClient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientRegistration"];
+            };
+        };
+        responses: {
+            /** @description Registered */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisteredClient"];
+                };
+            };
+            /** @description Invalid metadata */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthErrorBody"];
+                };
+            };
+            /** @description Too many registrations */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthErrorBody"];
+                };
+            };
+        };
+    };
+    authorizeConnector: {
+        parameters: {
+            query: {
+                client_id: string;
+                redirect_uri?: string;
+                response_type: "code";
+                scope?: string;
+                state?: string;
+                code_challenge: string;
+                code_challenge_method: "S256";
+                resource: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description To the consent page, or back to the client with an error */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+        };
+    };
+    connectorToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["ConnectorTokenForm"];
+            };
+        };
+        responses: {
+            /** @description Tokens */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorTokenResponse"];
+                };
+            };
+            /** @description OAuth error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthErrorBody"];
+                };
+            };
+            /** @description Unknown client */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthErrorBody"];
+                };
+            };
+        };
+    };
+    revokeConnectorToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    token: string;
+                    token_type_hint?: string;
+                    client_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Revoked or unknown */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown client */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthErrorBody"];
+                };
+            };
         };
     };
     getAppCatalog: {

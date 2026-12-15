@@ -93,7 +93,8 @@ func (s *Service) CheckAuthorize(ctx context.Context, userID uuid.UUID, req Auth
 
 func (s *Service) checkAuthorize(ctx context.Context, req AuthorizeRequest) (OAuthApp, string, error) {
 	app, err := lookupApp(ctx, s.q, req.ClientID)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, ErrNotFound) || err == nil && app.Connector() {
+		// MCP connectors use the /oauth endpoints (connector.go).
 		return OAuthApp{}, "", &AuthorizeError{NotFound: true, Msg: "unknown client_id"}
 	}
 	if err != nil {
@@ -265,7 +266,7 @@ func (s *Service) ExchangeCode(ctx context.Context, req TokenRequest, ip string)
 		if err != nil {
 			return fmt.Errorf("get oauth code: %w", err)
 		}
-		if row.AppID != app.ID || row.UsedAt.Valid || !row.ExpiresAt.Time.After(s.now()) {
+		if row.AppID != app.ID || row.UsedAt.Valid || !row.ExpiresAt.Time.After(s.now()) || row.ConnectorGrantID.Valid {
 			result = ErrBadVerificationCode
 			return nil
 		}

@@ -65,6 +65,14 @@ type Service struct {
 	host   string // public host, names device flow tokens
 	// appRegistration is security.app_registration.
 	appRegistration string
+	// issuer is the public URL without trailing slash, the OAuth issuer
+	// of the MCP connectors.
+	issuer string
+	// mcpEnabled and dynamicRegistration are mcp.enabled and
+	// mcp.dynamic_registration.
+	mcpEnabled, dynamicRegistration bool
+	// register limits the dynamic client registrations per IP.
+	register *auth.Limiter
 }
 
 // Options configures a Service.
@@ -78,7 +86,12 @@ type Options struct {
 	// AppRegistration is who may register OAuth apps
 	// (security.app_registration; empty means everyone).
 	AppRegistration string
-	Now             func() time.Time
+	// MCPEnabled turns on the OAuth endpoints of the MCP connectors
+	// (mcp.enabled); MCPDynamicRegistration lets clients register
+	// themselves (mcp.dynamic_registration).
+	MCPEnabled             bool
+	MCPDynamicRegistration bool
+	Now                    func() time.Time
 }
 
 // New returns a Service.
@@ -97,8 +110,10 @@ func New(o Options) *Service {
 	}
 	device := auth.NewLimiter(auth.LimiterConfig{FreeFailuresAccount: 5, FreeFailuresIP: 10,
 		BackoffBase: 2 * time.Second, BackoffMax: 5 * time.Minute, ActionsPerHour: 60}, now)
+	register := auth.NewLimiter(auth.LimiterConfig{ActionsPerHour: connectorRegistrationsPerHour}, now)
 	return &Service{pool: o.Pool, q: dbgen.New(o.Pool), log: log, maxTTL: o.TokenMaxTTL, now: now,
-		device: device, host: host, appRegistration: o.AppRegistration}
+		device: device, host: host, appRegistration: o.AppRegistration, issuer: strings.TrimRight(o.PublicURL, "/"),
+		mcpEnabled: o.MCPEnabled, dynamicRegistration: o.MCPDynamicRegistration, register: register}
 }
 
 // MaxTokenTTL is the longest lifetime of a new token.

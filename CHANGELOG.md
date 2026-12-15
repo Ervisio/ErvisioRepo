@@ -6,6 +6,11 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **OAuth server for AI connectors** (MCP connector, phases M1–M2 of `docs/MCP-PLAN.md`, backend only): discovery at `/.well-known/oauth-protected-resource[/mcp]` (RFC 9728) and `/.well-known/oauth-authorization-server` (RFC 8414); dynamic client registration at `POST /oauth/register` (RFC 7591, public clients only, https or loopback redirect URIs, rate-limited per IP); `GET /oauth/authorize` with PKCE S256 and `resource=<base>/mcp` required, which sends the browser to the consent page `/oauth/consent`; `POST /oauth/token` (authorization code and refresh token; access tokens last one hour, refresh tokens rotate on every use and a reused one revokes the connection); `POST /oauth/revoke` (RFC 7009). Connector tokens are only valid for `/mcp`: the REST API, the GitHub-compatible API and Git refuse them. The GitHub-style `/login/oauth/*` endpoints are unchanged.
+- **Connector grants**: the consent API (`GET/POST /api/v1/user/connector-consent`) records per-area permissions (repository permissions plus profile, notifications, ToDo, organizations and admin for instance admins), all repositories or selected repositories and owners (future repositories of a selected owner included), and a destructive flag, off by default, required for every `DELETE` and for deleting, transferring or changing the visibility of a repository. `GET/PATCH/DELETE /api/v1/user/connections[/{id}]` manage the connections; `GET/DELETE /api/v1/admin/connectors[/{clientId}]` list and remove registered clients. Grants, registrations and revocations are audited. New settings `mcp.enabled` and `mcp.dynamic_registration` (both on by default). Clients never used are removed after 30 days.
+
 ## [1.35.2] - 2026-12-09
 
 ### Fixed

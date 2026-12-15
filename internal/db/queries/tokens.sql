@@ -4,9 +4,9 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
 
 -- name: GetTokenByHash :one
 -- app_id is set for a user-to-server token of an app (a grant of the
--- app's OAuth client).
+-- app's OAuth client); connector_grant_id for a token of an MCP connector.
 SELECT t.id, t.user_id, t.scopes, t.expires_at, t.last_used_at, t.is_ervisiocode_device,
-       n.name AS username, u.role, u.suspended_at, a.id AS app_id
+       n.name AS username, u.role, u.suspended_at, a.id AS app_id, t.connector_grant_id
 FROM tokens t
 JOIN users u ON u.id = t.user_id
 JOIN namespaces n ON n.id = u.id
@@ -21,18 +21,19 @@ WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 mi
 
 -- name: ListUserTokens :many
 SELECT id, name, hint, scopes, expires_at, last_used_at, created_at
-FROM tokens WHERE user_id = $1 AND grant_id IS NULL AND NOT is_ervisiocode_device ORDER BY created_at DESC;
+FROM tokens WHERE user_id = $1 AND grant_id IS NULL AND connector_grant_id IS NULL AND NOT is_ervisiocode_device
+ORDER BY created_at DESC;
 
 -- name: CountUserTokens :one
 -- PATs and first-party device credentials share a limit; app tokens are bounded per grant.
-SELECT count(*) FROM tokens WHERE user_id = $1 AND grant_id IS NULL;
+SELECT count(*) FROM tokens WHERE user_id = $1 AND grant_id IS NULL AND connector_grant_id IS NULL;
 
 -- name: TokenNameTaken :one
 SELECT EXISTS (SELECT 1 FROM tokens WHERE user_id = $1 AND name = sqlc.arg(name));
 
 -- name: DeleteUserToken :execrows
 DELETE FROM tokens WHERE user_id = $1 AND id = sqlc.arg(token_id)
-  AND grant_id IS NULL AND NOT is_ervisiocode_device;
+  AND grant_id IS NULL AND connector_grant_id IS NULL AND NOT is_ervisiocode_device;
 
 -- name: DeleteExpiredTokens :execrows
 DELETE FROM tokens WHERE expires_at < sqlc.arg(before);

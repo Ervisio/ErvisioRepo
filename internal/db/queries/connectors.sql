@@ -1,0 +1,127 @@
+-- MCP connectors (docs/MCP-PLAN.md M1-M2): self-registered OAuth clients,
+-- connector grants, their access and refresh tokens.
+
+-- name: InsertConnectorClient :exec
+INSERT INTO oauth_apps (id, client_id, kind, name, homepage_url, logo_url, callback_urls)
+VALUES ($1, $2, 'connector', $3, $4, $5, $6);
+
+-- name: TouchOAuthApp :exec
+UPDATE oauth_apps SET last_used_at = now()
+WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute');
+
+-- name: ListConnectorClients :many
+SELECT a.id, a.client_id, a.name, a.homepage_url, a.logo_url, a.callback_urls, a.created_at, a.last_used_at,
+       (SELECT count(*) FROM connector_grants g WHERE g.app_id = a.id)::bigint AS users
+FROM oauth_apps a
+WHERE a.kind = 'connector'
+ORDER BY a.last_used_at DESC NULLS LAST, a.created_at DESC;
+
+-- name: DeleteConnectorClient :one
+DELETE FROM oauth_apps WHERE client_id = $1 AND kind = 'connector' RETURNING id, name;
+
+-- name: DeleteStaleConnectorClients :execrows
+-- Clients registered before `before` and never used by any grant.
+DELETE FROM oauth_apps a
+WHERE a.kind = 'connector' AND a.last_used_at IS NULL AND a.created_at < sqlc.arg(before)
+  AND NOT EXISTS (SELECT 1 FROM connector_grants g WHERE g.app_id = a.id);
+
+-- name: GetConnectorGrantByUser :one
+SELECT * FROM connector_grants WHERE app_id = $1 AND user_id = $2;
+
+-- name: UpsertConnectorGrant :one
+INSERT INTO connector_grants (id, user_id, app_id, permissions, repo_selection, repo_ids, owner_ids, destructive)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+ON CONFLICT (app_id, user_id) DO UPDATE
+SET permissions = EXCLUDED.permissions, repo_selection = EXCLUDED.repo_selection, repo_ids = EXCLUDED.repo_ids,
+    owner_ids = EXCLUDED.owner_ids, destructive = EXCLUDED.destructive, updated_at = now()
+RETURNING *, (xmax = 0)::boolean AS inserted;
+
+-- name: GetConnectorGrantAuth :one
+-- The grant behind a connector token, with its client.
+SELECT g.id, g.user_id, g.app_id, g.permissions, g.repo_selection, g.repo_ids, g.owner_ids, g.destructive,
+       a.client_id
+FROM connector_grants g
+JOIN oauth_apps a ON a.id = g.app_id
+WHERE g.id = $1;
+
+-- name: TouchConnectorGrant :exec
+UPDATE connector_grants SET last_used_at = now()
+WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute');
+
+-- name: ListUserConnectorGrants :many
+SELECT g.id, g.user_id, g.app_id, g.permissions, g.repo_selection, g.repo_ids, g.owner_ids, g.destructive,
+       g.created_at, g.updated_at, g.last_used_at,
+       a.client_id, a.name AS client_name, a.homepage_url, a.logo_url, a.callback_urls
+FROM connector_grants g
+JOIN oauth_apps a ON a.id = g.app_id
+WHERE g.user_id = $1
+ORDER BY g.last_used_at DESC NULLS LAST, g.created_at DESC;
+
+-- name: GetUserConnectorGrant :one
+SELECT g.id, g.user_id, g.app_id, g.permissions, g.repo_selection, g.repo_ids, g.owner_ids, g.destructive,
+       g.created_at, g.updated_at, g.last_used_at,
+       a.client_id, a.name AS client_name, a.homepage_url, a.logo_url, a.callback_urls
+FROM connector_grants g
+JOIN oauth_apps a ON a.id = g.app_id
+WHERE g.user_id = $1 AND g.id = sqlc.arg(grant_id);
+
+-- name: UpdateConnectorGrant :execrows
+UPDATE connector_grants
+SET permissions = sqlc.arg(permissions), repo_selection = sqlc.arg(repo_selection), repo_ids = sqlc.arg(repo_ids),
+    owner_ids = sqlc.arg(owner_ids), destructive = sqlc.arg(destructive), updated_at = now()
+WHERE user_id = sqlc.arg(user_id) AND id = sqlc.arg(grant_id);
+
+-- name: DeleteUserConnectorGrant :one
+DELETE FROM connector_grants WHERE user_id = $1 AND id = sqlc.arg(grant_id) RETURNING app_id;
+
+-- name: DeleteConnectorGrant :execrows
+DELETE FROM connector_grants WHERE id = $1;
+
+-- name: InsertConnectorCode :exec
+INSERT INTO oauth_codes (code_hash, app_id, user_id, redirect_uri, redirect_given, scopes, code_challenge, expires_at,
+                         resource, connector_grant_id)
+VALUES ($1, $2, $3, $4, true, $5, $6, $7, $8, $9);
+
+-- name: InsertConnectorToken :exec
+INSERT INTO tokens (id, user_id, name, token_hash, hint, scopes, expires_at, connector_grant_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
+
+-- name: DeleteExpiredConnectorTokens :exec
+DELETE FROM tokens WHERE connector_grant_id = $1 AND expires_at < now();
+
+-- name: GetConnectorTokenByHash :one
+-- A connector access token with the client it was issued to.
+SELECT t.id, t.connector_grant_id, a.client_id
+FROM tokens t
+JOIN connector_grants g ON g.id = t.connector_grant_id
+JOIN oauth_apps a ON a.id = g.app_id
+WHERE t.token_hash = $1;
+
+-- name: InsertRefreshToken :exec
+INSERT INTO oauth_refresh_tokens (token_hash, grant_id, expires_at) VALUES ($1, $2, $3);
+
+-- name: GetRefreshTokenForUpdate :one
+SELECT r.token_hash, r.grant_id, r.expires_at, r.used_at, g.user_id, g.app_id, a.client_id,
+       u.suspended_at
+FROM oauth_refresh_tokens r
+JOIN connector_grants g ON g.id = r.grant_id
+JOIN oauth_apps a ON a.id = g.app_id
+JOIN users u ON u.id = g.user_id
+WHERE r.token_hash = $1
+FOR UPDATE OF r;
+
+-- name: UseRefreshToken :exec
+UPDATE oauth_refresh_tokens SET used_at = now() WHERE token_hash = $1;
+
+-- name: DeleteExpiredRefreshTokens :execrows
+DELETE FROM oauth_refresh_tokens WHERE expires_at < now();
+
+-- name: ListNamespacesByIDs :many
+SELECT id, name, kind FROM namespaces WHERE id = ANY(sqlc.arg(ids)::uuid[]) ORDER BY name;
+
+-- name: ListRepoNamesByIDs :many
+SELECT r.id, n.name AS owner, r.name
+FROM repos r
+JOIN namespaces n ON n.id = r.owner_id
+WHERE r.id = ANY(sqlc.arg(ids)::uuid[])
+ORDER BY n.name, r.name;

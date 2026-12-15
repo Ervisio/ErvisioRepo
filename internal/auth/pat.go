@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Ervisio/ErvisioRepo/internal/authz"
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
 )
 
@@ -133,14 +134,29 @@ type Tokens struct {
 	// Apps authenticates installation tokens (erps_…) and bounds the
 	// user-to-server tokens of Apps; nil refuses both.
 	Apps AppTokenLookup
+	// Connectors resolves the grants of MCP connector tokens; nil refuses
+	// them. Only LookupConnector accepts such tokens.
+	Connectors ConnectorLookup
 }
+
+// lookupMode selects the credentials a lookup accepts.
+type lookupMode int
+
+const (
+	lookupDefault     lookupMode = iota // every credential but connector tokens
+	lookupErvisioCode                   // also ErvisioCode device credentials
+	lookupConnector                     // connector tokens only
+)
 
 // Lookup returns the caller authenticated by token.
 func (t *Tokens) Lookup(ctx context.Context, token string) (Principal, error) {
-	return t.lookup(ctx, token, false)
+	return t.lookup(ctx, token, lookupDefault)
 }
 
-func (t *Tokens) lookup(ctx context.Context, token string, allowErvisioCode bool) (Principal, error) {
+func (t *Tokens) lookup(ctx context.Context, token string, mode lookupMode) (Principal, error) {
+	if mode == lookupConnector && !ValidAccessTokenFormat(token) {
+		return Principal{}, ErrNoToken
+	}
 	if strings.HasPrefix(token, JobTokenPrefix) {
 		if t.Jobs == nil || !ValidCredentialFormat(token) {
 			return Principal{}, ErrNoToken
@@ -170,7 +186,11 @@ func (t *Tokens) lookup(ctx context.Context, token string, allowErvisioCode bool
 	if row.SuspendedAt.Valid || (row.ExpiresAt.Valid && !row.ExpiresAt.Time.After(now)) {
 		return Principal{}, ErrNoToken
 	}
-	if row.IsErvisiocodeDevice && (!allowErvisioCode || !slices.Equal(row.Scopes, []string{ScopeErvisioCodeDevice})) {
+	if row.ConnectorGrantID.Valid != (mode == lookupConnector) {
+		// A connector token is valid for its audience (/mcp) only.
+		return Principal{}, ErrNoToken
+	}
+	if row.IsErvisiocodeDevice && (mode != lookupErvisioCode || !slices.Equal(row.Scopes, []string{ScopeErvisioCodeDevice})) {
 		return Principal{}, ErrNoToken
 	}
 	if err := t.Store.TouchToken(ctx, row.ID); err != nil {
@@ -188,6 +208,17 @@ func (t *Tokens) lookup(ctx context.Context, token string, allowErvisioCode bool
 			return Principal{}, err
 		}
 		p.UserApp = g
+	}
+	if row.ConnectorGrantID.Valid {
+		if t.Connectors == nil {
+			return Principal{}, ErrNoToken
+		}
+		g, err := t.Connectors.ConnectorGrant(ctx, row.ConnectorGrantID.UUID)
+		if err != nil {
+			return Principal{}, err
+		}
+		p.Connector = g
+		p.Scopes = authz.ConnectorTokenScopes(g.Permissions, p.IsAdmin())
 	}
 	return p, nil
 }

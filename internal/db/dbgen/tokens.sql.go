@@ -13,7 +13,7 @@ import (
 )
 
 const countUserTokens = `-- name: CountUserTokens :one
-SELECT count(*) FROM tokens WHERE user_id = $1 AND grant_id IS NULL
+SELECT count(*) FROM tokens WHERE user_id = $1 AND grant_id IS NULL AND connector_grant_id IS NULL
 `
 
 // PATs and first-party device credentials share a limit; app tokens are bounded per grant.
@@ -55,7 +55,7 @@ func (q *Queries) DeleteExpiredTokens(ctx context.Context, before pgtype.Timesta
 
 const deleteUserToken = `-- name: DeleteUserToken :execrows
 DELETE FROM tokens WHERE user_id = $1 AND id = $2
-  AND grant_id IS NULL AND NOT is_ervisiocode_device
+  AND grant_id IS NULL AND connector_grant_id IS NULL AND NOT is_ervisiocode_device
 `
 
 type DeleteUserTokenParams struct {
@@ -147,7 +147,7 @@ func (q *Queries) GetErvisioCodeRemoteMetadata(ctx context.Context, arg GetErvis
 
 const getTokenByHash = `-- name: GetTokenByHash :one
 SELECT t.id, t.user_id, t.scopes, t.expires_at, t.last_used_at, t.is_ervisiocode_device,
-       n.name AS username, u.role, u.suspended_at, a.id AS app_id
+       n.name AS username, u.role, u.suspended_at, a.id AS app_id, t.connector_grant_id
 FROM tokens t
 JOIN users u ON u.id = t.user_id
 JOIN namespaces n ON n.id = u.id
@@ -167,10 +167,11 @@ type GetTokenByHashRow struct {
 	Role                string
 	SuspendedAt         pgtype.Timestamptz
 	AppID               uuid.NullUUID
+	ConnectorGrantID    uuid.NullUUID
 }
 
 // app_id is set for a user-to-server token of an app (a grant of the
-// app's OAuth client).
+// app's OAuth client); connector_grant_id for a token of an MCP connector.
 func (q *Queries) GetTokenByHash(ctx context.Context, tokenHash []byte) (GetTokenByHashRow, error) {
 	row := q.db.QueryRow(ctx, getTokenByHash, tokenHash)
 	var i GetTokenByHashRow
@@ -185,6 +186,7 @@ func (q *Queries) GetTokenByHash(ctx context.Context, tokenHash []byte) (GetToke
 		&i.Role,
 		&i.SuspendedAt,
 		&i.AppID,
+		&i.ConnectorGrantID,
 	)
 	return i, err
 }
@@ -299,7 +301,8 @@ func (q *Queries) ListErvisioCodeRemoteMetadata(ctx context.Context, userID uuid
 
 const listUserTokens = `-- name: ListUserTokens :many
 SELECT id, name, hint, scopes, expires_at, last_used_at, created_at
-FROM tokens WHERE user_id = $1 AND grant_id IS NULL AND NOT is_ervisiocode_device ORDER BY created_at DESC
+FROM tokens WHERE user_id = $1 AND grant_id IS NULL AND connector_grant_id IS NULL AND NOT is_ervisiocode_device
+ORDER BY created_at DESC
 `
 
 type ListUserTokensRow struct {

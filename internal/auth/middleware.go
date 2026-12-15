@@ -131,7 +131,11 @@ func (m *Middleware) lookupToken(ctx context.Context, token string, allowErvisio
 	if m.Tokens == nil {
 		return Principal{}, ErrNoToken
 	}
-	return m.Tokens.lookup(ctx, token, allowErvisioCode)
+	mode := lookupDefault
+	if allowErvisioCode {
+		mode = lookupErvisioCode
+	}
+	return m.Tokens.lookup(ctx, token, mode)
 }
 
 // CSRF rejects unsafe requests that a browser marks as cross-site, and those
@@ -224,6 +228,10 @@ func (m *Middleware) Authorize(session, token func(context.Context) ([]string, b
 			switch {
 			case p.Method == MethodToken && p.ErvisioCodeDevice != slices.Contains(ts, ScopeErvisioCodeDevice):
 				m.Problem(w, http.StatusForbidden, "ErvisioCode credentials are accepted only by ErvisioCode operations")
+			case p.Connector != nil:
+				// Only reached in-process from /mcp: the token lookup
+				// refuses connector tokens on every route.
+				m.authorizeConnector(w, r, next, p, ts, tokenOK, !sessionOK && !tokenOK)
 			case !sessionOK && !tokenOK:
 				next.ServeHTTP(w, r)
 			case p.Method == MethodToken:
@@ -240,6 +248,22 @@ func (m *Middleware) Authorize(session, token func(context.Context) ([]string, b
 			}
 		})
 	}
+}
+
+func (m *Middleware) authorizeConnector(w http.ResponseWriter, r *http.Request, next http.Handler, p Principal, scopes []string, accepted, public bool) {
+	var denied *ConnectorDenied
+	if err := ConnectorCheck(p, r.Method, r.URL.Path); errors.As(err, &denied) {
+		if denied.Scope != "" {
+			w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope", scope="`+denied.Scope+`"`)
+		}
+		m.Problem(w, denied.Status, denied.Msg)
+		return
+	}
+	if public {
+		next.ServeHTTP(w, r)
+		return
+	}
+	m.authorizeToken(w, r, next, p, scopes, accepted)
 }
 
 func (m *Middleware) authorizeToken(w http.ResponseWriter, r *http.Request, next http.Handler, p Principal, scopes []string, accepted bool) {

@@ -195,7 +195,7 @@ func (q *Queries) GetAppTokenByHash(ctx context.Context, arg GetAppTokenByHashPa
 
 const getOAuthAppByClientID = `-- name: GetOAuthAppByClientID :one
 
-SELECT a.id, a.client_id, a.owner_id, a.is_system, a.name, a.short_name, a.description, a.homepage_url, a.logo_url, a.callback_urls, a.device_flow, a.created_by, a.created_at, a.updated_at, COALESCE(n.kind, '')::text AS owner_kind, COALESCE(n.name, '')::text AS owner_name
+SELECT a.id, a.client_id, a.owner_id, a.is_system, a.name, a.short_name, a.description, a.homepage_url, a.logo_url, a.callback_urls, a.device_flow, a.created_by, a.created_at, a.updated_at, a.kind, a.last_used_at, COALESCE(n.kind, '')::text AS owner_kind, COALESCE(n.name, '')::text AS owner_name
 FROM oauth_apps a
 LEFT JOIN namespaces n ON n.id = a.owner_id
 WHERE a.client_id = $1
@@ -216,6 +216,8 @@ type GetOAuthAppByClientIDRow struct {
 	CreatedBy    uuid.NullUUID
 	CreatedAt    pgtype.Timestamptz
 	UpdatedAt    pgtype.Timestamptz
+	Kind         string
+	LastUsedAt   pgtype.Timestamptz
 	OwnerKind    string
 	OwnerName    string
 }
@@ -240,6 +242,8 @@ func (q *Queries) GetOAuthAppByClientID(ctx context.Context, clientID string) (G
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Kind,
+		&i.LastUsedAt,
 		&i.OwnerKind,
 		&i.OwnerName,
 	)
@@ -247,7 +251,7 @@ func (q *Queries) GetOAuthAppByClientID(ctx context.Context, clientID string) (G
 }
 
 const getOAuthCodeForUpdate = `-- name: GetOAuthCodeForUpdate :one
-SELECT code_hash, app_id, user_id, redirect_uri, redirect_given, scopes, code_challenge, created_at, expires_at, used_at FROM oauth_codes WHERE code_hash = $1 FOR UPDATE
+SELECT code_hash, app_id, user_id, redirect_uri, redirect_given, scopes, code_challenge, created_at, expires_at, used_at, resource, connector_grant_id FROM oauth_codes WHERE code_hash = $1 FOR UPDATE
 `
 
 func (q *Queries) GetOAuthCodeForUpdate(ctx context.Context, codeHash []byte) (OauthCode, error) {
@@ -264,6 +268,8 @@ func (q *Queries) GetOAuthCodeForUpdate(ctx context.Context, codeHash []byte) (O
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.UsedAt,
+		&i.Resource,
+		&i.ConnectorGrantID,
 	)
 	return i, err
 }
@@ -477,7 +483,7 @@ func (q *Queries) ListOAuthAppSecrets(ctx context.Context, appID uuid.UUID) ([]L
 }
 
 const listOAuthAppsByOwner = `-- name: ListOAuthAppsByOwner :many
-SELECT a.id, a.client_id, a.owner_id, a.is_system, a.name, a.short_name, a.description, a.homepage_url, a.logo_url, a.callback_urls, a.device_flow, a.created_by, a.created_at, a.updated_at, n.kind AS owner_kind, n.name AS owner_name,
+SELECT a.id, a.client_id, a.owner_id, a.is_system, a.name, a.short_name, a.description, a.homepage_url, a.logo_url, a.callback_urls, a.device_flow, a.created_by, a.created_at, a.updated_at, a.kind, a.last_used_at, n.kind AS owner_kind, n.name AS owner_name,
        (SELECT count(*) FROM oauth_grants g WHERE g.app_id = a.id)::bigint AS users
 FROM oauth_apps a
 JOIN namespaces n ON n.id = a.owner_id
@@ -501,6 +507,8 @@ type ListOAuthAppsByOwnerRow struct {
 	CreatedBy    uuid.NullUUID
 	CreatedAt    pgtype.Timestamptz
 	UpdatedAt    pgtype.Timestamptz
+	Kind         string
+	LastUsedAt   pgtype.Timestamptz
 	OwnerKind    string
 	OwnerName    string
 	Users        int64
@@ -530,6 +538,8 @@ func (q *Queries) ListOAuthAppsByOwner(ctx context.Context, ownerID uuid.NullUUI
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Kind,
+			&i.LastUsedAt,
 			&i.OwnerKind,
 			&i.OwnerName,
 			&i.Users,

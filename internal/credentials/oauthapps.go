@@ -85,9 +85,15 @@ type OAuthApp struct {
 	Secrets   []OAuthAppSecret
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	// Kind is "app", or "connector" for an MCP client registered through
+	// POST /oauth/register.
+	Kind string
 
 	short string
 }
+
+// Connector reports whether the app is a self-registered MCP client.
+func (a OAuthApp) Connector() bool { return a.Kind == OAuthKindConnector }
 
 // System reports whether the app is a built-in client.
 func (a OAuthApp) System() bool { return a.OwnerKind == OAuthOwnerSystem }
@@ -119,7 +125,7 @@ func appFromRow(r dbgen.GetOAuthAppByClientIDRow) OAuthApp {
 	}
 	return OAuthApp{ID: r.ID, ClientID: r.ClientID, Name: r.Name, Description: r.Description, HomepageURL: r.HomepageUrl,
 		LogoURL: r.LogoUrl, CallbackURLs: r.CallbackUrls, DeviceFlow: r.DeviceFlow, OwnerKind: kind, OwnerName: r.OwnerName,
-		OwnerID: r.OwnerID.UUID, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time, short: r.ShortName}
+		OwnerID: r.OwnerID.UUID, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time, Kind: r.Kind, short: r.ShortName}
 }
 
 // lookupApp returns the app with clientID, or ErrNotFound.

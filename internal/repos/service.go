@@ -222,6 +222,18 @@ func Facts(ctx context.Context, q *dbgen.Queries, who auth.Principal, r dbgen.Re
 		f.Capped, f.Cap = true, authz.AppRepoPermission(who.UserApp.Permissions)
 		return f, err
 	}
+	if g := who.Connector; g != nil && who.UserID != uuid.Nil {
+		// An MCP connector token: the user's access, bounded by the grant's
+		// permissions, on the repositories the grant covers.
+		if !g.Covers(r.ID, r.OwnerID) || !authz.ConnectorHasRepoAccess(g.Permissions) {
+			return authz.RepoFacts{Visibility: authz.Visibility(r.Visibility)}, nil
+		}
+		user := who
+		user.Connector = nil
+		f, err := Facts(ctx, q, user, r, ownerKind)
+		f.Capped, f.Cap = true, authz.AppRepoPermission(g.Permissions)
+		return f, err
+	}
 	if who.UserID == uuid.Nil && who.IsAdmin() {
 		// An in-process system principal (Actions reports, issue and pull
 		// request automation): admin on every repository, never anonymous.
@@ -328,6 +340,9 @@ func (s *Service) Authorize(ctx context.Context, who auth.Principal, owner, name
 		return Repo{}, ErrForbidden
 	}
 	if perms, ok := who.AppPermissions(); ok && !authz.AppActionAllowed(perms, action) {
+		return Repo{}, ErrForbidden
+	}
+	if action == authz.ActDelete && !who.AllowsDestructive() {
 		return Repo{}, ErrForbidden
 	}
 	return r, nil
@@ -609,8 +624,8 @@ type UpdateInput struct {
 	DefaultBranch *string
 }
 
-// checkUpdate validates in for r and the caller's permission on r.
-func checkUpdate(r Repo, in UpdateInput) error {
+// checkUpdate validates in for r and the permission of caller who on r.
+func checkUpdate(who auth.Principal, r Repo, in UpdateInput) error {
 	if !authz.Allowed(r.Permission, authz.ActSettings) {
 		return ErrForbidden
 	}
@@ -629,6 +644,9 @@ func checkUpdate(r Repo, in UpdateInput) error {
 	}
 	rename := in.Name != nil && *in.Name != r.Name
 	if (in.Visibility != nil || rename) && !authz.Allowed(r.Permission, authz.ActDelete) {
+		return ErrForbidden
+	}
+	if in.Visibility != nil && authz.Visibility(*in.Visibility) != r.Visibility && !who.AllowsDestructive() {
 		return ErrForbidden
 	}
 	if rename && git.ValidateRepoName(*in.Name) != nil {
@@ -652,7 +670,7 @@ func (s *Service) Update(ctx context.Context, who auth.Principal, owner, name st
 		if err != nil {
 			return err
 		}
-		if err := checkUpdate(r, in); err != nil {
+		if err := checkUpdate(who, r, in); err != nil {
 			return err
 		}
 		changed := []string{}
@@ -699,7 +717,7 @@ func (s *Service) moveHead(ctx context.Context, who auth.Principal, owner, name 
 	if err != nil {
 		return err
 	}
-	if err := checkUpdate(r, in); err != nil {
+	if err := checkUpdate(who, r, in); err != nil {
 		return err
 	}
 	if *in.DefaultBranch == r.DefaultBranch {
@@ -759,7 +777,7 @@ func (s *Service) Transfer(ctx context.Context, who auth.Principal, owner, name 
 		if err != nil {
 			return err
 		}
-		if !authz.Allowed(r.Permission, authz.ActDelete) {
+		if !authz.Allowed(r.Permission, authz.ActDelete) || !who.AllowsDestructive() {
 			return ErrForbidden
 		}
 		ns, err := s.namespace(ctx, q, who, in.NewOwner)
@@ -840,7 +858,7 @@ func (s *Service) Delete(ctx context.Context, who auth.Principal, owner, name st
 		if err != nil {
 			return err
 		}
-		if !authz.Allowed(r.Permission, authz.ActDelete) {
+		if !authz.Allowed(r.Permission, authz.ActDelete) || !who.AllowsDestructive() {
 			return ErrForbidden
 		}
 		if err := q.LockRepoWrite(ctx, r.ID); err != nil {

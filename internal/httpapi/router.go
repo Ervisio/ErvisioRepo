@@ -257,6 +257,7 @@ func NewRouter(d Deps) http.Handler {
 		})
 		mountOIDC(r, d)
 		mountDeviceFlow(r, d)
+		mountConnectorOAuth(r, d)
 		r.Handle("/*", spaHandler(d.Web, d.HasIndex))
 	})
 	return r

@@ -193,7 +193,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, ln net.Lis
 	updatesSvc := updates.New(updates.Options{Queries: dbgen.New(pool), Current: info.Version,
 		Check: cfg.Updates.Check, Repository: cfg.Updates.Repository, Dir: cfg.Updates.Dir,
 		Deploy: os.Getenv("ERVISIO_DEPLOY"), DeployDir: os.Getenv("ERVISIO_DEPLOY_DIR"), Log: log})
-	jobOpts = append(jobOpts, updatesSvc.JobsOption())
+	jobOpts = append(jobOpts, updatesSvc.JobsOption(), credentials.ConnectorJobsOption(pool, log))
 	runner, err = jobs.New(pool, log, jobOpts...)
 	if err != nil {
 		return err
@@ -247,7 +247,8 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, ln net.Lis
 		Log: log.With("component", "apps")})
 	creds := credentials.New(credentials.Options{Pool: pool, Log: log,
 		TokenMaxTTL: time.Duration(cfg.Auth.TokenMaxTTL), PublicURL: cfg.Server.PublicURL,
-		AppRegistration: cfg.Security.AppRegistration})
+		AppRegistration: cfg.Security.AppRegistration, MCPEnabled: cfg.MCP.Enabled,
+		MCPDynamicRegistration: cfg.MCP.DynamicRegistration})
 	var git *gitTransports
 	var repoSvc *repos.Service
 	if gitTier != nil {
@@ -301,7 +302,8 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, ln net.Lis
 		Apps:        appsSvc,
 		SSO:         ssoMgr,
 		Auth: &auth.Middleware{
-			Sessions: ids.Sessions, Tokens: &auth.Tokens{Store: dbgen.New(pool), Jobs: actionsJobTokens(actionsSvc), Apps: appsSvc},
+			Sessions: ids.Sessions, Tokens: &auth.Tokens{Store: dbgen.New(pool), Jobs: actionsJobTokens(actionsSvc), Apps: appsSvc,
+				Connectors: creds},
 			Cookies: auth.CookiesFor(cfg.Server.PublicURL), TrustedProxies: proxies, Log: log,
 		},
 	}

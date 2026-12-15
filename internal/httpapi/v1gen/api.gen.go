@@ -756,6 +756,60 @@ func (e CommitStatusCreateState) Valid() bool {
 	}
 }
 
+// Defines values for ConnectionRepoSelection.
+const (
+	ConnectionRepoSelectionAll      ConnectionRepoSelection = "all"
+	ConnectionRepoSelectionSelected ConnectionRepoSelection = "selected"
+)
+
+// Valid indicates whether the value is a known member of the ConnectionRepoSelection enum.
+func (e ConnectionRepoSelection) Valid() bool {
+	switch e {
+	case ConnectionRepoSelectionAll:
+		return true
+	case ConnectionRepoSelectionSelected:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ConnectionUpdateRepoSelection.
+const (
+	ConnectionUpdateRepoSelectionAll      ConnectionUpdateRepoSelection = "all"
+	ConnectionUpdateRepoSelectionSelected ConnectionUpdateRepoSelection = "selected"
+)
+
+// Valid indicates whether the value is a known member of the ConnectionUpdateRepoSelection enum.
+func (e ConnectionUpdateRepoSelection) Valid() bool {
+	switch e {
+	case ConnectionUpdateRepoSelectionAll:
+		return true
+	case ConnectionUpdateRepoSelectionSelected:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ConnectorConsentDecisionRepoSelection.
+const (
+	ConnectorConsentDecisionRepoSelectionAll      ConnectorConsentDecisionRepoSelection = "all"
+	ConnectorConsentDecisionRepoSelectionSelected ConnectorConsentDecisionRepoSelection = "selected"
+)
+
+// Valid indicates whether the value is a known member of the ConnectorConsentDecisionRepoSelection enum.
+func (e ConnectorConsentDecisionRepoSelection) Valid() bool {
+	switch e {
+	case ConnectorConsentDecisionRepoSelectionAll:
+		return true
+	case ConnectorConsentDecisionRepoSelectionSelected:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DiffLineType.
 const (
 	DiffLineTypeAdd       DiffLineType = "add"
@@ -5552,6 +5606,146 @@ type Comparison struct {
 	Head             ResolvedRef `json:"head"`
 	MergeBase        string      `json:"mergeBase"`
 }
+
+// Connection defines model for Connection.
+type Connection struct {
+	Client    ConnectorClient `json:"client"`
+	CreatedAt time.Time       `json:"createdAt"`
+
+	// Destructive Deletions, transfers and visibility changes are allowed
+	Destructive bool               `json:"destructive"`
+	Id          openapi_types.UUID `json:"id"`
+	LastUsedAt  *time.Time         `json:"lastUsedAt,omitempty"`
+
+	// Owners Selected users and organizations, future repositories included
+	Owners []ConnectionOwner `json:"owners"`
+
+	// Permissions Repository permissions (contents, issues, pull_requests, checks,
+	// statuses, actions, secrets, variables, administration, workflows,
+	// deployments; metadata is always read) and account areas (profile,
+	// notifications, todos, orgs, admin) with level read or write
+	Permissions   ConnectorPermissions    `json:"permissions"`
+	RepoSelection ConnectionRepoSelection `json:"repoSelection"`
+
+	// Repos Selected repositories (repoSelection selected)
+	Repos     []ConnectionRepo `json:"repos"`
+	UpdatedAt time.Time        `json:"updatedAt"`
+}
+
+// ConnectionRepoSelection defines model for Connection.RepoSelection.
+type ConnectionRepoSelection string
+
+// ConnectionOwner defines model for ConnectionOwner.
+type ConnectionOwner struct {
+	Id openapi_types.UUID `json:"id"`
+
+	// Kind user or org
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+}
+
+// ConnectionRepo defines model for ConnectionRepo.
+type ConnectionRepo struct {
+	Id    openapi_types.UUID `json:"id"`
+	Name  string             `json:"name"`
+	Owner string             `json:"owner"`
+}
+
+// ConnectionUpdate defines model for ConnectionUpdate.
+type ConnectionUpdate struct {
+	Destructive *bool                 `json:"destructive,omitempty"`
+	OwnerIds    *[]openapi_types.UUID `json:"ownerIds,omitempty"`
+
+	// Permissions Repository permissions (contents, issues, pull_requests, checks,
+	// statuses, actions, secrets, variables, administration, workflows,
+	// deployments; metadata is always read) and account areas (profile,
+	// notifications, todos, orgs, admin) with level read or write
+	Permissions   *ConnectorPermissions          `json:"permissions,omitempty"`
+	RepoIds       *[]openapi_types.UUID          `json:"repoIds,omitempty"`
+	RepoSelection *ConnectionUpdateRepoSelection `json:"repoSelection,omitempty"`
+}
+
+// ConnectionUpdateRepoSelection defines model for ConnectionUpdate.RepoSelection.
+type ConnectionUpdateRepoSelection string
+
+// ConnectorClient defines model for ConnectorClient.
+type ConnectorClient struct {
+	ClientId   string     `json:"clientId"`
+	ClientUri  *string    `json:"clientUri,omitempty"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
+	LogoUri    *string    `json:"logoUri,omitempty"`
+
+	// Name Name the client declared at registration (not verified)
+	Name string `json:"name"`
+
+	// RedirectHosts Hosts of the redirect URIs, to show next to the unverified name
+	RedirectHosts []string `json:"redirectHosts"`
+	RedirectUris  []string `json:"redirectUris"`
+
+	// Unverified Always true for self-registered clients
+	Unverified bool `json:"unverified"`
+
+	// Users Connections of the client (admin listing only)
+	Users *int `json:"users,omitempty"`
+}
+
+// ConnectorConsent defines model for ConnectorConsent.
+type ConnectorConsent struct {
+	// AccountAreas Account areas offered, in display order (admin only for instance admins)
+	AccountAreas   []string        `json:"accountAreas"`
+	AdminAvailable bool            `json:"adminAvailable"`
+	Client         ConnectorClient `json:"client"`
+	Existing       *Connection     `json:"existing,omitempty"`
+
+	// Permissions Repository permissions (contents, issues, pull_requests, checks,
+	// statuses, actions, secrets, variables, administration, workflows,
+	// deployments; metadata is always read) and account areas (profile,
+	// notifications, todos, orgs, admin) with level read or write
+	Permissions ConnectorPermissions `json:"permissions"`
+	RedirectUri string               `json:"redirectUri"`
+
+	// RepositoryAreas Repository permissions offered, in display order
+	RepositoryAreas []string `json:"repositoryAreas"`
+
+	// RequestedScopes Known scopes asked for (repo:read and user:read when none)
+	RequestedScopes []string `json:"requestedScopes"`
+
+	// Resource The protected resource the tokens are bound to (<base>/mcp)
+	Resource string `json:"resource"`
+}
+
+// ConnectorConsentDecision defines model for ConnectorConsentDecision.
+type ConnectorConsentDecision struct {
+	Approve             bool                  `json:"approve"`
+	ClientId            string                `json:"clientId"`
+	CodeChallenge       *string               `json:"codeChallenge,omitempty"`
+	CodeChallengeMethod *string               `json:"codeChallengeMethod,omitempty"`
+	Destructive         *bool                 `json:"destructive,omitempty"`
+	OwnerIds            *[]openapi_types.UUID `json:"ownerIds,omitempty"`
+
+	// Permissions Repository permissions (contents, issues, pull_requests, checks,
+	// statuses, actions, secrets, variables, administration, workflows,
+	// deployments; metadata is always read) and account areas (profile,
+	// notifications, todos, orgs, admin) with level read or write
+	Permissions   *ConnectorPermissions                  `json:"permissions,omitempty"`
+	RedirectUri   *string                                `json:"redirectUri,omitempty"`
+	RepoIds       *[]openapi_types.UUID                  `json:"repoIds,omitempty"`
+	RepoSelection *ConnectorConsentDecisionRepoSelection `json:"repoSelection,omitempty"`
+	Resource      *string                                `json:"resource,omitempty"`
+	ResponseType  *string                                `json:"responseType,omitempty"`
+	Scope         *string                                `json:"scope,omitempty"`
+	State         *string                                `json:"state,omitempty"`
+}
+
+// ConnectorConsentDecisionRepoSelection defines model for ConnectorConsentDecision.RepoSelection.
+type ConnectorConsentDecisionRepoSelection string
+
+// ConnectorPermissions Repository permissions (contents, issues, pull_requests, checks,
+// statuses, actions, secrets, variables, administration, workflows,
+// deployments; metadata is always read) and account areas (profile,
+// notifications, todos, orgs, admin) with level read or write
+type ConnectorPermissions map[string]string
 
 // ContributionCalendar defines model for ContributionCalendar.
 type ContributionCalendar struct {
@@ -10825,6 +11019,18 @@ type ListUserActivityParams struct {
 	Limit  *PageLimit  `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// GetConnectorConsentParams defines parameters for GetConnectorConsent.
+type GetConnectorConsentParams struct {
+	ClientId            string  `form:"client_id" json:"client_id"`
+	RedirectUri         *string `form:"redirect_uri,omitempty" json:"redirect_uri,omitempty"`
+	ResponseType        *string `form:"response_type,omitempty" json:"response_type,omitempty"`
+	Scope               *string `form:"scope,omitempty" json:"scope,omitempty"`
+	State               *string `form:"state,omitempty" json:"state,omitempty"`
+	CodeChallenge       *string `form:"code_challenge,omitempty" json:"code_challenge,omitempty"`
+	CodeChallengeMethod *string `form:"code_challenge_method,omitempty" json:"code_challenge_method,omitempty"`
+	Resource            *string `form:"resource,omitempty" json:"resource,omitempty"`
+}
+
 // ListErvisioCodeRepositoryCatalogParams defines parameters for ListErvisioCodeRepositoryCatalog.
 type ListErvisioCodeRepositoryCatalogParams struct {
 	// AccountId Selects the matching embedded hub session. Omit for a normal browser session.
@@ -11412,6 +11618,12 @@ type ImportRepoUpstreamJSONRequestBody = UpstreamImportCreate
 // CreateMyAppJSONRequestBody defines body for CreateMyApp for application/json ContentType.
 type CreateMyAppJSONRequestBody = AppCreate
 
+// UpdateConnectionJSONRequestBody defines body for UpdateConnection for application/json ContentType.
+type UpdateConnectionJSONRequestBody = ConnectionUpdate
+
+// DecideConnectorConsentJSONRequestBody defines body for DecideConnectorConsent for application/json ContentType.
+type DecideConnectorConsentJSONRequestBody = ConnectorConsentDecision
+
 // DecideDeviceAuthorizationJSONRequestBody defines body for DecideDeviceAuthorization for application/json ContentType.
 type DecideDeviceAuthorizationJSONRequestBody = DeviceAuthorizationDecision
 
@@ -11652,6 +11864,12 @@ type ServerInterface interface {
 	// ListAdminAudit Instance audit log, newest first
 	// (GET /admin/audit)
 	ListAdminAudit(w http.ResponseWriter, r *http.Request, params ListAdminAuditParams)
+	// ListConnectorClients MCP clients registered on the instance
+	// (GET /admin/connectors)
+	ListConnectorClients(w http.ResponseWriter, r *http.Request)
+	// DeleteConnectorClient Remove a registered MCP client
+	// (DELETE /admin/connectors/{clientId})
+	DeleteConnectorClient(w http.ResponseWriter, r *http.Request, clientId string)
 	// ListAdminInvites Instance invitations, newest first
 	// (GET /admin/invites)
 	ListAdminInvites(w http.ResponseWriter, r *http.Request, params ListAdminInvitesParams)
@@ -12780,6 +12998,24 @@ type ServerInterface interface {
 	// UploadAvatar Upload an avatar image
 	// (PUT /user/avatar)
 	UploadAvatar(w http.ResponseWriter, r *http.Request)
+	// ListConnections AI connections of the account
+	// (GET /user/connections)
+	ListConnections(w http.ResponseWriter, r *http.Request)
+	// RevokeConnection Revoke an AI connection
+	// (DELETE /user/connections/{id})
+	RevokeConnection(w http.ResponseWriter, r *http.Request, id CredentialID)
+	// GetConnection One AI connection of the account
+	// (GET /user/connections/{id})
+	GetConnection(w http.ResponseWriter, r *http.Request, id CredentialID)
+	// UpdateConnection Change the permissions, repositories or destructive flag of an AI connection
+	// (PATCH /user/connections/{id})
+	UpdateConnection(w http.ResponseWriter, r *http.Request, id CredentialID)
+	// GetConnectorConsent Check an MCP connector authorization request and describe it for the consent page
+	// (GET /user/connector-consent)
+	GetConnectorConsent(w http.ResponseWriter, r *http.Request, params GetConnectorConsentParams)
+	// DecideConnectorConsent Authorize or deny an MCP connector
+	// (POST /user/connector-consent)
+	DecideConnectorConsent(w http.ResponseWriter, r *http.Request)
 	// GetDeviceAuthorization Look up a pending OAuth device authorization
 	// (GET /user/device/{userCode})
 	GetDeviceAuthorization(w http.ResponseWriter, r *http.Request, userCode string)
@@ -13140,6 +13376,18 @@ func (_ Unimplemented) SetInstanceActionsRunnerWake(w http.ResponseWriter, r *ht
 // ListAdminAudit Instance audit log, newest first
 // (GET /admin/audit)
 func (_ Unimplemented) ListAdminAudit(w http.ResponseWriter, r *http.Request, params ListAdminAuditParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListConnectorClients MCP clients registered on the instance
+// (GET /admin/connectors)
+func (_ Unimplemented) ListConnectorClients(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteConnectorClient Remove a registered MCP client
+// (DELETE /admin/connectors/{clientId})
+func (_ Unimplemented) DeleteConnectorClient(w http.ResponseWriter, r *http.Request, clientId string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -15399,6 +15647,42 @@ func (_ Unimplemented) UploadAvatar(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListConnections AI connections of the account
+// (GET /user/connections)
+func (_ Unimplemented) ListConnections(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RevokeConnection Revoke an AI connection
+// (DELETE /user/connections/{id})
+func (_ Unimplemented) RevokeConnection(w http.ResponseWriter, r *http.Request, id CredentialID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetConnection One AI connection of the account
+// (GET /user/connections/{id})
+func (_ Unimplemented) GetConnection(w http.ResponseWriter, r *http.Request, id CredentialID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateConnection Change the permissions, repositories or destructive flag of an AI connection
+// (PATCH /user/connections/{id})
+func (_ Unimplemented) UpdateConnection(w http.ResponseWriter, r *http.Request, id CredentialID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetConnectorConsent Check an MCP connector authorization request and describe it for the consent page
+// (GET /user/connector-consent)
+func (_ Unimplemented) GetConnectorConsent(w http.ResponseWriter, r *http.Request, params GetConnectorConsentParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DecideConnectorConsent Authorize or deny an MCP connector
+// (POST /user/connector-consent)
+func (_ Unimplemented) DecideConnectorConsent(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetDeviceAuthorization Look up a pending OAuth device authorization
 // (GET /user/device/{userCode})
 func (_ Unimplemented) GetDeviceAuthorization(w http.ResponseWriter, r *http.Request, userCode string) {
@@ -16485,6 +16769,58 @@ func (siw *ServerInterfaceWrapper) ListAdminAudit(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListAdminAudit(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListConnectorClients operation middleware
+func (siw *ServerInterfaceWrapper) ListConnectorClients(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"admin"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListConnectorClients(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteConnectorClient operation middleware
+func (siw *ServerInterfaceWrapper) DeleteConnectorClient(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "clientId" -------------
+	var clientId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "clientId", chi.URLParam(r, "clientId"), &clientId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "clientId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"admin"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteConnectorClient(w, r, clientId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -34031,6 +34367,272 @@ func (siw *ServerInterfaceWrapper) UploadAvatar(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// ListConnections operation middleware
+func (siw *ServerInterfaceWrapper) ListConnections(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListConnections(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RevokeConnection operation middleware
+func (siw *ServerInterfaceWrapper) RevokeConnection(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id CredentialID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RevokeConnection(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetConnection operation middleware
+func (siw *ServerInterfaceWrapper) GetConnection(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id CredentialID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetConnection(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateConnection operation middleware
+func (siw *ServerInterfaceWrapper) UpdateConnection(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id CredentialID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateConnection(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetConnectorConsent operation middleware
+func (siw *ServerInterfaceWrapper) GetConnectorConsent(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetConnectorConsentParams
+
+	// ------------- Required query parameter "client_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "client_id", r.URL.Query(), &params.ClientId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "client_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "client_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "redirect_uri" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "redirect_uri", r.URL.Query(), &params.RedirectUri, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "redirect_uri"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "redirect_uri", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "response_type" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "response_type", r.URL.Query(), &params.ResponseType, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "response_type"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "response_type", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "scope" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "scope", r.URL.Query(), &params.Scope, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "scope"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "scope", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "state" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "state", r.URL.Query(), &params.State, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "state"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "state", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "code_challenge" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "code_challenge", r.URL.Query(), &params.CodeChallenge, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "code_challenge"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "code_challenge", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "code_challenge_method" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "code_challenge_method", r.URL.Query(), &params.CodeChallengeMethod, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "code_challenge_method"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "code_challenge_method", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "resource" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "resource", r.URL.Query(), &params.Resource, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "resource"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "resource", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetConnectorConsent(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DecideConnectorConsent operation middleware
+func (siw *ServerInterfaceWrapper) DecideConnectorConsent(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DecideConnectorConsent(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetDeviceAuthorization operation middleware
 func (siw *ServerInterfaceWrapper) GetDeviceAuthorization(w http.ResponseWriter, r *http.Request) {
 
@@ -37376,6 +37978,30 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/user/oauth/authorize", wrapper.DecideOAuthConsent)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/user/connector-consent", wrapper.GetConnectorConsent)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/user/connector-consent", wrapper.DecideConnectorConsent)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/user/connections", wrapper.ListConnections)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/user/connections/{id}", wrapper.RevokeConnection)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/user/connections/{id}", wrapper.GetConnection)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/user/connections/{id}", wrapper.UpdateConnection)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/connectors", wrapper.ListConnectorClients)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/admin/connectors/{clientId}", wrapper.DeleteConnectorClient)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/app-catalog", wrapper.GetAppCatalog)
 	})
 	r.Group(func(r chi.Router) {
@@ -40122,6 +40748,151 @@ type ListAdminAuditdefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response ListAdminAuditdefaultApplicationProblemPlusJSONResponse) VisitListAdminAuditResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListConnectorClientsRequestObject struct {
+}
+
+type ListConnectorClientsResponseObject interface {
+	VisitListConnectorClientsResponse(w http.ResponseWriter) error
+}
+
+type ListConnectorClients200JSONResponse []ConnectorClient
+
+func (response ListConnectorClients200JSONResponse) VisitListConnectorClientsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListConnectorClients401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListConnectorClients401ApplicationProblemPlusJSONResponse) VisitListConnectorClientsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListConnectorClients403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListConnectorClients403ApplicationProblemPlusJSONResponse) VisitListConnectorClientsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListConnectorClientsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListConnectorClientsdefaultApplicationProblemPlusJSONResponse) VisitListConnectorClientsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteConnectorClientRequestObject struct {
+	ClientId string `json:"clientId"`
+}
+
+type DeleteConnectorClientResponseObject interface {
+	VisitDeleteConnectorClientResponse(w http.ResponseWriter) error
+}
+
+type DeleteConnectorClient204Response struct {
+}
+
+func (response DeleteConnectorClient204Response) VisitDeleteConnectorClientResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteConnectorClient401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteConnectorClient401ApplicationProblemPlusJSONResponse) VisitDeleteConnectorClientResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteConnectorClient403ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteConnectorClient403ApplicationProblemPlusJSONResponse) VisitDeleteConnectorClientResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteConnectorClient404ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteConnectorClient404ApplicationProblemPlusJSONResponse) VisitDeleteConnectorClientResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteConnectorClientdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DeleteConnectorClientdefaultApplicationProblemPlusJSONResponse) VisitDeleteConnectorClientResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -72687,6 +73458,484 @@ func (response UploadAvatardefaultApplicationProblemPlusJSONResponse) VisitUploa
 	return err
 }
 
+type ListConnectionsRequestObject struct {
+}
+
+type ListConnectionsResponseObject interface {
+	VisitListConnectionsResponse(w http.ResponseWriter) error
+}
+
+type ListConnections200JSONResponse []Connection
+
+func (response ListConnections200JSONResponse) VisitListConnectionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListConnections401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListConnections401ApplicationProblemPlusJSONResponse) VisitListConnectionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListConnectionsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListConnectionsdefaultApplicationProblemPlusJSONResponse) VisitListConnectionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeConnectionRequestObject struct {
+	Id CredentialID `json:"id"`
+}
+
+type RevokeConnectionResponseObject interface {
+	VisitRevokeConnectionResponse(w http.ResponseWriter) error
+}
+
+type RevokeConnection204Response struct {
+}
+
+func (response RevokeConnection204Response) VisitRevokeConnectionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RevokeConnection401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response RevokeConnection401ApplicationProblemPlusJSONResponse) VisitRevokeConnectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeConnection404ApplicationProblemPlusJSONResponse Problem
+
+func (response RevokeConnection404ApplicationProblemPlusJSONResponse) VisitRevokeConnectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeConnectiondefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response RevokeConnectiondefaultApplicationProblemPlusJSONResponse) VisitRevokeConnectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConnectionRequestObject struct {
+	Id CredentialID `json:"id"`
+}
+
+type GetConnectionResponseObject interface {
+	VisitGetConnectionResponse(w http.ResponseWriter) error
+}
+
+type GetConnection200JSONResponse Connection
+
+func (response GetConnection200JSONResponse) VisitGetConnectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConnection401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetConnection401ApplicationProblemPlusJSONResponse) VisitGetConnectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConnection404ApplicationProblemPlusJSONResponse Problem
+
+func (response GetConnection404ApplicationProblemPlusJSONResponse) VisitGetConnectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConnectiondefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetConnectiondefaultApplicationProblemPlusJSONResponse) VisitGetConnectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateConnectionRequestObject struct {
+	Id   CredentialID `json:"id"`
+	Body *UpdateConnectionJSONRequestBody
+}
+
+type UpdateConnectionResponseObject interface {
+	VisitUpdateConnectionResponse(w http.ResponseWriter) error
+}
+
+type UpdateConnection200JSONResponse Connection
+
+func (response UpdateConnection200JSONResponse) VisitUpdateConnectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateConnection400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateConnection400ApplicationProblemPlusJSONResponse) VisitUpdateConnectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateConnection401ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateConnection401ApplicationProblemPlusJSONResponse) VisitUpdateConnectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateConnection404ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateConnection404ApplicationProblemPlusJSONResponse) VisitUpdateConnectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateConnection422ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateConnection422ApplicationProblemPlusJSONResponse) VisitUpdateConnectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateConnectiondefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response UpdateConnectiondefaultApplicationProblemPlusJSONResponse) VisitUpdateConnectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConnectorConsentRequestObject struct {
+	Params GetConnectorConsentParams
+}
+
+type GetConnectorConsentResponseObject interface {
+	VisitGetConnectorConsentResponse(w http.ResponseWriter) error
+}
+
+type GetConnectorConsent200JSONResponse ConnectorConsent
+
+func (response GetConnectorConsent200JSONResponse) VisitGetConnectorConsentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConnectorConsent400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetConnectorConsent400ApplicationProblemPlusJSONResponse) VisitGetConnectorConsentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConnectorConsent401ApplicationProblemPlusJSONResponse Problem
+
+func (response GetConnectorConsent401ApplicationProblemPlusJSONResponse) VisitGetConnectorConsentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConnectorConsent404ApplicationProblemPlusJSONResponse Problem
+
+func (response GetConnectorConsent404ApplicationProblemPlusJSONResponse) VisitGetConnectorConsentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConnectorConsent409JSONResponse OAuthRedirect
+
+func (response GetConnectorConsent409JSONResponse) VisitGetConnectorConsentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConnectorConsentdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetConnectorConsentdefaultApplicationProblemPlusJSONResponse) VisitGetConnectorConsentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DecideConnectorConsentRequestObject struct {
+	Body *DecideConnectorConsentJSONRequestBody
+}
+
+type DecideConnectorConsentResponseObject interface {
+	VisitDecideConnectorConsentResponse(w http.ResponseWriter) error
+}
+
+type DecideConnectorConsent200JSONResponse OAuthRedirect
+
+func (response DecideConnectorConsent200JSONResponse) VisitDecideConnectorConsentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DecideConnectorConsent400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response DecideConnectorConsent400ApplicationProblemPlusJSONResponse) VisitDecideConnectorConsentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DecideConnectorConsent401ApplicationProblemPlusJSONResponse Problem
+
+func (response DecideConnectorConsent401ApplicationProblemPlusJSONResponse) VisitDecideConnectorConsentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DecideConnectorConsent404ApplicationProblemPlusJSONResponse Problem
+
+func (response DecideConnectorConsent404ApplicationProblemPlusJSONResponse) VisitDecideConnectorConsentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DecideConnectorConsent422ApplicationProblemPlusJSONResponse Problem
+
+func (response DecideConnectorConsent422ApplicationProblemPlusJSONResponse) VisitDecideConnectorConsentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DecideConnectorConsentdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DecideConnectorConsentdefaultApplicationProblemPlusJSONResponse) VisitDecideConnectorConsentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetDeviceAuthorizationRequestObject struct {
 	UserCode string `json:"userCode"`
 }
@@ -78339,6 +79588,12 @@ type StrictServerInterface interface {
 	// ListAdminAudit Instance audit log, newest first
 	// (GET /admin/audit)
 	ListAdminAudit(ctx context.Context, request ListAdminAuditRequestObject) (ListAdminAuditResponseObject, error)
+	// ListConnectorClients MCP clients registered on the instance
+	// (GET /admin/connectors)
+	ListConnectorClients(ctx context.Context, request ListConnectorClientsRequestObject) (ListConnectorClientsResponseObject, error)
+	// DeleteConnectorClient Remove a registered MCP client
+	// (DELETE /admin/connectors/{clientId})
+	DeleteConnectorClient(ctx context.Context, request DeleteConnectorClientRequestObject) (DeleteConnectorClientResponseObject, error)
 	// ListAdminInvites Instance invitations, newest first
 	// (GET /admin/invites)
 	ListAdminInvites(ctx context.Context, request ListAdminInvitesRequestObject) (ListAdminInvitesResponseObject, error)
@@ -79467,6 +80722,24 @@ type StrictServerInterface interface {
 	// UploadAvatar Upload an avatar image
 	// (PUT /user/avatar)
 	UploadAvatar(ctx context.Context, request UploadAvatarRequestObject) (UploadAvatarResponseObject, error)
+	// ListConnections AI connections of the account
+	// (GET /user/connections)
+	ListConnections(ctx context.Context, request ListConnectionsRequestObject) (ListConnectionsResponseObject, error)
+	// RevokeConnection Revoke an AI connection
+	// (DELETE /user/connections/{id})
+	RevokeConnection(ctx context.Context, request RevokeConnectionRequestObject) (RevokeConnectionResponseObject, error)
+	// GetConnection One AI connection of the account
+	// (GET /user/connections/{id})
+	GetConnection(ctx context.Context, request GetConnectionRequestObject) (GetConnectionResponseObject, error)
+	// UpdateConnection Change the permissions, repositories or destructive flag of an AI connection
+	// (PATCH /user/connections/{id})
+	UpdateConnection(ctx context.Context, request UpdateConnectionRequestObject) (UpdateConnectionResponseObject, error)
+	// GetConnectorConsent Check an MCP connector authorization request and describe it for the consent page
+	// (GET /user/connector-consent)
+	GetConnectorConsent(ctx context.Context, request GetConnectorConsentRequestObject) (GetConnectorConsentResponseObject, error)
+	// DecideConnectorConsent Authorize or deny an MCP connector
+	// (POST /user/connector-consent)
+	DecideConnectorConsent(ctx context.Context, request DecideConnectorConsentRequestObject) (DecideConnectorConsentResponseObject, error)
 	// GetDeviceAuthorization Look up a pending OAuth device authorization
 	// (GET /user/device/{userCode})
 	GetDeviceAuthorization(ctx context.Context, request GetDeviceAuthorizationRequestObject) (GetDeviceAuthorizationResponseObject, error)
@@ -80239,6 +81512,56 @@ func (sh *strictHandler) ListAdminAudit(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListAdminAuditResponseObject); ok {
 		if err := validResponse.VisitListAdminAuditResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListConnectorClients operation middleware
+func (sh *strictHandler) ListConnectorClients(w http.ResponseWriter, r *http.Request) {
+	var request ListConnectorClientsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListConnectorClients(ctx, request.(ListConnectorClientsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListConnectorClients")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListConnectorClientsResponseObject); ok {
+		if err := validResponse.VisitListConnectorClientsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteConnectorClient operation middleware
+func (sh *strictHandler) DeleteConnectorClient(w http.ResponseWriter, r *http.Request, clientId string) {
+	var request DeleteConnectorClientRequestObject
+
+	request.ClientId = clientId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteConnectorClient(ctx, request.(DeleteConnectorClientRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteConnectorClient")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteConnectorClientResponseObject); ok {
+		if err := validResponse.VisitDeleteConnectorClientResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -91201,6 +92524,172 @@ func (sh *strictHandler) UploadAvatar(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UploadAvatarResponseObject); ok {
 		if err := validResponse.VisitUploadAvatarResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListConnections operation middleware
+func (sh *strictHandler) ListConnections(w http.ResponseWriter, r *http.Request) {
+	var request ListConnectionsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListConnections(ctx, request.(ListConnectionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListConnections")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListConnectionsResponseObject); ok {
+		if err := validResponse.VisitListConnectionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RevokeConnection operation middleware
+func (sh *strictHandler) RevokeConnection(w http.ResponseWriter, r *http.Request, id CredentialID) {
+	var request RevokeConnectionRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RevokeConnection(ctx, request.(RevokeConnectionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RevokeConnection")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RevokeConnectionResponseObject); ok {
+		if err := validResponse.VisitRevokeConnectionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetConnection operation middleware
+func (sh *strictHandler) GetConnection(w http.ResponseWriter, r *http.Request, id CredentialID) {
+	var request GetConnectionRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetConnection(ctx, request.(GetConnectionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetConnection")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetConnectionResponseObject); ok {
+		if err := validResponse.VisitGetConnectionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateConnection operation middleware
+func (sh *strictHandler) UpdateConnection(w http.ResponseWriter, r *http.Request, id CredentialID) {
+	var request UpdateConnectionRequestObject
+
+	request.Id = id
+
+	var body UpdateConnectionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateConnection(ctx, request.(UpdateConnectionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateConnection")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateConnectionResponseObject); ok {
+		if err := validResponse.VisitUpdateConnectionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetConnectorConsent operation middleware
+func (sh *strictHandler) GetConnectorConsent(w http.ResponseWriter, r *http.Request, params GetConnectorConsentParams) {
+	var request GetConnectorConsentRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetConnectorConsent(ctx, request.(GetConnectorConsentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetConnectorConsent")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetConnectorConsentResponseObject); ok {
+		if err := validResponse.VisitGetConnectorConsentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DecideConnectorConsent operation middleware
+func (sh *strictHandler) DecideConnectorConsent(w http.ResponseWriter, r *http.Request) {
+	var request DecideConnectorConsentRequestObject
+
+	var body DecideConnectorConsentJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DecideConnectorConsent(ctx, request.(DecideConnectorConsentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DecideConnectorConsent")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DecideConnectorConsentResponseObject); ok {
+		if err := validResponse.VisitDecideConnectorConsentResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

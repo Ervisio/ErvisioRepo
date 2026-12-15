@@ -830,7 +830,7 @@ func (s *Service) Delete(ctx context.Context, who auth.Principal, owner, name st
 	if err != nil {
 		return err
 	}
-	if !authz.Allowed(r.Permission, authz.ActDelete) {
+	if !authz.Allowed(r.Permission, authz.ActDelete) || !who.AllowsDestructive() {
 		return ErrForbidden
 	}
 	return s.tx(ctx, func(q *dbgen.Queries) error {

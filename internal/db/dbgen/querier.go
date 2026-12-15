@@ -205,11 +205,14 @@ type Querier interface {
 	DeleteAppKey(ctx context.Context, arg DeleteAppKeyParams) (int64, error)
 	DeleteAppWebhook(ctx context.Context, appID uuid.NullUUID) error
 	DeleteBranchProtection(ctx context.Context, arg DeleteBranchProtectionParams) (int64, error)
+	DeleteConnectorClient(ctx context.Context, clientID string) (DeleteConnectorClientRow, error)
+	DeleteConnectorGrant(ctx context.Context, id uuid.UUID) (int64, error)
 	// Removes a network without members (its pool can then be trashed).
 	DeleteEmptyForkNetwork(ctx context.Context, id uuid.UUID) (int64, error)
 	DeleteErvisioCodeDevice(ctx context.Context, arg DeleteErvisioCodeDeviceParams) (int64, error)
 	DeleteExpiredActionsRegistrationTokens(ctx context.Context) error
 	DeleteExpiredActionsRunnerDevices(ctx context.Context, before pgtype.Timestamptz) error
+	DeleteExpiredConnectorTokens(ctx context.Context, connectorGrantID uuid.NullUUID) error
 	// Keeps expired rows for an hour, so that a late poll still gets
 	// expired_token instead of an unknown code.
 	DeleteExpiredDeviceCodes(ctx context.Context) (int64, error)
@@ -224,6 +227,7 @@ type Querier interface {
 	DeleteExpiredOrgInvites(ctx context.Context, before pgtype.Timestamptz) (int64, error)
 	// Presences not heard from since sqlc.arg(before), at most max_rows of them.
 	DeleteExpiredPresence(ctx context.Context, arg DeleteExpiredPresenceParams) ([]DeleteExpiredPresenceRow, error)
+	DeleteExpiredRefreshTokens(ctx context.Context) (int64, error)
 	DeleteExpiredSessions(ctx context.Context, idleBefore pgtype.Timestamptz) (int64, error)
 	DeleteExpiredTokens(ctx context.Context, before pgtype.Timestamptz) (int64, error)
 	DeleteGitHubConnection(ctx context.Context, id uuid.UUID) (int64, error)
@@ -276,6 +280,8 @@ type Querier interface {
 	DeleteRepoUpstream(ctx context.Context, repoID uuid.UUID) (int64, error)
 	DeleteRetiredGeneration(ctx context.Context, arg DeleteRetiredGenerationParams) error
 	DeleteSession(ctx context.Context, id uuid.UUID) error
+	// Clients registered before `before` and never used by any grant.
+	DeleteStaleConnectorClients(ctx context.Context, before pgtype.Timestamptz) (int64, error)
 	// Removes an expired pending invitation for the address, so a new one can
 	// take its place.
 	DeleteStaleOrgInvite(ctx context.Context, arg DeleteStaleOrgInviteParams) (int64, error)
@@ -293,6 +299,7 @@ type Querier interface {
 	DeleteUnusedInvite(ctx context.Context, id uuid.UUID) (DeleteUnusedInviteRow, error)
 	// Ephemeral runners whose single job ended and that went quiet.
 	DeleteUsedEphemeralActionsRunners(ctx context.Context, before pgtype.Timestamptz) (int64, error)
+	DeleteUserConnectorGrant(ctx context.Context, arg DeleteUserConnectorGrantParams) (uuid.UUID, error)
 	DeleteUserEmail(ctx context.Context, arg DeleteUserEmailParams) (int64, error)
 	DeleteUserGPGKey(ctx context.Context, arg DeleteUserGPGKeyParams) (int64, error)
 	DeleteUserLFSTokens(ctx context.Context, userID uuid.UUID) error
@@ -397,6 +404,11 @@ type Querier interface {
 	GetCheckSuite(ctx context.Context, arg GetCheckSuiteParams) (CheckSuite, error)
 	GetCheckSuiteForUpdate(ctx context.Context, id uuid.UUID) (CheckSuite, error)
 	GetCommitAuthorScan(ctx context.Context, repoID uuid.UUID) (pgtype.Timestamptz, error)
+	// The grant behind a connector token, with its client.
+	GetConnectorGrantAuth(ctx context.Context, id uuid.UUID) (GetConnectorGrantAuthRow, error)
+	GetConnectorGrantByUser(ctx context.Context, arg GetConnectorGrantByUserParams) (ConnectorGrant, error)
+	// A connector access token with the client it was issued to.
+	GetConnectorTokenByHash(ctx context.Context, tokenHash []byte) (GetConnectorTokenByHashRow, error)
 	GetDeviceCodeByHashForUpdate(ctx context.Context, deviceCodeHash []byte) (OauthDeviceCode, error)
 	// Quotas per user and organization, and their usage counters (PLAN §8.2).
 	// Limits of a namespace (override, else instance default; -1 = unlimited)
@@ -495,6 +507,7 @@ type Querier interface {
 	GetPullReviewCommentInRepo(ctx context.Context, arg GetPullReviewCommentInRepoParams) (PullReviewComment, error)
 	GetQuotaDefaults(ctx context.Context) ([]QuotaDefault, error)
 	GetQuotaOverride(ctx context.Context, namespaceID uuid.UUID) (Quota, error)
+	GetRefreshTokenForUpdate(ctx context.Context, tokenHash []byte) (GetRefreshTokenForUpdateRow, error)
 	GetRefsPeeled(ctx context.Context, arg GetRefsPeeledParams) ([]byte, error)
 	GetRelease(ctx context.Context, arg GetReleaseParams) (Release, error)
 	GetReleaseAsset(ctx context.Context, arg GetReleaseAssetParams) (ReleaseAsset, error)
@@ -543,11 +556,12 @@ type Querier interface {
 	GetTeamMemberRole(ctx context.Context, arg GetTeamMemberRoleParams) (string, error)
 	GetThreadSubscription(ctx context.Context, arg GetThreadSubscriptionParams) (ThreadSubscription, error)
 	// app_id is set for a user-to-server token of an app (a grant of the
-	// app's OAuth client).
+	// app's OAuth client); connector_grant_id for a token of an MCP connector.
 	GetTokenByHash(ctx context.Context, tokenHash []byte) (GetTokenByHashRow, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow, error)
 	GetUserByUsername(ctx context.Context, username string) (GetUserByUsernameRow, error)
 	GetUserByWebAuthnHandle(ctx context.Context, handle []byte) (uuid.UUID, error)
+	GetUserConnectorGrant(ctx context.Context, arg GetUserConnectorGrantParams) (GetUserConnectorGrantRow, error)
 	GetUserEmail(ctx context.Context, arg GetUserEmailParams) (GetUserEmailRow, error)
 	GetUserIDByEmail(ctx context.Context, address string) (uuid.UUID, error)
 	GetUserOIDCLink(ctx context.Context, arg GetUserOIDCLinkParams) (GetUserOIDCLinkRow, error)
@@ -616,6 +630,11 @@ type Querier interface {
 	InsertCheckRun(ctx context.Context, arg InsertCheckRunParams) (uuid.UUID, error)
 	// Commit statuses, check suites and check runs (PLAN §5).
 	InsertCommitStatus(ctx context.Context, arg InsertCommitStatusParams) (CommitStatus, error)
+	// MCP connectors (docs/MCP-PLAN.md M1-M2): self-registered OAuth clients,
+	// connector grants, their access and refresh tokens.
+	InsertConnectorClient(ctx context.Context, arg InsertConnectorClientParams) error
+	InsertConnectorCode(ctx context.Context, arg InsertConnectorCodeParams) error
+	InsertConnectorToken(ctx context.Context, arg InsertConnectorTokenParams) error
 	InsertDeviceCode(ctx context.Context, arg InsertDeviceCodeParams) error
 	InsertEmail(ctx context.Context, arg InsertEmailParams) error
 	InsertExternalAccount(ctx context.Context, arg InsertExternalAccountParams) (uuid.UUID, error)
@@ -670,6 +689,7 @@ type Querier interface {
 	// ---- review comments ----
 	InsertPullReviewComment(ctx context.Context, arg InsertPullReviewCommentParams) (PullReviewComment, error)
 	InsertRecoveryCode(ctx context.Context, arg InsertRecoveryCodeParams) error
+	InsertRefreshToken(ctx context.Context, arg InsertRefreshTokenParams) error
 	// Releases and their assets (PLAN §4.2). The asset bytes live in the storage
 	// tier; the rows here own them.
 	InsertRelease(ctx context.Context, arg InsertReleaseParams) (Release, error)
@@ -797,6 +817,7 @@ type Querier interface {
 	ListCheckSuites(ctx context.Context, arg ListCheckSuitesParams) ([]CheckSuite, error)
 	// Every status of a commit, newest first, with the creator's name.
 	ListCommitStatuses(ctx context.Context, arg ListCommitStatusesParams) ([]ListCommitStatusesRow, error)
+	ListConnectorClients(ctx context.Context) ([]ListConnectorClientsRow, error)
 	// Repositories still waiting for replication since before "before".
 	ListDirtyRepos(ctx context.Context, arg ListDirtyReposParams) ([]uuid.UUID, error)
 	// Enabled links whose scheduled run is due and not held by a backoff.
@@ -882,6 +903,7 @@ type Querier interface {
 	ListMischargedLFSObjects(ctx context.Context, maxRows int32) ([]ListMischargedLFSObjectsRow, error)
 	// Avatar URL of each user or organization of ids (empty when unset).
 	ListNamespaceAvatars(ctx context.Context, ids []uuid.UUID) ([]ListNamespaceAvatarsRow, error)
+	ListNamespacesByIDs(ctx context.Context, ids []uuid.UUID) ([]ListNamespacesByIDsRow, error)
 	// Users and organizations by name, for the user objects of /api/v3.
 	ListNamespacesByName(ctx context.Context, names []string) ([]ListNamespacesByNameRow, error)
 	// Threads per repository matching the inbox filters (as in
@@ -954,6 +976,7 @@ type Querier interface {
 	// The remote URL and provider of the imports of a repository.
 	ListRepoImportSources(ctx context.Context, repoID uuid.NullUUID) ([]ListRepoImportSourcesRow, error)
 	ListRepoLFSObjects(ctx context.Context, repoID uuid.UUID) ([]ListRepoLFSObjectsRow, error)
+	ListRepoNamesByIDs(ctx context.Context, ids []uuid.UUID) ([]ListRepoNamesByIDsRow, error)
 	ListRepoRedirects(ctx context.Context, repoID uuid.UUID) ([]ListRepoRedirectsRow, error)
 	// Every asset of a repository, to clean up its objects.
 	ListRepoReleaseAssets(ctx context.Context, repoID uuid.UUID) ([]ReleaseAsset, error)
@@ -1025,6 +1048,7 @@ type Querier interface {
 	ListUserActionsRuns(ctx context.Context, arg ListUserActionsRunsParams) ([]ListUserActionsRunsRow, error)
 	// Newest first events of the readable repositories.
 	ListUserActivity(ctx context.Context, arg ListUserActivityParams) ([]ListUserActivityRow, error)
+	ListUserConnectorGrants(ctx context.Context, userID uuid.UUID) ([]ListUserConnectorGrantsRow, error)
 	// UTC years in which the actor has events in readable repositories, newest first.
 	ListUserContributionYears(ctx context.Context, arg ListUserContributionYearsParams) ([]int32, error)
 	ListUserEmails(ctx context.Context, userID uuid.UUID) ([]ListUserEmailsRow, error)
@@ -1368,8 +1392,10 @@ type Querier interface {
 	TouchActionsRun(ctx context.Context, id uuid.UUID) error
 	TouchActionsRunner(ctx context.Context, id uuid.UUID) error
 	TouchAppKey(ctx context.Context, id uuid.UUID) error
+	TouchConnectorGrant(ctx context.Context, id uuid.UUID) error
 	TouchIssue(ctx context.Context, id uuid.UUID) error
 	TouchLFSObjects(ctx context.Context, arg TouchLFSObjectsParams) error
+	TouchOAuthApp(ctx context.Context, id uuid.UUID) error
 	TouchOAuthAppSecret(ctx context.Context, id uuid.UUID) error
 	TouchOIDCLink(ctx context.Context, arg TouchOIDCLinkParams) error
 	TouchRemoteCredential(ctx context.Context, id uuid.UUID) error
@@ -1394,6 +1420,7 @@ type Querier interface {
 	UpdateBranchProtection(ctx context.Context, arg UpdateBranchProtectionParams) (BranchProtection, error)
 	UpdateCheckRun(ctx context.Context, arg UpdateCheckRunParams) error
 	UpdateCheckSuiteState(ctx context.Context, arg UpdateCheckSuiteStateParams) error
+	UpdateConnectorGrant(ctx context.Context, arg UpdateConnectorGrantParams) (int64, error)
 	// Empty values keep what is known: a payload without the display name
 	// (or an attribution line with only the login) does not erase it.
 	UpdateExternalAccount(ctx context.Context, arg UpdateExternalAccountParams) error
@@ -1430,6 +1457,7 @@ type Querier interface {
 	UpsertActionsVariable(ctx context.Context, arg UpsertActionsVariableParams) (ActionsVariable, error)
 	// The suite of (commit, app), created queued when missing.
 	UpsertCheckSuite(ctx context.Context, arg UpsertCheckSuiteParams) (CheckSuite, error)
+	UpsertConnectorGrant(ctx context.Context, arg UpsertConnectorGrantParams) (UpsertConnectorGrantRow, error)
 	UpsertGitHubSyncLink(ctx context.Context, arg UpsertGitHubSyncLinkParams) (GithubSyncLink, error)
 	UpsertGitHubSyncRef(ctx context.Context, arg UpsertGitHubSyncRefParams) error
 	UpsertInstanceSetting(ctx context.Context, arg UpsertInstanceSettingParams) error
@@ -1460,6 +1488,7 @@ type Querier interface {
 	UpsertUserProfileDetails(ctx context.Context, arg UpsertUserProfileDetailsParams) error
 	UseOAuthCode(ctx context.Context, codeHash []byte) error
 	UseRecoveryCode(ctx context.Context, arg UseRecoveryCodeParams) (int64, error)
+	UseRefreshToken(ctx context.Context, tokenHash []byte) error
 	// ---- people shown as authors ----
 	UserCardsByIDs(ctx context.Context, ids []uuid.UUID) ([]UserCardsByIDsRow, error)
 	// Whether the address belongs to the user, and whether it is verified.
