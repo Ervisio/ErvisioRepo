@@ -226,5 +226,6 @@
   "orgs.noDescription": "Nessuna descrizione",
   "orgs.newTitle": "Crea un’organizzazione",
   "orgs.newHint": "Raggruppa repository e persone sotto un unico nome.",
-  "tab.credentials": "Credenziali Git"
+  "tab.credentials": "Credenziali Git",
+  "tab.ai-connections": "Connessioni AI"
 }

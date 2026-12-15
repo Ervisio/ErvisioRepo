@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import { Protected } from "./auth/Protected.tsx";
 import { AdminAudit } from "./pages/AdminAudit.tsx";
 import { AdminRunners } from "./pages/AdminRunners.tsx";
+import { AdminConnectors } from "./pages/admin/AdminConnectors.tsx";
+import { ConnectorConsent } from "./pages/oauth/ConnectorConsent.tsx";
 import { AdminUpdates } from "./pages/admin/AdminUpdates.tsx";
 import { CachesPage } from "./pages/actions/Caches.tsx";
 import { RunPage } from "./pages/actions/RunPage.tsx";
@@ -115,6 +117,8 @@ const runnerApproveRoute = createRoute({
 });
 // OAuth web flow consent (GitHub's /login/oauth/authorize query); the page signs anonymous visitors in itself.
 const oauthAuthorizeRoute = createRoute({ getParentRoute: () => bareRoute, path: "/login/oauth/authorize", component: OAuthAuthorize });
+// AI connector (MCP) consent, where /oauth/authorize sends the browser; the page signs anonymous visitors in itself.
+const connectorConsentRoute = createRoute({ getParentRoute: () => bareRoute, path: "/oauth/consent", component: ConnectorConsent });
 const registerRoute = createRoute({ getParentRoute: () => bareRoute, path: "/register", validateSearch: (s: Record<string, unknown>): { invite?: string } => ({ invite: str(s.invite) }), component: () => <Register invite={registerRoute.useSearch().invite} /> });
 const verifyRoute = createRoute({ getParentRoute: () => bareRoute, path: "/verify-email", validateSearch: tokenSearch, component: () => <VerifyEmail token={verifyRoute.useSearch().token} /> });
 const forgotRoute = createRoute({ getParentRoute: () => bareRoute, path: "/forgot-password", component: ForgotPassword });
@@ -515,6 +519,7 @@ const repoSettingsRoute = createRoute({
   },
 });
 const runnersRoute = createRoute({ getParentRoute: () => adminLayoutRoute, path: "/admin/runners", component: AdminRunners });
+const connectorsRoute = createRoute({ getParentRoute: () => adminLayoutRoute, path: "/admin/connectors", component: AdminConnectors });
 const updatesRoute = createRoute({ getParentRoute: () => adminLayoutRoute, path: "/admin/updates", component: AdminUpdates });
 const actionsRoute = createRoute({
   getParentRoute: () => shellRoute,
@@ -547,9 +552,9 @@ const catalogRoute = createRoute({ getParentRoute: () => shellRoute, path: "/_ui
 
 export const router = createRouter({
   routeTree: rootRoute.addChildren([
-    bareRoute.addChildren([loginRoute, twoFactorRoute, deviceRoute, runnerApproveRoute, oauthAuthorizeRoute, registerRoute, verifyRoute, forgotRoute, resetRoute]),
+    bareRoute.addChildren([loginRoute, twoFactorRoute, deviceRoute, runnerApproveRoute, oauthAuthorizeRoute, connectorConsentRoute, registerRoute, verifyRoute, forgotRoute, resetRoute]),
     codeHubRoute,
-    shellRoute.addChildren([homeRoute, adminLayoutRoute.addChildren([adminRoute, adminUsersRoute, adminUserRoute, adminInvitesRoute, adminSettingsIndexRoute, adminSettingsRoute, storageRoute, auditRoute, runnersRoute, updatesRoute]), orgsRoute, importRoute, settingsRoute, orgInviteRoute, orgRoute, installAppRoute, reposRoute, exploreRoute, profileRoute,
+    shellRoute.addChildren([homeRoute, adminLayoutRoute.addChildren([adminRoute, adminUsersRoute, adminUserRoute, adminInvitesRoute, adminSettingsIndexRoute, adminSettingsRoute, storageRoute, auditRoute, runnersRoute, connectorsRoute, updatesRoute]), orgsRoute, importRoute, settingsRoute, orgInviteRoute, orgRoute, installAppRoute, reposRoute, exploreRoute, profileRoute,
       repoRoute,
       issuesRoute,
       issueNewRoute,

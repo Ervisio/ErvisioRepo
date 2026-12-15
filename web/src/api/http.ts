@@ -61,7 +61,7 @@ export async function uploadBlob<T>(method: string, path: string, body: Blob): P
   return (await res.json()) as T;
 }
 
-async function toError(res: Response): Promise<ApiError> {
+export async function toError(res: Response): Promise<ApiError> {
   const retry = Number(res.headers.get("Retry-After"));
   let title = `HTTP ${res.status}`;
   let detail: string | undefined;

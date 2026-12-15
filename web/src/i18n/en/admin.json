@@ -679,5 +679,6 @@
   "storage.state.idle": "Not in use",
   "storage.kind.local": "Local disk",
   "storage.kind.webdav": "WebDAV",
-  "settings.sections": "Settings sections"
+  "settings.sections": "Settings sections",
+  "nav.connectors": "AI connectors"
 }

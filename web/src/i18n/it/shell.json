@@ -81,5 +81,6 @@
   "nav.import": "Importa",
   "nav.todo": "Le mie ToDo",
   "repo.todo": "ToDo",
-  "new.todo": "Nuova ToDo"
+  "new.todo": "Nuova ToDo",
+  "nav.connectors": "Connettori AI"
 }

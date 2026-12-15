@@ -22,6 +22,7 @@ function renderAdminLink(it: { id: string }, props: SettingsLinkProps): ReactNod
     case "invites": return <Link to="/admin/invites" {...props} />;
     case "storage": return <Link to="/admin/storage" {...props} />;
     case "runners": return <Link to="/admin/runners" {...props} />;
+    case "connectors": return <Link to="/admin/connectors" {...props} />;
     case "updates": return <Link to="/admin/updates" {...props} />;
     case "audit": return <Link to="/admin/audit" {...props} />;
     case "settings": return <Link to="/admin/settings/$section" params={{ section: generalSections[0] }} {...props} />;
@@ -62,6 +63,7 @@ export function AdminFrame() {
       items: [
         { id: "storage", icon: "db", label: t("storage.title"), count: warnings > 0 ? t("nav.warnings", { count: warnings }) : undefined, warn: warnings > 0 },
         { id: "runners", icon: "cpu", label: t("nav.runners"), count: counts?.runners ? String(counts.runners) : undefined },
+        { id: "connectors", icon: "link", label: t("nav.connectors"), keywords: "mcp claude chatgpt oauth ai" },
         { id: "updates", icon: "download", label: t("nav.updates"), keywords: "upgrade version release docker", count: newer > 0 ? t("updates.navNew") : undefined, warn: newer > 0 },
       ],
     },

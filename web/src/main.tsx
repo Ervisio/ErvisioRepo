@@ -11,6 +11,7 @@ import "./ui/code/code.css";
 import "./styles/work.css";
 import "./styles/actions.css";
 import "./styles/admin.css";
+import "./styles/connectors.css";
 import { initCspNonce } from "./ui/nonce.ts";
 import { initLayout } from "./ui/shell/layout.ts";
 
