@@ -4283,7 +4283,15 @@ export interface paths {
         /** History of a ref, newest first */
         get: operations["listCommits"];
         put?: never;
-        post?: never;
+        /**
+         * Create, update or delete several files in one commit
+         * @description Needs push permission. The changes are applied in order to the tip
+         *     of branch (default branch by default) and committed once, on that
+         *     branch or on a new branch started from it; the author is the
+         *     caller. "write" creates the file or replaces it. A stale sha or a
+         *     concurrent change answers 409.
+         */
+        post: operations["createCommit"];
         delete?: never;
         options?: never;
         head?: never;
@@ -12784,6 +12792,29 @@ export interface components {
             sha?: string;
             message?: string;
         };
+        FileChangeSet: {
+            /** @description Branch to start from; default branch when empty */
+            branch?: string;
+            /** @description Commit on this new branch instead */
+            newBranch?: string;
+            /** @description Commit message; generated when empty */
+            message?: string;
+            changes: components["schemas"]["FileChange"][];
+        };
+        FileChange: {
+            /** @enum {string} */
+            op: "create" | "update" | "delete" | "write";
+            path: string;
+            /** @description New content (create, update, write) */
+            content?: string;
+            /**
+             * @default utf-8
+             * @enum {string}
+             */
+            encoding: "utf-8" | "base64";
+            /** @description Blob id the change started from (update, delete) */
+            sha?: string;
+        };
         FileEditResult: {
             branch: string;
             commit: components["schemas"]["GitCommit"];
@@ -20663,6 +20694,42 @@ export interface operations {
             301: components["responses"]["Moved"];
             400: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createCommit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileChangeSet"];
+            };
+        };
+        responses: {
+            /** @description Committed */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileEditResult"];
+                };
+            };
+            307: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };

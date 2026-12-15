@@ -184,6 +184,10 @@ type Deps struct {
 	// Remotes serves the saved credentials of the Git remotes; nil answers
 	// 503.
 	Remotes *remotes.Service
+	// MCP builds the handler of the MCP connector endpoint (/mcp) from the
+	// root router, which its tools call in-process; nil leaves /mcp
+	// unmounted.
+	MCP func(api http.Handler) http.Handler
 }
 
 // NewRouter builds the root handler.
@@ -207,6 +211,7 @@ func NewRouter(d Deps) http.Handler {
 	}
 
 	r := chi.NewRouter()
+	root := r
 	r.Use(middleware.RequestID, accessLog(d.Log), recoverer(d.Log), securityHeaders, metrics.middleware, jobAPIAlias(d.ActionsLegacyJobAPI))
 	if d.Monitor != nil {
 		r.Use(countRequests(d.Monitor))
@@ -258,6 +263,7 @@ func NewRouter(d Deps) http.Handler {
 		mountOIDC(r, d)
 		mountDeviceFlow(r, d)
 		mountConnectorOAuth(r, d)
+		mountMCP(r, d, root)
 		r.Handle("/*", spaHandler(d.Web, d.HasIndex))
 	})
 	return r

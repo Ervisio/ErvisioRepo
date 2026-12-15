@@ -18,11 +18,13 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/quota"
 )
 
-// Web edit operations.
+// Web edit operations. OpWrite (multi-file edits only) creates the file or
+// replaces it.
 const (
 	OpCreate = "create"
 	OpUpdate = "update"
 	OpDelete = "delete"
+	OpWrite  = "write"
 )
 
 // ErrQuota: a web edit would exceed the owner's storage quota.
@@ -30,6 +32,9 @@ var ErrQuota = errors.New("storage quota exceeded")
 
 // MaxCommitMessage bounds the message of a web edit.
 const MaxCommitMessage = 64 << 10
+
+// MaxEditFiles bounds the files of one multi-file edit.
+const MaxEditFiles = 100
 
 // editTimeout bounds each git command of a web edit.
 const editTimeout = time.Minute
@@ -52,14 +57,36 @@ type Edit struct {
 	// Extra are more new files written in the same commit (OpCreate only),
 	// as for the first commit of a new repository.
 	Extra []NewFile
-
-	fileMode string
 }
 
 // NewFile is a regular file created by an edit.
 type NewFile struct {
 	Path    string
 	Content []byte
+}
+
+// FileEdit is one file of a multi-file edit.
+type FileEdit struct {
+	Op   string // OpCreate, OpUpdate, OpDelete or OpWrite
+	Path string
+	// Content is the new content (all but delete).
+	Content []byte
+	// ExpectedOID is the blob the change started from (update, delete);
+	// a different current blob is a conflict. Empty skips the check.
+	ExpectedOID string
+
+	fileMode string
+}
+
+// FileChanges is a web edit of several files in one commit.
+type FileChanges struct {
+	// Branch is the branch the edit starts from; empty = the default branch.
+	Branch string
+	// NewBranch, when set, receives the commit instead of Branch.
+	NewBranch string
+	Message   string // empty = a summary of the changes
+	AuthorID  uuid.UUID
+	Changes   []FileEdit
 }
 
 // EditResult is the commit of a web edit.
@@ -73,19 +100,41 @@ type treeEntry struct {
 	mode, typ, oid, name string
 }
 
-// Edit commits e without a working tree (hash-object, mktree, commit-tree)
-// and moves the branch with a compare-and-swap update-ref. It holds the
-// Write lease and runs update-ref inside a githooks session, so that the
-// journal records the change like a push.
+// Edit commits e without a working tree; see EditFiles.
 func (s *Service) Edit(ctx context.Context, repo Repo, e Edit) (EditResult, error) {
+	switch e.Op {
+	case OpCreate, OpUpdate, OpDelete:
+	default:
+		return EditResult{}, invalidf("unknown operation %q", e.Op)
+	}
+	if len(e.Extra) > 0 && e.Op != OpCreate {
+		return EditResult{}, invalidf("extra files need a create")
+	}
+	if strings.TrimSpace(e.Message) == "" && e.Path != "" {
+		e.Message = map[string]string{OpCreate: "Create ", OpUpdate: "Update ", OpDelete: "Delete "}[e.Op] + e.Path
+	}
+	fc := FileChanges{Branch: e.Branch, NewBranch: e.NewBranch, Message: e.Message, AuthorID: e.AuthorID,
+		Changes: []FileEdit{{Op: e.Op, Path: e.Path, Content: e.Content, ExpectedOID: e.ExpectedOID}}}
+	for _, f := range e.Extra {
+		fc.Changes = append(fc.Changes, FileEdit{Op: OpCreate, Path: f.Path, Content: f.Content})
+	}
+	return s.EditFiles(ctx, repo, fc)
+}
+
+// EditFiles commits the changes of fc at once without a working tree
+// (hash-object, mktree, commit-tree) and moves the branch with a
+// compare-and-swap update-ref. It holds the Write lease and runs update-ref
+// inside a githooks session, so that the journal records the change like a
+// push.
+func (s *Service) EditFiles(ctx context.Context, repo Repo, fc FileChanges) (EditResult, error) {
 	var res EditResult
-	if err := s.checkEdit(&e, repo); err != nil {
+	if err := s.checkChanges(&fc, repo); err != nil {
 		return res, err
 	}
 	if s.q == nil {
 		return res, fmt.Errorf("%w: web edits need the database", ErrUnavailable)
 	}
-	author, err := s.identity(ctx, e.AuthorID)
+	author, err := s.identity(ctx, fc.AuthorID)
 	if err != nil {
 		return res, err
 	}
@@ -96,66 +145,57 @@ func (s *Service) Edit(ctx context.Context, repo Repo, e Edit) (EditResult, erro
 	defer l.Release()
 	rp := l.Path
 
-	parent, err := branchTip(ctx, rp, e.Branch)
+	parent, err := branchTip(ctx, rp, fc.Branch)
 	if err != nil {
 		return res, err
 	}
-	if parent == "" && (e.Branch != repo.DefaultBranch || e.NewBranch != "" || s.hasCommits(ctx, rp)) {
-		return res, notFoundf("branch %q", e.Branch)
+	if parent == "" && (fc.Branch != repo.DefaultBranch || fc.NewBranch != "" || s.hasCommits(ctx, rp)) {
+		return res, notFoundf("branch %q", fc.Branch)
 	}
-	target := e.Branch
-	if e.NewBranch != "" {
-		target = e.NewBranch
+	target := fc.Branch
+	if fc.NewBranch != "" {
+		target = fc.NewBranch
 		if tip, err := branchTip(ctx, rp, target); err != nil {
 			return res, err
 		} else if tip != "" {
 			return res, fmt.Errorf("%w: branch %q already exists", ErrConflict, target)
 		}
 	}
-	if err := s.checkPath(ctx, rp, parent, &e); err != nil {
-		return res, err
-	}
-
-	var entry *treeEntry
-	if e.Op != OpDelete {
-		n := int64(len(e.Content))
-		for _, f := range e.Extra {
-			n += int64(len(f.Content))
-		}
-		if n > 0 {
-			err := quota.Check(ctx, s.q, repo.OwnerID, quota.Delta{Bytes: n})
-			var ex *quota.ExceededError
-			if errors.As(err, &ex) {
-				return res, fmt.Errorf("%w: %d of %d bytes used", ErrQuota, ex.Used, ex.Limit)
-			}
-			if err != nil {
-				return res, fmt.Errorf("check quota: %w", err)
-			}
-		}
-		oid, err := gitIn(ctx, rp, e.Content, nil, "hash-object", "-w", "--stdin")
-		if err != nil {
-			return res, fmt.Errorf("write blob: %w", err)
-		}
-		entry = &treeEntry{mode: e.mode(), typ: "blob", oid: oid}
-	}
-	baseTree := ""
-	if parent != "" {
-		baseTree = parent + "^{tree}"
-	}
-	tree, err := writeTree(ctx, rp, baseTree, strings.Split(e.Path, "/"), entry)
-	if err != nil {
-		return res, err
-	}
-	for _, f := range e.Extra {
-		if err := s.checkPath(ctx, rp, parent, &Edit{Op: OpCreate, Path: f.Path}); err != nil {
+	var added int64
+	for i := range fc.Changes {
+		c := &fc.Changes[i]
+		if err := s.checkPath(ctx, rp, parent, c); err != nil {
 			return res, err
 		}
-		oid, err := gitIn(ctx, rp, f.Content, nil, "hash-object", "-w", "--stdin")
-		if err != nil {
-			return res, fmt.Errorf("write blob: %w", err)
+		if c.Op != OpDelete {
+			added += int64(len(c.Content))
 		}
-		tree, err = writeTree(ctx, rp, tree, strings.Split(f.Path, "/"), &treeEntry{mode: "100644", typ: "blob", oid: oid})
+	}
+	if added > 0 {
+		err := quota.Check(ctx, s.q, repo.OwnerID, quota.Delta{Bytes: added})
+		var ex *quota.ExceededError
+		if errors.As(err, &ex) {
+			return res, fmt.Errorf("%w: %d of %d bytes used", ErrQuota, ex.Used, ex.Limit)
+		}
 		if err != nil {
+			return res, fmt.Errorf("check quota: %w", err)
+		}
+	}
+
+	tree := ""
+	if parent != "" {
+		tree = parent + "^{tree}"
+	}
+	for _, c := range fc.Changes {
+		var entry *treeEntry
+		if c.Op != OpDelete {
+			oid, err := gitIn(ctx, rp, c.Content, nil, "hash-object", "-w", "--stdin")
+			if err != nil {
+				return res, fmt.Errorf("write blob: %w", err)
+			}
+			entry = &treeEntry{mode: c.fileMode, typ: "blob", oid: oid}
+		}
+		if tree, err = writeTree(ctx, rp, tree, strings.Split(c.Path, "/"), entry); err != nil {
 			return res, err
 		}
 	}
@@ -178,20 +218,20 @@ func (s *Service) Edit(ctx context.Context, repo Repo, e Edit) (EditResult, erro
 	if parent != "" {
 		args = append(args, "-p", parent)
 	}
-	commit, err := gitIn(ctx, rp, []byte(e.Message), author, append(args, "-F", "-")...)
+	commit, err := gitIn(ctx, rp, []byte(fc.Message), author, append(args, "-F", "-")...)
 	if err != nil {
 		return res, fmt.Errorf("write commit: %w", err)
 	}
 
 	ref := "refs/heads/" + target
 	cmd := "create " + ref + " " + commit + "\n"
-	if e.NewBranch == "" && parent != "" {
+	if fc.NewBranch == "" && parent != "" {
 		cmd = "update " + ref + " " + commit + " " + parent + "\n"
 	}
 	var env []string
 	var sess *githooks.Session
 	if s.o.Hooks != nil {
-		sess, err = s.o.Hooks.Begin(ctx, l, e.AuthorID, "web")
+		sess, err = s.o.Hooks.Begin(ctx, l, fc.AuthorID, "web")
 		if err != nil {
 			return res, fmt.Errorf("begin hook session: %w", err)
 		}
@@ -207,8 +247,12 @@ func (s *Service) Edit(ctx context.Context, repo Repo, e Edit) (EditResult, erro
 		}
 		return res, fmt.Errorf("update ref: %w", err)
 	}
-	s.log.InfoContext(ctx, "web edit committed", "repo", repo.ID, "user", e.AuthorID,
-		"op", e.Op, "branch", target, "commit", commit)
+	op := fc.Changes[0].Op
+	if len(fc.Changes) > 1 {
+		op = "multi"
+	}
+	s.log.InfoContext(ctx, "web edit committed", "repo", repo.ID, "user", fc.AuthorID,
+		"op", op, "files", len(fc.Changes), "branch", target, "commit", commit)
 
 	cs, err := commitsOf(ctx, rp, 1, commit)
 	if err != nil || len(cs) == 0 {
@@ -217,110 +261,114 @@ func (s *Service) Edit(ctx context.Context, repo Repo, e Edit) (EditResult, erro
 	return EditResult{Branch: target, Commit: cs[0]}, nil
 }
 
-// checkEdit validates and normalises the arguments of an edit.
-func (s *Service) checkEdit(e *Edit, repo Repo) error {
-	switch e.Op {
-	case OpCreate, OpUpdate, OpDelete:
-	default:
-		return invalidf("unknown operation %q", e.Op)
-	}
-	if e.AuthorID == uuid.Nil {
+// checkChanges validates and normalises the arguments of an edit.
+func (s *Service) checkChanges(fc *FileChanges, repo Repo) error {
+	if fc.AuthorID == uuid.Nil {
 		return invalidf("an author is required")
 	}
-	if e.Path == "" {
-		return invalidf("path is required")
+	if len(fc.Changes) == 0 {
+		return invalidf("no changes")
 	}
-	if err := git.ValidateTreePath(e.Path); err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	if len(fc.Changes) > MaxEditFiles {
+		return invalidf("at most %d files per commit", MaxEditFiles)
 	}
-	// Resolved refs carry the full name (refs/heads/main): accept it too.
-	e.Branch = strings.TrimPrefix(e.Branch, "refs/heads/")
-	if e.Branch == "" {
-		e.Branch = repo.DefaultBranch
-	}
-	if err := git.ValidateBranchName(e.Branch); err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalid, err)
-	}
-	if e.NewBranch != "" {
-		if err := git.ValidateBranchName(e.NewBranch); err != nil {
+	seen := map[string]bool{}
+	for i := range fc.Changes {
+		c := &fc.Changes[i]
+		switch c.Op {
+		case OpCreate, OpUpdate, OpDelete, OpWrite:
+		default:
+			return invalidf("unknown operation %q", c.Op)
+		}
+		if c.Path == "" {
+			return invalidf("path is required")
+		}
+		if err := git.ValidateTreePath(c.Path); err != nil {
 			return fmt.Errorf("%w: %w", ErrInvalid, err)
 		}
-	}
-	if e.ExpectedOID != "" {
-		if err := git.ValidateObjectID(e.ExpectedOID); err != nil {
-			return fmt.Errorf("%w: %w", ErrInvalid, err)
+		if seen[c.Path] {
+			return invalidf("%q is given twice", c.Path)
 		}
-	}
-	if len(e.Extra) > 0 && e.Op != OpCreate {
-		return invalidf("extra files need a create")
-	}
-	seen := map[string]bool{e.Path: true}
-	for _, f := range e.Extra {
-		if err := git.ValidateTreePath(f.Path); err != nil {
-			return fmt.Errorf("%w: %w", ErrInvalid, err)
+		seen[c.Path] = true
+		if c.ExpectedOID != "" {
+			if err := git.ValidateObjectID(c.ExpectedOID); err != nil {
+				return fmt.Errorf("%w: %w", ErrInvalid, err)
+			}
 		}
-		if seen[f.Path] {
-			return invalidf("%q is given twice", f.Path)
-		}
-		seen[f.Path] = true
-		if int64(len(f.Content)) > s.o.MaxEditSize {
+		if c.Op == OpDelete {
+			c.Content = nil
+		} else if int64(len(c.Content)) > s.o.MaxEditSize {
 			return fmt.Errorf("%w: the file exceeds %d bytes; use git or Git LFS", ErrTooLarge, s.o.MaxEditSize)
 		}
 	}
-	if e.Op == OpDelete {
-		e.Content = nil
-	} else if int64(len(e.Content)) > s.o.MaxEditSize {
-		return fmt.Errorf("%w: the file exceeds %d bytes; use git or Git LFS", ErrTooLarge, s.o.MaxEditSize)
+	// Resolved refs carry the full name (refs/heads/main): accept it too.
+	fc.Branch = strings.TrimPrefix(fc.Branch, "refs/heads/")
+	if fc.Branch == "" {
+		fc.Branch = repo.DefaultBranch
 	}
-	e.Message = strings.TrimSpace(strings.ReplaceAll(e.Message, "\r\n", "\n"))
-	if e.Message == "" {
-		e.Message = map[string]string{OpCreate: "Create ", OpUpdate: "Update ", OpDelete: "Delete "}[e.Op] + e.Path
+	if err := git.ValidateBranchName(fc.Branch); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
-	if len(e.Message) > MaxCommitMessage || strings.ContainsRune(e.Message, 0) || !utf8.ValidString(e.Message) {
+	if fc.NewBranch != "" {
+		if err := git.ValidateBranchName(fc.NewBranch); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalid, err)
+		}
+	}
+	fc.Message = strings.TrimSpace(strings.ReplaceAll(fc.Message, "\r\n", "\n"))
+	if fc.Message == "" {
+		fc.Message = fmt.Sprintf("Update %d files", len(fc.Changes))
+		if len(fc.Changes) == 1 {
+			fc.Message = "Update " + fc.Changes[0].Path
+		}
+	}
+	if len(fc.Message) > MaxCommitMessage || strings.ContainsRune(fc.Message, 0) || !utf8.ValidString(fc.Message) {
 		return invalidf("the commit message must be valid UTF-8 up to %d bytes", MaxCommitMessage)
 	}
-	e.Message += "\n"
+	fc.Message += "\n"
 	return nil
 }
 
-// mode is the mode of the written file: the mode of the replaced file
-// (set by checkPath), 100644 for a new one.
-func (e *Edit) mode() string { return e.fileMode }
-
-// checkPath checks the current state of the path in the parent commit.
-func (s *Service) checkPath(ctx context.Context, rp, parent string, e *Edit) error {
-	e.fileMode = "100644"
+// checkPath checks the current state of the path in the parent commit and
+// sets the mode of the written file: the mode of the replaced file, 100644
+// for a new one. OpWrite becomes OpCreate or OpUpdate.
+func (s *Service) checkPath(ctx context.Context, rp, parent string, c *FileEdit) error {
+	c.fileMode = "100644"
 	cur := treeEntry{}
 	if parent != "" {
-		out, err := run(ctx, rp, editTimeout, "ls-tree", "-z", parent, "--", e.Path)
+		out, err := run(ctx, rp, editTimeout, "ls-tree", "-z", parent, "--", c.Path)
 		if err != nil {
 			return fmt.Errorf("read tree: %w", err)
 		}
 		if line := strings.TrimSuffix(string(out), "\x00"); line != "" {
-			if ent, ok := parseTreeLine(line); ok && ent.name == e.Path {
+			if ent, ok := parseTreeLine(line); ok && ent.name == c.Path {
 				cur = ent
 			}
 		}
 	}
-	switch e.Op {
-	case OpCreate:
+	if c.Op == OpWrite {
+		c.Op = OpUpdate
+		if cur.oid == "" {
+			c.Op = OpCreate
+		}
+	}
+	if c.Op == OpCreate {
 		if cur.oid != "" {
-			return fmt.Errorf("%w: %q already exists", ErrConflict, e.Path)
+			return fmt.Errorf("%w: %q already exists", ErrConflict, c.Path)
 		}
 		return nil
 	}
 	if cur.oid == "" {
-		return notFoundf("path %q", e.Path)
+		return notFoundf("path %q", c.Path)
 	}
-	if e.ExpectedOID != "" && e.ExpectedOID != cur.oid {
-		return fmt.Errorf("%w: %q changed since it was opened", ErrConflict, e.Path)
+	if c.ExpectedOID != "" && c.ExpectedOID != cur.oid {
+		return fmt.Errorf("%w: %q changed since it was opened", ErrConflict, c.Path)
 	}
 	switch {
 	case cur.typ == "blob" && (cur.mode == "100644" || cur.mode == "100755"):
-		e.fileMode = cur.mode
-	case e.Op == OpDelete && cur.typ == "blob": // a symlink
+		c.fileMode = cur.mode
+	case c.Op == OpDelete && cur.typ == "blob": // a symlink
 	default:
-		return invalidf("%q is not a regular file", e.Path)
+		return invalidf("%q is not a regular file", c.Path)
 	}
 	return nil
 }

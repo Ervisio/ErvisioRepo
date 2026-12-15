@@ -46,6 +46,24 @@ func mountConnectorOAuth(r chi.Router, d Deps) {
 	})
 }
 
+// mountMCP mounts the MCP endpoint of the connectors (docs/MCP-PLAN.md M3):
+// a connector access token is required (401 with the RFC 9728 challenge
+// otherwise), and the tools call the REST API in-process through root.
+// With mcp.enabled off it answers 404.
+func mountMCP(r chi.Router, d Deps, root http.Handler) {
+	if d.Credentials == nil || d.MCP == nil || d.Auth == nil {
+		return
+	}
+	h := &connectorOAuth{d: d, creds: d.Credentials}
+	mcp := d.MCP(root)
+	metadata := d.Credentials.Issuer() + "/.well-known/oauth-protected-resource/mcp"
+	r.Group(func(r chi.Router) {
+		r.Use(h.enabled, corsAnyOrigin)
+		r.Options("/mcp", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+		r.With(d.Auth.RequireConnector(metadata)).Handle("/mcp", mcp)
+	})
+}
+
 // JSON bodies of the OAuth endpoints, shaped by the RFCs (documented in
 // api/openapi.yaml; the generated code leaves them out with the operations).
 type (
@@ -104,9 +122,10 @@ func corsAnyOrigin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Access-Control-Allow-Origin", "*")
+		h.Set("Access-Control-Expose-Headers", "WWW-Authenticate, Mcp-Session-Id")
 		if r.Method == http.MethodOptions {
 			h.Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-			h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, MCP-Protocol-Version")
+			h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Accept, MCP-Protocol-Version, Mcp-Session-Id")
 			h.Set("Access-Control-Max-Age", "86400")
 		}
 		next.ServeHTTP(w, r)

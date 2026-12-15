@@ -663,6 +663,7 @@ paths:
       description: Instance admins only.
       security:
         - session: [admin]
+        - token: [admin]
       parameters:
         - name: q
           in: query
@@ -813,6 +814,7 @@ paths:
         come from the Actions tables.
       security:
         - session: [admin]
+        - token: [admin]
       parameters:
         - name: range
           in: query
@@ -1177,6 +1179,9 @@ paths:
   /user/profile:
     patch:
       operationId: updateProfile
+      security:
+        - session: []
+        - token: [user:write]
       tags: [users]
       summary: Change display name, avatar and language
       requestBody:
@@ -4150,6 +4155,9 @@ paths:
   /orgs:
     get:
       operationId: listMyOrgs
+      security:
+        - session: []
+        - token: [user:read]
       tags: [orgs]
       summary: Organizations the caller is a member of
       responses:
@@ -4227,6 +4235,7 @@ paths:
       description: Public profile; organization settings are included only for members and instance admins.
       security:
         - session: [anonymous]
+        - token: [user:read]
       responses:
         "200":
           description: Organization
@@ -4359,6 +4368,7 @@ paths:
         latest revision, so concurrent edits of other items never conflict.
       security:
         - session: []
+        - token: [user:write]
       requestBody:
         $ref: "#/components/requestBodies/TodoItemPatch"
       responses:
@@ -4496,6 +4506,9 @@ paths:
       - $ref: "#/components/parameters/OrgName"
     get:
       operationId: listOrgMembers
+      security:
+        - session: []
+        - token: [user:read]
       tags: [orgs]
       summary: Members of an organization
       responses:
@@ -4547,6 +4560,9 @@ paths:
           $ref: "#/components/responses/Problem"
     delete:
       operationId: removeOrgMember
+      security:
+        - session: []
+        - token: [user:write]
       tags: [orgs]
       summary: Remove a member, or leave the organization
       description: Owners remove anyone, admins non-owners, members themselves. The last owner cannot be removed (409).
@@ -4759,6 +4775,9 @@ paths:
           $ref: "#/components/responses/Problem"
     post:
       operationId: createOrgInvite
+      security:
+        - session: []
+        - token: [user:write]
       tags: [orgs]
       summary: Invite an email address to join the organization
       description: |
@@ -6424,6 +6443,48 @@ paths:
         "400":
           $ref: "#/components/responses/Problem"
         "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createCommit
+      tags: [code]
+      summary: Create, update or delete several files in one commit
+      description: |
+        Needs push permission. The changes are applied in order to the tip
+        of branch (default branch by default) and committed once, on that
+        branch or on a new branch started from it; the author is the
+        caller. "write" creates the file or replaces it. A stale sha or a
+        concurrent change answers 409.
+      security:
+        - session: []
+        - token: [repo:write]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FileChangeSet"
+      responses:
+        "201":
+          description: Committed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileEditResult"
+        "307":
+          $ref: "#/components/responses/Moved"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "413":
           $ref: "#/components/responses/Problem"
         "503":
           $ref: "#/components/responses/Unavailable"
@@ -20049,6 +20110,27 @@ components:
         newBranch: {type: string, maxLength: 255, description: Commit on this new branch instead}
         sha: {type: string, description: Blob id the edit started from (update, delete)}
         message: {type: string, maxLength: 65536}
+    FileChangeSet:
+      type: object
+      required: [changes]
+      properties:
+        branch: {type: string, maxLength: 255, description: Branch to start from; default branch when empty}
+        newBranch: {type: string, maxLength: 255, description: Commit on this new branch instead}
+        message: {type: string, maxLength: 65536, description: Commit message; generated when empty}
+        changes:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: {$ref: "#/components/schemas/FileChange"}
+    FileChange:
+      type: object
+      required: [op, path]
+      properties:
+        op: {type: string, enum: [create, update, delete, write]}
+        path: {type: string, minLength: 1, maxLength: 4096}
+        content: {type: string, description: "New content (create, update, write)"}
+        encoding: {type: string, enum: [utf-8, base64], default: utf-8}
+        sha: {type: string, description: "Blob id the change started from (update, delete)"}
     FileEditResult:
       type: object
       required: [branch, commit]

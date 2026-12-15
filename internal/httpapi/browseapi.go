@@ -83,6 +83,7 @@ type browseResponse interface {
 	v1gen.CompareRefsResponseObject
 	v1gen.SearchCodeResponseObject
 	v1gen.EditContentsResponseObject
+	v1gen.CreateCommitResponseObject
 	v1gen.SearchReposResponseObject
 }
 
@@ -387,7 +388,7 @@ func (s *v1Server) EditContents(ctx context.Context, req v1gen.EditContentsReque
 	b := req.Body
 	var content []byte
 	if b.Content != nil {
-		if deref(b.Encoding) == v1gen.Base64 {
+		if deref(b.Encoding) == v1gen.FileEditEncodingBase64 {
 			if content, err = base64.StdEncoding.DecodeString(*b.Content); err != nil {
 				return badRequest("content is not valid base64"), nil
 			}
@@ -402,6 +403,41 @@ func (s *v1Server) EditContents(ctx context.Context, req v1gen.EditContentsReque
 		return browseFail(err, http.MethodPost, "/contents")
 	}
 	return v1gen.EditContents201JSONResponse(v1gen.FileEditResult{Branch: res.Branch, Commit: commitDTO(res.Commit)}), nil
+}
+
+func (s *v1Server) CreateCommit(ctx context.Context, req v1gen.CreateCommitRequestObject) (v1gen.CreateCommitResponseObject, error) {
+	if req.Body == nil {
+		return badRequest("missing body"), nil
+	}
+	repo, fail, err := s.browseRepo(ctx, req.Owner, req.Name, http.MethodPost, "/commits")
+	if fail != nil || err != nil {
+		return fail, err
+	}
+	if !authz.Allowed(repo.Permission, authz.ActPush) {
+		return problemResponse{status: http.StatusForbidden, detail: "push permission is required"}, nil
+	}
+	b := req.Body
+	fc := gitbrowse.FileChanges{Branch: deref(b.Branch), NewBranch: deref(b.NewBranch), Message: deref(b.Message),
+		AuthorID: principal(ctx).UserID}
+	for i, c := range b.Changes {
+		var content []byte
+		if c.Content != nil {
+			if deref(c.Encoding) == v1gen.FileChangeEncodingBase64 {
+				if content, err = base64.StdEncoding.DecodeString(*c.Content); err != nil {
+					return badRequest(fmt.Sprintf("changes[%d]: content is not valid base64", i)), nil
+				}
+			} else {
+				content = []byte(*c.Content)
+			}
+		}
+		fc.Changes = append(fc.Changes, gitbrowse.FileEdit{Op: string(c.Op), Path: c.Path, Content: content,
+			ExpectedOID: deref(c.Sha)})
+	}
+	res, err := s.browse.EditFiles(ctx, gitRepo(repo), fc)
+	if err != nil {
+		return browseFail(err, http.MethodPost, "/commits")
+	}
+	return v1gen.CreateCommit201JSONResponse(v1gen.FileEditResult{Branch: res.Branch, Commit: commitDTO(res.Commit)}), nil
 }
 
 func (s *v1Server) SearchRepos(ctx context.Context, req v1gen.SearchReposRequestObject) (v1gen.SearchReposResponseObject, error) {
@@ -794,6 +830,7 @@ func (p problemResponse) VisitCompareRefsResponse(w http.ResponseWriter) error  
 func (p problemResponse) VisitSearchCodeResponse(w http.ResponseWriter) error   { return p.write(w) }
 func (p problemResponse) VisitEditContentsResponse(w http.ResponseWriter) error { return p.write(w) }
 func (p problemResponse) VisitSearchReposResponse(w http.ResponseWriter) error  { return p.write(w) }
+func (p problemResponse) VisitCreateCommitResponse(w http.ResponseWriter) error { return p.write(w) }
 
 func (m movedResponse) VisitResolveRefResponse(w http.ResponseWriter) error   { return m.write(w) }
 func (m movedResponse) VisitGetTreeResponse(w http.ResponseWriter) error      { return m.write(w) }
@@ -808,6 +845,7 @@ func (m movedResponse) VisitCompareRefsResponse(w http.ResponseWriter) error  { 
 func (m movedResponse) VisitSearchCodeResponse(w http.ResponseWriter) error   { return m.write(w) }
 func (m movedResponse) VisitEditContentsResponse(w http.ResponseWriter) error { return m.write(w) }
 func (m movedResponse) VisitSearchReposResponse(w http.ResponseWriter) error  { return m.write(w) }
+func (m movedResponse) VisitCreateCommitResponse(w http.ResponseWriter) error { return m.write(w) }
 
 func (p problemResponse) VisitListContributorsResponse(w http.ResponseWriter) error {
 	return p.write(w)

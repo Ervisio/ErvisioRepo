@@ -43,6 +43,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/issues"
 	"github.com/Ervisio/ErvisioRepo/internal/jobs"
 	"github.com/Ervisio/ErvisioRepo/internal/mail"
+	"github.com/Ervisio/ErvisioRepo/internal/mcp"
 	"github.com/Ervisio/ErvisioRepo/internal/monitor"
 	"github.com/Ervisio/ErvisioRepo/internal/notify"
 	"github.com/Ervisio/ErvisioRepo/internal/orgs"
@@ -416,6 +417,8 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, ln net.Lis
 			deps.Imports, deps.Remotes = journal.Imports, journal.Remotes
 		}
 	}
+	deps.MCP = mcp.New(mcp.Options{Store: dbgen.New(pool), Log: log.With("component", "mcp"),
+		Version: info.Version}).Handler
 	handler := httpapi.NewRouter(deps)
 
 	if cfg.Server.PluginSocket != "" {

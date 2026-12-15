@@ -1,0 +1,225 @@
+package mcp
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/Ervisio/ErvisioRepo/internal/auth"
+)
+
+// apiPrefix is where the REST API is mounted.
+const apiPrefix = "/api/v1"
+
+// maxResponse bounds the body an in-process request may return.
+const maxResponse = 8 << 20
+
+// maxRedirects bounds the redirects (renamed repositories) a request
+// follows.
+const maxRedirects = 2
+
+// call is one tool call: the in-process REST requests it makes run as p.
+type call struct {
+	ctx    context.Context
+	api    http.Handler
+	p      auth.Principal
+	client clientInfo
+	store  Store
+	tool   string
+	// denied is set when a request was refused for lack of permission.
+	denied bool
+	// covered caches the coverage of repositories by "owner/name".
+	covered map[string]bool
+}
+
+// response is the answer of an in-process request.
+type response struct {
+	status    int
+	header    http.Header
+	body      []byte
+	truncated bool
+}
+
+func (r *response) ok() bool { return r.status >= 200 && r.status < 300 }
+
+// decode unmarshals the JSON body into v.
+func (r *response) decode(v any) error {
+	if err := json.Unmarshal(r.body, v); err != nil {
+		return fmt.Errorf("decode the %s answer: %w", http.StatusText(r.status), err)
+	}
+	return nil
+}
+
+// recorder is the ResponseWriter of an in-process request.
+type recorder struct {
+	h         http.Header
+	status    int
+	buf       bytes.Buffer
+	truncated bool
+}
+
+func (w *recorder) Header() http.Header { return w.h }
+
+func (w *recorder) WriteHeader(status int) {
+	if w.status == 0 {
+		w.status = status
+	}
+}
+
+func (w *recorder) Write(b []byte) (int, error) {
+	w.WriteHeader(http.StatusOK)
+	n := len(b)
+	if room := maxResponse - w.buf.Len(); room < len(b) {
+		w.truncated = true
+		b = b[:max(room, 0)]
+	}
+	w.buf.Write(b)
+	return n, nil
+}
+
+// path joins escaped path segments: path("repos", owner, name, "issues").
+func path(segs ...string) string {
+	var b strings.Builder
+	for _, s := range segs {
+		b.WriteByte('/')
+		b.WriteString(url.PathEscape(s))
+	}
+	return b.String()
+}
+
+// do serves method on the escaped /api/v1 path p in-process and returns the
+// answer; a non-2xx answer is an error with the problem detail.
+func (c *call) do(method, p string, q url.Values, body any) (*response, error) {
+	r, err := c.send(method, p, q, body)
+	if err != nil {
+		return nil, err
+	}
+	if !r.ok() {
+		return r, c.problem(r)
+	}
+	return r, nil
+}
+
+// get is do for a GET whose JSON answer is decoded into v.
+func (c *call) get(p string, q url.Values, v any) error {
+	r, err := c.do(http.MethodGet, p, q, nil)
+	if err != nil {
+		return err
+	}
+	return r.decode(v)
+}
+
+// send serves the request without interpreting the status.
+func (c *call) send(method, p string, q url.Values, body any) (*response, error) {
+	var data []byte
+	if body != nil {
+		var err error
+		if data, err = json.Marshal(body); err != nil {
+			return nil, fmt.Errorf("encode request body: %w", err)
+		}
+	}
+	target := apiPrefix + p
+	if len(q) > 0 {
+		target += "?" + q.Encode()
+	}
+	for range maxRedirects + 1 {
+		u, err := url.Parse(target)
+		if err != nil || !strings.HasPrefix(u.Path, apiPrefix+"/") {
+			return nil, errors.New("invalid API path")
+		}
+		r := c.serve(method, u, data)
+		loc := r.header.Get("Location")
+		if (r.status == http.StatusMovedPermanently || r.status == http.StatusTemporaryRedirect ||
+			r.status == http.StatusPermanentRedirect) && strings.HasPrefix(loc, apiPrefix+"/") {
+			if r.status == http.StatusMovedPermanently && method != http.MethodGet && method != http.MethodHead {
+				return r, nil
+			}
+			target = loc
+			continue
+		}
+		return r, nil
+	}
+	return nil, errors.New("too many redirects")
+}
+
+func (c *call) serve(method string, u *url.URL, data []byte) *response {
+	// A fresh chi routing context: the root router routes the request
+	// from the start, as it would a new one.
+	ctx := context.WithValue(c.ctx, chi.RouteCtxKey, (*chi.Context)(nil))
+	ctx = auth.WithPrincipal(ctx, c.p)
+	var rd io.Reader = http.NoBody
+	if data != nil {
+		rd = bytes.NewReader(data)
+	}
+	req, _ := http.NewRequestWithContext(ctx, method, u.String(), rd)
+	req.URL, req.RequestURI = u, u.RequestURI()
+	req.RemoteAddr, req.Host = c.client.remoteAddr, c.client.host
+	for k, v := range c.client.forwarded {
+		req.Header[k] = v
+	}
+	req.Header.Set("User-Agent", c.client.userAgent)
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	if data != nil {
+		req.Header.Set("Content-Type", "application/json")
+		req.ContentLength = int64(len(data))
+	}
+	w := &recorder{h: http.Header{}}
+	c.api.ServeHTTP(w, req)
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	return &response{status: w.status, header: w.h, body: w.buf.Bytes(), truncated: w.truncated}
+}
+
+// widenHint ends the message of a request the connection's permissions
+// refused.
+const widenHint = " The connection does not allow this: the user can widen its permissions in " +
+	"Settings > AI connections."
+
+// problem turns an error answer into a tool error message.
+func (c *call) problem(r *response) error {
+	var p struct {
+		Title  string `json:"title"`
+		Detail string `json:"detail"`
+	}
+	_ = json.Unmarshal(r.body, &p)
+	msg := p.Detail
+	if msg == "" {
+		msg = p.Title
+	}
+	if msg == "" {
+		msg = http.StatusText(r.status)
+	}
+	msg = fmt.Sprintf("%d %s: %s", r.status, http.StatusText(r.status), msg)
+	if r.status == http.StatusForbidden && connectorRefusal(r, p.Detail) {
+		c.denied = true
+		msg += widenHint
+	}
+	return errors.New(msg)
+}
+
+// connectorRefusal reports whether a 403 comes from the connection's grant
+// rather than the user's own role.
+func connectorRefusal(r *response, detail string) bool {
+	if strings.Contains(r.header.Get("WWW-Authenticate"), "insufficient_scope") {
+		return true
+	}
+	d := strings.ToLower(detail)
+	return strings.Contains(d, "connection") || strings.Contains(d, "connector") ||
+		strings.Contains(d, "access token")
+}
+
+// deniedError is a refusal decided by the MCP server itself.
+func (c *call) deniedError(msg string) error {
+	c.denied = true
+	return errors.New(msg + widenHint)
+}

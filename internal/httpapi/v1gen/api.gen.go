@@ -1119,6 +1119,48 @@ func (e ErvisioCodeTodoStatus) Valid() bool {
 	}
 }
 
+// Defines values for FileChangeEncoding.
+const (
+	FileChangeEncodingBase64 FileChangeEncoding = "base64"
+	FileChangeEncodingUtf8   FileChangeEncoding = "utf-8"
+)
+
+// Valid indicates whether the value is a known member of the FileChangeEncoding enum.
+func (e FileChangeEncoding) Valid() bool {
+	switch e {
+	case FileChangeEncodingBase64:
+		return true
+	case FileChangeEncodingUtf8:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FileChangeOp.
+const (
+	FileChangeOpCreate FileChangeOp = "create"
+	FileChangeOpDelete FileChangeOp = "delete"
+	FileChangeOpUpdate FileChangeOp = "update"
+	FileChangeOpWrite  FileChangeOp = "write"
+)
+
+// Valid indicates whether the value is a known member of the FileChangeOp enum.
+func (e FileChangeOp) Valid() bool {
+	switch e {
+	case FileChangeOpCreate:
+		return true
+	case FileChangeOpDelete:
+		return true
+	case FileChangeOpUpdate:
+		return true
+	case FileChangeOpWrite:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for FileDiffStatus.
 const (
 	FileDiffStatusAdded    FileDiffStatus = "added"
@@ -1148,16 +1190,16 @@ func (e FileDiffStatus) Valid() bool {
 
 // Defines values for FileEditEncoding.
 const (
-	Base64 FileEditEncoding = "base64"
-	Utf8   FileEditEncoding = "utf-8"
+	FileEditEncodingBase64 FileEditEncoding = "base64"
+	FileEditEncodingUtf8   FileEditEncoding = "utf-8"
 )
 
 // Valid indicates whether the value is a known member of the FileEditEncoding enum.
 func (e FileEditEncoding) Valid() bool {
 	switch e {
-	case Base64:
+	case FileEditEncodingBase64:
 		return true
-	case Utf8:
+	case FileEditEncodingUtf8:
 		return true
 	default:
 		return false
@@ -6331,6 +6373,37 @@ type FieldProblem struct {
 	Path string `json:"path"`
 }
 
+// FileChange defines model for FileChange.
+type FileChange struct {
+	// Content New content (create, update, write)
+	Content  *string             `json:"content,omitempty"`
+	Encoding *FileChangeEncoding `json:"encoding,omitempty"`
+	Op       FileChangeOp        `json:"op"`
+	Path     string              `json:"path"`
+
+	// Sha Blob id the change started from (update, delete)
+	Sha *string `json:"sha,omitempty"`
+}
+
+// FileChangeEncoding defines model for FileChange.Encoding.
+type FileChangeEncoding string
+
+// FileChangeOp defines model for FileChange.Op.
+type FileChangeOp string
+
+// FileChangeSet defines model for FileChangeSet.
+type FileChangeSet struct {
+	// Branch Branch to start from; default branch when empty
+	Branch  *string      `json:"branch,omitempty"`
+	Changes []FileChange `json:"changes"`
+
+	// Message Commit message; generated when empty
+	Message *string `json:"message,omitempty"`
+
+	// NewBranch Commit on this new branch instead
+	NewBranch *string `json:"newBranch,omitempty"`
+}
+
 // FileDiff defines model for FileDiff.
 type FileDiff struct {
 	Additions  int            `json:"additions"`
@@ -11468,6 +11541,9 @@ type UpdateCheckRunJSONRequestBody = CheckRunUpdate
 // SetRepoCollaboratorJSONRequestBody defines body for SetRepoCollaborator for application/json ContentType.
 type SetRepoCollaboratorJSONRequestBody = RepoPermissionRequest
 
+// CreateCommitJSONRequestBody defines body for CreateCommit for application/json ContentType.
+type CreateCommitJSONRequestBody = FileChangeSet
+
 // EditContentsJSONRequestBody defines body for EditContents for application/json ContentType.
 type EditContentsJSONRequestBody = FileEdit
 
@@ -12542,6 +12618,9 @@ type ServerInterface interface {
 	// ListCommits History of a ref, newest first
 	// (GET /repos/{owner}/{name}/commits)
 	ListCommits(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ListCommitsParams)
+	// CreateCommit Create, update or delete several files in one commit
+	// (POST /repos/{owner}/{name}/commits)
+	CreateCommit(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
 	// GetCommit A commit with its diff against the first parent
 	// (GET /repos/{owner}/{name}/commits/{sha})
 	GetCommit(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, sha string)
@@ -14732,6 +14811,12 @@ func (_ Unimplemented) SetRepoCollaborator(w http.ResponseWriter, r *http.Reques
 // ListCommits History of a ref, newest first
 // (GET /repos/{owner}/{name}/commits)
 func (_ Unimplemented) ListCommits(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ListCommitsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateCommit Create, update or delete several files in one commit
+// (POST /repos/{owner}/{name}/commits)
+func (_ Unimplemented) CreateCommit(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -16944,6 +17029,8 @@ func (siw *ServerInterfaceWrapper) GetAdminOverview(w http.ResponseWriter, r *ht
 
 	ctx = context.WithValue(ctx, SessionScopes, []string{"admin"})
 
+	ctx = context.WithValue(ctx, TokenScopes, []string{"admin"})
+
 	r = r.WithContext(ctx)
 
 	// Parameter object where we will unmarshal all parameters from the context
@@ -17663,6 +17750,8 @@ func (siw *ServerInterfaceWrapper) ListAdminUsers(w http.ResponseWriter, r *http
 	ctx := r.Context()
 
 	ctx = context.WithValue(ctx, SessionScopes, []string{"admin"})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"admin"})
 
 	r = r.WithContext(ctx)
 
@@ -20130,6 +20219,8 @@ func (siw *ServerInterfaceWrapper) ListMyOrgs(w http.ResponseWriter, r *http.Req
 
 	ctx = context.WithValue(ctx, SessionScopes, []string{})
 
+	ctx = context.WithValue(ctx, TokenScopes, []string{"user:read"})
+
 	r = r.WithContext(ctx)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -20233,6 +20324,8 @@ func (siw *ServerInterfaceWrapper) GetOrg(w http.ResponseWriter, r *http.Request
 	ctx := r.Context()
 
 	ctx = context.WithValue(ctx, SessionScopes, []string{"anonymous"})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"user:read"})
 
 	r = r.WithContext(ctx)
 
@@ -21356,6 +21449,8 @@ func (siw *ServerInterfaceWrapper) CreateOrgInvite(w http.ResponseWriter, r *htt
 
 	ctx = context.WithValue(ctx, SessionScopes, []string{})
 
+	ctx = context.WithValue(ctx, TokenScopes, []string{"user:write"})
+
 	r = r.WithContext(ctx)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -21461,6 +21556,8 @@ func (siw *ServerInterfaceWrapper) ListOrgMembers(w http.ResponseWriter, r *http
 
 	ctx = context.WithValue(ctx, SessionScopes, []string{})
 
+	ctx = context.WithValue(ctx, TokenScopes, []string{"user:read"})
+
 	r = r.WithContext(ctx)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -21501,6 +21598,8 @@ func (siw *ServerInterfaceWrapper) RemoveOrgMember(w http.ResponseWriter, r *htt
 	ctx := r.Context()
 
 	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"user:write"})
 
 	r = r.WithContext(ctx)
 
@@ -22273,6 +22372,8 @@ func (siw *ServerInterfaceWrapper) UpdateOrgTodoItem(w http.ResponseWriter, r *h
 	ctx := r.Context()
 
 	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"user:write"})
 
 	r = r.WithContext(ctx)
 
@@ -25779,6 +25880,49 @@ func (siw *ServerInterfaceWrapper) ListCommits(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListCommits(w, r, owner, name, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateCommit operation middleware
+func (siw *ServerInterfaceWrapper) CreateCommit(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:write"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateCommit(w, r, owner, name)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -36593,6 +36737,8 @@ func (siw *ServerInterfaceWrapper) UpdateProfile(w http.ResponseWriter, r *http.
 
 	ctx = context.WithValue(ctx, SessionScopes, []string{})
 
+	ctx = context.WithValue(ctx, TokenScopes, []string{"user:write"})
+
 	r = r.WithContext(ctx)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -38354,6 +38500,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/repos/{owner}/{name}/commits", wrapper.ListCommits)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/repos/{owner}/{name}/commits", wrapper.CreateCommit)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/repos/{owner}/{name}/contributors", wrapper.ListContributors)
@@ -58962,6 +59111,155 @@ type ListCommitsdefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response ListCommitsdefaultApplicationProblemPlusJSONResponse) VisitListCommitsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateCommitRequestObject struct {
+	Owner RepoOwner `json:"owner"`
+	Name  RepoName  `json:"name"`
+	Body  *CreateCommitJSONRequestBody
+}
+
+type CreateCommitResponseObject interface {
+	VisitCreateCommitResponse(w http.ResponseWriter) error
+}
+
+type CreateCommit201JSONResponse FileEditResult
+
+func (response CreateCommit201JSONResponse) VisitCreateCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateCommit307ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response CreateCommit307ApplicationProblemPlusJSONResponse) VisitCreateCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(307)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateCommit400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response CreateCommit400ApplicationProblemPlusJSONResponse) VisitCreateCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateCommit403ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateCommit403ApplicationProblemPlusJSONResponse) VisitCreateCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateCommit404ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateCommit404ApplicationProblemPlusJSONResponse) VisitCreateCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateCommit409ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateCommit409ApplicationProblemPlusJSONResponse) VisitCreateCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateCommit413ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateCommit413ApplicationProblemPlusJSONResponse) VisitCreateCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateCommit503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response CreateCommit503ApplicationProblemPlusJSONResponse) VisitCreateCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateCommitdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CreateCommitdefaultApplicationProblemPlusJSONResponse) VisitCreateCommitResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -80266,6 +80564,9 @@ type StrictServerInterface interface {
 	// ListCommits History of a ref, newest first
 	// (GET /repos/{owner}/{name}/commits)
 	ListCommits(ctx context.Context, request ListCommitsRequestObject) (ListCommitsResponseObject, error)
+	// CreateCommit Create, update or delete several files in one commit
+	// (POST /repos/{owner}/{name}/commits)
+	CreateCommit(ctx context.Context, request CreateCommitRequestObject) (CreateCommitResponseObject, error)
 	// GetCommit A commit with its diff against the first parent
 	// (GET /repos/{owner}/{name}/commits/{sha})
 	GetCommit(ctx context.Context, request GetCommitRequestObject) (GetCommitResponseObject, error)
@@ -87963,6 +88264,40 @@ func (sh *strictHandler) ListCommits(w http.ResponseWriter, r *http.Request, own
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListCommitsResponseObject); ok {
 		if err := validResponse.VisitListCommitsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateCommit operation middleware
+func (sh *strictHandler) CreateCommit(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	var request CreateCommitRequestObject
+
+	request.Owner = owner
+	request.Name = name
+
+	var body CreateCommitJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateCommit(ctx, request.(CreateCommitRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateCommit")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateCommitResponseObject); ok {
+		if err := validResponse.VisitCreateCommitResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
