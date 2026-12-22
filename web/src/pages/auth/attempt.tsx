@@ -4,6 +4,7 @@ import { useMeta } from "../../api/useMeta.ts";
 import { useT } from "../../i18n/useT.ts";
 import { formatSeconds } from "../../lib/duration.ts";
 import { useProblemText } from "./useProblemText.ts";
+import type { SignInProof } from "./useSignInProof.ts";
 
 /** Seconds left before the next attempt; the count runs by itself and ends at 0. */
 function useWait(): [number, (seconds: number) => void] {
@@ -77,6 +78,18 @@ export function AttemptError({ attempt }: { attempt: Attempt }) {
     );
   }
   return attempt.error ? <p className="auth-error" role="alert">{attempt.error}</p> : null;
+}
+
+/** Says that the browser is proving, by itself, that the next attempt is not one of a program's many. */
+export function ProofNote({ proof, waiting }: { proof: SignInProof; waiting: boolean }) {
+  const t = useT("auth");
+  if (proof.progress === undefined) return null;
+  return (
+    <div className="auth-proof">
+      <p className="ui-note" role="status">{t(waiting && proof.progress < 1 ? "proof.waiting" : "proof.note")}</p>
+      {proof.progress < 1 && <progress aria-label={t("proof.progress")} value={proof.progress} />}
+    </div>
+  );
 }
 
 /** The rule for new passwords of this instance, as a field hint; `check` returns what is wrong with one. */

@@ -15,6 +15,7 @@ const EVERYWHERE = "auth.login_free_failures_account_all";
 const ADDRESS = "auth.login_free_failures_ip";
 const FIRST = "auth.login_backoff_base";
 const LONGEST = "auth.login_backoff_max";
+const CHALLENGE = "auth.login_challenge";
 const NUMBERS = [ACCOUNT, EVERYWHERE, ADDRESS, FIRST, LONGEST];
 
 /** Balanced is what a new instance starts with (internal/config, Default). */
@@ -23,6 +24,9 @@ const presets: Record<Preset, Record<string, string>> = {
   balanced: { [ACCOUNT]: "5", [EVERYWHERE]: "100", [ADDRESS]: "20", [FIRST]: "1s", [LONGEST]: "2m" },
   strict: { [ACCOUNT]: "3", [EVERYWHERE]: "50", [ADDRESS]: "10", [FIRST]: "5s", [LONGEST]: "15m" },
 };
+
+/** Attempts on one account that a proof lets through before the waits start (proofLimit in internal/auth/proof.go). */
+const proofs = (free: number) => 5 * free;
 
 /** Second factor codes keep at least these limits (mfaFreeFailures and mfaBackoffMax in internal/auth/limiter.go). */
 const CODES = { free: 5, longest: 15 * 60 };
@@ -94,7 +98,14 @@ export function AuthSettings({ values, dirty, locked, field, onChange, saveBar }
         ) : (
           readable && (
             <ul className="adm-preview" aria-label={t("protect.preview")} aria-live="polite">
-              <li>{t("protect.preview.account", { free, steps: steps(first, longest) })}</li>
+              {values[CHALLENGE] === "proof" ? (
+                <>
+                  <li>{t("protect.preview.proof", { free })}</li>
+                  <li>{t("protect.preview.after", { count: proofs(free), steps: steps(first, longest) })}</li>
+                </>
+              ) : (
+                <li>{t("protect.preview.account", { free, steps: steps(first, longest) })}</li>
+              )}
               <li>{t("protect.preview.address", { free: Number(values[ADDRESS]) })}</li>
               <li>{t("protect.preview.everywhere", { free: Number(values[EVERYWHERE]) })}</li>
               <li>{t("protect.preview.fade", { time: formatSeconds(longest * 4, "long") })}</li>
@@ -103,6 +114,7 @@ export function AuthSettings({ values, dirty, locked, field, onChange, saveBar }
             </ul>
           )
         )}
+        {choice !== "off" && <SettingsCard>{field(CHALLENGE)}</SettingsCard>}
         {choice !== "off" && (
           <details className="adm-more" open={choice === "custom" || undefined}>
             <summary>{t("protect.numbers")}</summary>
@@ -113,13 +125,13 @@ export function AuthSettings({ values, dirty, locked, field, onChange, saveBar }
       </SettingsSection>
       <SignInLocks />
       <SettingsSection title={t("auth.sessions")}>
-        <SettingsCard>{["auth.session_idle_timeout", "auth.session_max_age"].map(field)}</SettingsCard>
+        <SettingsCard>{["auth.session_idle_timeout", "auth.session_max_age", "auth.session_temporary_timeout", "auth.confirm_ttl"].map(field)}</SettingsCard>
       </SettingsSection>
       <SettingsSection title={t("auth.passwords")}>
         <SettingsCard>{field("auth.password_min_length")}</SettingsCard>
       </SettingsSection>
       <SettingsSection title={t("auth.twoFactor")}>
-        <SettingsCard>{field("auth.require_2fa")}</SettingsCard>
+        <SettingsCard>{["auth.require_2fa", "auth.trusted_device_ttl"].map(field)}</SettingsCard>
       </SettingsSection>
       <SettingsSection title={t("auth.links")}>
         <SettingsCard>

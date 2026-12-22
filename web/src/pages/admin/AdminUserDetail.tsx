@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { USER_ROLES, useAdminUser, useCreateResetLink, useResetUser2fa, useUpdateAdminUser, useVerifyUserEmail, type UserRole } from "../../api/admin.ts";
+import { USER_ROLES, useAdminUser, useCreateResetLink, useForgetUserDevices, useResetUser2fa, useUpdateAdminUser, useVerifyUserEmail, type UserRole } from "../../api/admin.ts";
 import { ApiError } from "../../api/http.ts";
 import { useSession } from "../../api/identity.ts";
 import { useT } from "../../i18n/useT.ts";
@@ -20,6 +20,7 @@ export function AdminUserDetail({ login }: { login: string }) {
   const reset = useResetUser2fa(login);
   const link = useCreateResetLink(login);
   const verify = useVerifyUserEmail(login);
+  const forget = useForgetUserDevices(login);
   const [role, setRole] = useState<UserRole | undefined>();
   const [roleOpen, setRoleOpen] = useState(false);
   const [suspendOpen, setSuspendOpen] = useState(false);
@@ -77,6 +78,7 @@ export function AdminUserDetail({ login }: { login: string }) {
     [t("user.field.created"), formatDate(u.createdAt)],
     [t("user.field.lastActive"), u.lastActivity ? formatDate(u.lastActivity) : t("users.never")],
     [t("user.field.twoFactor"), u.has2fa ? t("users.twoFactor.on") : t("users.twoFactor.off")],
+    ...(u.trustedDevices ? [[t("user.field.trusted"), String(u.trustedDevices)] as [string, string]] : []),
   ];
 
   return (
@@ -132,6 +134,13 @@ export function AdminUserDetail({ login }: { login: string }) {
               </Dialog>
             </div>
           </SettingRow>
+          {u.trustedDevices ? (
+            <SettingRow label={t("user.trusted.title")} description={t("user.trusted.hint", { count: u.trustedDevices })}>
+              <div className="adm-ctl adm-row">
+                <Button disabled={forget.isPending} onClick={() => forget.mutate(undefined, { onSuccess: () => notify.ok(t("user.trusted.done")), onError: fail })}>{t("user.trusted.button")}</Button>
+              </div>
+            </SettingRow>
+          ) : null}
           {u.email && !u.emailVerified && (
             <SettingRow label={t("user.verify.title")} description={t("user.verify.hint", { email: u.email })}>
               <div className="adm-ctl adm-row">

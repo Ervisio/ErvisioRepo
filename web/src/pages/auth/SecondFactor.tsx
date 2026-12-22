@@ -12,12 +12,13 @@ import {
   type User,
 } from "../../api/identity.ts";
 import { useT } from "../../i18n/useT.ts";
+import { formatSeconds } from "../../lib/duration.ts";
 import { getCredential, webauthnSupported, type RequestOptionsJSON } from "../../lib/webauthn.ts";
 import { Button, Input } from "../../ui/index.ts";
 import { Secret } from "../account/common.tsx";
 import { QrCode } from "../account/QrCode.tsx";
 import { AttemptError, useAttempt } from "./attempt.tsx";
-import { OtpInput, Or } from "./parts.tsx";
+import { Check, OtpInput, Or } from "./parts.tsx";
 import { useProblemText } from "./useProblemText.ts";
 
 type Mode = "totp" | "recovery";
@@ -42,6 +43,7 @@ export function SecondFactor({ frame, onUser, onExpired, enrollElsewhere }: {
   const challenge = useQuery({ queryKey: ["auth", "mfa"], retry: false, gcTime: 0, staleTime: Infinity, queryFn: mfaChallenge });
   const [mode, setMode] = useState<Mode>("totp");
   const [code, setCode] = useState("");
+  const [trust, setTrust] = useState(false);
   const [setup, setSetup] = useState<{ secret: string; uri: string }>();
   const [codes, setCodes] = useState<{ user: User; codes: string[] }>();
   const attempt = useAttempt();
@@ -107,10 +109,11 @@ export function SecondFactor({ frame, onUser, onExpired, enrollElsewhere }: {
   }
 
   const methods = challenge.data.methods;
+  const trustFor = challenge.data.trustedDeviceSeconds;
   const recovery = mode === "recovery" || !methods.includes("totp");
   const canKey = methods.includes("webauthn") && webauthnSupported();
   const canSwitch = methods.includes("totp") && methods.includes("recovery");
-  const verify = (value: string) => run(async () => onUser(await (recovery ? mfaRecovery(value.trim()) : mfaTotp(value))));
+  const verify = (value: string) => run(async () => onUser(await (recovery ? mfaRecovery(value.trim(), trust) : mfaTotp(value, trust))));
   return frame(t("twofactor.title"), recovery ? t("twofactor.recoveryHint") : t("twofactor.totpHint"), (
     <form
       className="auth-form"
@@ -119,6 +122,10 @@ export function SecondFactor({ frame, onUser, onExpired, enrollElsewhere }: {
         if (!blocked) verify(code);
       }}
     >
+      {/* Before the code, which is sent with its last digit. */}
+      {trustFor ? (
+        <Check checked={trust} onChange={setTrust} hint={t("twofactor.trust.hint")}>{t("twofactor.trust", { time: formatSeconds(trustFor, "long") })}</Check>
+      ) : null}
       {recovery ? (
         <Input
           label={t("field.recoveryCode")}
@@ -149,7 +156,7 @@ export function SecondFactor({ frame, onUser, onExpired, enrollElsewhere }: {
                   run(async () => {
                     const { options } = await mfaWebauthnBegin();
                     const credential = await getCredential((options as { publicKey: RequestOptionsJSON }).publicKey);
-                    onUser(await mfaWebauthnFinish(credential));
+                    onUser(await mfaWebauthnFinish(credential, trust));
                   })
                 }
               >

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { SCOPES, useCreateToken, useDeleteToken, useTokens, type NewToken, type TokenScope } from "../../api/identity.ts";
+import { SCOPES, useCreateToken, useDeleteToken, useRenewToken, useTokens, type NewToken, type TokenScope } from "../../api/identity.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Badge, Button, Card, Input, Select } from "../../ui/index.ts";
 import { Async, formatDate, Secret, useNotify } from "./common.tsx";
@@ -8,12 +8,15 @@ const DAY = 86_400_000;
 // Tokens always expire: the server caps the lifetime at 366 days.
 const expiries: Record<string, number> = { "30": 30 * DAY, "90": 90 * DAY, "365": 365 * DAY };
 
+const left = (iso: string) => Date.parse(iso) - Date.now();
+
 export function Tokens() {
   const t = useT("account");
   const notify = useNotify();
   const tokens = useTokens();
   const create = useCreateToken();
   const del = useDeleteToken();
+  const renew = useRenewToken();
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<TokenScope[]>(["repo:read"]);
   const [expiry, setExpiry] = useState("90");
@@ -57,7 +60,21 @@ export function Tokens() {
                     {tk.lastUsedAt ? ` · ${t("tokens.lastUsed", { date: formatDate(tk.lastUsedAt) })}` : ""}
                   </div>
                 </div>
-                {new Date(tk.expiresAt) < new Date() && <Badge tone="err">{t("tokens.expired")}</Badge>}
+                {left(tk.expiresAt) <= 0 ? (
+                  <Badge tone="err">{t("tokens.expired")}</Badge>
+                ) : (
+                  <>
+                    {left(tk.expiresAt) <= 7 * DAY && <Badge tone="warn">{t("tokens.expiresSoon")}</Badge>}
+                    <Button
+                      size="sm"
+                      disabled={renew.isPending && renew.variables === tk.id}
+                      aria-label={t("tokens.renewFor", { name: tk.name })}
+                      onClick={() => renew.mutate(tk.id, { onSuccess: (n) => notify.ok(t("tokens.renewed", { date: formatDate(n.expiresAt) })), onError: notify.fail })}
+                    >
+                      {t("tokens.renew")}
+                    </Button>
+                  </>
+                )}
                 <Button
                   size="sm"
                   variant="ghost"

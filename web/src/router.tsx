@@ -2,6 +2,7 @@ import { createRootRoute, createRoute, createRouter, Outlet, redirect, type AnyR
 import { Suspense, type ComponentType, type ReactNode } from "react";
 import { USER_ROLES } from "./api/admin.ts";
 import { Protected } from "./auth/Protected.tsx";
+import { ConfirmIdentity } from "./auth/ConfirmIdentity.tsx";
 import { SessionExpired } from "./auth/SessionExpired.tsx";
 import { lazyPage, type LazyPage } from "./lib/lazyPage.tsx";
 import { DialogBoundary, RouteError, RouteNotFound, RoutePending } from "./pages/RouteStates.tsx";
@@ -115,6 +116,7 @@ const rootRoute = createRootRoute({
       <RouteTitle />
       <Outlet />
       <SessionExpired />
+      <ConfirmIdentity />
     </>
   ),
   // An address without a page: the navigation stays, so there is a way out.

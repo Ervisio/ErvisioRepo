@@ -44,5 +44,8 @@
   "wantsMerge": "wants to merge into",
   "from": "from",
   "empty.review": "No review requests",
-  "empty.assigned": "Nothing assigned to you"
+  "empty.assigned": "Nothing assigned to you",
+  "notice.title": "Your account",
+  "notice.token": "The access token {name} expires {when}. After that the programs that use it can no longer sign in.",
+  "notice.tokens": "All tokens"
 }

@@ -12,7 +12,10 @@ export type EmailAddress = S["EmailAddress"];
 export type Provider = S["OidcProvider"];
 export type MfaChallenge = S["MfaChallenge"];
 export type LoginResult = User | MfaChallenge;
-export type Reauth = S["ReauthRequest"];
+export type SolvedProof = S["SolvedProof"];
+export type TrustedDevice = S["TrustedDevice"];
+export type AccountNotice = S["AccountNotice"];
+export type Confirmation = S["Confirmation"];
 export type UserSummary = S["UserSummary"];
 
 /**
@@ -87,8 +90,8 @@ export function useProviders() {
 }
 
 /** Browser URL that starts an OIDC sign-in; the server redirects back to returnTo. */
-export const oidcLoginURL = (name: string, returnTo: string) =>
-  `/auth/oidc/${enc(name)}/login?return_to=${enc(returnTo)}`;
+export const oidcLoginURL = (name: string, returnTo: string, remember = true) =>
+  `/auth/oidc/${enc(name)}/login?return_to=${enc(returnTo)}${remember ? "" : "&remember=false"}`;
 
 function useList<T>(key: string, path: string) {
   return useQuery({ queryKey: ["user", key], queryFn: () => request<T[]>("GET", path) });
@@ -112,8 +115,11 @@ export const useSecurity = () =>
 
 export const useCreateToken = () =>
   useInvalidating<S["AccessTokenCreate"], NewToken>([["user", "tokens"]], (b) => request("POST", "/user/tokens", b));
+/** Extends a token for as long as it lasted before; its secret stays the same. */
+export const useRenewToken = () =>
+  useInvalidating<string, TokenInfo>([["user", "tokens"], ["user", "notices"], ["notifications", "count"]], (id) => request("POST", `/user/tokens/${enc(id)}/renew`, {}));
 export const useDeleteToken = () =>
-  useInvalidating<string, void>([["user", "tokens"]], (id) => request("DELETE", `/user/tokens/${enc(id)}`));
+  useInvalidating<string, void>([["user", "tokens"], ["user", "notices"], ["notifications", "count"]], (id) => request("DELETE", `/user/tokens/${enc(id)}`));
 export const useAddSSHKey = () =>
   useInvalidating<S["SshKeyCreate"], SSHKey>([["user", "ssh-keys"]], (b) => request("POST", "/user/keys/ssh", b));
 export const useDeleteSSHKey = () =>
@@ -127,23 +133,36 @@ export const useUnlink = () =>
 /** Starts linking an OIDC account; the caller navigates to the returned URL. */
 export const oidcLink = (provider: string, returnTo: string) =>
   request<S["OidcRedirect"]>("POST", `/user/oidc/${enc(provider)}/link`, { returnTo });
+/** What the account needs attention for: access tokens about to expire. */
+export const useAccountNotices = () => useList<AccountNotice>("notices", "/user/notices");
+export const useReadAccountNotices = () =>
+  useInvalidating<void, void>([["user", "notices"], ["notifications", "count"]], () => request("PUT", "/user/notices"));
 export const useCreateOrg = () => useInvalidating<S["OrgCreate"], Org>([["orgs"]], (b) => request("POST", "/orgs", b));
 
-// Account security: every change needs a fresh password or second-factor code.
-export const totpBegin = (r: Reauth) => request<TotpSetup>("POST", "/user/security/totp", r);
+// Account security. The server asks to confirm who is there, and http.ts repeats the request after that.
+export const totpBegin = () => request<TotpSetup>("POST", "/user/security/totp", {});
 export const totpConfirm = (code: string) => request<S["RecoveryCodes"]>("POST", "/user/security/totp/confirm", { code });
-export const totpDisable = (r: Reauth) => request("DELETE", "/user/security/totp", r);
-export const regenerateRecoveryCodes = (r: Reauth) => request<S["RecoveryCodes"]>("POST", "/user/security/recovery-codes", r);
-export const passkeyRegisterBegin = (r: Reauth) => request<S["PasskeyChallenge"]>("POST", "/user/security/passkeys/options", r);
+export const totpDisable = () => request("DELETE", "/user/security/totp", {});
+export const regenerateRecoveryCodes = () => request<S["RecoveryCodes"]>("POST", "/user/security/recovery-codes", {});
+export const passkeyRegisterBegin = () => request<S["PasskeyChallenge"]>("POST", "/user/security/passkeys/options", {});
 export const passkeyRegisterFinish = (b: S["PasskeyRegisterRequest"]) => request<Passkey>("POST", "/user/security/passkeys", b);
-export const passkeyDelete = (id: string, r: Reauth) => request("DELETE", `/user/security/passkeys/${enc(id)}`, r);
+export const passkeyDelete = (id: string) => request("DELETE", `/user/security/passkeys/${enc(id)}`, {});
+
+// Confirming who is using the session (auth/ConfirmIdentity.tsx).
+export const confirmation = () => request<Confirmation>("GET", "/user/confirmation");
+export const confirmSession = (b: S["ConfirmationRequest"]) => request<Confirmation>("POST", "/user/confirmation", b);
+export const passkeyConfirmBegin = () => request<S["PasskeyChallenge"]>("POST", "/user/confirmation/passkey");
+
+/** What the next password sign-in with this name needs. */
+export const loginProof = (login: string) => request<S["LoginProof"]>("POST", "/auth/login/proof", { login });
 
 // Sign-in steps after the password (the pending-MFA cookie carries the state).
 export const mfaChallenge = () => request<MfaChallenge>("GET", "/auth/mfa");
-export const mfaTotp = (code: string) => request<User>("POST", "/auth/mfa/totp", { code });
-export const mfaRecovery = (code: string) => request<User>("POST", "/auth/mfa/recovery", { code });
+export const mfaTotp = (code: string, trustDevice: boolean) => request<User>("POST", "/auth/mfa/totp", { code, trustDevice });
+export const mfaRecovery = (code: string, trustDevice: boolean) => request<User>("POST", "/auth/mfa/recovery", { code, trustDevice });
 export const mfaWebauthnBegin = () => request<S["WebAuthnOptions"]>("POST", "/auth/mfa/webauthn/options");
-export const mfaWebauthnFinish = (credential: Record<string, unknown>) => request<User>("POST", "/auth/mfa/webauthn", { credential });
+export const mfaWebauthnFinish = (credential: Record<string, unknown>, trustDevice: boolean) =>
+  request<User>("POST", "/auth/mfa/webauthn", { credential, trustDevice });
 export const mfaEnrollTotp = () => request<TotpSetup>("POST", "/auth/mfa/enroll/totp");
 export const mfaEnrollTotpConfirm = (code: string) => request<S["MfaEnrollResult"]>("POST", "/auth/mfa/enroll/totp/confirm", { code });
 export const passkeyLoginBegin = () => request<S["PasskeyChallenge"]>("POST", "/auth/mfa/passkey/options");
@@ -258,6 +277,17 @@ export const useRevokeSession = () =>
   useInvalidating<string, void>([["user", "sessions"]], (id) => request("DELETE", `/user/sessions/${enc(id)}`));
 export const useRevokeOtherSessions = () =>
   useInvalidating<void, void>([["user", "sessions"]], () => request("DELETE", "/user/sessions"));
+export const useRenameSession = () =>
+  useInvalidating<{ id: string; name: string }, void>([["user", "sessions"]], ({ id, name }) => request("PATCH", `/user/sessions/${enc(id)}`, { name }));
+/** Browsers that skip the second factor. */
+export const useTrustedDevices = () => useList<TrustedDevice>("trusted-devices", "/user/trusted-devices");
+export const useRenameTrustedDevice = () =>
+  useInvalidating<{ id: string; name: string }, void>([["user", "trusted-devices"]], ({ id, name }) =>
+    request("PATCH", `/user/trusted-devices/${enc(id)}`, { name }),
+  );
+/** Asks one device for the second factor again, or every one without an id. */
+export const useForgetTrustedDevice = () =>
+  useInvalidating<string | undefined, void>([["user", "trusted-devices"]], (id) => request("DELETE", `/user/trusted-devices${id ? `/${enc(id)}` : ""}`));
 export const ervisioCodeDevicesKey = ["user", "ervisiocode-devices"];
 export const useErvisioCodeDevices = (live = false) =>
   useQuery({

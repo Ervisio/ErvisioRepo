@@ -73,6 +73,15 @@ export function useResetUser2fa(login: string) {
   });
 }
 
+/** Asks the user for the second factor on every device again. */
+export function useForgetUserDevices(login: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => request("DELETE", `/admin/users/${enc(login)}/trusted-devices`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "users"] }),
+  });
+}
+
 /** One-time link to choose a new password, shown once (POST /admin/users/{login}/reset-link). */
 export const useCreateResetLink = (login: string) =>
   useMutation({ mutationFn: () => request<S["AdminResetLink"]>("POST", `/admin/users/${enc(login)}/reset-link`) });

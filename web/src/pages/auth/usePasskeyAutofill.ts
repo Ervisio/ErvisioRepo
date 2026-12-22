@@ -16,8 +16,9 @@ const visible = (signal: AbortSignal) =>
  * where the browser can. Returns a function that stops it: a browser runs one passkey request at a
  * time, so call it before opening the passkey dialog.
  */
-export function usePasskeyAutofill(onUser: (user: User) => void, onError: (e: unknown) => void): () => void {
+export function usePasskeyAutofill(remember: boolean, onUser: (user: User) => void, onError: (e: unknown) => void): () => void {
   const stop = useRef<AbortController>(null);
+  const finish = useEffectEvent((challenge: string, credential: Record<string, unknown>) => passkeyLoginFinish({ challenge, credential, remember }));
   const done = useEffectEvent(onUser);
   const failed = useEffectEvent(onError);
 
@@ -48,7 +49,7 @@ export function usePasskeyAutofill(onUser: (user: User) => void, onError: (e: un
         }
         if (all.signal.aborted) return;
         try {
-          done(await passkeyLoginFinish({ challenge, credential }));
+          done(await finish(challenge, credential));
           return;
         } catch (e) {
           failed(e);

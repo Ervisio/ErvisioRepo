@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useAdminSignIn, useInstanceSettings, useUnlockSignIn, useUpdateInstanceSettings, type SignInLock } from "../../api/admin.ts";
 import { useT } from "../../i18n/useT.ts";
 import { formatSeconds } from "../../lib/duration.ts";
+import { parseUserAgent } from "../../lib/userAgent.ts";
 import { Badge, Button, Icon, SettingsSection, Table, TableBody, TableHead, Td, Th, Tr } from "../../ui/index.ts";
 import { formatDate, useNotify } from "../account/common.tsx";
 
@@ -17,9 +18,7 @@ function useNow(): number {
 
 /** "Chrome, Windows" for a browser, the program as it calls itself otherwise. */
 function clientName(agent: string): string {
-  if (!agent.startsWith("Mozilla/")) return agent;
-  const browser = [["Edg/", "Edge"], ["OPR/", "Opera"], ["Firefox/", "Firefox"], ["Chrome/", "Chrome"], ["Safari/", "Safari"]].find(([k]) => k && agent.includes(k))?.[1];
-  const system = [["Android", "Android"], ["iPhone", "iOS"], ["iPad", "iOS"], ["Windows", "Windows"], ["Mac OS", "macOS"], ["Linux", "Linux"]].find(([k]) => k && agent.includes(k))?.[1];
+  const { browser, system } = parseUserAgent(agent);
   return [browser, system].filter(Boolean).join(", ") || agent;
 }
 
@@ -77,7 +76,12 @@ function LockRow({ lock, now, pending, onUnlock }: { lock: SignInLock; now: numb
           <small title={lock.agent}>{t("locks.count", { count: lock.failures })} · {formatDate(lock.lastFailure)}{lock.agent ? ` · ${clientName(lock.agent)}` : ""}</small>
         </span>
       </Td>
-      <Td>{left > 0 ? formatSeconds(left) : <span className="ui-note">{t("locks.ready")}</span>}</Td>
+      <Td>
+        <span className="adm-lk">
+          {left > 0 ? <span>{formatSeconds(left)}</span> : <span className="ui-note">{t("locks.ready")}</span>}
+          {left > 0 && lock.proof && <small>{t("locks.proof")}</small>}
+        </span>
+      </Td>
       <Td><Button size="sm" disabled={pending} onClick={onUnlock}>{t("locks.unlock")}</Button></Td>
     </Tr>
   );
