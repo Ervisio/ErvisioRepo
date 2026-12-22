@@ -183,9 +183,9 @@ func mergePaths(ctx context.Context, repoPath string, env []string, commit strin
 			return nil, err
 		}
 		if i+1 == last {
-			return strayPaths(ctx, repoPath, env, commit, res.Tree, ours, theirs, dirs)
+			return strayPaths(ctx, repoPath, env, commit, res.Tree, ours, theirs, res.Conflicts, dirs)
 		}
-		stray, err := CarriedPaths(ctx, repoPath, env, res.Tree, ours, theirs, dirs)
+		stray, err := strayPaths(ctx, repoPath, env, res.Tree, res.Tree, ours, theirs, res.Conflicts, dirs)
 		if err != nil || len(stray) > 0 {
 			return stray, err
 		}
@@ -202,12 +202,13 @@ func mergePaths(ctx context.Context, repoPath string, env []string, commit strin
 // path: following a rename made by one side, Git carries there what the
 // other changed elsewhere. A file both sides have may mix their changes.
 func CarriedPaths(ctx context.Context, repoPath string, env []string, tree, ours, theirs string, dirs []string) ([]string, error) {
-	return strayPaths(ctx, repoPath, env, tree, tree, ours, theirs, dirs)
+	return strayPaths(ctx, repoPath, env, tree, tree, ours, theirs, nil, dirs)
 }
 
 // strayPaths lists the files below dirs that tree has not as merged, or that
-// merged has from neither of the sides.
-func strayPaths(ctx context.Context, repoPath string, env []string, tree, merged, ours, theirs string, dirs []string) ([]string, error) {
+// merged has from neither of the sides. A file that mixes them is fine unless it
+// is one of conflicts: it then holds the marks of Git, not a merge.
+func strayPaths(ctx context.Context, repoPath string, env []string, tree, merged, ours, theirs string, conflicts, dirs []string) ([]string, error) {
 	files := map[string]map[string]string{}
 	paths := map[string]bool{}
 	for _, t := range []string{tree, merged, ours, theirs} {
@@ -232,7 +233,8 @@ func strayPaths(ctx context.Context, repoPath string, env []string, tree, merged
 	var stray []string
 	for p := range paths {
 		m, a, b := files[merged][p], files[ours][p], files[theirs][p]
-		if files[tree][p] != m || m != a && m != b && (a == "" || b == "") {
+		mixed := m != a && m != b
+		if files[tree][p] != m || mixed && (a == "" || b == "" || slices.Contains(conflicts, p) || len(conflicts) >= MaxConflictFiles) {
 			stray = append(stray, p)
 		}
 	}
