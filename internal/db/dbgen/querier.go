@@ -1571,7 +1571,8 @@ type Querier interface {
 	TouchRepoAccess(ctx context.Context, arg TouchRepoAccessParams) error
 	// The jobs a runner reports as running are alive, the ones it really has. A
 	// cancelled one has to report by itself, or it would never end on a runner
-	// that cannot stop it.
+	// that cannot stop it. The rows are locked in the order the others lock them,
+	// or the two could wait for each other.
 	TouchRunningActionsJobs(ctx context.Context, arg TouchRunningActionsJobsParams) error
 	// Records activity at most once a minute to keep writes low.
 	TouchSession(ctx context.Context, id uuid.UUID) error

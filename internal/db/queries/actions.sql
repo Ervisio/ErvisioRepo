@@ -434,9 +434,14 @@ UPDATE actions_jobs SET last_update_at = now() WHERE id = @id;
 -- name: TouchRunningActionsJobs :exec
 -- The jobs a runner reports as running are alive, the ones it really has. A
 -- cancelled one has to report by itself, or it would never end on a runner
--- that cannot stop it.
+-- that cannot stop it. The rows are locked in the order the others lock them,
+-- or the two could wait for each other.
 UPDATE actions_jobs SET last_update_at = now()
-WHERE id = ANY(@ids::uuid[]) AND runner_id = @runner_id AND status = 'in_progress' AND NOT cancel_requested;
+WHERE id IN (
+    SELECT j.id FROM actions_jobs j
+    WHERE j.id = ANY(@ids::uuid[]) AND j.runner_id = @runner_id AND j.status = 'in_progress' AND NOT j.cancel_requested
+    ORDER BY j.created_at, j.id
+    FOR UPDATE);
 
 -- name: SetActionsJobBuildCache :exec
 UPDATE actions_jobs SET build_cache = @build_cache WHERE id = @id;
