@@ -1,12 +1,13 @@
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { CACHES_PER_PAGE, useCaches, useDeleteCache, useDeleteCaches, type ActionsCache, type CacheSort } from "../../api/actions.ts";
 import { canMaintain } from "../../api/code.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
-import { Button, ConfirmDialog, EmptyState, Input, Select, SettingsSection, Table, TableBody, TableHead, Td, Th, Tr } from "../../ui/index.ts";
+import { Button, ConfirmDialog, EmptyState, Icon, Input, Select, SettingsSection, Table, TableBody, TableHead, Td, Th, Tr } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
 import { formatBytes, Gate, Pager, RepoFrame, When } from "../code/common.tsx";
+import { RunnerCaches } from "./BuildCache.tsx";
 import { branchOf } from "./common.tsx";
 import { WorkflowNav, type RunsSearch } from "./RunsPage.tsx";
 
@@ -31,10 +32,22 @@ function CachesView({ repo }: { repo: Repo }) {
       <div className="ax-main">
         <div className="ax-lh">
           <h2 className="ax-h2">{t("caches.title")}</h2>
+          {repo.permission === "admin" && (
+            <Link className="ui-btn ui-btn-secondary ui-btn-sm" to="/$owner/$name/settings" params={{ owner: repo.owner, name: repo.name }} search={{ section: "build-cache" }}>
+              <Icon name="gear" />
+              {t("bc.settingsLink")}
+            </Link>
+          )}
         </div>
-        <p className="ui-note">{t("caches.hint")}</p>
         {canMaintain(repo.permission) ? (
-          <Caches owner={repo.owner} name={repo.name} />
+          <>
+            <h3 className="ax-jt">{t("bc.list.title")}</h3>
+            <p className="ui-note">{t("bc.list.hint")}</p>
+            <RunnerCaches owner={repo.owner} name={repo.name} />
+            <h3 className="ax-jt ax-second">{t("caches.stored")}</h3>
+            <p className="ui-note">{t("caches.hint")}</p>
+            <Caches owner={repo.owner} name={repo.name} />
+          </>
         ) : (
           <EmptyState icon="lock" title={t("caches.forbidden")} />
         )}
@@ -47,7 +60,7 @@ function CachesView({ repo }: { repo: Repo }) {
 export function CachesSection({ owner, name }: { owner: string; name: string }) {
   const t = useT("actions");
   return (
-    <SettingsSection title={t("caches.title")} description={t("caches.hint")}>
+    <SettingsSection title={t("caches.stored")} description={t("caches.hint")}>
       <Caches owner={owner} name={name} />
     </SettingsSection>
   );
@@ -164,7 +177,7 @@ function Caches({ owner, name }: { owner: string; name: string }) {
                       <Th>{t("caches.col.branch")}</Th>
                       <Th className="ui-num">{t("caches.col.size")}</Th>
                       <Th>{t("caches.col.lastUsed")}</Th>
-                      <Th><span className="sr-only">{t("cfg.actions")}</span></Th>
+                      <Th className="ax-rel"><span className="sr-only">{t("cfg.actions")}</span></Th>
                     </Tr>
                   </TableHead>
                   <TableBody>

@@ -17,7 +17,7 @@ import { useT } from "../../i18n/useT.ts";
 import { BotMark, Button, EmptyState, Icon, InitialsAvatar, Select } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
 import { Gate, RepoFrame, shortSha, When } from "../code/common.tsx";
-import { branchOf, duration, isActive, runState, StatusIcon, StatusPill, waited } from "./common.tsx";
+import { branchOf, duration, isActive, outcomeOf, runState, StatusIcon, StatusPill, waited } from "./common.tsx";
 import { JobLog } from "./JobLog.tsx";
 import { RunArtifacts, RunSummaries } from "./RunOutputs.tsx";
 import { HolderLink, WaitText } from "./WaitText.tsx";
@@ -68,7 +68,7 @@ function RunDetail({ repo, runId, search }: { repo: Repo; runId: string; search:
     <Gate query={run} notFound={notFound}>
       {(r) => (
         <div className="ax-main">
-          <RunHeader repo={repo} run={r} attempt={attempt} onAttempt={(n) => go({ attempt: n < r.attempt ? n : undefined })} onRerun={() => go({})} />
+          <RunHeader repo={repo} run={r} attempt={attempt} past={attempt && jobs.data?.length ? outcomeOf(jobs.data) : undefined} onAttempt={(n) => go({ attempt: n < r.attempt ? n : undefined })} onRerun={() => go({})} />
           {r.error && <RunError repo={repo} run={r} />}
           <Gate query={jobs}>
             {(list) => {
@@ -117,7 +117,7 @@ function RunError({ repo, run: r }: { repo: Repo; run: ActionsRun }) {
   );
 }
 
-function RunHeader({ repo, run: r, attempt, onAttempt, onRerun }: { repo: Repo; run: ActionsRun; attempt?: number; onAttempt: (n: number) => void; /** Shows the new attempt. */ onRerun: () => void }) {
+function RunHeader({ repo, run: r, attempt, past, onAttempt, onRerun }: { repo: Repo; run: ActionsRun; attempt?: number; /** How the earlier attempt shown ended. */ past?: ReturnType<typeof outcomeOf>; onAttempt: (n: number) => void; /** Shows the new attempt. */ onRerun: () => void }) {
   const t = useT("actions");
   const notify = useNotify();
   const { owner, name } = repo;
@@ -130,7 +130,9 @@ function RunHeader({ repo, run: r, attempt, onAttempt, onRerun }: { repo: Repo; 
   const active = isActive(r.status);
   const wasFailed = ["failure", "timed_out", "cancelled"].includes(runState(r.status, r.conclusion));
   const actor = r.triggerActor || r.actor;
-  const took = duration(r.startedAt, r.completedAt);
+  // Never the badge of the last attempt on an earlier one.
+  const shown = attempt ? past : r;
+  const took = duration(shown?.startedAt, shown?.completedAt);
 
   return (
     <header className="ax-head">
@@ -151,14 +153,14 @@ function RunHeader({ repo, run: r, attempt, onAttempt, onRerun }: { repo: Repo; 
         )}
       </div>
       <p className="ax-meta">
-        <StatusPill status={r.status} conclusion={r.conclusion} />
+        {shown && <StatusPill status={shown.status} conclusion={shown.conclusion} />}
         <span className="ax-who">
           <InitialsAvatar name={actor} size={18} />
           {t("run.triggered", { actor, event: r.eventAction ? `${r.event} · ${r.eventAction}` : r.event })} <BotMark login={actor} />
         </span>
         <code className="ax-ref">{branchOf(r.ref)}</code>
         <Link to="/$owner/$name/commit/$sha" params={{ owner, name, sha: r.sha }} className="ax-sha">{shortSha(r.sha)}</Link>
-        <span>· <When iso={r.startedAt ?? r.createdAt} /></span>
+        <span>· <When iso={shown?.startedAt ?? r.startedAt ?? r.createdAt} /></span>
         {took && <span>· {t("run.took", { duration: took })}</span>}
         {r.attempt > 1 && (
           <Select

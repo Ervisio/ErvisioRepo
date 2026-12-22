@@ -49,6 +49,7 @@ import { formatBytes } from "../code/common.tsx";
 import { useBranches } from "../../api/code.ts";
 import { repoHooks } from "../../api/settings.ts";
 import { Entries, Environments, GitHubActionsImport } from "../actions/Settings.tsx";
+import { BuildCacheSection } from "../actions/BuildCache.tsx";
 import { CachesSection } from "../actions/Caches.tsx";
 import { Runners } from "../actions/Runners.tsx";
 import { Webhooks } from "../settings/Webhooks.tsx";
@@ -59,7 +60,7 @@ import { UpstreamSettings } from "../imports/UpstreamSettings.tsx";
 import { visibilities } from "./RepoList.tsx";
 import { BranchProtections, TagRules } from "./RulesSettings.tsx";
 
-export const repoSettingsSections = ["collaborators", "labels", "milestones", "protection", "tags", "hooks", "github", "remote", "upstream", "secrets", "variables", "environments", "runners", "caches"] as const;
+export const repoSettingsSections = ["collaborators", "labels", "milestones", "protection", "tags", "hooks", "github", "remote", "upstream", "secrets", "variables", "environments", "runners", "build-cache", "caches"] as const;
 export type RepoSettingsSection = (typeof repoSettingsSections)[number];
 
 const visibilityIcon: Record<Visibility, SettingsNavItem["icon"]> = { public: "globe", internal: "users", private: "lock" };
@@ -321,7 +322,7 @@ function useGroups(): SettingsNavGroup[] {
     { title: t("settings.group.repo"), items: [item("general", "gear"), item("collaborators", "users")] },
     { title: t("settings.group.issues"), items: [item("labels", "layers"), item("milestones", "clock")] },
     { title: t("settings.group.code"), items: [item("protection", "shield"), item("tags", "tag"), item("hooks", "bell"), item("github", "branch"), item("remote", "link"), item("upstream", "fork")] },
-    { title: t("settings.group.actions"), items: [item("secrets", "lock"), item("variables", "code"), item("environments", "grid"), item("runners", "cpu"), item("caches", "db")] },
+    { title: t("settings.group.actions"), items: [item("secrets", "lock"), item("variables", "code"), item("environments", "grid"), item("runners", "cpu"), item("build-cache", "layers"), item("caches", "db")] },
   ];
 }
 
@@ -386,6 +387,7 @@ export function RepoSettings({ owner, name, section: wanted }: { owner: string; 
           {section === "variables" && <Entries scope={scope} kind="variables" />}
           {section === "environments" && <Environments owner={r.owner} name={r.name} />}
           {section === "runners" && <Runners scope={scope} />}
+          {section === "build-cache" && <BuildCacheSection owner={r.owner} name={r.name} />}
           {section === "caches" && <CachesSection owner={r.owner} name={r.name} />}
         </SettingsLayout>
       ) : (

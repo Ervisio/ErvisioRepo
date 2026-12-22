@@ -240,11 +240,13 @@ function Summary({ rows }: { rows: ActionsRunner[] }) {
   const running = rows.reduce((n, r) => n + r.running, 0);
   const capacity = live.reduce((n, r) => n + r.capacity, 0);
   const busy = live.reduce((n, r) => n + Math.min(r.running, r.capacity), 0);
+  const cache = rows.reduce((n, r) => n + (r.buildCache?.bytes ?? 0), 0);
   return (
     <p className="rn-sum">
       <span><i className="rn-dot rn-dot-ok" aria-hidden="true" /><b>{live.length}</b> {t("runners.sum.online")}</span>
       <span><i className="rn-dot rn-dot-busy" aria-hidden="true" /><b>{running}</b> {t("runners.sum.running")}</span>
       {offline > 0 && <span><i className="rn-dot" aria-hidden="true" /><b>{offline}</b> {t("runners.sum.offline")}</span>}
+      {cache > 0 && <span>{t("runners.d.buildCache")} <b>{formatBytes(cache)}</b></span>}
       {capacity > 0 && <span>{t("runners.sum.free")} <b>{t("runners.sum.of", { n: capacity - busy, total: capacity })}</b></span>}
     </p>
   );
@@ -523,6 +525,7 @@ function Details({ runner: r }: { runner: ActionsRunner }) {
           <dt>{t("runners.d.disk")}</dt>
           <dd className="rn-num">{m?.diskUsedBytes !== undefined && m.diskTotalBytes ? `${formatBytes(m.diskUsedBytes)} / ${formatBytes(m.diskTotalBytes)}` : "—"}</dd>
         </div>
+        <div><dt>{t("runners.d.buildCache")}</dt><dd className="rn-num"><CacheSpace runner={r} /></dd></div>
         <div><dt>{t("runners.d.loadTitle")}</dt><dd className="rn-num">{m?.load1 !== undefined ? m.load1.toFixed(1) : "—"}</dd></div>
         <div><dt>{t("runners.d.heartbeat")}</dt><dd>{r.lastSeenAt ? <When iso={r.lastSeenAt} /> : "—"}</dd></div>
         {sys && <div><dt>{t("runners.d.system")}</dt><dd>{sys}</dd></div>}
@@ -554,6 +557,17 @@ function Details({ runner: r }: { runner: ActionsRunner }) {
       {!m && <p className="ui-note rn-nojob">{t("runners.d.noMetrics")}</p>}
     </div>
   );
+}
+
+/** Space the build cache takes on the machine, out of its limit, or why there is none. */
+function CacheSpace({ runner: r }: { runner: ActionsRunner }) {
+  const t = useT("actions");
+  const c = r.buildCache;
+  if (!c) return <>{t("runners.d.cacheOld")}</>;
+  if (c.problem === "off" || c.problem === "ephemeral") return <>{t(`runners.d.cache.${c.problem}`)}</>;
+  if (c.problem && c.problem !== "starting") return <>{t("runners.d.cacheProblem", { why: c.problem })}</>;
+  const used = c.limitBytes > 0 ? `${formatBytes(c.bytes)} / ${formatBytes(c.limitBytes)}` : formatBytes(c.bytes);
+  return <>{used}{c.repositories > 0 && <> · {t(c.repositories === 1 ? "runners.d.cacheRepos.one" : "runners.d.cacheRepos.other", { n: c.repositories })}</>}</>;
 }
 
 function JobRow({ job: j }: { job: RunnerJob }) {
