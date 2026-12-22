@@ -38,7 +38,7 @@
 .dv-p { color: var(--ok); }
 /* Small −N counts use a lighter red for contrast (audit 020). */
 .dv-m { color: color-mix(in srgb, var(--err) 78%, var(--ink)); }
-.dv-file { background: var(--surface); border-radius: var(--b-r); padding: 6px; min-width: 0; scroll-margin-top: calc(var(--dv-top) + 12px); }
+.dv-file { content-visibility: auto; background: var(--surface); border-radius: var(--b-r); padding: 6px; min-width: 0; scroll-margin-top: calc(var(--dv-top) + 12px); }
 .dv-fh { display: flex; align-items: center; gap: 10px; padding: 2px 4px 8px; flex-wrap: wrap; font-size: 13px; }
 .dv-path { flex: 1 1 200px; min-width: 0; font: 500 12.5px var(--mono); overflow-wrap: anywhere; }
 .dv-fr { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font: 500 12px var(--mono); }
@@ -65,8 +65,15 @@
 .dv-none { background: var(--surface); }
 .dv-hunk { display: block; background: color-mix(in srgb, var(--accent) 8%, transparent); color: var(--ink3); }
 .dv-hunk .dv-tx { display: block; padding-left: 14px; color: var(--ink2); }
-.dv-row.dv-pair { grid-template-columns: var(--ln-w) 2ch minmax(var(--dv-cols), 1fr) var(--ln-w) 2ch minmax(var(--dv-cols), 1fr); }
-.dv-split .dv-pair > .dv-tx { overflow: hidden; text-overflow: clip; }
+/* Side by side: half the width each, long lines wrap (rows are not virtualized in this mode). */
+.dv-row.dv-pair { grid-template-columns: var(--ln-w) 2ch minmax(0, 1fr) var(--ln-w) 2ch minmax(0, 1fr); }
+.dv-split { overflow-x: hidden; }
+.dv-split .dv-body { width: auto; }
+.dv-split .dv-win { position: static; will-change: auto; }
+.dv-split .dv-row { height: auto; min-height: 21px; }
+.dv-split .dv-tx { white-space: pre-wrap; overflow-wrap: anywhere; }
+.dv-note { margin: 0; padding: 6px 14px; color: var(--ink2); font: 400 12.5px/1.5 var(--font); }
+.dv:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .dv-split .dv-pair > .dv-ln:nth-child(4) { box-shadow: inset 1px 0 0 color-mix(in srgb, var(--line) 50%, transparent); }
 @media (max-width: 820px) {
   .dv-page { grid-template-columns: minmax(0, 1fr); }

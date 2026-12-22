@@ -416,7 +416,7 @@ function PullTabs({ repo, pr, tab }: { repo: Repo; pr: PullRequest; tab?: PullTa
   return (
     <nav className="wk-prt" aria-label={t("detail.tabs")}>
       {tabs.map((x) => (
-        <Link key={x.id ?? "conversation"} to="/$owner/$name/pulls/$number" params={params} search={x.id ? { tab: x.id } : {}} aria-current={tab === x.id ? "page" : undefined}>
+        <Link key={x.id ?? "conversation"} to="/$owner/$name/pulls/$number" params={params} search={x.id ? { tab: x.id } : {}} activeOptions={{ exact: true, includeSearch: true }} activeProps={{}} aria-current={tab === x.id ? "page" : undefined}>
           <Icon name={x.icon} />
           {x.label}
           {x.count !== undefined && <span className="ui-n">{x.count}</span>}

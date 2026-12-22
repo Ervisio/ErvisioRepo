@@ -5,6 +5,7 @@ import { useSession } from "../../api/identity.ts";
 import { usePulls, type PullRequest } from "../../api/pulls.ts";
 import { useSetDefaultBranch, type Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
+import { usePageTitle } from "../../ui/shell/title.ts";
 import { Button, Dialog, DialogClose, EmptyState, Icon, Menu, MenuItem, MenuSeparator } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
 import { DiffView, filePath } from "../../ui/code/DiffView.tsx";
@@ -191,6 +192,7 @@ function CommitBody({ repo, sha }: { repo: Repo; sha: string }) {
   const { owner, name } = repo;
   const commit = useCommit(owner, name, sha);
   const refs = useRefLabels(owner, name);
+  usePageTitle(commit.data && `${commit.data.commit.summary} · ${shortSha(commit.data.commit.sha)} · ${repo.fullName}`);
   return (
     <Gate query={commit} notFound={<EmptyState icon="commit" title={t("commit.notFound")} />}>
       {({ commit: c, diff }) => {

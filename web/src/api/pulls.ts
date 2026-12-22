@@ -1,7 +1,7 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { PAGE_SIZE, qs, repoBase, type Diff } from "./code.ts";
 import { request } from "./http.ts";
-import { paged } from "./issues.ts";
+import { paged, refreshWork } from "./issues.ts";
 import type { components } from "./schema";
 
 // Pull requests: list, detail, diff, merge, reviews and review comments.
@@ -103,15 +103,15 @@ export const useReviewComments = (owner: string, name: string, number: number) =
     queryFn: () => request<PullReviewComment[]>("GET", `${base(owner, name)}/${number}/comments${qs({ limit: 250 })}`),
   });
 
-function usePullMutation<V, R>(owner: string, name: string, fn: (v: V) => Promise<R>) {
+/** `apply`: see useIssueMutation. A merge has none: its button stays busy until the page shows the merged state. */
+function usePullMutation<V, R>(owner: string, name: string, fn: (v: V) => Promise<R>, apply?: (qc: QueryClient, result: R) => void) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
-    onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ["pulls", owner, name] });
-      await qc.invalidateQueries({ queryKey: ["issues", owner, name] });
-      // Open counts of the repository tabs.
-      void qc.invalidateQueries({ queryKey: ["repos", "one", owner, name] });
+    onSuccess: async (result) => {
+      apply?.(qc, result);
+      const done = refreshWork(qc, owner, name);
+      if (!apply) await done;
     },
   });
 }
@@ -119,7 +119,9 @@ function usePullMutation<V, R>(owner: string, name: string, fn: (v: V) => Promis
 export const useCreatePull = (owner: string, name: string) =>
   usePullMutation<PullRequestCreate, PullRequest>(owner, name, (b) => request("POST", base(owner, name), b));
 export const useUpdatePull = (owner: string, name: string, number: number) =>
-  usePullMutation<PullRequestUpdate, PullRequest>(owner, name, (b) => request("PATCH", `${base(owner, name)}/${number}`, b));
+  usePullMutation<PullRequestUpdate, PullRequest>(owner, name, (b) => request("PATCH", `${base(owner, name)}/${number}`, b), (qc, pr) =>
+    qc.setQueryData(key(owner, name, "one", number), pr),
+  );
 export const useMerge = (owner: string, name: string, number: number) =>
   usePullMutation<PullMergeRequest, S["PullMergeResult"]>(owner, name, (b) => request("PUT", `${base(owner, name)}/${number}/merge`, b));
 export const useUpdateBranch = (owner: string, name: string, number: number) =>
@@ -136,7 +138,9 @@ export const useRequestReviewers = (owner: string, name: string, number: number)
   );
 
 export const useCreateReview = (owner: string, name: string, number: number) =>
-  usePullMutation<PullReviewCreate, PullReview>(owner, name, (b) => request("POST", `${base(owner, name)}/${number}/reviews`, b));
+  usePullMutation<PullReviewCreate, PullReview>(owner, name, (b) => request("POST", `${base(owner, name)}/${number}/reviews`, b), (qc, r) =>
+    qc.setQueryData<PullReview[]>(key(owner, name, "reviews", number), (old) => old && [...old.filter((x) => x.id !== r.id), r]),
+  );
 export const useSubmitReview = (owner: string, name: string, number: number) =>
   usePullMutation<{ id: string } & S["PullReviewSubmit"], PullReview>(owner, name, ({ id, ...b }) =>
     request("POST", `${base(owner, name)}/${number}/reviews/${enc(id)}/submit`, b),
@@ -149,7 +153,9 @@ export const useDismissReview = (owner: string, name: string, number: number) =>
   );
 
 export const useAddReviewComment = (owner: string, name: string, number: number) =>
-  usePullMutation<PullReviewCommentCreate, PullReviewComment>(owner, name, (b) => request("POST", `${base(owner, name)}/${number}/comments`, b));
+  usePullMutation<PullReviewCommentCreate, PullReviewComment>(owner, name, (b) => request("POST", `${base(owner, name)}/${number}/comments`, b), (qc, c) =>
+    qc.setQueryData<PullReviewComment[]>(key(owner, name, "comments", number), (old) => old && [...old, c]),
+  );
 export const useEditReviewComment = (owner: string, name: string) =>
   usePullMutation<{ id: string; body: string }, PullReviewComment>(owner, name, ({ id, body }) =>
     request("PATCH", `${base(owner, name)}/comments/${enc(id)}`, { body }),

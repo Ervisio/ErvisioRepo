@@ -18,15 +18,23 @@ import (
 // TimelineEvent is an entry of the timeline of an issue. Only the fields
 // relevant to Event are set.
 type TimelineEvent struct {
-	ID          uuid.UUID
-	Event       string
-	Actor       string
-	CreatedAt   time.Time
-	Label       *Label
-	Assignee    string
-	Milestone   string
-	RenameFrom  string
-	RenameTo    string
+	ID         uuid.UUID
+	Event      string
+	Actor      string
+	CreatedAt  time.Time
+	Label      *Label
+	Assignee   string
+	Milestone  string
+	RenameFrom string
+	RenameTo   string
+	// From and To are the head commits of head_updated and the branches of
+	// base_ref_changed.
+	From, To string
+	// Reviewer is who a review was asked of.
+	Reviewer string
+	// Detail is the method of auto_merge_enabled, the message of
+	// review_dismissed or the branch of head_ref_deleted.
+	Detail      string
 	StateReason string
 	LockReason  string
 	Comment     *Comment
@@ -53,6 +61,12 @@ type eventData struct {
 	UserID          uuid.UUID     `json:"user_id"`
 	Title           string        `json:"title"`
 	From            string        `json:"from"`
+	Before          string        `json:"before"`
+	After           string        `json:"after"`
+	Reviewer        string        `json:"reviewer"`
+	Method          string        `json:"method"`
+	Message         string        `json:"message"`
+	HeadRef         string        `json:"head_ref"`
 	To              string        `json:"to"`
 	Reason          string        `json:"reason"`
 	Commit          string        `json:"commit"`
@@ -162,6 +176,18 @@ func (s *Service) ListTimeline(ctx context.Context, who auth.Principal, owner, n
 			t.Milestone = d.Title
 		case "renamed":
 			t.RenameFrom, t.RenameTo = d.From, d.To
+		case "head_updated":
+			t.From, t.To = d.Before, d.After
+		case "base_ref_changed":
+			t.From, t.To = d.From, d.To
+		case "head_ref_deleted":
+			t.Detail = d.HeadRef
+		case "review_requested", "review_request_removed":
+			t.Reviewer = d.Reviewer
+		case "review_dismissed":
+			t.Detail = d.Message
+		case "auto_merge_enabled":
+			t.Detail = d.Method
 		case "closed":
 			t.StateReason = d.Reason
 			if t.Source, err = s.closeSource(ctx, vis, d); err != nil {

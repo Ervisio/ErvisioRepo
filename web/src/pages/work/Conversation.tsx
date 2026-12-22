@@ -31,6 +31,27 @@ export const canTriage = (p: Repo["permission"] | undefined) => p === "triage" |
 export type TimelineExtra = { key: string; at: string; kind: "post" | "event"; node: ReactNode };
 
 /** Runs of consecutive events become one indented block between posts. */
+type Item = TimelineExtra & { event?: TimelineEvent };
+
+/** Pushes of one person with nothing in between become one entry, from the first commit to the last. */
+function foldPushes(items: Item[], repo: Repo): TimelineExtra[] {
+  const out: Item[] = [];
+  let count = 1;
+  for (const it of items) {
+    const last = out.at(-1);
+    const e = it.event;
+    if (e?.event === "head_updated" && last?.event?.event === "head_updated" && last.event.actor === e.actor) {
+      count++;
+      const merged = { ...e, from: last.event.from };
+      out[out.length - 1] = { ...it, key: last.key, event: merged, node: <EventItem repo={repo} e={merged} pushes={count} /> };
+    } else {
+      count = 1;
+      out.push(it);
+    }
+  }
+  return out;
+}
+
 function groupEvents(items: TimelineExtra[]): ReactNode[] {
   const out: ReactNode[] = [];
   let run: TimelineExtra[] = [];
@@ -152,9 +173,11 @@ function CommentItem({ repo, issue, c, me }: { repo: Repo; issue: Issue; c: Issu
   );
 }
 
-function EventItem({ e }: { e: TimelineEvent }) {
+/** `pushes`: how many head_updated events in a row this one stands for. */
+function EventItem({ repo, e, pushes = 1 }: { repo: Repo; e: TimelineEvent; pushes?: number }) {
   const t = useT("work");
-  const who = <><b>{e.actor}</b> <BotMark login={e.actor} /></>;
+  // Without an actor the server did it: the text says what happened, not who.
+  const who = e.actor && <><b>{e.actor}</b> <BotMark login={e.actor} /></>;
   const when = <When iso={e.createdAt} />;
   let icon: Parameters<typeof EventRow>[0]["icon"] = "info";
   let tone: WorkState | undefined;
@@ -233,8 +256,61 @@ function EventItem({ e }: { e: TimelineEvent }) {
       }
       break;
     }
+    case "head_updated":
+      icon = "commit";
+      text = (
+        <>
+          {pushes > 1 ? t("ev.pushedMany", { count: pushes }) : t("ev.pushed")}
+          {e.from && e.to && (
+            <>
+              {" "}
+              <Link to="/$owner/$name/compare" params={{ owner: repo.owner, name: repo.name }} search={{ base: e.from, head: e.to }} title={`${shortSha(e.from)}…${shortSha(e.to)}`}>
+                {t("ev.seeChanges")}
+              </Link>
+            </>
+          )}
+        </>
+      );
+      break;
+    case "base_ref_changed":
+      icon = "branch";
+      text = t("ev.baseChanged", { from: e.from ?? "", to: e.to ?? "" });
+      break;
+    case "head_ref_deleted":
+      icon = "trash";
+      text = t(who ? "ev.headDeleted" : "ev.headGone", { branch: e.detail ?? "" });
+      break;
+    case "ready_for_review":
+      icon = "eye";
+      text = t("ev.ready");
+      break;
+    case "converted_to_draft":
+      icon = "edit";
+      text = t("ev.draft");
+      break;
+    case "review_requested":
+      icon = "eye";
+      text = t("ev.reviewRequested", { user: e.reviewer ?? "" });
+      break;
+    case "review_request_removed":
+      icon = "x";
+      text = t("ev.reviewRequestRemoved", { user: e.reviewer ?? "" });
+      break;
+    case "review_dismissed":
+      icon = "x";
+      text = e.detail ? t("ev.reviewDismissedReason", { reason: e.detail }) : t("ev.reviewDismissed");
+      break;
+    case "auto_merge_enabled":
+      icon = "pr";
+      text = t("ev.autoMergeOn");
+      break;
+    case "auto_merge_disabled":
+      icon = "pr";
+      text = t(who ? "ev.autoMergeOff" : "ev.autoMergeStopped");
+      break;
     default:
-      text = t("ev.other", { event: e.event });
+      // An event of a newer server: its name, without the underscores.
+      text = e.event.replaceAll("_", " ");
   }
   return (
     <EventRow icon={icon} tone={tone}>
@@ -313,15 +389,16 @@ export function Conversation({ repo, issue, extra = [], onState, stateBusy, canC
       />
       <Gate query={timeline}>
         {(events) => {
-          const items: TimelineExtra[] = [
-            ...events.map((e): TimelineExtra =>
+          const items: Item[] = [
+            // The pull request page adds reviews and the merge itself (extra), with more to say than their events.
+            ...events.filter((e) => e.event !== "reviewed" && e.event !== "merged").map((e): Item =>
               e.event === "commented" && e.comment
                 ? { key: e.id, at: e.createdAt, kind: "post", node: <CommentItem repo={repo} issue={issue} c={e.comment} me={me} /> }
-                : { key: e.id, at: e.createdAt, kind: "event", node: <EventItem e={e} /> },
+                : { key: e.id, at: e.createdAt, kind: "event", event: e, node: <EventItem repo={repo} e={e} /> },
             ),
             ...extra,
           ].sort((a, b) => a.at.localeCompare(b.at));
-          return groupEvents(items);
+          return groupEvents(foldPushes(items, repo));
         }}
       </Gate>
       {issue.locked && (

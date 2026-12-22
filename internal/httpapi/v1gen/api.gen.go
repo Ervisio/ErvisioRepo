@@ -9570,10 +9570,20 @@ type TimelineEvent struct {
 	Comment   *IssueComment `json:"comment,omitempty"`
 	CreatedAt time.Time     `json:"createdAt"`
 
+	// Detail The method of auto_merge_enabled, the message of review_dismissed, the branch of head_ref_deleted
+	Detail *string `json:"detail,omitempty"`
+
 	// Event commented, closed, reopened, renamed, labeled, unlabeled, assigned,
 	// unassigned, milestoned, demilestoned, locked, unlocked, referenced
-	// or cross-referenced
-	Event      string             `json:"event"`
+	// or cross-referenced; on pull requests also head_updated,
+	// base_ref_changed, head_ref_deleted, ready_for_review,
+	// converted_to_draft, review_requested, review_request_removed,
+	// reviewed, review_dismissed, auto_merge_enabled,
+	// auto_merge_disabled and merged
+	Event string `json:"event"`
+
+	// From The head commit before head_updated or the base branch before base_ref_changed
+	From       *string            `json:"from,omitempty"`
 	Id         openapi_types.UUID `json:"id"`
 	Label      *Label             `json:"label,omitempty"`
 	LockReason *string            `json:"lockReason,omitempty"`
@@ -9583,9 +9593,15 @@ type TimelineEvent struct {
 	RenameFrom *string `json:"renameFrom,omitempty"`
 	RenameTo   *string `json:"renameTo,omitempty"`
 
+	// Reviewer Who a review was asked of
+	Reviewer *string `json:"reviewer,omitempty"`
+
 	// Source Where an issue was referenced from
 	Source      *TimelineSource `json:"source,omitempty"`
 	StateReason *string         `json:"stateReason,omitempty"`
+
+	// To The head commit after head_updated or the base branch after base_ref_changed
+	To *string `json:"to,omitempty"`
 }
 
 // TimelineSource Where an issue was referenced from

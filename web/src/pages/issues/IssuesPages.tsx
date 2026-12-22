@@ -20,6 +20,7 @@ import { useSession } from "../../api/identity.ts";
 import { useLinkedPulls } from "../../api/pulls.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
+import { usePageTitle } from "../../ui/shell/title.ts";
 import { Button, ConfirmDialog, EmptyState, Icon, InitialsAvatar, Input, MenuItem, MenuLabel, MenuSeparator, type IconName } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
 import { Gate, Pager, RepoFrame } from "../code/common.tsx";
@@ -314,7 +315,9 @@ export function WorkHeader({ kind, repo, title, number, canEdit, onRename, savin
   tabs?: ReactNode;
 }) {
   const t = useT("issues");
+  const ts = useT("shell");
   const [draft, setDraft] = useState<string | undefined>(undefined);
+  usePageTitle(`${title} · ${ts(kind === "issues" ? "title.issue" : "title.pull")} #${number} · ${repo.fullName}`);
   return (
     <header className="wk-dh">
       <nav className="wk-bc" aria-label={t("detail.crumb")}>

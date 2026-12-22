@@ -13101,7 +13101,11 @@ export interface components {
             /**
              * @description commented, closed, reopened, renamed, labeled, unlabeled, assigned,
              *     unassigned, milestoned, demilestoned, locked, unlocked, referenced
-             *     or cross-referenced
+             *     or cross-referenced; on pull requests also head_updated,
+             *     base_ref_changed, head_ref_deleted, ready_for_review,
+             *     converted_to_draft, review_requested, review_request_removed,
+             *     reviewed, review_dismissed, auto_merge_enabled,
+             *     auto_merge_disabled and merged
              */
             event: string;
             actor: string;
@@ -13113,6 +13117,14 @@ export interface components {
             milestone?: string;
             renameFrom?: string;
             renameTo?: string;
+            /** @description The head commit before head_updated or the base branch before base_ref_changed */
+            from?: string;
+            /** @description The head commit after head_updated or the base branch after base_ref_changed */
+            to?: string;
+            /** @description Who a review was asked of */
+            reviewer?: string;
+            /** @description The method of auto_merge_enabled, the message of review_dismissed, the branch of head_ref_deleted */
+            detail?: string;
             stateReason?: string;
             lockReason?: string;
             comment?: components["schemas"]["IssueComment"];

@@ -20450,7 +20450,11 @@ components:
           description: |
             commented, closed, reopened, renamed, labeled, unlabeled, assigned,
             unassigned, milestoned, demilestoned, locked, unlocked, referenced
-            or cross-referenced
+            or cross-referenced; on pull requests also head_updated,
+            base_ref_changed, head_ref_deleted, ready_for_review,
+            converted_to_draft, review_requested, review_request_removed,
+            reviewed, review_dismissed, auto_merge_enabled,
+            auto_merge_disabled and merged
         actor: {type: string}
         createdAt: {type: string, format: date-time}
         label:
@@ -20459,6 +20463,10 @@ components:
         milestone: {type: string, description: Milestone title at the time of the event}
         renameFrom: {type: string}
         renameTo: {type: string}
+        from: {type: string, description: The head commit before head_updated or the base branch before base_ref_changed}
+        to: {type: string, description: The head commit after head_updated or the base branch after base_ref_changed}
+        reviewer: {type: string, description: Who a review was asked of}
+        detail: {type: string, description: "The method of auto_merge_enabled, the message of review_dismissed, the branch of head_ref_deleted"}
         stateReason: {type: string}
         lockReason: {type: string}
         comment:

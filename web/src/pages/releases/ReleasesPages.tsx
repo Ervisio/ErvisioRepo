@@ -19,6 +19,7 @@ import {
   type ReleaseAsset,
 } from "../../api/releases.ts";
 import { useT } from "../../i18n/useT.ts";
+import { usePageTitle } from "../../ui/shell/title.ts";
 import { Markdown } from "../../lib/markdown.tsx";
 import { Button, Dialog, DialogClose, EmptyState, Icon, Input, Menu, MenuItem, Person, shownUser } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
@@ -304,6 +305,7 @@ function ReleaseDetail({ repo, id, byTag }: { repo: Repo; id: string; byTag?: bo
   const writer = canWrite(repo.permission);
   const [deleting, setDeleting] = useState(false);
   const [uploading, setUploading] = useState(false);
+  usePageTitle(rel.data && `${rel.data.name || rel.data.tag} · Release · ${repo.fullName}`);
   return (
     <Gate query={rel} notFound={<EmptyState icon="pkg" title={t("detail.notFound")} />}>
       {(r) => {

@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { PAGE_SIZE, qs, repoBase } from "./code.ts";
 import { CSRF_HEADER, csrfToken } from "./csrf.ts";
 import { ApiError, request, requestWithHeaders } from "./http.ts";
@@ -90,33 +90,54 @@ export const useTimeline = (owner: string, name: string, number: number) =>
     queryFn: () => request<TimelineEvent[]>("GET", `${base(owner, name)}/${number}/timeline${qs({ limit: 250 })}`),
   });
 
-function useIssueMutation<V, R>(owner: string, name: string, fn: (v: V) => Promise<R>) {
+/** Refreshes what an issue or pull request change may show, all at the same time. */
+export function refreshWork(qc: QueryClient, owner: string, name: string): Promise<unknown> {
+  // Open counts of the repository tabs: nobody waits for them.
+  void qc.invalidateQueries({ queryKey: ["repos", "one", owner, name] });
+  return Promise.all([qc.invalidateQueries({ queryKey: ["issues", owner, name] }), qc.invalidateQueries({ queryKey: ["pulls", owner, name] })]);
+}
+
+/**
+ * `apply` writes the answer of the server into the cache: the change is on screen when the button is free again, and
+ * the refresh goes on behind it. Without it the mutation stays pending until the refresh is done.
+ */
+function useIssueMutation<V, R>(owner: string, name: string, fn: (v: V) => Promise<R>, apply?: (qc: QueryClient, result: R) => void) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
-    onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ["issues", owner, name] });
-      await qc.invalidateQueries({ queryKey: ["pulls", owner, name] });
-      // Open counts of the repository tabs.
-      void qc.invalidateQueries({ queryKey: ["repos", "one", owner, name] });
+    onSuccess: async (result) => {
+      apply?.(qc, result);
+      const done = refreshWork(qc, owner, name);
+      if (!apply) await done;
     },
   });
 }
 
+const storeIssue = (owner: string, name: string) => (qc: QueryClient, i: Issue) => qc.setQueryData(key(owner, name, "one", i.number), i);
+
 export const useCreateIssue = (owner: string, name: string) =>
   useIssueMutation<IssueCreate, Issue>(owner, name, (b) => request("POST", base(owner, name), b));
 export const useUpdateIssue = (owner: string, name: string, number: number) =>
-  useIssueMutation<IssueUpdate, Issue>(owner, name, (b) => request("PATCH", `${base(owner, name)}/${number}`, b));
+  useIssueMutation<IssueUpdate, Issue>(owner, name, (b) => request("PATCH", `${base(owner, name)}/${number}`, b), storeIssue(owner, name));
 export const useLockIssue = (owner: string, name: string, number: number) =>
   useIssueMutation<{ lock: boolean; reason?: string }, Issue>(owner, name, ({ lock, reason }) =>
     lock ? request("PUT", `${base(owner, name)}/${number}/lock`, { lockReason: reason }) : request("DELETE", `${base(owner, name)}/${number}/lock`),
+    storeIssue(owner, name),
   );
 export const useDeleteIssue = (owner: string, name: string, number: number) =>
   useIssueMutation<void, void>(owner, name, () => request("DELETE", `${base(owner, name)}/${number}`));
 export const useAddComment = (owner: string, name: string, number: number) =>
-  useIssueMutation<string, IssueComment>(owner, name, (body) => request("POST", `${base(owner, name)}/${number}/comments`, { body }));
+  useIssueMutation<string, IssueComment>(
+    owner,
+    name,
+    (body) => request("POST", `${base(owner, name)}/${number}/comments`, { body }),
+    (qc, c) =>
+      qc.setQueryData<TimelineEvent[]>(key(owner, name, "timeline", number), (old) => old && [...old, { id: c.id, event: "commented", actor: c.author, createdAt: c.createdAt, comment: c }]),
+  );
 export const useEditComment = (owner: string, name: string) =>
-  useIssueMutation<{ id: string; body: string }, IssueComment>(owner, name, ({ id, body }) => request("PATCH", `${base(owner, name)}/comments/${enc(id)}`, { body }));
+  useIssueMutation<{ id: string; body: string }, IssueComment>(owner, name, ({ id, body }) => request("PATCH", `${base(owner, name)}/comments/${enc(id)}`, { body }), (qc, c) =>
+    qc.setQueryData<TimelineEvent[]>(key(owner, name, "timeline", c.issueNumber), (old) => old?.map((e) => (e.comment?.id === c.id ? { ...e, comment: c } : e))),
+  );
 export const useDeleteComment = (owner: string, name: string) =>
   useIssueMutation<string, void>(owner, name, (id) => request("DELETE", `${base(owner, name)}/comments/${enc(id)}`));
 
