@@ -115,7 +115,8 @@ const docKinds: { match: RegExp; icon: IconName; max: number }[] = [
 
 /** The documents of the root folder that get a tab: README first, then the ones people and agents look for. */
 export function docsOf(tree: Tree | undefined, readme: string | undefined): { path: string; icon: IconName }[] {
-  const files = (tree?.entries ?? []).filter((e) => e.type === "blob" || e.type === "symlink");
+  // Not symlinks: their text is only the name of another file (CLAUDE.md -> AGENTS.md), which has its own tab.
+  const files = (tree?.entries ?? []).filter((e) => e.type === "blob");
   return [
     ...(readme ? [{ path: readme, icon: "book" as const }] : []),
     ...docKinds.flatMap((k) => files.filter((e) => k.match.test(e.name)).slice(0, k.max).map((e) => ({ path: e.path, icon: k.icon }))),
