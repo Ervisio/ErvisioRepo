@@ -84,7 +84,8 @@ func accountTools() []*tool {
 				return c.result(r)
 			}},
 		{name: "invite_org_member", title: "Invite to an organization", method: http.MethodPost,
-			route: "/orgs/{org}/invites", desc: "Invite someone to an organization by e-mail.",
+			route: "/orgs/{org}/invites", mayDestroy: true,
+			desc: "Invite someone to an organization by e-mail; an owner needs destructive actions.",
 			props: map[string]any{"org": pStr(""), "email": pStr(""),
 				"role":  pEnum("", "member", "admin", "owner"),
 				"teams": pStrs("Teams to join")},

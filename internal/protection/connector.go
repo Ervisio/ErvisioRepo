@@ -230,15 +230,17 @@ func (e *Engine) CheckConnectorMerge(ctx context.Context, who auth.Principal, pa
 }
 
 // CheckMergedWorkflows refuses tree, the merge of the commits ours and
-// theirs, to who may not change workflow files when a rename carries there
-// what a side changed elsewhere: no check has seen that as such a change.
-func CheckMergedWorkflows(ctx context.Context, path, tree, ours, theirs string) error {
-	carried, err := git.CarriedPaths(ctx, path, nil, tree, ours, theirs, WorkflowDirs)
+// theirs (from base, when it is not empty), to who may not change workflow
+// files when a rename carries there what a side changed elsewhere, or
+// .gitattributes settles a conflict there: no check has seen that as such a
+// change.
+func CheckMergedWorkflows(ctx context.Context, path, tree, ours, theirs, base string) error {
+	carried, err := git.CarriedPaths(ctx, path, nil, tree, ours, theirs, base, WorkflowDirs)
 	if err != nil {
 		return fmt.Errorf("list merged workflows: %w", err)
 	}
 	if len(carried) > 0 {
-		return auth.DeniedPermission(authz.AppWorkflows, authz.AppWrite, "through a rename, this merge changes "+carried[0])
+		return auth.DeniedPermission(authz.AppWorkflows, authz.AppWrite, "through a rename or .gitattributes, this merge changes "+carried[0])
 	}
 	return nil
 }

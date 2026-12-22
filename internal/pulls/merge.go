@@ -173,7 +173,7 @@ func (s *Service) merge(ctx context.Context, who auth.Principal, r repos.Repo, n
 		if !res.Clean {
 			return "", fmt.Errorf("%w: the branches conflict in %s", ErrConflict, strings.Join(res.Conflicts, ", "))
 		}
-		if err := checkMerged(ctx, who, !allowBypass, l.Path, res.Tree, baseSHA, p.HeadSha); err != nil {
+		if err := checkMerged(ctx, who, !allowBypass, l.Path, res.Tree, baseSHA, p.HeadSha, ""); err != nil {
 			return "", err
 		}
 		title, body := in.Title, in.Message
@@ -299,18 +299,19 @@ func (s *Service) squashEnv(ctx context.Context, i dbgen.Issue, merger []string)
 	return append(author, mCommitter...), nil
 }
 
-// checkMerged refuses tree, the merge of the commits ours and theirs, when a
-// rename carries changes into the workflow files that who, an AI connection,
-// may not make. auto is an auto-merge: it runs as the user, whoever asked for
-// it, so nobody but a person merges such a change.
-func checkMerged(ctx context.Context, who auth.Principal, auto bool, path, tree, ours, theirs string) error {
+// checkMerged refuses tree, the merge of the commits ours and theirs (from
+// base, when it is not empty), when a rename or .gitattributes brings changes
+// into the workflow files that who, an AI connection, may not make. auto is an
+// auto-merge: it runs as the user, whoever asked for it, so nobody but a person
+// merges such a change.
+func checkMerged(ctx context.Context, who auth.Principal, auto bool, path, tree, ours, theirs, base string) error {
 	if !auto && protection.MayChangeWorkflows(who) {
 		return nil
 	}
-	err := protection.CheckMergedWorkflows(ctx, path, tree, ours, theirs)
+	err := protection.CheckMergedWorkflows(ctx, path, tree, ours, theirs, base)
 	var denied *auth.ConnectorDenied
 	if auto && errors.As(err, &denied) {
-		return notMergeable("through a rename, this merge changes a workflow file: it has to be merged by hand")
+		return notMergeable("through a rename or .gitattributes, this merge changes a workflow file: it has to be merged by hand")
 	}
 	return err
 }
@@ -344,7 +345,7 @@ func (s *Service) rebase(ctx context.Context, who auth.Principal, auto bool, l *
 		if !res.Clean {
 			return "", "", fmt.Errorf("%w: commit %s does not apply cleanly (%s)", ErrConflict, id, strings.Join(res.Conflicts, ", "))
 		}
-		if err := checkMerged(ctx, who, auto, l.Path, res.Tree, cur, id); err != nil {
+		if err := checkMerged(ctx, who, auto, l.Path, res.Tree, cur, id, meta.Parents[0]); err != nil {
 			return "", "", err
 		}
 		env := append([]string{"GIT_AUTHOR_NAME=" + meta.AuthorName, "GIT_AUTHOR_EMAIL=" + meta.AuthorEmail,

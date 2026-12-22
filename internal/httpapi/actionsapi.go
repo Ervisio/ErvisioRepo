@@ -1065,7 +1065,14 @@ func streamActionsLog(w http.ResponseWriter, req *http.Request, d Deps) {
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
+	checked := time.Now()
 	for {
+		if time.Since(checked) >= eventsPingInterval {
+			if !d.Auth.Stands(req, p) {
+				return // signed out, revoked or suspended meanwhile
+			}
+			checked = time.Now()
+		}
 		if len(lines) > 0 || complete {
 			page := actionsDTOLogPage(lines, from, complete)
 			data, err := json.Marshal(page)

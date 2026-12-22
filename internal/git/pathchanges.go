@@ -121,7 +121,7 @@ func mergeChanges(ctx context.Context, repoPath string, env []string, merges []b
 			if same[i] { // most merges: no side has changed anything there
 				continue
 			}
-			if checked++; checked > MaxCheckedMerges {
+			if checked += len(row) - 2; checked > MaxCheckedMerges { // one for each parent after the first
 				return list, ErrManyMerges
 			}
 			paths, err := mergePaths(ctx, repoPath, env, row[0], row[1:], dirs)
@@ -172,30 +172,56 @@ func sameDirs(ctx context.Context, repoPath string, env []string, rows [][]strin
 }
 
 // mergePaths lists what a merge commit has below dirs that the merge Git
-// makes of its parents does not. One of more than two parents counts for
-// what differs from the first.
+// makes of its parents does not. More than two are merged one after the other,
+// in their order: compared with the first alone, an old commit in its place
+// would bring back its files.
 func mergePaths(ctx context.Context, repoPath string, env []string, commit string, parents, dirs []string) ([]string, error) {
-	if len(parents) != 2 {
-		return strayPaths(ctx, repoPath, env, commit, parents[0], parents[0], parents[0], dirs)
+	ours, last := parents[0], len(parents)-1
+	for i, theirs := range parents[1:] {
+		res, err := plainMerge(ctx, repoPath, env, ours, theirs, "", "--allow-unrelated-histories")
+		if err != nil {
+			return nil, err
+		}
+		if i+1 == last {
+			return strayPaths(ctx, repoPath, env, commit, res.Tree, ours, theirs, res.Conflicts, dirs)
+		}
+		stray, err := strayPaths(ctx, repoPath, env, res.Tree, res.Tree, ours, theirs, res.Conflicts, dirs)
+		if err != nil || len(stray) > 0 {
+			return stray, err
+		}
+		if ours, err = CommitTree(ctx, repoPath, append([]string{"GIT_AUTHOR_NAME=check", "GIT_AUTHOR_EMAIL=check", "GIT_COMMITTER_NAME=check",
+			"GIT_COMMITTER_EMAIL=check"}, env...), res.Tree, []string{ours, theirs}, "check"); err != nil {
+			return nil, err
+		}
 	}
-	res, err := mergeTree(ctx, repoPath, env, parents[0], parents[1], "", "--allow-unrelated-histories")
-	if err != nil {
-		return nil, err
-	}
-	return strayPaths(ctx, repoPath, env, commit, res.Tree, parents[0], parents[1], dirs)
+	return nil, nil
+}
+
+// plainMerge is mergeTree without the .gitattributes of the repository. A line
+// there has Git take one side of a conflict, or both, and call it a merge.
+func plainMerge(ctx context.Context, repoPath string, env []string, ours, theirs, base string, flags ...string) (MergeResult, error) {
+	const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+	return mergeTree(ctx, repoPath, append([]string{"GIT_ATTR_SOURCE=" + emptyTree}, env...), ours, theirs, base, flags...)
 }
 
 // CarriedPaths lists the files below dirs that tree, the merge Git made of
-// the commits ours and theirs, has from neither side as they are at their
-// path: following a rename made by one side, Git carries there what the
-// other changed elsewhere. A file both sides have may mix their changes.
-func CarriedPaths(ctx context.Context, repoPath string, env []string, tree, ours, theirs string, dirs []string) ([]string, error) {
-	return strayPaths(ctx, repoPath, env, tree, tree, ours, theirs, dirs)
+// the commits ours and theirs (from base, when it is not empty), has from
+// neither side as they are at their path: following a rename made by one side,
+// Git carries there what the other changed elsewhere. A file both sides have
+// may mix their changes, if they do not conflict.
+func CarriedPaths(ctx context.Context, repoPath string, env []string, tree, ours, theirs, base string, dirs []string) ([]string, error) {
+	res, err := plainMerge(ctx, repoPath, env, ours, theirs, base)
+	if err != nil {
+		return nil, err
+	}
+	return strayPaths(ctx, repoPath, env, tree, res.Tree, ours, theirs, res.Conflicts, dirs)
 }
 
-// strayPaths lists the files below dirs that tree has not as merged, or that
-// merged has from neither of the sides.
-func strayPaths(ctx context.Context, repoPath string, env []string, tree, merged, ours, theirs string, dirs []string) ([]string, error) {
+// strayPaths lists the files below dirs that tree has not as merged, that
+// merged has from neither of the sides, or that are among conflicts: there Git
+// leaves its marks or one of the versions, and somebody has to choose. A file
+// may mix the sides otherwise.
+func strayPaths(ctx context.Context, repoPath string, env []string, tree, merged, ours, theirs string, conflicts, dirs []string) ([]string, error) {
 	files := map[string]map[string]string{}
 	paths := map[string]bool{}
 	for _, t := range []string{tree, merged, ours, theirs} {
@@ -220,7 +246,8 @@ func strayPaths(ctx context.Context, repoPath string, env []string, tree, merged
 	var stray []string
 	for p := range paths {
 		m, a, b := files[merged][p], files[ours][p], files[theirs][p]
-		if files[tree][p] != m || m != a && m != b && (a == "" || b == "") {
+		conflict := slices.Contains(conflicts, p) || len(conflicts) >= MaxConflictFiles && a != b
+		if files[tree][p] != m || conflict || m != a && m != b && (a == "" || b == "") {
 			stray = append(stray, p)
 		}
 	}

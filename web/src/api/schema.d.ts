@@ -3620,8 +3620,9 @@ export interface paths {
         put?: never;
         /**
          * Invite an email address to join the organization
-         * @description Owners and admins; only owners invite owners. With mail enabled the
-         *     link is mailed; otherwise the token is returned once in the answer.
+         * @description Owners and admins; only owners invite owners, and an AI connection
+         *     needs its destructive switch for it. With mail enabled the link is
+         *     mailed; otherwise the token is returned once in the answer.
          */
         post: operations["createOrgInvite"];
         delete?: never;
@@ -6596,8 +6597,8 @@ export interface paths {
          *     (Presence, never one of the caller), `gone` (PresenceGone), `lock`
          *     (PresenceLock), `unlock` (PresenceUnlock), `disabled` (`{}`, then
          *     the stream ends). A `: ping` comment every 25 s. The stream also
-         *     ends when the caller loses access. Served outside the request
-         *     timeout (not part of the generated Go server).
+         *     ends when the caller loses access or signs out. Served outside the
+         *     request timeout (not part of the generated Go server).
          */
         get: operations["streamPresence"];
         put?: never;
@@ -8472,8 +8473,9 @@ export interface paths {
          * Live tail of the log of a job (server-sent events)
          * @description Events: "log" with an ActionsLogPage as data and id the next row index
          *     (Last-Event-ID resumes from it), "end" when the log is complete. Comment
-         *     lines keep the connection alive. Served outside the request timeout (not
-         *     part of the generated Go server).
+         *     lines keep the connection alive. The stream also ends within half a
+         *     minute after the session or token of the caller. Served outside the
+         *     request timeout (not part of the generated Go server).
          */
         get: operations["streamActionsJobLog"];
         put?: never;
@@ -9494,9 +9496,10 @@ export interface paths {
          *     changes. The repos parameter limits refs, run and the repository
          *     lists of todo. A `: ping` comment every 25 s. Events are not
          *     replayed: after a reconnection the client reads the state again. The
-         *     stream ends when events may have been lost, and after 30 minutes, so
-         *     that the client opens it again with its credentials. Served outside
-         *     the request timeout (not part of the generated Go server).
+         *     stream ends when events may have been lost, at the ping after the
+         *     session or token has ended, and after 30 minutes, so that the client
+         *     opens it again with its credentials. Served outside the request
+         *     timeout (not part of the generated Go server).
          */
         get: operations["streamUserEvents"];
         put?: never;

@@ -128,7 +128,7 @@ func (s *Service) UpdateBranch(ctx context.Context, who auth.Principal, owner, n
 		if !res.Clean {
 			return "", fmt.Errorf("%w: the branches conflict in %s", ErrConflict, strings.Join(res.Conflicts, ", "))
 		}
-		if err := checkMerged(ctx, who, false, hl.Path, res.Tree, headSHA, baseSHA); err != nil {
+		if err := checkMerged(ctx, who, false, hl.Path, res.Tree, headSHA, baseSHA, ""); err != nil {
 			return "", err
 		}
 		msg := "Merge branch '" + p.BaseRef + "' into " + p.HeadRef
