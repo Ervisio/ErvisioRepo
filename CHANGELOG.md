@@ -6,6 +6,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Android app** (`android/`, Kotlin and Jetpack Compose, Android 8 and later): projects, code with branch and tag switch, highlighted files, READMEs, commits and diffs, ToDo, issues, pull requests with review of the changes and merge, Actions with live logs, start, rerun and cancel, releases with downloads, notifications, project and code search. Each project has its own bottom tabs (Code, ToDo, Pulls, Actions, More). Sign-in goes through the browser with the device flow and the token is encrypted with the Android Keystore. English and Italian, dark and light. Guide: `docs/android.md`, `docs/android.it.md`.
+
 ## [1.36.0] - 2026-12-15
 
 ### Added

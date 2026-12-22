@@ -276,6 +276,13 @@ Riferimento visivo: `design/mock/direzione-a.html` e lo screenshot approvato in 
   - Runner: codice del dispositivo in caselle (4 + 4) da confrontare col terminale, dati del server (host, sistema, indirizzo, etichette), segmentato Istanza / Organizzazione / Repository, Rifiuta e Approva runner.
   - OAuth: avatar dell'app e dell'utente, permessi richiesti con icona e descrizione, Annulla e Autorizza, URL di ritorno in mono.
 
+- **App Android (2026-12-22).** Round `034-app-android`, variante A "Barra classica" con ToDo nella barra e Issue in Altro. Vale per `android/`.
+  - Barra del progetto: Codice, ToDo, Pull, Actions, Altro; icona in pillola 60×32 `--acc-fill` quando attiva, etichetta 12 sp, contatore su ToDo e Pull. Altro è un foglio con Issue, Release, Commit, Branch, Tag, Impostazioni. Barra generale: Home, Notifiche, Profilo.
+  - Intestazione 60 dp: Home o Indietro, avatar 34 con nome e proprietario (apre l'elenco dei progetti), ricerca.
+  - Superfici del sito: `--surface` fuori (16 dp), `--bg` dentro (12 dp); righe da 48 dp; comandi 12 dp; fogli 26 dp. Sui fogli i comandi stanno su `--bg`.
+  - Stato di issue e pull request come `.ui-state`: pillola piena `--st-*`. Unisci è verde (`--st-open`), le altre azioni principali sono blu. Segmento scelto su `--bg` con bordo `--line` (su `--raise` nei fogli). Un run fallito si dice a parole, non solo con un'icona; il log di un job fallito si apre sull'errore.
+  - Colori, icone e font sono generati da `design/tokens.css`, `Icon.tsx` e `web/src/assets/fonts` con `android/tools/gen_design.py`.
+
 ## Implementazione (web/src/ui)
 
 - Kit sopra primitive Radix: Button, Input, Select, Dialog, Menu, Tabs, Table, Badge, Toast, EmptyState, più Card e Icon. Lo stile è nostro, solo da token (`web/src/ui/ui.css`).

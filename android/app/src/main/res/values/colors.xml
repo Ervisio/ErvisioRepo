@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="launcher">#0D1117</color>
+    <!-- Behind the first frame: the page colour of design/tokens.css. -->
+    <color name="window">#FFFFFF</color>
+</resources>
