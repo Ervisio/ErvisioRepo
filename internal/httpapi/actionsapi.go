@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -496,6 +497,9 @@ func (s *v1Server) GetActionsJobLog(ctx context.Context, req v1gen.GetActionsJob
 	}
 	from := deref(req.Params.From)
 	if q := deref(req.Params.Q); q != "" {
+		if utf8.RuneCountInString(q) > 200 {
+			return badRequest("q is too long"), nil
+		}
 		lines, next, complete, err := s.actions.SearchLog(ctx, principal(ctx), req.Owner, req.Name, req.JobId, q, from, deref(req.Params.Limit))
 		if err != nil {
 			return actionsFail(err, http.MethodGet, jobPath(req.JobId)+"/logs")

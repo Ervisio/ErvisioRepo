@@ -68,7 +68,7 @@ function RunDetail({ repo, runId, search }: { repo: Repo; runId: string; search:
     <Gate query={run} notFound={notFound}>
       {(r) => (
         <div className="ax-main">
-          <RunHeader repo={repo} run={r} attempt={attempt} onAttempt={(n) => go({ attempt: n < r.attempt ? n : undefined })} />
+          <RunHeader repo={repo} run={r} attempt={attempt} onAttempt={(n) => go({ attempt: n < r.attempt ? n : undefined })} onRerun={() => go({})} />
           {r.error && <RunError repo={repo} run={r} />}
           <Gate query={jobs}>
             {(list) => {
@@ -79,7 +79,7 @@ function RunDetail({ repo, runId, search }: { repo: Repo; runId: string; search:
                 <div className="ax-grid">
                   <JobNav repo={repo} run={r} jobs={list} selected={sel?.id ?? SUMMARY} onSelect={select} />
                   {sel ? (
-                    <JobLog key={sel.id} owner={owner} name={name} job={sel} attempt={attempt ?? r.attempt} tools={!attempt && !isActive(r.status) && <RerunJob repo={repo} job={sel} />} actions={<JobActions repo={repo} job={sel} />} />
+                    <JobLog key={sel.id} owner={owner} name={name} job={sel} attempt={attempt ?? r.attempt} tools={!attempt && !isActive(r.status) && <RerunJob repo={repo} job={sel} onRerun={() => go({})} />} actions={<JobActions repo={repo} job={sel} />} />
                   ) : (
                     <div className="ax-main">
                       <RunSummary repo={repo} run={r} jobs={list} attempt={attempt} onSelect={select} />
@@ -117,7 +117,7 @@ function RunError({ repo, run: r }: { repo: Repo; run: ActionsRun }) {
   );
 }
 
-function RunHeader({ repo, run: r, attempt, onAttempt }: { repo: Repo; run: ActionsRun; attempt?: number; onAttempt: (n: number) => void }) {
+function RunHeader({ repo, run: r, attempt, onAttempt, onRerun }: { repo: Repo; run: ActionsRun; attempt?: number; onAttempt: (n: number) => void; /** Shows the new attempt. */ onRerun: () => void }) {
   const t = useT("actions");
   const notify = useNotify();
   const { owner, name } = repo;
@@ -126,7 +126,7 @@ function RunHeader({ repo, run: r, attempt, onAttempt }: { repo: Repo; run: Acti
   const cancel = useRunAction(owner, name, r.id, "cancel");
   const approve = useRunAction(owner, name, r.id, "approve");
   const writer = canWrite(repo.permission);
-  const act = (m: typeof rerun, done: string) => m.mutate(undefined, { onSuccess: () => notify.ok(done), onError: notify.fail });
+  const act = (m: typeof rerun, done: string, then?: () => void) => m.mutate(undefined, { onSuccess: () => (notify.ok(done), then?.()), onError: notify.fail });
   const active = isActive(r.status);
   const wasFailed = ["failure", "timed_out", "cancelled"].includes(runState(r.status, r.conclusion));
   const actor = r.triggerActor || r.actor;
@@ -145,8 +145,8 @@ function RunHeader({ repo, run: r, attempt, onAttempt }: { repo: Repo; run: Acti
           <div className="ax-acts">
             {r.needsApproval && <Button variant="primary" icon="check" disabled={approve.isPending} onClick={() => act(approve, t("run.approved"))}>{t("run.approve")}</Button>}
             {active && !r.needsApproval && <Button className="ax-cancel" icon="x" disabled={cancel.isPending} onClick={() => act(cancel, t("run.cancelled"))}>{t("run.cancel")}</Button>}
-            {!active && !r.error && <Button icon="play" disabled={rerun.isPending || rerunFailed.isPending} onClick={() => act(rerun, t("run.rerunDone"))}>{t("run.rerun")}</Button>}
-            {!active && !r.error && wasFailed && <Button variant="primary" icon="play" disabled={rerun.isPending || rerunFailed.isPending} title={t("run.rerunFailedHint")} onClick={() => act(rerunFailed, t("run.rerunDone"))}>{t("run.rerunFailed")}</Button>}
+            {!active && !r.error && <Button icon="play" disabled={rerun.isPending || rerunFailed.isPending} onClick={() => act(rerun, t("run.rerunDone"), onRerun)}>{t("run.rerun")}</Button>}
+            {!active && !r.error && wasFailed && <Button variant="primary" icon="play" disabled={rerun.isPending || rerunFailed.isPending} title={t("run.rerunFailedHint")} onClick={() => act(rerunFailed, t("run.rerunDone"), onRerun)}>{t("run.rerunFailed")}</Button>}
           </div>
         )}
       </div>
@@ -184,13 +184,13 @@ function RunHeader({ repo, run: r, attempt, onAttempt }: { repo: Repo; run: Acti
 }
 
 /** Repeat the selected job of a finished run. */
-function RerunJob({ repo, job }: { repo: Repo; job: ActionsJob }) {
+function RerunJob({ repo, job, onRerun }: { repo: Repo; job: ActionsJob; onRerun: () => void }) {
   const t = useT("actions");
   const notify = useNotify();
   const again = useRerunJob(repo.owner, repo.name);
   if (!canWrite(repo.permission) || isActive(job.status) || job.conclusion === "skipped") return null;
   return (
-    <Button size="sm" icon="play" disabled={again.isPending} title={t("job.rerunHint")} onClick={() => again.mutate(job.id, { onSuccess: () => notify.ok(t("run.rerunDone")), onError: notify.fail })}>
+    <Button size="sm" icon="play" disabled={again.isPending} title={t("job.rerunHint")} onClick={() => again.mutate(job.id, { onSuccess: () => (notify.ok(t("run.rerunDone")), onRerun()), onError: notify.fail })}>
       {t("job.rerun")}
     </Button>
   );

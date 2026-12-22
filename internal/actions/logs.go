@@ -263,7 +263,7 @@ func (s *Service) searchLog(ctx context.Context, job dbgen.ActionsJob, text stri
 	if limit <= 0 || limit > logPage {
 		limit = logPage
 	}
-	from = max(from, 0)
+	from, text = max(from, 0), printable(text)
 	var out []LogLine
 	if job.LogKey == "" {
 		pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(text) + "%"
@@ -299,7 +299,11 @@ func (s *Service) searchLog(ctx context.Context, job dbgen.ActionsJob, text stri
 	if len(out) == limit {
 		return out, out[limit-1].Index + 1, nil
 	}
-	return out, max(job.LogLength, from), nil
+	next := max(job.LogLength, from)
+	if n := len(out); n > 0 {
+		next = max(next, out[n-1].Index+1)
+	}
+	return out, next, nil
 }
 
 func parseArchivedLine(i int64, line string) LogLine {
