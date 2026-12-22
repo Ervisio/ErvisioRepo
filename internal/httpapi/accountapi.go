@@ -16,10 +16,15 @@ import (
 // *identity.Service); the router reaches it through the Identity value.
 type Account interface {
 	UpdateProfile(ctx context.Context, userID uuid.UUID, in identity.ProfileInput, c identity.Client) (identity.User, error)
-	ChangePassword(ctx context.Context, userID, keep uuid.UUID, current, next string, c identity.Client) error
+	ChangePassword(ctx context.Context, p auth.Principal, current, next string, c identity.Client) error
 	ListSessions(ctx context.Context, userID uuid.UUID) ([]identity.SessionInfo, error)
 	RevokeSession(ctx context.Context, userID, sessionID uuid.UUID, c identity.Client) error
 	RevokeOtherSessions(ctx context.Context, userID, keep uuid.UUID, c identity.Client) error
+	RenameSession(ctx context.Context, userID, sessionID uuid.UUID, name string) error
+	ListTrustedDevices(ctx context.Context, userID uuid.UUID, c identity.Client) ([]identity.TrustedDevice, error)
+	RenameTrustedDevice(ctx context.Context, userID, id uuid.UUID, name string) error
+	ForgetTrustedDevice(ctx context.Context, userID, id uuid.UUID, c identity.Client) error
+	ForgetTrustedDevices(ctx context.Context, userID uuid.UUID, c identity.Client) error
 	ListEmails(ctx context.Context, userID uuid.UUID) ([]identity.EmailAddress, error)
 	AddEmail(ctx context.Context, userID uuid.UUID, address string, c identity.Client) (identity.EmailAddress, error)
 	SetPrimaryEmail(ctx context.Context, userID, emailID uuid.UUID, c identity.Client) error
@@ -67,6 +72,7 @@ func accountProblem(err error) (problemResponse, bool) {
 		{identity.ErrPrimaryEmail, http.StatusConflict, codeEmailPrimary},
 		{identity.ErrUnverifiedMail, http.StatusConflict, codeEmailUnverified},
 		{identity.ErrEmailLimit, http.StatusBadRequest, codeEmailLimit},
+		{identity.ErrDeviceName, http.StatusBadRequest, codeDeviceName},
 	})
 	if ok {
 		return p, true
@@ -109,7 +115,7 @@ func (s *v1Server) ChangePassword(ctx context.Context, req v1gen.ChangePasswordR
 	if req.Body.CurrentPassword != nil {
 		current = *req.Body.CurrentPassword
 	}
-	err := acct.ChangePassword(ctx, p.UserID, p.SessionID, current, req.Body.NewPassword, clientOf(ctx))
+	err := acct.ChangePassword(ctx, p, current, req.Body.NewPassword, clientOf(ctx))
 	if pr, ok := accountProblem(err); ok {
 		return pr, nil
 	}
@@ -133,8 +139,9 @@ func (s *v1Server) ListSessions(ctx context.Context, _ v1gen.ListSessionsRequest
 	}
 	out := make(v1gen.ListSessions200JSONResponse, 0, len(list))
 	for _, x := range list {
+		remembered := !x.Temporary
 		out = append(out, v1gen.SessionInfo{Id: x.ID, Current: x.ID == p.SessionID, Ip: x.IP, UserAgent: x.UserAgent,
-			CreatedAt: x.CreatedAt, LastSeenAt: x.LastSeenAt, ExpiresAt: x.ExpiresAt})
+			CreatedAt: x.CreatedAt, LastSeenAt: x.LastSeenAt, ExpiresAt: x.ExpiresAt, Name: nonEmpty(x.Name), Remembered: &remembered})
 	}
 	return out, nil
 }

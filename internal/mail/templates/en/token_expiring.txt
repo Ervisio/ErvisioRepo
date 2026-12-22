@@ -1,0 +1,10 @@
+Subject: Your access token "{{.Token}}" expires in {{.Left}}
+Hello {{.Username}},
+
+the personal access token "{{.Token}}" ({{.Hint}}…) of your account on {{.Instance}} expires in {{.Left}}, on {{.Date}}.{{if .LastUsed}} It was last used on {{.LastUsed}}.{{else}} It was never used.{{end}} After that date the programs that use it can no longer sign in.
+
+To keep it, open your tokens and choose Renew: the token stays the same, so nothing has to be changed where it is used.
+
+{{.Link}}
+
+If you no longer need it you can revoke it on the same page, or just let it expire.

@@ -354,6 +354,14 @@ func (v *validator) auth(a *Auth) {
 	if a.SessionIdleTimeout > a.SessionMaxAge {
 		v.add("auth.session_idle_timeout", "must not exceed auth.session_max_age")
 	}
+	v.positive("auth.session_temporary_timeout", a.SessionTemporaryTimeout)
+	if a.ConfirmTTL < Duration(time.Minute) || a.ConfirmTTL > Duration(24*time.Hour) {
+		v.add("auth.confirm_ttl", "must be between 1m and 24h")
+	}
+	if d := a.TrustedDeviceTTL; d != 0 && (d < Duration(time.Hour) || d > Duration(366*24*time.Hour)) {
+		v.add("auth.trusted_device_ttl", "must be 0 (off) or between 1h and 366d")
+	}
+	v.oneOf("auth.login_challenge", a.LoginChallenge, LoginChallengeProof, LoginChallengeWait)
 	v.intRange("auth.login_free_failures_account", a.LoginFreeFailuresAccount, 1, 1000)
 	v.intRange("auth.login_free_failures_account_all", a.LoginFreeFailuresAccountAll, 1, 100000)
 	if a.LoginFreeFailuresAccountAll < a.LoginFreeFailuresAccount {

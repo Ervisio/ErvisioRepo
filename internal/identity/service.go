@@ -133,10 +133,19 @@ type User struct {
 	CreatedAt     time.Time
 }
 
-// Client describes the caller of a flow, for rate limits and the audit log.
+// Client describes the caller of a flow, for rate limits and the audit log,
+// and what the browser asked for next to the credentials.
 type Client struct {
 	IP        string
 	UserAgent string
+	// Devices are the trusted device tokens the browser sent.
+	Devices []string
+	// Proof replaces a wait after too many failures; nil without one.
+	Proof *auth.Proof
+	// Temporary asks for a session that ends with the browser.
+	Temporary bool
+	// TrustDevice asks not to need the second factor again in this browser.
+	TrustDevice bool
 }
 
 // RegisterInput is a sign-up request.
@@ -316,6 +325,10 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, c Client) (Reg
 type LoginResult struct {
 	User    User
 	Session auth.NewSession
+	// DeviceName is the name the user gave to the browser before, if any.
+	DeviceName string
+	// Device is set when the browser became a trusted device.
+	Device *NewDevice
 }
 
 // Login checks a username or email address and its password, then starts a
@@ -339,22 +352,23 @@ func (s *Service) Authenticate(ctx context.Context, login, password string, c Cl
 	if login == "" || len(login) > MaxEmailLength || password == "" || len(password) > auth.MaxPasswordBytes {
 		return auth.Principal{}, ErrInvalidCredentials
 	}
+	proof := s.limiter.Check(c.Proof, login, c.IP)
 	addrKey := auth.AddressKey(auth.ChannelWeb, c.IP)
-	if wait := s.limiter.Wait(addrKey); wait > 0 {
-		return auth.Principal{}, &RateLimitError{RetryAfter: wait}
+	if need := s.limiter.Demand(addrKey); need.Wait > 0 && (proof == nil || need.Puzzles == 0) {
+		return auth.Principal{}, &RateLimitError{RetryAfter: need.Wait}
 	}
 
 	acct, found, err := s.lookupLogin(ctx, login)
 	if err != nil {
 		return auth.Principal{}, err
 	}
-	account, shown := auth.UnknownAccount(login), shownLogin(login)
+	shown := shownLogin(login)
 	if found {
-		account, shown = acct.ID.String(), acct.Username
+		shown = acct.Username
 	}
 	// Reserved before the password is checked: parallel attempts can neither
 	// skip the backoff nor beat the limits.
-	attempt, wait, err := s.limiter.Reserve(ctx, append([]auth.Key{addrKey}, auth.AccountKeys(auth.ChannelWeb, account, c.IP)...)...)
+	attempt, wait, err := s.limiter.ReserveWith(ctx, proof, signInKeys(acct, found, login, c.IP)...)
 	if err != nil {
 		return auth.Principal{}, err
 	}
@@ -404,6 +418,53 @@ func (s *Service) Authenticate(ctx context.Context, login, password string, c Cl
 	return auth.Principal{UserID: acct.ID, Username: acct.Username, Role: acct.Role}, nil
 }
 
+// signInKeys are the failure counters of a password sign-in. A name that
+// matches no account has counters like the others.
+func signInKeys(acct loginRow, found bool, login, ip string) []auth.Key {
+	account := auth.UnknownAccount(login)
+	if found {
+		account = acct.ID.String()
+	}
+	return append([]auth.Key{auth.AddressKey(auth.ChannelWeb, ip)}, auth.AccountKeys(auth.ChannelWeb, account, ip)...)
+}
+
+// LoginProof is what the next password sign-in with a name needs.
+type LoginProof struct {
+	// Wait is the time left for a client without a proof; zero when the
+	// attempt can be made now.
+	Wait time.Duration
+	// Challenge replaces the wait; nil when no proof helps.
+	Challenge *auth.Challenge
+}
+
+// loginProofsPerHour bounds the questions of one address: the sign-in page
+// asks once per name typed and after each mistake.
+const loginProofsPerHour = 600
+
+// LoginProof tells what an attempt to sign in as login from c needs now, by
+// the earlier failures alone: nothing in the answer depends on whether the
+// account exists.
+func (s *Service) LoginProof(ctx context.Context, login string, c Client) (LoginProof, error) {
+	login = strings.TrimSpace(login)
+	if login == "" || len(login) > MaxEmailLength {
+		return LoginProof{}, nil // refused without counting it
+	}
+	if ok, wait := s.limiter.AllowRate("proof:"+auth.AddressGroup(c.IP), loginProofsPerHour); !ok {
+		return LoginProof{}, &RateLimitError{RetryAfter: wait}
+	}
+	acct, found, err := s.lookupLogin(ctx, login)
+	if err != nil {
+		return LoginProof{}, err
+	}
+	need := s.limiter.Demand(signInKeys(acct, found, login, c.IP)...)
+	out := LoginProof{Wait: need.Wait}
+	if need.Puzzles > 0 {
+		ch := s.limiter.NewChallenge(login, c.IP, need.Puzzles)
+		out.Challenge = &ch
+	}
+	return out, nil
+}
+
 // StartSession starts a session for an account whose factors were checked
 // by the caller. It checks again that the account may sign in, revokes
 // oldToken (the session cookie the browser sent, rotation at login) and
@@ -425,6 +486,10 @@ func (s *Service) StartSession(ctx context.Context, userID uuid.UUID, oldToken s
 	if s.VerificationRequired() && !row.EmailVerifiedAt.Valid {
 		return LoginResult{}, ErrEmailNotVerified
 	}
+	b := auth.Browser{IP: c.IP, UserAgent: c.UserAgent, Temporary: c.Temporary}
+	if b.Name, err = s.deviceName(ctx, row.ID, oldToken, c); err != nil {
+		return LoginResult{}, err
+	}
 	if oldToken != "" {
 		if old, err := s.sessions.Lookup(ctx, oldToken); err == nil {
 			if err := s.sessions.Revoke(ctx, old.ID); err != nil {
@@ -433,7 +498,7 @@ func (s *Service) StartSession(ctx context.Context, userID uuid.UUID, oldToken s
 		}
 	}
 	p := auth.Principal{UserID: row.ID, Username: row.Username, Role: row.Role, Method: auth.MethodSession}
-	sess, err := s.sessions.Create(ctx, p, c.IP, c.UserAgent)
+	sess, err := s.sessions.Create(ctx, p, b)
 	if err != nil {
 		return LoginResult{}, err
 	}
@@ -443,7 +508,7 @@ func (s *Service) StartSession(ctx context.Context, userID uuid.UUID, oldToken s
 	if err != nil {
 		return LoginResult{}, err
 	}
-	return LoginResult{User: u, Session: sess}, nil
+	return LoginResult{User: u, Session: sess, DeviceName: b.Name}, nil
 }
 
 // VerifyPassword checks the password of a signed-in account (re-auth
@@ -459,7 +524,8 @@ func (s *Service) VerifyPassword(ctx context.Context, userID uuid.UUID, password
 	if err != nil {
 		return err
 	}
-	attempt, wait, err := s.limiter.Reserve(ctx, auth.AccountKeys(auth.ChannelWeb, userID.String(), c.IP)...)
+	proof := s.limiter.Check(c.Proof, u.Username, c.IP)
+	attempt, wait, err := s.limiter.ReserveWith(ctx, proof, auth.AccountKeys(auth.ChannelWeb, userID.String(), c.IP)...)
 	if err != nil {
 		return err
 	}
@@ -646,6 +712,9 @@ func (s *Service) ResetPassword(ctx context.Context, token, password string, c C
 		}
 		if _, err := q.DeleteUserSessions(ctx, t.UserID); err != nil {
 			return fmt.Errorf("revoke sessions: %w", err)
+		}
+		if err := forgetDevices(ctx, q, t.UserID); err != nil {
+			return err
 		}
 		return audit.Record(ctx, q, audit.Event{Actor: t.UserID, Action: audit.ActionPasswordReset, TargetType: "user",
 			TargetID: t.UserID.String(), IP: c.IP})

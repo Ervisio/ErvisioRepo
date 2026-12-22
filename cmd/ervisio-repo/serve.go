@@ -196,6 +196,11 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, ln net.Lis
 		Check: cfg.Updates.Check, Repository: cfg.Updates.Repository, Dir: cfg.Updates.Dir,
 		Deploy: os.Getenv("ERVISIO_DEPLOY"), DeployDir: os.Getenv("ERVISIO_DEPLOY_DIR"), Log: log})
 	jobOpts = append(jobOpts, updatesSvc.JobsOption(), credentials.ConnectorJobsOption(pool, log))
+	expiry := &credentials.ExpiryWarnings{Pool: pool, PublicURL: cfg.Server.PublicURL, Log: log}
+	if cfg.Mail.Enabled {
+		expiry.Sender = sender
+	}
+	jobOpts = append(jobOpts, expiry.JobsOption())
 	runner, err = jobs.New(pool, log, jobOpts...)
 	if err != nil {
 		return err

@@ -175,6 +175,9 @@ func (s *Service) FinishPasskeyRegistration(ctx context.Context, p auth.Principa
 		}); err != nil {
 			return fmt.Errorf("insert credential: %w", err)
 		}
+		if err := forgetDevices(ctx, q, p.UserID); err != nil {
+			return err
+		}
 		return audit.Record(ctx, q, audit.Event{Actor: p.UserID, Action: ActionPasskeyAdded, TargetType: "user",
 			TargetID: p.UserID.String(), IP: c.IP, Data: map[string]any{"name": name}})
 	})
@@ -214,6 +217,9 @@ func (s *Service) DeletePasskey(ctx context.Context, p auth.Principal, id uuid.U
 			if err := q.DeleteRecoveryCodes(ctx, p.UserID); err != nil {
 				return fmt.Errorf("delete recovery codes: %w", err)
 			}
+		}
+		if err := forgetDevices(ctx, q, p.UserID); err != nil {
+			return err
 		}
 		return audit.Record(ctx, q, audit.Event{Actor: p.UserID, Action: ActionPasskeyRemoved, TargetType: "user",
 			TargetID: p.UserID.String(), IP: c.IP})

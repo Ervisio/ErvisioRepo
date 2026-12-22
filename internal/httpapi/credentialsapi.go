@@ -22,6 +22,8 @@ func credentialsProblem(err error) (problemResponse, bool) {
 		return problemResponse{}, false
 	case errors.Is(err, credentials.ErrNotFound):
 		return problemResponse{status: http.StatusNotFound, detail: err.Error()}, true
+	case errors.Is(err, credentials.ErrTokenExpired):
+		return problemResponse{status: http.StatusConflict, code: codeRenewExpired, detail: err.Error()}, true
 	case errors.Is(err, credentials.ErrInvalidName), errors.Is(err, credentials.ErrInvalidScope),
 		errors.Is(err, credentials.ErrExpiry), errors.Is(err, credentials.ErrInvalidKey):
 		return badRequest(err.Error()), true
@@ -58,7 +60,7 @@ func caller(ctx context.Context) (auth.Principal, bool) {
 
 func tokenDTO(t credentials.Token) v1gen.AccessToken {
 	return v1gen.AccessToken{Id: t.ID, Name: t.Name, Hint: t.Hint, Scopes: t.Scopes, ExpiresAt: t.ExpiresAt,
-		LastUsedAt: t.LastUsedAt, CreatedAt: t.CreatedAt}
+		LastUsedAt: t.LastUsedAt, CreatedAt: t.CreatedAt, RenewedAt: t.RenewedAt}
 }
 
 func sshKeyDTO(k credentials.StoredSSHKey) v1gen.SshKey {

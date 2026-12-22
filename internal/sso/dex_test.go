@@ -102,7 +102,7 @@ func TestDexLogin(t *testing.T) {
 	login := func() Result {
 		t.Helper()
 		ctx := context.Background()
-		authURL, state, err := m.Begin(ctx, "dex", ModeLogin, nil, "/explore")
+		authURL, state, err := m.Begin(ctx, "dex", ModeLogin, nil, "/explore", false)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -22,6 +22,7 @@ type AdminIdentity interface {
 	AdminGetUser(ctx context.Context, username string) (identity.AdminUser, error)
 	AdminUpdateUser(ctx context.Context, actor uuid.UUID, username string, in identity.AdminUserUpdate, c identity.Client) (identity.AdminUser, error)
 	AdminReset2FA(ctx context.Context, actor uuid.UUID, username string, c identity.Client) error
+	AdminForgetTrustedDevices(ctx context.Context, actor uuid.UUID, username string, c identity.Client) error
 	AdminResetLink(ctx context.Context, actor uuid.UUID, username string, c identity.Client) (identity.ResetLink, error)
 	AdminVerifyEmail(ctx context.Context, actor uuid.UUID, username, address string, c identity.Client) (string, error)
 	AdminListLocks(ctx context.Context) ([]identity.SignInLock, int, error)
@@ -88,7 +89,29 @@ func (s *v1Server) adminUserDTO(u identity.AdminUser) v1gen.AdminUser {
 	if u.Email != "" {
 		out.Email = &u.Email
 	}
+	if u.TrustedDevices > 0 {
+		out.TrustedDevices = &u.TrustedDevices
+	}
 	return out
+}
+
+func (p problemResponse) VisitForgetAdminUserTrustedDevicesResponse(w http.ResponseWriter) error {
+	return p.write(w)
+}
+
+func (s *v1Server) ForgetAdminUserTrustedDevices(ctx context.Context, req v1gen.ForgetAdminUserTrustedDevicesRequestObject) (v1gen.ForgetAdminUserTrustedDevicesResponseObject, error) {
+	a, ok := s.adminIdentity()
+	if !ok {
+		return errAdminUnavailable, nil
+	}
+	err := a.AdminForgetTrustedDevices(ctx, principal(ctx).UserID, req.Login, clientOf(ctx))
+	if pr, ok := adminProblem(err); ok {
+		return pr, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return v1gen.ForgetAdminUserTrustedDevices204Response{}, nil
 }
 
 func adminInviteDTO(i identity.AdminInvite) v1gen.AdminInvite {
@@ -247,7 +270,7 @@ func (s *v1Server) GetAdminSignIn(ctx context.Context, _ v1gen.GetAdminSignInReq
 		out.Locks = append(out.Locks, v1gen.SignInLock{Id: l.ID, Channel: v1gen.SignInLockChannel(l.Channel),
 			Kind: v1gen.SignInLockKind(l.Kind), Address: nonEmpty(l.Address), Username: nonEmpty(l.Username), Name: nonEmpty(l.Name),
 			Reason: v1gen.SignInLockReason(l.Reason), Agent: nonEmpty(l.Agent), Failures: l.Failures,
-			LastFailure: l.LastFailure, Until: l.Until})
+			LastFailure: l.LastFailure, Until: l.Until, Proof: &l.Proof})
 	}
 	if p, ok := s.proxies.Last(); ok {
 		out.UntrustedProxy = &v1gen.UntrustedProxy{Peer: p.Peer, Suggested: p.Suggested, SeenAt: p.SeenAt}

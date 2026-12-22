@@ -38,6 +38,8 @@ const (
 	code2FANotSetUp        = "two_factor_not_set_up"
 	codePasskeysOff        = "passkeys_unavailable"
 	codePasskeyName        = "passkey_name_invalid"
+	codeDeviceName         = "device_name_invalid"
+	codeRenewExpired       = "token_expired_renew"
 )
 
 // writeProblem writes an RFC 9457 error. detail must never contain secrets.

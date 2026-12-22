@@ -12,12 +12,37 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const deleteExpiredSessions = `-- name: DeleteExpiredSessions :execrows
-DELETE FROM sessions WHERE expires_at < now() OR last_seen_at < $1
+const confirmSession = `-- name: ConfirmSession :execrows
+UPDATE sessions SET confirmed_at = $3::timestamptz WHERE id = $1 AND user_id = $2
 `
 
-func (q *Queries) DeleteExpiredSessions(ctx context.Context, idleBefore pgtype.Timestamptz) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteExpiredSessions, idleBefore)
+type ConfirmSessionParams struct {
+	ID          uuid.UUID
+	UserID      uuid.UUID
+	ConfirmedAt pgtype.Timestamptz
+}
+
+// The user proved again who they are.
+func (q *Queries) ConfirmSession(ctx context.Context, arg ConfirmSessionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, confirmSession, arg.ID, arg.UserID, arg.ConfirmedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteExpiredSessions = `-- name: DeleteExpiredSessions :execrows
+DELETE FROM sessions WHERE expires_at < now() OR last_seen_at < $1
+    OR (NOT persistent AND last_seen_at < $2)
+`
+
+type DeleteExpiredSessionsParams struct {
+	IdleBefore          pgtype.Timestamptz
+	TemporaryIdleBefore pgtype.Timestamptz
+}
+
+func (q *Queries) DeleteExpiredSessions(ctx context.Context, arg DeleteExpiredSessionsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredSessions, arg.IdleBefore, arg.TemporaryIdleBefore)
 	if err != nil {
 		return 0, err
 	}
@@ -62,9 +87,29 @@ func (q *Queries) DeleteUserSessionsExcept(ctx context.Context, arg DeleteUserSe
 	return result.RowsAffected(), nil
 }
 
+const extendSession = `-- name: ExtendSession :execrows
+UPDATE sessions SET expires_at = $2
+WHERE id = $1 AND expires_at < $2
+`
+
+type ExtendSessionParams struct {
+	ID        uuid.UUID
+	ExpiresAt pgtype.Timestamptz
+}
+
+// Moves the last instant of a session, once: a concurrent request matches no
+// row.
+func (q *Queries) ExtendSession(ctx context.Context, arg ExtendSessionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, extendSession, arg.ID, arg.ExpiresAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getSessionByTokenHash = `-- name: GetSessionByTokenHash :one
 SELECT s.id, s.user_id, s.csrf_token, s.created_at, s.last_seen_at, s.expires_at,
-       n.name AS username, u.role, u.suspended_at
+       s.persistent, s.confirmed_at, n.name AS username, u.role, u.suspended_at
 FROM sessions s
 JOIN users u ON u.id = s.user_id
 JOIN namespaces n ON n.id = u.id
@@ -78,6 +123,8 @@ type GetSessionByTokenHashRow struct {
 	CreatedAt   pgtype.Timestamptz
 	LastSeenAt  pgtype.Timestamptz
 	ExpiresAt   pgtype.Timestamptz
+	Persistent  bool
+	ConfirmedAt pgtype.Timestamptz
 	Username    string
 	Role        string
 	SuspendedAt pgtype.Timestamptz
@@ -93,6 +140,8 @@ func (q *Queries) GetSessionByTokenHash(ctx context.Context, tokenHash []byte) (
 		&i.CreatedAt,
 		&i.LastSeenAt,
 		&i.ExpiresAt,
+		&i.Persistent,
+		&i.ConfirmedAt,
 		&i.Username,
 		&i.Role,
 		&i.SuspendedAt,
@@ -101,18 +150,21 @@ func (q *Queries) GetSessionByTokenHash(ctx context.Context, tokenHash []byte) (
 }
 
 const insertSession = `-- name: InsertSession :exec
-INSERT INTO sessions (id, token_hash, user_id, csrf_token, ip, user_agent, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO sessions (id, token_hash, user_id, csrf_token, ip, user_agent, expires_at, persistent, confirmed_at, name)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 `
 
 type InsertSessionParams struct {
-	ID        uuid.UUID
-	TokenHash []byte
-	UserID    uuid.UUID
-	CsrfToken string
-	Ip        string
-	UserAgent string
-	ExpiresAt pgtype.Timestamptz
+	ID          uuid.UUID
+	TokenHash   []byte
+	UserID      uuid.UUID
+	CsrfToken   string
+	Ip          string
+	UserAgent   string
+	ExpiresAt   pgtype.Timestamptz
+	Persistent  bool
+	ConfirmedAt pgtype.Timestamptz
+	Name        string
 }
 
 func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) error {
@@ -124,12 +176,15 @@ func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) er
 		arg.Ip,
 		arg.UserAgent,
 		arg.ExpiresAt,
+		arg.Persistent,
+		arg.ConfirmedAt,
+		arg.Name,
 	)
 	return err
 }
 
 const listUserSessions = `-- name: ListUserSessions :many
-SELECT id, ip, user_agent, created_at, last_seen_at, expires_at
+SELECT id, ip, user_agent, created_at, last_seen_at, expires_at, persistent, name
 FROM sessions WHERE user_id = $1 ORDER BY last_seen_at DESC
 `
 
@@ -140,6 +195,8 @@ type ListUserSessionsRow struct {
 	CreatedAt  pgtype.Timestamptz
 	LastSeenAt pgtype.Timestamptz
 	ExpiresAt  pgtype.Timestamptz
+	Persistent bool
+	Name       string
 }
 
 func (q *Queries) ListUserSessions(ctx context.Context, userID uuid.UUID) ([]ListUserSessionsRow, error) {
@@ -158,6 +215,8 @@ func (q *Queries) ListUserSessions(ctx context.Context, userID uuid.UUID) ([]Lis
 			&i.CreatedAt,
 			&i.LastSeenAt,
 			&i.ExpiresAt,
+			&i.Persistent,
+			&i.Name,
 		); err != nil {
 			return nil, err
 		}
@@ -167,6 +226,41 @@ func (q *Queries) ListUserSessions(ctx context.Context, userID uuid.UUID) ([]Lis
 		return nil, err
 	}
 	return items, nil
+}
+
+const renameUserSession = `-- name: RenameUserSession :execrows
+UPDATE sessions SET name = $3 WHERE id = $1 AND user_id = $2
+`
+
+type RenameUserSessionParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+	Name   string
+}
+
+func (q *Queries) RenameUserSession(ctx context.Context, arg RenameUserSessionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, renameUserSession, arg.ID, arg.UserID, arg.Name)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const sessionDeviceName = `-- name: SessionDeviceName :one
+SELECT name FROM sessions WHERE token_hash = $1 AND user_id = $2
+`
+
+type SessionDeviceNameParams struct {
+	TokenHash []byte
+	UserID    uuid.UUID
+}
+
+// The name of the device behind a session cookie, also when it just expired.
+func (q *Queries) SessionDeviceName(ctx context.Context, arg SessionDeviceNameParams) (string, error) {
+	row := q.db.QueryRow(ctx, sessionDeviceName, arg.TokenHash, arg.UserID)
+	var name string
+	err := row.Scan(&name)
+	return name, err
 }
 
 const touchSession = `-- name: TouchSession :exec

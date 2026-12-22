@@ -235,8 +235,8 @@ func SafeReturnTo(s string) string {
 
 // Begin starts a flow and returns the provider URL to redirect to and the
 // state to set with SetStateCookie. A link flow needs cur, the signed-in
-// session principal.
-func (m *Manager) Begin(ctx context.Context, name, mode string, cur *auth.Principal, returnTo string) (redirect, state string, err error) {
+// session principal. temporary asks for a session that ends with the browser.
+func (m *Manager) Begin(ctx context.Context, name, mode string, cur *auth.Principal, returnTo string, temporary bool) (redirect, state string, err error) {
 	if m == nil {
 		return "", "", ErrUnknownProvider
 	}
@@ -244,7 +244,7 @@ func (m *Manager) Begin(ctx context.Context, name, mode string, cur *auth.Princi
 	if !ok {
 		return "", "", ErrUnknownProvider
 	}
-	params := dbgen.InsertOIDCFlowParams{Provider: name, Mode: mode, ReturnTo: SafeReturnTo(returnTo)}
+	params := dbgen.InsertOIDCFlowParams{Provider: name, Mode: mode, ReturnTo: SafeReturnTo(returnTo), Persistent: !temporary}
 	switch mode {
 	case ModeLogin:
 	case ModeLink:
@@ -376,6 +376,7 @@ func (m *Manager) Complete(ctx context.Context, cb Callback) (Result, error) {
 	if flow.Mode == ModeLink {
 		return res, m.link(ctx, p, cl, flow.UserID.UUID, cb.Client)
 	}
+	cb.Client.Temporary = !flow.Persistent
 	lr, pending, err := m.login(ctx, p, cl, cb)
 	if err != nil {
 		return res, err

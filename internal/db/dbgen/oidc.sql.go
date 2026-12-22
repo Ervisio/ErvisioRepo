@@ -146,8 +146,8 @@ func (q *Queries) GetUserOIDCLink(ctx context.Context, arg GetUserOIDCLinkParams
 }
 
 const insertOIDCFlow = `-- name: InsertOIDCFlow :exec
-INSERT INTO oidc_flows (state_hash, provider, mode, nonce, pkce_verifier, user_id, session_id, return_to, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO oidc_flows (state_hash, provider, mode, nonce, pkce_verifier, user_id, session_id, return_to, expires_at, persistent)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 `
 
 type InsertOIDCFlowParams struct {
@@ -160,6 +160,7 @@ type InsertOIDCFlowParams struct {
 	SessionID    uuid.NullUUID
 	ReturnTo     string
 	ExpiresAt    pgtype.Timestamptz
+	Persistent   bool
 }
 
 func (q *Queries) InsertOIDCFlow(ctx context.Context, arg InsertOIDCFlowParams) error {
@@ -173,6 +174,7 @@ func (q *Queries) InsertOIDCFlow(ctx context.Context, arg InsertOIDCFlowParams) 
 		arg.SessionID,
 		arg.ReturnTo,
 		arg.ExpiresAt,
+		arg.Persistent,
 	)
 	return err
 }
@@ -248,7 +250,7 @@ func (q *Queries) ListUserOIDCLinks(ctx context.Context, userID uuid.UUID) ([]Li
 
 const takeOIDCFlow = `-- name: TakeOIDCFlow :one
 DELETE FROM oidc_flows WHERE state_hash = $1
-RETURNING state_hash, provider, mode, nonce, pkce_verifier, user_id, session_id, return_to, expires_at
+RETURNING state_hash, provider, mode, nonce, pkce_verifier, user_id, session_id, return_to, expires_at, persistent
 `
 
 // Consumes the flow: a state is good for a single callback.
@@ -265,6 +267,7 @@ func (q *Queries) TakeOIDCFlow(ctx context.Context, stateHash []byte) (OidcFlow,
 		&i.SessionID,
 		&i.ReturnTo,
 		&i.ExpiresAt,
+		&i.Persistent,
 	)
 	return i, err
 }

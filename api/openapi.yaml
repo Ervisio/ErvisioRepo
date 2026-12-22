@@ -781,6 +781,27 @@ paths:
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
+  /admin/users/{login}/trusted-devices:
+    delete:
+      operationId: forgetAdminUserTrustedDevices
+      tags: [admin]
+      summary: Ask a user for the second factor on every device again
+      description: Instance admins only.
+      security:
+        - session: [admin]
+      parameters:
+        - name: login
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Forgotten
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
   /admin/users/{login}/reset-link:
     post:
       operationId: createAdminUserResetLink
@@ -1136,7 +1157,10 @@ paths:
       description: |
         Sets a new session cookie (the previous session of this browser is
         revoked) and a new CSRF cookie. Every credential failure answers the
-        same 401. Repeated failures are slowed down per account and per IP.
+        same 401. Repeated failures are slowed down per account and per IP:
+        the answer is 429 with Retry-After. Where the instance asks for a
+        proof (auth.login_challenge), a client that solves the challenge of
+        POST /auth/login/proof and sends it as `proof` does not wait.
         When the account has a second factor, or policy requires one, the
         answer is 202 with the pending step: no session yet, only the
         short-lived HttpOnly erepo_mfa cookie, to complete under /auth/mfa.
@@ -1165,6 +1189,37 @@ paths:
         "401":
           $ref: "#/components/responses/Problem"
         "403":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        default:
+          $ref: "#/components/responses/Problem"
+  /auth/login/proof:
+    post:
+      operationId: createLoginProof
+      tags: [auth]
+      summary: What the next password sign-in needs
+      description: |
+        Says whether an attempt to sign in with this name from this address
+        can be made now, needs a proof of work or has to wait. The answer
+        depends only on the earlier failures and is the same for names that
+        match no account. A challenge is good for one attempt with the same
+        name from the same address, for five minutes.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginProofRequest"
+      responses:
+        "200":
+          description: What to do before the next attempt
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginProof"
+        "400":
           $ref: "#/components/responses/Problem"
         "429":
           $ref: "#/components/responses/TooManyRequests"
@@ -1423,9 +1478,9 @@ paths:
       tags: [users]
       summary: Change the password
       description: |
-        Needs the current password (omitted only by accounts that have none
-        yet, for example created through an external identity). Every other
-        session of the user is revoked.
+        Needs the current password or a confirmed session (403
+        confirmation_required). Every other session of the user is revoked,
+        and every trusted device is forgotten.
       requestBody:
         required: true
         content:
@@ -1441,6 +1496,175 @@ paths:
           $ref: "#/components/responses/Problem"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+        default:
+          $ref: "#/components/responses/Problem"
+  /user/confirmation:
+    get:
+      operationId: getConfirmation
+      tags: [users]
+      summary: Whether this session may make sensitive changes, and how to confirm it
+      responses:
+        "200":
+          description: State of the session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Confirmation"
+        "401":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: confirmSession
+      tags: [users]
+      summary: Prove again who is using this session
+      description: |
+        Takes one of the password, a code (authenticator app or recovery
+        code) or a passkey response. Wrong passwords and codes count as at
+        sign-in; `proof` is the one of POST /auth/login/proof for the
+        username of the account.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmationRequest"
+      responses:
+        "200":
+          description: Confirmed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Confirmation"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        default:
+          $ref: "#/components/responses/Problem"
+  /user/confirmation/passkey:
+    post:
+      operationId: beginPasskeyConfirmation
+      tags: [users]
+      summary: Options to confirm the session with a passkey of the account
+      responses:
+        "200":
+          description: Ceremony token and options for navigator.credentials.get
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasskeyChallenge"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /user/trusted-devices:
+    get:
+      operationId: listTrustedDevices
+      tags: [users]
+      summary: Browsers that skip the second factor of the account
+      responses:
+        "200":
+          description: Trusted devices, most recently used first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TrustedDevice"
+        "401":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: forgetTrustedDevices
+      tags: [users]
+      summary: Ask for the second factor everywhere again
+      responses:
+        "204":
+          description: Forgotten
+        "401":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /user/trusted-devices/{id}:
+    patch:
+      operationId: renameTrustedDevice
+      tags: [users]
+      summary: Name a trusted device
+      parameters:
+        - $ref: "#/components/parameters/CredentialID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeviceName"
+      responses:
+        "204":
+          description: Renamed
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: forgetTrustedDevice
+      tags: [users]
+      summary: Ask a device for the second factor again
+      parameters:
+        - $ref: "#/components/parameters/CredentialID"
+      responses:
+        "204":
+          description: Forgotten
+        "401":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /user/notices:
+    get:
+      operationId: listAccountNotices
+      tags: [notifications]
+      summary: Things of the account that need attention
+      description: |
+        Personal access tokens about to expire: a notice comes 7 days before
+        and again the day before. It goes away when the token is renewed,
+        revoked or expired.
+      responses:
+        "200":
+          description: Notices, the most urgent first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AccountNotice"
+        "401":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+    put:
+      operationId: markAccountNoticesRead
+      tags: [notifications]
+      summary: Mark the notices of the account as read
+      responses:
+        "204":
+          description: Marked
+        "401":
+          $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
   /user/sessions:
@@ -1474,6 +1698,29 @@ paths:
         default:
           $ref: "#/components/responses/Problem"
   /user/sessions/{id}:
+    patch:
+      operationId: renameSession
+      tags: [users]
+      summary: Name the device of a session
+      parameters:
+        - $ref: "#/components/parameters/CredentialID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeviceName"
+      responses:
+        "204":
+          description: Renamed
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
     delete:
       operationId: revokeSession
       tags: [users]
@@ -1625,7 +1872,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CodeRequest"
+              $ref: "#/components/schemas/MfaCodeRequest"
       responses:
         "200":
           description: Signed in
@@ -1653,7 +1900,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CodeRequest"
+              $ref: "#/components/schemas/MfaCodeRequest"
       responses:
         "200":
           description: Signed in
@@ -2062,7 +2309,8 @@ paths:
       description: |
         Sign in with a provider by navigating the browser to
         /auth/oidc/{name}/login?return_to=/path (outside /api/v1); the
-        provider redirects back to /auth/oidc/{name}/callback.
+        provider redirects back to /auth/oidc/{name}/callback. Add
+        remember=false for a session that ends with the browser.
       security: []
       responses:
         "200":
@@ -2211,6 +2459,42 @@ paths:
         "401":
           $ref: "#/components/responses/Problem"
         "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /user/tokens/{id}/renew:
+    post:
+      operationId: renewAccessToken
+      tags: [users]
+      summary: Extend a personal access token
+      description: |
+        Moves the expiry of the token and keeps its secret, so nothing that
+        uses it has to change. Without expiresAt the token gets its earlier
+        lifetime again, from now. An expired token cannot be renewed (409).
+      parameters:
+        - $ref: "#/components/parameters/CredentialID"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccessTokenRenew"
+      responses:
+        "200":
+          description: Renewed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessToken"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
@@ -15246,6 +15530,14 @@ components:
         Every answer to a caller without an access token carries X-Session:
         "active" when the session is valid, "none" when the caller was
         answered as anonymous, also because its session ended.
+
+        Sensitive operations (tokens, keys, email addresses, password, second
+        factors, deleting or transferring, making a repository public, apps,
+        AI connections that may delete, admin settings, runner registration)
+        need a session that proved who is there in the last minutes
+        (auth.confirm_ttl): by signing in or with POST /user/confirmation.
+        Otherwise they answer 403 with the code confirmation_required;
+        confirm and repeat the request. Access tokens are not concerned.
     token:
       type: http
       scheme: bearer
@@ -17535,6 +17827,17 @@ components:
         createdAt:
           type: string
           format: date-time
+        renewedAt:
+          type: string
+          format: date-time
+          description: Last time its expiry was extended
+    AccessTokenRenew:
+      type: object
+      properties:
+        expiresAt:
+          type: string
+          format: date-time
+          description: At most the configured maximum lifetime from now
     AccessTokenCreate:
       type: object
       required: [name, scopes, expiresAt]
@@ -18852,6 +19155,69 @@ components:
           type: string
           minLength: 1
           maxLength: 1024
+        remember:
+          $ref: "#/components/schemas/Remember"
+        proof:
+          $ref: "#/components/schemas/SolvedProof"
+    Remember:
+      type: boolean
+      default: true
+      description: |
+        Keep the browser signed in: the session lasts while it is used, up
+        to auth.session_max_age. false ends it when the browser closes, or
+        after auth.session_temporary_timeout without use.
+    LoginProofRequest:
+      type: object
+      required: [login]
+      properties:
+        login:
+          type: string
+          minLength: 1
+          maxLength: 254
+          description: Username or email address, as it will be sent to POST /auth/login
+    LoginProof:
+      type: object
+      required: [needed]
+      properties:
+        needed:
+          type: string
+          enum: [none, proof, wait]
+          description: |
+            none: the attempt can be made. proof: solve the challenge and
+            send it with the attempt. wait: no proof helps, try again after
+            retryAfter seconds.
+        retryAfter:
+          type: integer
+          description: Seconds an attempt without a proof has to wait
+        challenge:
+          type: string
+          description: Opaque signed challenge, to send back as it is
+        puzzles:
+          type: integer
+          description: |
+            Number of puzzles. For each puzzle i (from 0) find a counter c
+            such that SHA-256(P || i || c) starts with `bits` zero bits,
+            where P is the SHA-256 of the challenge string and i and c are
+            32-bit big-endian numbers.
+        bits:
+          type: integer
+        expiresAt:
+          type: string
+          format: date-time
+    SolvedProof:
+      type: object
+      required: [challenge, solutions]
+      properties:
+        challenge:
+          type: string
+          maxLength: 128
+        solutions:
+          type: array
+          maxItems: 256
+          description: The counter of each puzzle, in order
+          items:
+            type: integer
+            format: uint32
     TokenRequest:
       type: object
       required: [token]
@@ -18925,6 +19291,10 @@ components:
           type: string
           format: date-time
           description: Last use of a session
+        trustedDevices:
+          type: integer
+          format: int64
+          description: Devices that skip the second factor; only in the answers about one user
     AdminUserCounts:
       type: object
       description: Unfiltered counts for the filter shortcuts
@@ -19159,6 +19529,11 @@ components:
           type: string
           format: date-time
           description: No attempt is accepted before; in the past when the wait is over
+        proof:
+          type: boolean
+          description: |
+            The website asks for a proof instead of the wait, which is left
+            for the clients that cannot give one.
     UntrustedProxy:
       type: object
       description: |
@@ -19419,6 +19794,110 @@ components:
         expiresAt:
           type: string
           format: date-time
+          description: When the session ends if it is not used before
+        name:
+          type: string
+          description: Name given by the user, absent without one
+        remembered:
+          type: boolean
+          description: The browser stays signed in; false for a session that ends with the browser
+    DeviceName:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          maxLength: 64
+          description: Empty removes the name
+    TrustedDevice:
+      type: object
+      required: [id, current, ip, userAgent, createdAt, lastUsedAt, expiresAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        current:
+          type: boolean
+          description: The browser that asks
+        name:
+          type: string
+          description: Name given by the user, absent without one
+        ip:
+          type: string
+          description: Address of the last sign-in
+        userAgent:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+    Confirmation:
+      type: object
+      required: [methods]
+      properties:
+        confirmedUntil:
+          type: string
+          format: date-time
+          description: Sensitive changes are accepted until then; absent when a confirmation is due
+        methods:
+          type: array
+          description: |
+            How the account can confirm. Empty when it has neither a
+            password nor a second factor: sign in again instead.
+          items:
+            type: string
+            enum: [password, passkey, code]
+    ConfirmationRequest:
+      type: object
+      properties:
+        password:
+          type: string
+          maxLength: 1024
+        code:
+          type: string
+          maxLength: 64
+        challenge:
+          type: string
+          maxLength: 128
+          description: Token of POST /user/confirmation/passkey, with credential
+        credential:
+          type: object
+          additionalProperties: true
+          description: PublicKeyCredential JSON (toJSON), binary fields in base64url
+        proof:
+          $ref: "#/components/schemas/SolvedProof"
+    AccountNotice:
+      type: object
+      required: [id, kind, unread, createdAt, token]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [token_expiring]
+        unread:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        token:
+          type: object
+          required: [id, name, expiresAt]
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+            expiresAt:
+              type: string
+              format: date-time
     EmailAddress:
       type: object
       required: [id, address, primary, verified, createdAt]
@@ -20233,6 +20712,30 @@ components:
         expiresAt:
           type: string
           format: date-time
+        trustedDeviceSeconds:
+          type: integer
+          format: int64
+          description: |
+            How long a browser can skip this step when the answer sends
+            trustDevice (auth.trusted_device_ttl); absent when the instance
+            does not allow it.
+    MfaCodeRequest:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 64
+        trustDevice:
+          $ref: "#/components/schemas/TrustDevice"
+    TrustDevice:
+      type: boolean
+      default: false
+      description: |
+        Do not ask for the second factor again in this browser for the time
+        of trustedDeviceSeconds. The password is always asked. Sets the
+        HttpOnly erepo_device cookie.
     CodeRequest:
       type: object
       required: [code]
@@ -20243,7 +20746,9 @@ components:
           maxLength: 64
     ReauthRequest:
       type: object
-      description: Either the password or a current authenticator app or recovery code
+      description: |
+        Either the password or a current authenticator app or recovery code.
+        A confirmed session can leave both out (POST /user/confirmation).
       properties:
         password:
           type: string
@@ -20296,6 +20801,8 @@ components:
           type: object
           additionalProperties: true
           description: PublicKeyCredential JSON (toJSON), binary fields in base64url
+        trustDevice:
+          $ref: "#/components/schemas/TrustDevice"
     PasskeyChallenge:
       type: object
       required: [challenge, options]
@@ -20317,6 +20824,8 @@ components:
         credential:
           type: object
           additionalProperties: true
+        remember:
+          $ref: "#/components/schemas/Remember"
     PasskeyRegisterRequest:
       type: object
       required: [challenge, name, credential]
@@ -22307,7 +22816,8 @@ components:
       type: object
       required: [unread]
       properties:
-        unread: {type: integer, format: int64}
+        unread: {type: integer, format: int64, description: Unread notification threads}
+        accountNotices: {type: integer, format: int64, description: Unread notices of the account (GET /user/notices)}
     NotificationSettings:
       type: object
       required: [email]
@@ -22494,7 +23004,9 @@ components:
             registration_closed, invite_required, mail_disabled,
             reauth_failed, two_factor_required, two_factor_missing,
             two_factor_exists, two_factor_no_setup, two_factor_not_set_up,
-            passkeys_unavailable, passkey_name_invalid.
+            passkeys_unavailable, passkey_name_invalid,
+            confirmation_required, confirmation_failed, token_expired_renew,
+            device_name_invalid.
           example: invalid_credentials
     # --- refs state schemas ---
     RefsState:

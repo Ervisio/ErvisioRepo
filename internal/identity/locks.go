@@ -66,6 +66,8 @@ type SignInLock struct {
 	Failures    int
 	LastFailure time.Time
 	Until       time.Time
+	// Proof reports that the website asks for a proof instead of the wait.
+	Proof bool
 }
 
 // maxListedLocks bounds AdminListLocks; the longest waits come first.
@@ -95,7 +97,8 @@ func (s *Service) AdminListLocks(ctx context.Context) ([]SignInLock, int, error)
 	out := make([]SignInLock, 0, len(locks))
 	for _, k := range locks {
 		out = append(out, SignInLock{ID: k.ID, Channel: k.Key.Channel, Kind: k.Key.Kind, Address: k.Key.Address,
-			Username: names[k.Key.Account], Detail: k.Detail, Failures: k.Failures, LastFailure: k.LastFailure, Until: k.Until})
+			Username: names[k.Key.Account], Detail: k.Detail, Failures: k.Failures, LastFailure: k.LastFailure, Until: k.Until,
+			Proof: k.Proof})
 	}
 	return out, total, nil
 }
@@ -296,6 +299,9 @@ func (s *Service) SetPassword(ctx context.Context, actor uuid.UUID, username, pa
 		}
 		if _, err := q.DeleteUserSessions(ctx, id); err != nil {
 			return fmt.Errorf("revoke sessions: %w", err)
+		}
+		if err := forgetDevices(ctx, q, id); err != nil {
+			return err
 		}
 		return audit.Record(ctx, q, audit.Event{Actor: actor, Action: audit.ActionAdminUserPassword, TargetType: "user",
 			TargetID: id.String(), IP: c.IP, Data: recoveryData(actor)})

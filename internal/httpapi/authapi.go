@@ -92,6 +92,9 @@ func identityProblem(err error) (problemResponse, bool) {
 	if errors.Is(err, identity.ErrNotFound) {
 		return problemResponse{status: http.StatusUnauthorized, detail: "authentication required"}, true
 	}
+	if errors.Is(err, identity.ErrConfirm) {
+		return errConfirm, true
+	}
 	return coded(err, []codedError{
 		{identity.ErrInvalidName, http.StatusBadRequest, codeUsernameInvalid},
 		{identity.ErrReservedName, http.StatusBadRequest, codeUsernameReserved},
@@ -127,7 +130,15 @@ func coded(err error, list []codedError) (problemResponse, bool) {
 
 func clientOf(ctx context.Context) identity.Client {
 	ri := auth.RequestInfoFrom(ctx)
-	return identity.Client{IP: ri.IP, UserAgent: ri.UserAgent}
+	return identity.Client{IP: ri.IP, UserAgent: ri.UserAgent, Devices: ri.Devices}
+}
+
+// signInClient is clientOf with the "keep me signed in" choice of a sign-in
+// request; leaving it out means yes.
+func signInClient(ctx context.Context, remember *bool) identity.Client {
+	c := clientOf(ctx)
+	c.Temporary = remember != nil && !*remember
+	return c
 }
 
 func badRequest(detail string) problemResponse {
@@ -180,7 +191,7 @@ type loginResponse struct {
 }
 
 func (l loginResponse) VisitLoginResponse(w http.ResponseWriter) error {
-	l.cookies.SetSession(w, l.session.Token, l.session.ExpiresAt)
+	l.cookies.SetSession(w, l.session.Token, l.session.CookieExpiry())
 	l.cookies.SetCSRF(w, l.session.CSRFToken)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
@@ -196,8 +207,10 @@ func (s *v1Server) Login(ctx context.Context, req v1gen.LoginRequestObject) (v1g
 		return badRequest("missing body"), nil
 	}
 	ri := auth.RequestInfoFrom(ctx)
+	client := signInClient(ctx, req.Body.Remember)
+	client.Proof = proofOf(req.Body.Proof)
 	if s.mfa != nil {
-		out, err := s.mfa.Login(ctx, req.Body.Login, req.Body.Password, ri.SessionToken, clientOf(ctx))
+		out, err := s.mfa.Login(ctx, req.Body.Login, req.Body.Password, ri.SessionToken, client)
 		if p, ok := mfaProblem(err); ok {
 			return p, nil
 		}
@@ -209,7 +222,7 @@ func (s *v1Server) Login(ctx context.Context, req v1gen.LoginRequestObject) (v1g
 		}
 		return loginResponse{user: userDTO(out.Session.User), session: out.Session.Session, cookies: s.cookies}, nil
 	}
-	res, err := s.identity.Login(ctx, req.Body.Login, req.Body.Password, ri.SessionToken, clientOf(ctx))
+	res, err := s.identity.Login(ctx, req.Body.Login, req.Body.Password, ri.SessionToken, client)
 	if p, ok := identityProblem(err); ok {
 		return p, nil
 	}

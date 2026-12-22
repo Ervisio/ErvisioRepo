@@ -91,6 +91,7 @@ func (s *Store) GetSessionByTokenHash(_ context.Context, hash []byte) (dbgen.Get
 		return dbgen.GetSessionByTokenHashRow{
 			ID: id, UserID: p.UserID, CsrfToken: p.CsrfToken,
 			LastSeenAt: pgtype.Timestamptz{Time: s.seen[id], Valid: true}, ExpiresAt: p.ExpiresAt,
+			Persistent: p.Persistent, ConfirmedAt: p.ConfirmedAt,
 			Username: u.name, Role: u.role, SuspendedAt: pgtype.Timestamptz{Time: s.now(), Valid: u.suspended},
 		}, nil
 	}
@@ -105,6 +106,19 @@ func (s *Store) TouchSession(_ context.Context, id uuid.UUID) error {
 		s.seen[id] = s.now()
 	}
 	return nil
+}
+
+// ExtendSession implements auth.SessionStore.
+func (s *Store) ExtendSession(_ context.Context, arg dbgen.ExtendSessionParams) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.sessions[arg.ID]
+	if !ok || !p.ExpiresAt.Time.Before(arg.ExpiresAt.Time) {
+		return 0, nil
+	}
+	p.ExpiresAt = arg.ExpiresAt
+	s.sessions[arg.ID] = p
+	return 1, nil
 }
 
 // DeleteSession implements auth.SessionStore.
@@ -156,7 +170,7 @@ func (e *Env) Login(t testing.TB, name, role string) (auth.Principal, func(*http
 	}
 	p := auth.Principal{UserID: id, Username: name, Role: role, Method: auth.MethodSession}
 	e.Store.AddUser(id, name, role)
-	s, err := e.Sessions.Create(context.Background(), p, "", "")
+	s, err := e.Sessions.Create(context.Background(), p, auth.Browser{})
 	if err != nil {
 		t.Fatal(err)
 	}

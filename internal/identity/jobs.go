@@ -78,7 +78,7 @@ type Mailer struct {
 	ResetTTL  time.Duration
 	IdleTTL   time.Duration // session idle timeout, for the cleanup job
 	// Policy, when set, replaces the three lifetimes above with the values
-	// in force.
+	// in force and brings the other ones of the cleanup.
 	Policy *config.AuthPolicy
 	Log    *slog.Logger
 	Now    func() time.Time
@@ -281,9 +281,22 @@ type cleanupWorker struct {
 
 func (w *cleanupWorker) Work(ctx context.Context, _ *river.Job[CleanupArgs]) error {
 	_, _, idle := w.m.ttls()
-	sessions, err := w.m.Queries.DeleteExpiredSessions(ctx, pgtype.Timestamptz{Time: w.m.now().Add(-idle), Valid: true})
+	temporary, trusted := idle, time.Duration(0)
+	if w.m.Policy != nil {
+		a := w.m.Policy.Get()
+		temporary, trusted = time.Duration(a.SessionTemporaryTimeout), time.Duration(a.TrustedDeviceTTL)
+	}
+	before := func(age time.Duration) pgtype.Timestamptz {
+		return pgtype.Timestamptz{Time: w.m.now().Add(-age), Valid: true}
+	}
+	sessions, err := w.m.Queries.DeleteExpiredSessions(ctx, dbgen.DeleteExpiredSessionsParams{IdleBefore: before(idle),
+		TemporaryIdleBefore: before(temporary)})
 	if err != nil {
 		return fmt.Errorf("delete expired sessions: %w", err)
+	}
+	trustedDevices, err := w.m.Queries.DeleteExpiredTrustedDevices(ctx, before(trusted))
+	if err != nil {
+		return fmt.Errorf("delete expired trusted devices: %w", err)
 	}
 	tokens, err := w.m.Queries.DeleteExpiredOneTimeTokens(ctx)
 	if err != nil {
@@ -301,8 +314,8 @@ func (w *cleanupWorker) Work(ctx context.Context, _ *river.Job[CleanupArgs]) err
 	if err != nil {
 		return fmt.Errorf("delete expired ErvisioCode proposals: %w", err)
 	}
-	if sessions+tokens+devices+codes+proposals > 0 {
-		w.m.Log.InfoContext(ctx, "identity cleanup", "sessions", sessions, "tokens", tokens, "device_codes", devices,
+	if sessions+trustedDevices+tokens+devices+codes+proposals > 0 {
+		w.m.Log.InfoContext(ctx, "identity cleanup", "sessions", sessions, "trusted_devices", trustedDevices, "tokens", tokens, "device_codes", devices,
 			"oauth_codes", codes, "code_proposals", proposals)
 	}
 	return nil

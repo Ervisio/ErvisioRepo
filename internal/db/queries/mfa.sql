@@ -63,11 +63,11 @@ WHERE user_id = $1 AND credential_id = $2;
 DELETE FROM webauthn_credentials WHERE id = $1 AND user_id = $2;
 
 -- name: InsertMFAChallenge :exec
-INSERT INTO mfa_challenges (id, token_hash, kind, user_id, enroll, webauthn, ip, user_agent, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
+INSERT INTO mfa_challenges (id, token_hash, kind, user_id, enroll, webauthn, ip, user_agent, expires_at, persistent)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10);
 
 -- name: GetMFAChallenge :one
-SELECT id, kind, user_id, enroll, webauthn, attempts, expires_at
+SELECT id, kind, user_id, enroll, webauthn, attempts, expires_at, persistent
 FROM mfa_challenges WHERE token_hash = $1 AND kind = $2 AND expires_at > now();
 
 -- name: SetMFAChallengeWebAuthn :execrows

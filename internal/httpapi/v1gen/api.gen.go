@@ -60,6 +60,21 @@ func (e AccessTokenCreateScopes) Valid() bool {
 	}
 }
 
+// Defines values for AccountNoticeKind.
+const (
+	TokenExpiring AccountNoticeKind = "token_expiring"
+)
+
+// Valid indicates whether the value is a known member of the AccountNoticeKind enum.
+func (e AccountNoticeKind) Valid() bool {
+	switch e {
+	case TokenExpiring:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AccountSource.
 const (
 	AccountSourceCodeberg    AccountSource = "codeberg"
@@ -810,6 +825,27 @@ func (e CommitStatusCreateState) Valid() bool {
 	case CommitStatusCreateStatePending:
 		return true
 	case CommitStatusCreateStateSuccess:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ConfirmationMethods.
+const (
+	ConfirmationMethodsCode     ConfirmationMethods = "code"
+	ConfirmationMethodsPasskey  ConfirmationMethods = "passkey"
+	ConfirmationMethodsPassword ConfirmationMethods = "password"
+)
+
+// Valid indicates whether the value is a known member of the ConfirmationMethods enum.
+func (e ConfirmationMethods) Valid() bool {
+	switch e {
+	case ConfirmationMethodsCode:
+		return true
+	case ConfirmationMethodsPasskey:
+		return true
+	case ConfirmationMethodsPassword:
 		return true
 	default:
 		return false
@@ -1857,6 +1893,27 @@ func (e LinkedPullState) Valid() bool {
 	case LinkedPullStateMerged:
 		return true
 	case LinkedPullStateOpen:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LoginProofNeeded.
+const (
+	LoginProofNeededNone  LoginProofNeeded = "none"
+	LoginProofNeededProof LoginProofNeeded = "proof"
+	LoginProofNeededWait  LoginProofNeeded = "wait"
+)
+
+// Valid indicates whether the value is a known member of the LoginProofNeeded enum.
+func (e LoginProofNeeded) Valid() bool {
+	switch e {
+	case LoginProofNeededNone:
+		return true
+	case LoginProofNeededProof:
+		return true
+	case LoginProofNeededWait:
 		return true
 	default:
 		return false
@@ -4345,7 +4402,10 @@ type AccessToken struct {
 	Id         openapi_types.UUID `json:"id"`
 	LastUsedAt *time.Time         `json:"lastUsedAt,omitempty"`
 	Name       string             `json:"name"`
-	Scopes     []string           `json:"scopes"`
+
+	// RenewedAt Last time its expiry was extended
+	RenewedAt *time.Time `json:"renewedAt,omitempty"`
+	Scopes    []string   `json:"scopes"`
 }
 
 // AccessTokenCreate defines model for AccessTokenCreate.
@@ -4358,6 +4418,28 @@ type AccessTokenCreate struct {
 
 // AccessTokenCreateScopes defines model for AccessTokenCreate.Scopes.
 type AccessTokenCreateScopes string
+
+// AccessTokenRenew defines model for AccessTokenRenew.
+type AccessTokenRenew struct {
+	// ExpiresAt At most the configured maximum lifetime from now
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+}
+
+// AccountNotice defines model for AccountNotice.
+type AccountNotice struct {
+	CreatedAt time.Time          `json:"createdAt"`
+	Id        openapi_types.UUID `json:"id"`
+	Kind      AccountNoticeKind  `json:"kind"`
+	Token     struct {
+		ExpiresAt time.Time          `json:"expiresAt"`
+		Id        openapi_types.UUID `json:"id"`
+		Name      string             `json:"name"`
+	} `json:"token"`
+	Unread bool `json:"unread"`
+}
+
+// AccountNoticeKind defines model for AccountNotice.Kind.
+type AccountNoticeKind string
 
 // AccountSource Where the account lives: ervisio for a user of this instance, or the
 // provider of an external account (the author of imported content, or
@@ -5316,7 +5398,10 @@ type AdminUser struct {
 	LastActivity *time.Time    `json:"lastActivity,omitempty"`
 	Role         AdminUserRole `json:"role"`
 	SuspendedAt  *time.Time    `json:"suspendedAt,omitempty"`
-	Username     string        `json:"username"`
+
+	// TrustedDevices Devices that skip the second factor; only in the answers about one user
+	TrustedDevices *int64 `json:"trustedDevices,omitempty"`
+	Username       string `json:"username"`
 }
 
 // AdminUserRole defines model for AdminUser.Role.
@@ -6054,6 +6139,31 @@ type Comparison struct {
 	MergeBase        string      `json:"mergeBase"`
 }
 
+// Confirmation defines model for Confirmation.
+type Confirmation struct {
+	// ConfirmedUntil Sensitive changes are accepted until then; absent when a confirmation is due
+	ConfirmedUntil *time.Time `json:"confirmedUntil,omitempty"`
+
+	// Methods How the account can confirm. Empty when it has neither a
+	// password nor a second factor: sign in again instead.
+	Methods []ConfirmationMethods `json:"methods"`
+}
+
+// ConfirmationMethods defines model for Confirmation.Methods.
+type ConfirmationMethods string
+
+// ConfirmationRequest defines model for ConfirmationRequest.
+type ConfirmationRequest struct {
+	// Challenge Token of POST /user/confirmation/passkey, with credential
+	Challenge *string `json:"challenge,omitempty"`
+	Code      *string `json:"code,omitempty"`
+
+	// Credential PublicKeyCredential JSON (toJSON), binary fields in base64url
+	Credential *map[string]interface{} `json:"credential,omitempty"`
+	Password   *string                 `json:"password,omitempty"`
+	Proof      *SolvedProof            `json:"proof,omitempty"`
+}
+
 // Connection defines model for Connection.
 type Connection struct {
 	Client    ConnectorClient `json:"client"`
@@ -6333,6 +6443,12 @@ type DeviceAuthorization struct {
 // DeviceAuthorizationDecision defines model for DeviceAuthorizationDecision.
 type DeviceAuthorizationDecision struct {
 	Approve bool `json:"approve"`
+}
+
+// DeviceName defines model for DeviceName.
+type DeviceName struct {
+	// Name Empty removes the name
+	Name string `json:"name"`
 }
 
 // Diff defines model for Diff.
@@ -7813,11 +7929,51 @@ type LinkedPull struct {
 // LinkedPullState defines model for LinkedPull.State.
 type LinkedPullState string
 
+// LoginProof defines model for LoginProof.
+type LoginProof struct {
+	Bits *int `json:"bits,omitempty"`
+
+	// Challenge Opaque signed challenge, to send back as it is
+	Challenge *string    `json:"challenge,omitempty"`
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+
+	// Needed none: the attempt can be made. proof: solve the challenge and
+	// send it with the attempt. wait: no proof helps, try again after
+	// retryAfter seconds.
+	Needed LoginProofNeeded `json:"needed"`
+
+	// Puzzles Number of puzzles. For each puzzle i (from 0) find a counter c
+	// such that SHA-256(P || i || c) starts with `bits` zero bits,
+	// where P is the SHA-256 of the challenge string and i and c are
+	// 32-bit big-endian numbers.
+	Puzzles *int `json:"puzzles,omitempty"`
+
+	// RetryAfter Seconds an attempt without a proof has to wait
+	RetryAfter *int `json:"retryAfter,omitempty"`
+}
+
+// LoginProofNeeded none: the attempt can be made. proof: solve the challenge and
+// send it with the attempt. wait: no proof helps, try again after
+// retryAfter seconds.
+type LoginProofNeeded string
+
+// LoginProofRequest defines model for LoginProofRequest.
+type LoginProofRequest struct {
+	// Login Username or email address, as it will be sent to POST /auth/login
+	Login string `json:"login"`
+}
+
 // LoginRequest defines model for LoginRequest.
 type LoginRequest struct {
 	// Login Username or email address
-	Login    string `json:"login"`
-	Password string `json:"password"`
+	Login    string       `json:"login"`
+	Password string       `json:"password"`
+	Proof    *SolvedProof `json:"proof,omitempty"`
+
+	// Remember Keep the browser signed in: the session lasts while it is used, up
+	// to auth.session_max_age. false ends it when the browser closes, or
+	// after auth.session_temporary_timeout without use.
+	Remember *Remember `json:"remember,omitempty"`
 }
 
 // MergeUpstreamInput defines model for MergeUpstreamInput.
@@ -7883,10 +8039,25 @@ type MfaChallenge struct {
 	EnrollmentRequired bool                  `json:"enrollmentRequired"`
 	ExpiresAt          time.Time             `json:"expiresAt"`
 	Methods            []MfaChallengeMethods `json:"methods"`
+
+	// TrustedDeviceSeconds How long a browser can skip this step when the answer sends
+	// trustDevice (auth.trusted_device_ttl); absent when the instance
+	// does not allow it.
+	TrustedDeviceSeconds *int64 `json:"trustedDeviceSeconds,omitempty"`
 }
 
 // MfaChallengeMethods defines model for MfaChallenge.Methods.
 type MfaChallengeMethods string
+
+// MfaCodeRequest defines model for MfaCodeRequest.
+type MfaCodeRequest struct {
+	Code string `json:"code"`
+
+	// TrustDevice Do not ask for the second factor again in this browser for the time
+	// of trustedDeviceSeconds. The password is always asked. Sets the
+	// HttpOnly erepo_device cookie.
+	TrustDevice *TrustDevice `json:"trustDevice,omitempty"`
+}
 
 // MfaEnrollResult defines model for MfaEnrollResult.
 type MfaEnrollResult struct {
@@ -7950,6 +8121,10 @@ type MyTodoList struct {
 
 // NotificationCount defines model for NotificationCount.
 type NotificationCount struct {
+	// AccountNotices Unread notices of the account (GET /user/notices)
+	AccountNotices *int64 `json:"accountNotices,omitempty"`
+
+	// Unread Unread notification threads
 	Unread int64 `json:"unread"`
 }
 
@@ -8281,6 +8456,11 @@ type PasskeyChallenge struct {
 type PasskeyLoginRequest struct {
 	Challenge  string                 `json:"challenge"`
 	Credential map[string]interface{} `json:"credential"`
+
+	// Remember Keep the browser signed in: the session lasts while it is used, up
+	// to auth.session_max_age. false ends it when the browser closes, or
+	// after auth.session_temporary_timeout without use.
+	Remember *Remember `json:"remember,omitempty"`
 }
 
 // PasskeyRegisterRequest defines model for PasskeyRegisterRequest.
@@ -8460,7 +8640,9 @@ type Problem struct {
 	// registration_closed, invite_required, mail_disabled,
 	// reauth_failed, two_factor_required, two_factor_missing,
 	// two_factor_exists, two_factor_no_setup, two_factor_not_set_up,
-	// passkeys_unavailable, passkey_name_invalid.
+	// passkeys_unavailable, passkey_name_invalid,
+	// confirmation_required, confirmation_failed, token_expired_renew,
+	// device_name_invalid.
 	Code     *string `json:"code,omitempty"`
 	Detail   *string `json:"detail,omitempty"`
 	Instance *string `json:"instance,omitempty"`
@@ -8872,7 +9054,8 @@ type ReactionRequest struct {
 	Content string `json:"content"`
 }
 
-// ReauthRequest Either the password or a current authenticator app or recovery code
+// ReauthRequest Either the password or a current authenticator app or recovery code.
+// A confirmed session can leave both out (POST /user/confirmation).
 type ReauthRequest struct {
 	Code     *string `json:"code,omitempty"`
 	Password *string `json:"password,omitempty"`
@@ -9058,6 +9241,11 @@ type ReleaseUpdate struct {
 	Tag        *string `json:"tag,omitempty"`
 	Target     *string `json:"target,omitempty"`
 }
+
+// Remember Keep the browser signed in: the session lasts while it is used, up
+// to auth.session_max_age. false ends it when the browser closes, or
+// after auth.session_temporary_timeout without use.
+type Remember = bool
 
 // RemoteCredential defines model for RemoteCredential.
 type RemoteCredential struct {
@@ -9543,13 +9731,21 @@ type SecurityStatus struct {
 
 // SessionInfo defines model for SessionInfo.
 type SessionInfo struct {
-	CreatedAt  time.Time          `json:"createdAt"`
-	Current    bool               `json:"current"`
+	CreatedAt time.Time `json:"createdAt"`
+	Current   bool      `json:"current"`
+
+	// ExpiresAt When the session ends if it is not used before
 	ExpiresAt  time.Time          `json:"expiresAt"`
 	Id         openapi_types.UUID `json:"id"`
 	Ip         string             `json:"ip"`
 	LastSeenAt time.Time          `json:"lastSeenAt"`
-	UserAgent  string             `json:"userAgent"`
+
+	// Name Name given by the user, absent without one
+	Name *string `json:"name,omitempty"`
+
+	// Remembered The browser stays signed in; false for a session that ends with the browser
+	Remembered *bool  `json:"remembered,omitempty"`
+	UserAgent  string `json:"userAgent"`
 }
 
 // SignInLock defines model for SignInLock.
@@ -9575,7 +9771,11 @@ type SignInLock struct {
 	// Name What failed last: an account name (cut when it matches no
 	// account), the start of a token as shown in token lists, or the
 	// fingerprint of an SSH key. Never a secret.
-	Name   *string          `json:"name,omitempty"`
+	Name *string `json:"name,omitempty"`
+
+	// Proof The website asks for a proof instead of the wait, which is left
+	// for the clients that cannot give one.
+	Proof  *bool            `json:"proof,omitempty"`
 	Reason SignInLockReason `json:"reason"`
 
 	// Until No attempt is accepted before; in the past when the wait is over
@@ -9594,6 +9794,14 @@ type SignInLockKind string
 
 // SignInLockReason defines model for SignInLock.Reason.
 type SignInLockReason string
+
+// SolvedProof defines model for SolvedProof.
+type SolvedProof struct {
+	Challenge string `json:"challenge"`
+
+	// Solutions The counter of each puzzle, in order
+	Solutions []uint32 `json:"solutions"`
+}
 
 // SshKey defines model for SshKey.
 type SshKey struct {
@@ -10473,6 +10681,29 @@ type TreeFileList struct {
 	Total int `json:"total"`
 }
 
+// TrustDevice Do not ask for the second factor again in this browser for the time
+// of trustedDeviceSeconds. The password is always asked. Sets the
+// HttpOnly erepo_device cookie.
+type TrustDevice = bool
+
+// TrustedDevice defines model for TrustedDevice.
+type TrustedDevice struct {
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Current The browser that asks
+	Current   bool               `json:"current"`
+	ExpiresAt time.Time          `json:"expiresAt"`
+	Id        openapi_types.UUID `json:"id"`
+
+	// Ip Address of the last sign-in
+	Ip         string    `json:"ip"`
+	LastUsedAt time.Time `json:"lastUsedAt"`
+
+	// Name Name given by the user, absent without one
+	Name      *string `json:"name,omitempty"`
+	UserAgent string  `json:"userAgent"`
+}
+
 // UntrustedProxy A private address that forwards client addresses (X-Forwarded-For)
 // without being in server.trusted_proxies: every visitor behind it
 // shares one address, and with it the sign-in limits.
@@ -10766,6 +10997,11 @@ type Visibility string
 type WebAuthnCredentialRequest struct {
 	// Credential PublicKeyCredential JSON (toJSON), binary fields in base64url
 	Credential map[string]interface{} `json:"credential"`
+
+	// TrustDevice Do not ask for the second factor again in this browser for the time
+	// of trustedDeviceSeconds. The password is always asked. Sets the
+	// HttpOnly erepo_device cookie.
+	TrustDevice *TrustDevice `json:"trustDevice,omitempty"`
 }
 
 // WebAuthnOptions defines model for WebAuthnOptions.
@@ -12188,6 +12424,9 @@ type VerifyEmailJSONRequestBody = TokenRequest
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginRequest
 
+// CreateLoginProofJSONRequestBody defines body for CreateLoginProof for application/json ContentType.
+type CreateLoginProofJSONRequestBody = LoginProofRequest
+
 // ConfirmMfaEnrollTotpJSONRequestBody defines body for ConfirmMfaEnrollTotp for application/json ContentType.
 type ConfirmMfaEnrollTotpJSONRequestBody = CodeRequest
 
@@ -12195,10 +12434,10 @@ type ConfirmMfaEnrollTotpJSONRequestBody = CodeRequest
 type PasskeyLoginJSONRequestBody = PasskeyLoginRequest
 
 // VerifyMfaRecoveryJSONRequestBody defines body for VerifyMfaRecovery for application/json ContentType.
-type VerifyMfaRecoveryJSONRequestBody = CodeRequest
+type VerifyMfaRecoveryJSONRequestBody = MfaCodeRequest
 
 // VerifyMfaTotpJSONRequestBody defines body for VerifyMfaTotp for application/json ContentType.
-type VerifyMfaTotpJSONRequestBody = CodeRequest
+type VerifyMfaTotpJSONRequestBody = MfaCodeRequest
 
 // VerifyMfaWebAuthnJSONRequestBody defines body for VerifyMfaWebAuthn for application/json ContentType.
 type VerifyMfaWebAuthnJSONRequestBody = WebAuthnCredentialRequest
@@ -12515,6 +12754,9 @@ type ImportRepoUpstreamJSONRequestBody = UpstreamImportCreate
 // CreateMyAppJSONRequestBody defines body for CreateMyApp for application/json ContentType.
 type CreateMyAppJSONRequestBody = AppCreate
 
+// ConfirmSessionJSONRequestBody defines body for ConfirmSession for application/json ContentType.
+type ConfirmSessionJSONRequestBody = ConfirmationRequest
+
 // UpdateConnectionJSONRequestBody defines body for UpdateConnection for application/json ContentType.
 type UpdateConnectionJSONRequestBody = ConnectionUpdate
 
@@ -12614,8 +12856,17 @@ type SetupTotpJSONRequestBody = ReauthRequest
 // ConfirmTotpJSONRequestBody defines body for ConfirmTotp for application/json ContentType.
 type ConfirmTotpJSONRequestBody = CodeRequest
 
+// RenameSessionJSONRequestBody defines body for RenameSession for application/json ContentType.
+type RenameSessionJSONRequestBody = DeviceName
+
 // CreateAccessTokenJSONRequestBody defines body for CreateAccessToken for application/json ContentType.
 type CreateAccessTokenJSONRequestBody = AccessTokenCreate
+
+// RenewAccessTokenJSONRequestBody defines body for RenewAccessToken for application/json ContentType.
+type RenewAccessTokenJSONRequestBody = AccessTokenRenew
+
+// RenameTrustedDeviceJSONRequestBody defines body for RenameTrustedDevice for application/json ContentType.
+type RenameTrustedDeviceJSONRequestBody = DeviceName
 
 // AsErvisioCodeHistoryFrom returns the union data inside the ErvisioCodeRelayHistory as a ErvisioCodeHistoryFrom
 func (t ErvisioCodeRelayHistory) AsErvisioCodeHistoryFrom() (ErvisioCodeHistoryFrom, error) {
@@ -12878,6 +13129,9 @@ type ServerInterface interface {
 	// CreateAdminUserResetLink Create a one-time link to choose a new password
 	// (POST /admin/users/{login}/reset-link)
 	CreateAdminUserResetLink(w http.ResponseWriter, r *http.Request, login string)
+	// ForgetAdminUserTrustedDevices Ask a user for the second factor on every device again
+	// (DELETE /admin/users/{login}/trusted-devices)
+	ForgetAdminUserTrustedDevices(w http.ResponseWriter, r *http.Request, login string)
 	// VerifyAdminUserEmail Mark the primary address of a user as verified
 	// (POST /admin/users/{login}/verify-email)
 	VerifyAdminUserEmail(w http.ResponseWriter, r *http.Request, login string)
@@ -12944,6 +13198,9 @@ type ServerInterface interface {
 	// Login Sign in with a password
 	// (POST /auth/login)
 	Login(w http.ResponseWriter, r *http.Request)
+	// CreateLoginProof What the next password sign-in needs
+	// (POST /auth/login/proof)
+	CreateLoginProof(w http.ResponseWriter, r *http.Request)
 	// Logout Sign out and revoke the current session
 	// (POST /auth/logout)
 	Logout(w http.ResponseWriter, r *http.Request)
@@ -13967,6 +14224,15 @@ type ServerInterface interface {
 	// UploadAvatar Upload an avatar image
 	// (PUT /user/avatar)
 	UploadAvatar(w http.ResponseWriter, r *http.Request)
+	// GetConfirmation Whether this session may make sensitive changes, and how to confirm it
+	// (GET /user/confirmation)
+	GetConfirmation(w http.ResponseWriter, r *http.Request)
+	// ConfirmSession Prove again who is using this session
+	// (POST /user/confirmation)
+	ConfirmSession(w http.ResponseWriter, r *http.Request)
+	// BeginPasskeyConfirmation Options to confirm the session with a passkey of the account
+	// (POST /user/confirmation/passkey)
+	BeginPasskeyConfirmation(w http.ResponseWriter, r *http.Request)
 	// ListConnections AI connections of the account
 	// (GET /user/connections)
 	ListConnections(w http.ResponseWriter, r *http.Request)
@@ -14105,6 +14371,12 @@ type ServerInterface interface {
 	// DeleteSshKey Remove an SSH public key
 	// (DELETE /user/keys/ssh/{id})
 	DeleteSshKey(w http.ResponseWriter, r *http.Request, id CredentialID)
+	// ListAccountNotices Things of the account that need attention
+	// (GET /user/notices)
+	ListAccountNotices(w http.ResponseWriter, r *http.Request)
+	// MarkAccountNoticesRead Mark the notices of the account as read
+	// (PUT /user/notices)
+	MarkAccountNoticesRead(w http.ResponseWriter, r *http.Request)
 	// ListMyOAuthApps OAuth apps registered by the account
 	// (GET /user/oauth-apps)
 	ListMyOAuthApps(w http.ResponseWriter, r *http.Request)
@@ -14201,6 +14473,9 @@ type ServerInterface interface {
 	// RevokeSession Revoke a session
 	// (DELETE /user/sessions/{id})
 	RevokeSession(w http.ResponseWriter, r *http.Request, id CredentialID)
+	// RenameSession Name the device of a session
+	// (PATCH /user/sessions/{id})
+	RenameSession(w http.ResponseWriter, r *http.Request, id CredentialID)
 	// ListMyTodos Todo items of the signed-in user across the lists they can open
 	// (GET /user/todos)
 	ListMyTodos(w http.ResponseWriter, r *http.Request, params ListMyTodosParams)
@@ -14213,6 +14488,21 @@ type ServerInterface interface {
 	// RevokeAccessToken Revoke a personal access token
 	// (DELETE /user/tokens/{id})
 	RevokeAccessToken(w http.ResponseWriter, r *http.Request, id CredentialID)
+	// RenewAccessToken Extend a personal access token
+	// (POST /user/tokens/{id}/renew)
+	RenewAccessToken(w http.ResponseWriter, r *http.Request, id CredentialID)
+	// ForgetTrustedDevices Ask for the second factor everywhere again
+	// (DELETE /user/trusted-devices)
+	ForgetTrustedDevices(w http.ResponseWriter, r *http.Request)
+	// ListTrustedDevices Browsers that skip the second factor of the account
+	// (GET /user/trusted-devices)
+	ListTrustedDevices(w http.ResponseWriter, r *http.Request)
+	// ForgetTrustedDevice Ask a device for the second factor again
+	// (DELETE /user/trusted-devices/{id})
+	ForgetTrustedDevice(w http.ResponseWriter, r *http.Request, id CredentialID)
+	// RenameTrustedDevice Name a trusted device
+	// (PATCH /user/trusted-devices/{id})
+	RenameTrustedDevice(w http.ResponseWriter, r *http.Request, id CredentialID)
 	// GetUserProfile Public profile of a user
 	// (GET /users/{username})
 	GetUserProfile(w http.ResponseWriter, r *http.Request, username Username)
@@ -14585,6 +14875,12 @@ func (_ Unimplemented) CreateAdminUserResetLink(w http.ResponseWriter, r *http.R
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ForgetAdminUserTrustedDevices Ask a user for the second factor on every device again
+// (DELETE /admin/users/{login}/trusted-devices)
+func (_ Unimplemented) ForgetAdminUserTrustedDevices(w http.ResponseWriter, r *http.Request, login string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // VerifyAdminUserEmail Mark the primary address of a user as verified
 // (POST /admin/users/{login}/verify-email)
 func (_ Unimplemented) VerifyAdminUserEmail(w http.ResponseWriter, r *http.Request, login string) {
@@ -14714,6 +15010,12 @@ func (_ Unimplemented) VerifyEmail(w http.ResponseWriter, r *http.Request) {
 // Login Sign in with a password
 // (POST /auth/login)
 func (_ Unimplemented) Login(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateLoginProof What the next password sign-in needs
+// (POST /auth/login/proof)
+func (_ Unimplemented) CreateLoginProof(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -16763,6 +17065,24 @@ func (_ Unimplemented) UploadAvatar(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetConfirmation Whether this session may make sensitive changes, and how to confirm it
+// (GET /user/confirmation)
+func (_ Unimplemented) GetConfirmation(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ConfirmSession Prove again who is using this session
+// (POST /user/confirmation)
+func (_ Unimplemented) ConfirmSession(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// BeginPasskeyConfirmation Options to confirm the session with a passkey of the account
+// (POST /user/confirmation/passkey)
+func (_ Unimplemented) BeginPasskeyConfirmation(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // ListConnections AI connections of the account
 // (GET /user/connections)
 func (_ Unimplemented) ListConnections(w http.ResponseWriter, r *http.Request) {
@@ -17039,6 +17359,18 @@ func (_ Unimplemented) DeleteSshKey(w http.ResponseWriter, r *http.Request, id C
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListAccountNotices Things of the account that need attention
+// (GET /user/notices)
+func (_ Unimplemented) ListAccountNotices(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// MarkAccountNoticesRead Mark the notices of the account as read
+// (PUT /user/notices)
+func (_ Unimplemented) MarkAccountNoticesRead(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // ListMyOAuthApps OAuth apps registered by the account
 // (GET /user/oauth-apps)
 func (_ Unimplemented) ListMyOAuthApps(w http.ResponseWriter, r *http.Request) {
@@ -17231,6 +17563,12 @@ func (_ Unimplemented) RevokeSession(w http.ResponseWriter, r *http.Request, id 
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// RenameSession Name the device of a session
+// (PATCH /user/sessions/{id})
+func (_ Unimplemented) RenameSession(w http.ResponseWriter, r *http.Request, id CredentialID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // ListMyTodos Todo items of the signed-in user across the lists they can open
 // (GET /user/todos)
 func (_ Unimplemented) ListMyTodos(w http.ResponseWriter, r *http.Request, params ListMyTodosParams) {
@@ -17252,6 +17590,36 @@ func (_ Unimplemented) CreateAccessToken(w http.ResponseWriter, r *http.Request)
 // RevokeAccessToken Revoke a personal access token
 // (DELETE /user/tokens/{id})
 func (_ Unimplemented) RevokeAccessToken(w http.ResponseWriter, r *http.Request, id CredentialID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RenewAccessToken Extend a personal access token
+// (POST /user/tokens/{id}/renew)
+func (_ Unimplemented) RenewAccessToken(w http.ResponseWriter, r *http.Request, id CredentialID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ForgetTrustedDevices Ask for the second factor everywhere again
+// (DELETE /user/trusted-devices)
+func (_ Unimplemented) ForgetTrustedDevices(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListTrustedDevices Browsers that skip the second factor of the account
+// (GET /user/trusted-devices)
+func (_ Unimplemented) ListTrustedDevices(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ForgetTrustedDevice Ask a device for the second factor again
+// (DELETE /user/trusted-devices/{id})
+func (_ Unimplemented) ForgetTrustedDevice(w http.ResponseWriter, r *http.Request, id CredentialID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RenameTrustedDevice Name a trusted device
+// (PATCH /user/trusted-devices/{id})
+func (_ Unimplemented) RenameTrustedDevice(w http.ResponseWriter, r *http.Request, id CredentialID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -19111,6 +19479,38 @@ func (siw *ServerInterfaceWrapper) CreateAdminUserResetLink(w http.ResponseWrite
 	handler.ServeHTTP(w, r)
 }
 
+// ForgetAdminUserTrustedDevices operation middleware
+func (siw *ServerInterfaceWrapper) ForgetAdminUserTrustedDevices(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "login" -------------
+	var login string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "login", chi.URLParam(r, "login"), &login, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "login", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"admin"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ForgetAdminUserTrustedDevices(w, r, login)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // VerifyAdminUserEmail operation middleware
 func (siw *ServerInterfaceWrapper) VerifyAdminUserEmail(w http.ResponseWriter, r *http.Request) {
 
@@ -19796,6 +20196,20 @@ func (siw *ServerInterfaceWrapper) Login(w http.ResponseWriter, r *http.Request)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.Login(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateLoginProof operation middleware
+func (siw *ServerInterfaceWrapper) CreateLoginProof(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateLoginProof(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -37021,6 +37435,66 @@ func (siw *ServerInterfaceWrapper) UploadAvatar(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// GetConfirmation operation middleware
+func (siw *ServerInterfaceWrapper) GetConfirmation(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetConfirmation(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ConfirmSession operation middleware
+func (siw *ServerInterfaceWrapper) ConfirmSession(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ConfirmSession(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// BeginPasskeyConfirmation operation middleware
+func (siw *ServerInterfaceWrapper) BeginPasskeyConfirmation(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.BeginPasskeyConfirmation(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListConnections operation middleware
 func (siw *ServerInterfaceWrapper) ListConnections(w http.ResponseWriter, r *http.Request) {
 
@@ -38842,6 +39316,46 @@ func (siw *ServerInterfaceWrapper) DeleteSshKey(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// ListAccountNotices operation middleware
+func (siw *ServerInterfaceWrapper) ListAccountNotices(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAccountNotices(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// MarkAccountNoticesRead operation middleware
+func (siw *ServerInterfaceWrapper) MarkAccountNoticesRead(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MarkAccountNoticesRead(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListMyOAuthApps operation middleware
 func (siw *ServerInterfaceWrapper) ListMyOAuthApps(w http.ResponseWriter, r *http.Request) {
 
@@ -39707,6 +40221,38 @@ func (siw *ServerInterfaceWrapper) RevokeSession(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// RenameSession operation middleware
+func (siw *ServerInterfaceWrapper) RenameSession(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id CredentialID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RenameSession(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListMyTodos operation middleware
 func (siw *ServerInterfaceWrapper) ListMyTodos(w http.ResponseWriter, r *http.Request) {
 
@@ -39811,6 +40357,142 @@ func (siw *ServerInterfaceWrapper) RevokeAccessToken(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RevokeAccessToken(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RenewAccessToken operation middleware
+func (siw *ServerInterfaceWrapper) RenewAccessToken(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id CredentialID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RenewAccessToken(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ForgetTrustedDevices operation middleware
+func (siw *ServerInterfaceWrapper) ForgetTrustedDevices(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ForgetTrustedDevices(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListTrustedDevices operation middleware
+func (siw *ServerInterfaceWrapper) ListTrustedDevices(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListTrustedDevices(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ForgetTrustedDevice operation middleware
+func (siw *ServerInterfaceWrapper) ForgetTrustedDevice(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id CredentialID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ForgetTrustedDevice(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RenameTrustedDevice operation middleware
+func (siw *ServerInterfaceWrapper) RenameTrustedDevice(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id CredentialID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RenameTrustedDevice(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -40413,6 +41095,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Delete(options.BaseURL+"/admin/users/{login}/2fa", wrapper.ResetAdminUser2fa)
 	})
 	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/admin/users/{login}/trusted-devices", wrapper.ForgetAdminUserTrustedDevices)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/users/{login}/reset-link", wrapper.CreateAdminUserResetLink)
 	})
 	r.Group(func(r chi.Router) {
@@ -40455,6 +41140,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/auth/login", wrapper.Login)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/auth/login/proof", wrapper.CreateLoginProof)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/auth/logout", wrapper.Logout)
 	})
 	r.Group(func(r chi.Router) {
@@ -40491,6 +41179,33 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/user/password", wrapper.ChangePassword)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/user/confirmation", wrapper.GetConfirmation)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/user/confirmation", wrapper.ConfirmSession)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/user/confirmation/passkey", wrapper.BeginPasskeyConfirmation)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/user/trusted-devices", wrapper.ForgetTrustedDevices)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/user/trusted-devices", wrapper.ListTrustedDevices)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/user/trusted-devices/{id}", wrapper.ForgetTrustedDevice)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/user/trusted-devices/{id}", wrapper.RenameTrustedDevice)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/user/notices", wrapper.ListAccountNotices)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/user/notices", wrapper.MarkAccountNoticesRead)
+	})
+	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/user/sessions", wrapper.RevokeOtherSessions)
 	})
 	r.Group(func(r chi.Router) {
@@ -40498,6 +41213,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/user/sessions/{id}", wrapper.RevokeSession)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/user/sessions/{id}", wrapper.RenameSession)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/user/emails", wrapper.ListEmails)
@@ -40585,6 +41303,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/user/tokens/{id}", wrapper.RevokeAccessToken)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/user/tokens/{id}/renew", wrapper.RenewAccessToken)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/user/ervisiocode", wrapper.GetErvisioCodeAccount)
@@ -45810,6 +46531,55 @@ func (response CreateAdminUserResetLinkdefaultApplicationProblemPlusJSONResponse
 	return err
 }
 
+type ForgetAdminUserTrustedDevicesRequestObject struct {
+	Login string `json:"login"`
+}
+
+type ForgetAdminUserTrustedDevicesResponseObject interface {
+	VisitForgetAdminUserTrustedDevicesResponse(w http.ResponseWriter) error
+}
+
+type ForgetAdminUserTrustedDevices204Response struct {
+}
+
+func (response ForgetAdminUserTrustedDevices204Response) VisitForgetAdminUserTrustedDevicesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type ForgetAdminUserTrustedDevices404ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ForgetAdminUserTrustedDevices404ApplicationProblemPlusJSONResponse) VisitForgetAdminUserTrustedDevicesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ForgetAdminUserTrustedDevicesdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ForgetAdminUserTrustedDevicesdefaultApplicationProblemPlusJSONResponse) VisitForgetAdminUserTrustedDevicesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type VerifyAdminUserEmailRequestObject struct {
 	Login string `json:"login"`
 }
@@ -47405,6 +48175,78 @@ type LogindefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response LogindefaultApplicationProblemPlusJSONResponse) VisitLoginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateLoginProofRequestObject struct {
+	Body *CreateLoginProofJSONRequestBody
+}
+
+type CreateLoginProofResponseObject interface {
+	VisitCreateLoginProofResponse(w http.ResponseWriter) error
+}
+
+type CreateLoginProof200JSONResponse LoginProof
+
+func (response CreateLoginProof200JSONResponse) VisitCreateLoginProofResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateLoginProof400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response CreateLoginProof400ApplicationProblemPlusJSONResponse) VisitCreateLoginProofResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateLoginProof429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response CreateLoginProof429ApplicationProblemPlusJSONResponse) VisitCreateLoginProofResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateLoginProofdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CreateLoginProofdefaultApplicationProblemPlusJSONResponse) VisitCreateLoginProofResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -78777,6 +79619,242 @@ func (response UploadAvatardefaultApplicationProblemPlusJSONResponse) VisitUploa
 	return err
 }
 
+type GetConfirmationRequestObject struct {
+}
+
+type GetConfirmationResponseObject interface {
+	VisitGetConfirmationResponse(w http.ResponseWriter) error
+}
+
+type GetConfirmation200JSONResponse Confirmation
+
+func (response GetConfirmation200JSONResponse) VisitGetConfirmationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConfirmation401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetConfirmation401ApplicationProblemPlusJSONResponse) VisitGetConfirmationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConfirmationdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetConfirmationdefaultApplicationProblemPlusJSONResponse) VisitGetConfirmationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmSessionRequestObject struct {
+	Body *ConfirmSessionJSONRequestBody
+}
+
+type ConfirmSessionResponseObject interface {
+	VisitConfirmSessionResponse(w http.ResponseWriter) error
+}
+
+type ConfirmSession200JSONResponse Confirmation
+
+func (response ConfirmSession200JSONResponse) VisitConfirmSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmSession400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ConfirmSession400ApplicationProblemPlusJSONResponse) VisitConfirmSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmSession401ApplicationProblemPlusJSONResponse Problem
+
+func (response ConfirmSession401ApplicationProblemPlusJSONResponse) VisitConfirmSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmSession403ApplicationProblemPlusJSONResponse Problem
+
+func (response ConfirmSession403ApplicationProblemPlusJSONResponse) VisitConfirmSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmSession429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response ConfirmSession429ApplicationProblemPlusJSONResponse) VisitConfirmSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmSessiondefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ConfirmSessiondefaultApplicationProblemPlusJSONResponse) VisitConfirmSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BeginPasskeyConfirmationRequestObject struct {
+}
+
+type BeginPasskeyConfirmationResponseObject interface {
+	VisitBeginPasskeyConfirmationResponse(w http.ResponseWriter) error
+}
+
+type BeginPasskeyConfirmation200JSONResponse PasskeyChallenge
+
+func (response BeginPasskeyConfirmation200JSONResponse) VisitBeginPasskeyConfirmationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BeginPasskeyConfirmation401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response BeginPasskeyConfirmation401ApplicationProblemPlusJSONResponse) VisitBeginPasskeyConfirmationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BeginPasskeyConfirmation409ApplicationProblemPlusJSONResponse Problem
+
+func (response BeginPasskeyConfirmation409ApplicationProblemPlusJSONResponse) VisitBeginPasskeyConfirmationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BeginPasskeyConfirmation503ApplicationProblemPlusJSONResponse Problem
+
+func (response BeginPasskeyConfirmation503ApplicationProblemPlusJSONResponse) VisitBeginPasskeyConfirmationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BeginPasskeyConfirmationdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response BeginPasskeyConfirmationdefaultApplicationProblemPlusJSONResponse) VisitBeginPasskeyConfirmationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListConnectionsRequestObject struct {
 }
 
@@ -81828,6 +82906,108 @@ func (response DeleteSshKeydefaultApplicationProblemPlusJSONResponse) VisitDelet
 	return err
 }
 
+type ListAccountNoticesRequestObject struct {
+}
+
+type ListAccountNoticesResponseObject interface {
+	VisitListAccountNoticesResponse(w http.ResponseWriter) error
+}
+
+type ListAccountNotices200JSONResponse []AccountNotice
+
+func (response ListAccountNotices200JSONResponse) VisitListAccountNoticesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccountNotices401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListAccountNotices401ApplicationProblemPlusJSONResponse) VisitListAccountNoticesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccountNoticesdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListAccountNoticesdefaultApplicationProblemPlusJSONResponse) VisitListAccountNoticesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MarkAccountNoticesReadRequestObject struct {
+}
+
+type MarkAccountNoticesReadResponseObject interface {
+	VisitMarkAccountNoticesReadResponse(w http.ResponseWriter) error
+}
+
+type MarkAccountNoticesRead204Response struct {
+}
+
+func (response MarkAccountNoticesRead204Response) VisitMarkAccountNoticesReadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type MarkAccountNoticesRead401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response MarkAccountNoticesRead401ApplicationProblemPlusJSONResponse) VisitMarkAccountNoticesReadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MarkAccountNoticesReaddefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response MarkAccountNoticesReaddefaultApplicationProblemPlusJSONResponse) VisitMarkAccountNoticesReadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListMyOAuthAppsRequestObject struct {
 }
 
@@ -84223,6 +85403,84 @@ func (response RevokeSessiondefaultApplicationProblemPlusJSONResponse) VisitRevo
 	return err
 }
 
+type RenameSessionRequestObject struct {
+	Id   CredentialID `json:"id"`
+	Body *RenameSessionJSONRequestBody
+}
+
+type RenameSessionResponseObject interface {
+	VisitRenameSessionResponse(w http.ResponseWriter) error
+}
+
+type RenameSession204Response struct {
+}
+
+func (response RenameSession204Response) VisitRenameSessionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RenameSession400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response RenameSession400ApplicationProblemPlusJSONResponse) VisitRenameSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameSession401ApplicationProblemPlusJSONResponse Problem
+
+func (response RenameSession401ApplicationProblemPlusJSONResponse) VisitRenameSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameSession404ApplicationProblemPlusJSONResponse Problem
+
+func (response RenameSession404ApplicationProblemPlusJSONResponse) VisitRenameSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameSessiondefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response RenameSessiondefaultApplicationProblemPlusJSONResponse) VisitRenameSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListMyTodosRequestObject struct {
 	Params ListMyTodosParams
 }
@@ -84475,6 +85733,361 @@ type RevokeAccessTokendefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response RevokeAccessTokendefaultApplicationProblemPlusJSONResponse) VisitRevokeAccessTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenewAccessTokenRequestObject struct {
+	Id   CredentialID `json:"id"`
+	Body *RenewAccessTokenJSONRequestBody
+}
+
+type RenewAccessTokenResponseObject interface {
+	VisitRenewAccessTokenResponse(w http.ResponseWriter) error
+}
+
+type RenewAccessToken200JSONResponse AccessToken
+
+func (response RenewAccessToken200JSONResponse) VisitRenewAccessTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenewAccessToken400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response RenewAccessToken400ApplicationProblemPlusJSONResponse) VisitRenewAccessTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenewAccessToken401ApplicationProblemPlusJSONResponse Problem
+
+func (response RenewAccessToken401ApplicationProblemPlusJSONResponse) VisitRenewAccessTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenewAccessToken403ApplicationProblemPlusJSONResponse Problem
+
+func (response RenewAccessToken403ApplicationProblemPlusJSONResponse) VisitRenewAccessTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenewAccessToken404ApplicationProblemPlusJSONResponse Problem
+
+func (response RenewAccessToken404ApplicationProblemPlusJSONResponse) VisitRenewAccessTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenewAccessToken409ApplicationProblemPlusJSONResponse Problem
+
+func (response RenewAccessToken409ApplicationProblemPlusJSONResponse) VisitRenewAccessTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenewAccessTokendefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response RenewAccessTokendefaultApplicationProblemPlusJSONResponse) VisitRenewAccessTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ForgetTrustedDevicesRequestObject struct {
+}
+
+type ForgetTrustedDevicesResponseObject interface {
+	VisitForgetTrustedDevicesResponse(w http.ResponseWriter) error
+}
+
+type ForgetTrustedDevices204Response struct {
+}
+
+func (response ForgetTrustedDevices204Response) VisitForgetTrustedDevicesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type ForgetTrustedDevices401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ForgetTrustedDevices401ApplicationProblemPlusJSONResponse) VisitForgetTrustedDevicesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ForgetTrustedDevicesdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ForgetTrustedDevicesdefaultApplicationProblemPlusJSONResponse) VisitForgetTrustedDevicesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTrustedDevicesRequestObject struct {
+}
+
+type ListTrustedDevicesResponseObject interface {
+	VisitListTrustedDevicesResponse(w http.ResponseWriter) error
+}
+
+type ListTrustedDevices200JSONResponse []TrustedDevice
+
+func (response ListTrustedDevices200JSONResponse) VisitListTrustedDevicesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTrustedDevices401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListTrustedDevices401ApplicationProblemPlusJSONResponse) VisitListTrustedDevicesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTrustedDevicesdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListTrustedDevicesdefaultApplicationProblemPlusJSONResponse) VisitListTrustedDevicesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ForgetTrustedDeviceRequestObject struct {
+	Id CredentialID `json:"id"`
+}
+
+type ForgetTrustedDeviceResponseObject interface {
+	VisitForgetTrustedDeviceResponse(w http.ResponseWriter) error
+}
+
+type ForgetTrustedDevice204Response struct {
+}
+
+func (response ForgetTrustedDevice204Response) VisitForgetTrustedDeviceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type ForgetTrustedDevice401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ForgetTrustedDevice401ApplicationProblemPlusJSONResponse) VisitForgetTrustedDeviceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ForgetTrustedDevice404ApplicationProblemPlusJSONResponse Problem
+
+func (response ForgetTrustedDevice404ApplicationProblemPlusJSONResponse) VisitForgetTrustedDeviceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ForgetTrustedDevicedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ForgetTrustedDevicedefaultApplicationProblemPlusJSONResponse) VisitForgetTrustedDeviceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameTrustedDeviceRequestObject struct {
+	Id   CredentialID `json:"id"`
+	Body *RenameTrustedDeviceJSONRequestBody
+}
+
+type RenameTrustedDeviceResponseObject interface {
+	VisitRenameTrustedDeviceResponse(w http.ResponseWriter) error
+}
+
+type RenameTrustedDevice204Response struct {
+}
+
+func (response RenameTrustedDevice204Response) VisitRenameTrustedDeviceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RenameTrustedDevice400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response RenameTrustedDevice400ApplicationProblemPlusJSONResponse) VisitRenameTrustedDeviceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameTrustedDevice401ApplicationProblemPlusJSONResponse Problem
+
+func (response RenameTrustedDevice401ApplicationProblemPlusJSONResponse) VisitRenameTrustedDeviceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameTrustedDevice404ApplicationProblemPlusJSONResponse Problem
+
+func (response RenameTrustedDevice404ApplicationProblemPlusJSONResponse) VisitRenameTrustedDeviceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameTrustedDevicedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response RenameTrustedDevicedefaultApplicationProblemPlusJSONResponse) VisitRenameTrustedDeviceResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -85094,6 +86707,9 @@ type StrictServerInterface interface {
 	// CreateAdminUserResetLink Create a one-time link to choose a new password
 	// (POST /admin/users/{login}/reset-link)
 	CreateAdminUserResetLink(ctx context.Context, request CreateAdminUserResetLinkRequestObject) (CreateAdminUserResetLinkResponseObject, error)
+	// ForgetAdminUserTrustedDevices Ask a user for the second factor on every device again
+	// (DELETE /admin/users/{login}/trusted-devices)
+	ForgetAdminUserTrustedDevices(ctx context.Context, request ForgetAdminUserTrustedDevicesRequestObject) (ForgetAdminUserTrustedDevicesResponseObject, error)
 	// VerifyAdminUserEmail Mark the primary address of a user as verified
 	// (POST /admin/users/{login}/verify-email)
 	VerifyAdminUserEmail(ctx context.Context, request VerifyAdminUserEmailRequestObject) (VerifyAdminUserEmailResponseObject, error)
@@ -85160,6 +86776,9 @@ type StrictServerInterface interface {
 	// Login Sign in with a password
 	// (POST /auth/login)
 	Login(ctx context.Context, request LoginRequestObject) (LoginResponseObject, error)
+	// CreateLoginProof What the next password sign-in needs
+	// (POST /auth/login/proof)
+	CreateLoginProof(ctx context.Context, request CreateLoginProofRequestObject) (CreateLoginProofResponseObject, error)
 	// Logout Sign out and revoke the current session
 	// (POST /auth/logout)
 	Logout(ctx context.Context, request LogoutRequestObject) (LogoutResponseObject, error)
@@ -86183,6 +87802,15 @@ type StrictServerInterface interface {
 	// UploadAvatar Upload an avatar image
 	// (PUT /user/avatar)
 	UploadAvatar(ctx context.Context, request UploadAvatarRequestObject) (UploadAvatarResponseObject, error)
+	// GetConfirmation Whether this session may make sensitive changes, and how to confirm it
+	// (GET /user/confirmation)
+	GetConfirmation(ctx context.Context, request GetConfirmationRequestObject) (GetConfirmationResponseObject, error)
+	// ConfirmSession Prove again who is using this session
+	// (POST /user/confirmation)
+	ConfirmSession(ctx context.Context, request ConfirmSessionRequestObject) (ConfirmSessionResponseObject, error)
+	// BeginPasskeyConfirmation Options to confirm the session with a passkey of the account
+	// (POST /user/confirmation/passkey)
+	BeginPasskeyConfirmation(ctx context.Context, request BeginPasskeyConfirmationRequestObject) (BeginPasskeyConfirmationResponseObject, error)
 	// ListConnections AI connections of the account
 	// (GET /user/connections)
 	ListConnections(ctx context.Context, request ListConnectionsRequestObject) (ListConnectionsResponseObject, error)
@@ -86321,6 +87949,12 @@ type StrictServerInterface interface {
 	// DeleteSshKey Remove an SSH public key
 	// (DELETE /user/keys/ssh/{id})
 	DeleteSshKey(ctx context.Context, request DeleteSshKeyRequestObject) (DeleteSshKeyResponseObject, error)
+	// ListAccountNotices Things of the account that need attention
+	// (GET /user/notices)
+	ListAccountNotices(ctx context.Context, request ListAccountNoticesRequestObject) (ListAccountNoticesResponseObject, error)
+	// MarkAccountNoticesRead Mark the notices of the account as read
+	// (PUT /user/notices)
+	MarkAccountNoticesRead(ctx context.Context, request MarkAccountNoticesReadRequestObject) (MarkAccountNoticesReadResponseObject, error)
 	// ListMyOAuthApps OAuth apps registered by the account
 	// (GET /user/oauth-apps)
 	ListMyOAuthApps(ctx context.Context, request ListMyOAuthAppsRequestObject) (ListMyOAuthAppsResponseObject, error)
@@ -86417,6 +88051,9 @@ type StrictServerInterface interface {
 	// RevokeSession Revoke a session
 	// (DELETE /user/sessions/{id})
 	RevokeSession(ctx context.Context, request RevokeSessionRequestObject) (RevokeSessionResponseObject, error)
+	// RenameSession Name the device of a session
+	// (PATCH /user/sessions/{id})
+	RenameSession(ctx context.Context, request RenameSessionRequestObject) (RenameSessionResponseObject, error)
 	// ListMyTodos Todo items of the signed-in user across the lists they can open
 	// (GET /user/todos)
 	ListMyTodos(ctx context.Context, request ListMyTodosRequestObject) (ListMyTodosResponseObject, error)
@@ -86429,6 +88066,21 @@ type StrictServerInterface interface {
 	// RevokeAccessToken Revoke a personal access token
 	// (DELETE /user/tokens/{id})
 	RevokeAccessToken(ctx context.Context, request RevokeAccessTokenRequestObject) (RevokeAccessTokenResponseObject, error)
+	// RenewAccessToken Extend a personal access token
+	// (POST /user/tokens/{id}/renew)
+	RenewAccessToken(ctx context.Context, request RenewAccessTokenRequestObject) (RenewAccessTokenResponseObject, error)
+	// ForgetTrustedDevices Ask for the second factor everywhere again
+	// (DELETE /user/trusted-devices)
+	ForgetTrustedDevices(ctx context.Context, request ForgetTrustedDevicesRequestObject) (ForgetTrustedDevicesResponseObject, error)
+	// ListTrustedDevices Browsers that skip the second factor of the account
+	// (GET /user/trusted-devices)
+	ListTrustedDevices(ctx context.Context, request ListTrustedDevicesRequestObject) (ListTrustedDevicesResponseObject, error)
+	// ForgetTrustedDevice Ask a device for the second factor again
+	// (DELETE /user/trusted-devices/{id})
+	ForgetTrustedDevice(ctx context.Context, request ForgetTrustedDeviceRequestObject) (ForgetTrustedDeviceResponseObject, error)
+	// RenameTrustedDevice Name a trusted device
+	// (PATCH /user/trusted-devices/{id})
+	RenameTrustedDevice(ctx context.Context, request RenameTrustedDeviceRequestObject) (RenameTrustedDeviceResponseObject, error)
 	// GetUserProfile Public profile of a user
 	// (GET /users/{username})
 	GetUserProfile(ctx context.Context, request GetUserProfileRequestObject) (GetUserProfileResponseObject, error)
@@ -88053,6 +89705,32 @@ func (sh *strictHandler) CreateAdminUserResetLink(w http.ResponseWriter, r *http
 	}
 }
 
+// ForgetAdminUserTrustedDevices operation middleware
+func (sh *strictHandler) ForgetAdminUserTrustedDevices(w http.ResponseWriter, r *http.Request, login string) {
+	var request ForgetAdminUserTrustedDevicesRequestObject
+
+	request.Login = login
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ForgetAdminUserTrustedDevices(ctx, request.(ForgetAdminUserTrustedDevicesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ForgetAdminUserTrustedDevices")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ForgetAdminUserTrustedDevicesResponseObject); ok {
+		if err := validResponse.VisitForgetAdminUserTrustedDevicesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // VerifyAdminUserEmail operation middleware
 func (sh *strictHandler) VerifyAdminUserEmail(w http.ResponseWriter, r *http.Request, login string) {
 	var request VerifyAdminUserEmailRequestObject
@@ -88656,6 +90334,37 @@ func (sh *strictHandler) Login(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(LoginResponseObject); ok {
 		if err := validResponse.VisitLoginResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateLoginProof operation middleware
+func (sh *strictHandler) CreateLoginProof(w http.ResponseWriter, r *http.Request) {
+	var request CreateLoginProofRequestObject
+
+	var body CreateLoginProofJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateLoginProof(ctx, request.(CreateLoginProofRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateLoginProof")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateLoginProofResponseObject); ok {
+		if err := validResponse.VisitCreateLoginProofResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -98684,6 +100393,85 @@ func (sh *strictHandler) UploadAvatar(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// GetConfirmation operation middleware
+func (sh *strictHandler) GetConfirmation(w http.ResponseWriter, r *http.Request) {
+	var request GetConfirmationRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetConfirmation(ctx, request.(GetConfirmationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetConfirmation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetConfirmationResponseObject); ok {
+		if err := validResponse.VisitGetConfirmationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ConfirmSession operation middleware
+func (sh *strictHandler) ConfirmSession(w http.ResponseWriter, r *http.Request) {
+	var request ConfirmSessionRequestObject
+
+	var body ConfirmSessionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ConfirmSession(ctx, request.(ConfirmSessionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ConfirmSession")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ConfirmSessionResponseObject); ok {
+		if err := validResponse.VisitConfirmSessionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// BeginPasskeyConfirmation operation middleware
+func (sh *strictHandler) BeginPasskeyConfirmation(w http.ResponseWriter, r *http.Request) {
+	var request BeginPasskeyConfirmationRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.BeginPasskeyConfirmation(ctx, request.(BeginPasskeyConfirmationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "BeginPasskeyConfirmation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(BeginPasskeyConfirmationResponseObject); ok {
+		if err := validResponse.VisitBeginPasskeyConfirmationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListConnections operation middleware
 func (sh *strictHandler) ListConnections(w http.ResponseWriter, r *http.Request) {
 	var request ListConnectionsRequestObject
@@ -99983,6 +101771,54 @@ func (sh *strictHandler) DeleteSshKey(w http.ResponseWriter, r *http.Request, id
 	}
 }
 
+// ListAccountNotices operation middleware
+func (sh *strictHandler) ListAccountNotices(w http.ResponseWriter, r *http.Request) {
+	var request ListAccountNoticesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListAccountNotices(ctx, request.(ListAccountNoticesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAccountNotices")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAccountNoticesResponseObject); ok {
+		if err := validResponse.VisitListAccountNoticesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// MarkAccountNoticesRead operation middleware
+func (sh *strictHandler) MarkAccountNoticesRead(w http.ResponseWriter, r *http.Request) {
+	var request MarkAccountNoticesReadRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.MarkAccountNoticesRead(ctx, request.(MarkAccountNoticesReadRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "MarkAccountNoticesRead")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(MarkAccountNoticesReadResponseObject); ok {
+		if err := validResponse.VisitMarkAccountNoticesReadResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListMyOAuthApps operation middleware
 func (sh *strictHandler) ListMyOAuthApps(w http.ResponseWriter, r *http.Request) {
 	var request ListMyOAuthAppsRequestObject
@@ -100886,6 +102722,39 @@ func (sh *strictHandler) RevokeSession(w http.ResponseWriter, r *http.Request, i
 	}
 }
 
+// RenameSession operation middleware
+func (sh *strictHandler) RenameSession(w http.ResponseWriter, r *http.Request, id CredentialID) {
+	var request RenameSessionRequestObject
+
+	request.Id = id
+
+	var body RenameSessionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RenameSession(ctx, request.(RenameSessionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RenameSession")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RenameSessionResponseObject); ok {
+		if err := validResponse.VisitRenameSessionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListMyTodos operation middleware
 func (sh *strictHandler) ListMyTodos(w http.ResponseWriter, r *http.Request, params ListMyTodosParams) {
 	var request ListMyTodosRequestObject
@@ -100986,6 +102855,149 @@ func (sh *strictHandler) RevokeAccessToken(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RevokeAccessTokenResponseObject); ok {
 		if err := validResponse.VisitRevokeAccessTokenResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RenewAccessToken operation middleware
+func (sh *strictHandler) RenewAccessToken(w http.ResponseWriter, r *http.Request, id CredentialID) {
+	var request RenewAccessTokenRequestObject
+
+	request.Id = id
+
+	var body RenewAccessTokenJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RenewAccessToken(ctx, request.(RenewAccessTokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RenewAccessToken")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RenewAccessTokenResponseObject); ok {
+		if err := validResponse.VisitRenewAccessTokenResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ForgetTrustedDevices operation middleware
+func (sh *strictHandler) ForgetTrustedDevices(w http.ResponseWriter, r *http.Request) {
+	var request ForgetTrustedDevicesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ForgetTrustedDevices(ctx, request.(ForgetTrustedDevicesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ForgetTrustedDevices")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ForgetTrustedDevicesResponseObject); ok {
+		if err := validResponse.VisitForgetTrustedDevicesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListTrustedDevices operation middleware
+func (sh *strictHandler) ListTrustedDevices(w http.ResponseWriter, r *http.Request) {
+	var request ListTrustedDevicesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListTrustedDevices(ctx, request.(ListTrustedDevicesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListTrustedDevices")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListTrustedDevicesResponseObject); ok {
+		if err := validResponse.VisitListTrustedDevicesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ForgetTrustedDevice operation middleware
+func (sh *strictHandler) ForgetTrustedDevice(w http.ResponseWriter, r *http.Request, id CredentialID) {
+	var request ForgetTrustedDeviceRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ForgetTrustedDevice(ctx, request.(ForgetTrustedDeviceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ForgetTrustedDevice")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ForgetTrustedDeviceResponseObject); ok {
+		if err := validResponse.VisitForgetTrustedDeviceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RenameTrustedDevice operation middleware
+func (sh *strictHandler) RenameTrustedDevice(w http.ResponseWriter, r *http.Request, id CredentialID) {
+	var request RenameTrustedDeviceRequestObject
+
+	request.Id = id
+
+	var body RenameTrustedDeviceJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RenameTrustedDevice(ctx, request.(RenameTrustedDeviceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RenameTrustedDevice")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RenameTrustedDeviceResponseObject); ok {
+		if err := validResponse.VisitRenameTrustedDeviceResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

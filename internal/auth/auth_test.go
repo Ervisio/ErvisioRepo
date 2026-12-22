@@ -203,7 +203,8 @@ func TestSessions(t *testing.T) {
 	id := uuid.New()
 	st.AddUser(id, "alice", auth.RoleUser)
 
-	s, err := ss.Create(ctx, auth.Principal{UserID: id, Username: "alice", Role: auth.RoleUser}, "192.0.2.1", strings.Repeat("u", 600))
+	s, err := ss.Create(ctx, auth.Principal{UserID: id, Username: "alice", Role: auth.RoleUser},
+		auth.Browser{IP: "192.0.2.1", UserAgent: strings.Repeat("u", 600)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,14 +233,14 @@ func TestSessions(t *testing.T) {
 		t.Fatalf("absolute expiry: %v len %d", err, st.Len())
 	}
 	// Idle expiry.
-	s, _ = ss.Create(ctx, auth.Principal{UserID: id}, "", "")
+	s, _ = ss.Create(ctx, auth.Principal{UserID: id}, auth.Browser{})
 	now = now.Add(61 * time.Minute)
 	if _, err := ss.Lookup(ctx, s.Token); err != auth.ErrNoSession {
 		t.Fatal("idle expiry")
 	}
 	// Suspension and revocation.
-	s, _ = ss.Create(ctx, auth.Principal{UserID: id}, "", "")
-	s2, _ := ss.Create(ctx, auth.Principal{UserID: id}, "", "")
+	s, _ = ss.Create(ctx, auth.Principal{UserID: id}, auth.Browser{})
+	s2, _ := ss.Create(ctx, auth.Principal{UserID: id}, auth.Browser{})
 	if err := ss.Revoke(ctx, s.ID); err != nil {
 		t.Fatal(err)
 	}

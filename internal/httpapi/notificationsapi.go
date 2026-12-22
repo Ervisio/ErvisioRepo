@@ -334,7 +334,15 @@ func (s *v1Server) CountNotifications(ctx context.Context, _ v1gen.CountNotifica
 	if err != nil {
 		return notifyFail(err)
 	}
-	return v1gen.CountNotifications200JSONResponse{Unread: n}, nil
+	out := v1gen.CountNotifications200JSONResponse{Unread: n}
+	if s.creds != nil {
+		notices, err := s.creds.CountTokenNotices(ctx, principal(ctx).UserID)
+		if err != nil {
+			return nil, err
+		}
+		out.AccountNotices = &notices
+	}
+	return out, nil
 }
 
 func (s *v1Server) MarkNotificationsRead(ctx context.Context, req v1gen.MarkNotificationsReadRequestObject) (v1gen.MarkNotificationsReadResponseObject, error) {

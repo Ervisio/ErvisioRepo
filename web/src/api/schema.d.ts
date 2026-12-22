@@ -513,6 +513,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/users/{login}/trusted-devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Ask a user for the second factor on every device again
+         * @description Instance admins only.
+         */
+        delete: operations["forgetAdminUserTrustedDevices"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/users/{login}/reset-link": {
         parameters: {
             query?: never;
@@ -795,12 +815,39 @@ export interface paths {
          * Sign in with a password
          * @description Sets a new session cookie (the previous session of this browser is
          *     revoked) and a new CSRF cookie. Every credential failure answers the
-         *     same 401. Repeated failures are slowed down per account and per IP.
+         *     same 401. Repeated failures are slowed down per account and per IP:
+         *     the answer is 429 with Retry-After. Where the instance asks for a
+         *     proof (auth.login_challenge), a client that solves the challenge of
+         *     POST /auth/login/proof and sends it as `proof` does not wait.
          *     When the account has a second factor, or policy requires one, the
          *     answer is 202 with the pending step: no session yet, only the
          *     short-lived HttpOnly erepo_mfa cookie, to complete under /auth/mfa.
          */
         post: operations["login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/login/proof": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What the next password sign-in needs
+         * @description Says whether an attempt to sign in with this name from this address
+         *     can be made now, needs a proof of work or has to wait. The answer
+         *     depends only on the earlier failures and is the same for names that
+         *     match no account. A challenge is good for one attempt with the same
+         *     name from the same address, for five minutes.
+         */
+        post: operations["createLoginProof"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1001,11 +1048,111 @@ export interface paths {
         get?: never;
         /**
          * Change the password
-         * @description Needs the current password (omitted only by accounts that have none
-         *     yet, for example created through an external identity). Every other
-         *     session of the user is revoked.
+         * @description Needs the current password or a confirmed session (403
+         *     confirmation_required). Every other session of the user is revoked,
+         *     and every trusted device is forgotten.
          */
         put: operations["changePassword"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/user/confirmation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether this session may make sensitive changes, and how to confirm it */
+        get: operations["getConfirmation"];
+        put?: never;
+        /**
+         * Prove again who is using this session
+         * @description Takes one of the password, a code (authenticator app or recovery
+         *     code) or a passkey response. Wrong passwords and codes count as at
+         *     sign-in; `proof` is the one of POST /auth/login/proof for the
+         *     username of the account.
+         */
+        post: operations["confirmSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/user/confirmation/passkey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Options to confirm the session with a passkey of the account */
+        post: operations["beginPasskeyConfirmation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/user/trusted-devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Browsers that skip the second factor of the account */
+        get: operations["listTrustedDevices"];
+        put?: never;
+        post?: never;
+        /** Ask for the second factor everywhere again */
+        delete: operations["forgetTrustedDevices"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/user/trusted-devices/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Ask a device for the second factor again */
+        delete: operations["forgetTrustedDevice"];
+        options?: never;
+        head?: never;
+        /** Name a trusted device */
+        patch: operations["renameTrustedDevice"];
+        trace?: never;
+    };
+    "/user/notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Things of the account that need attention
+         * @description Personal access tokens about to expire: a notice comes 7 days before
+         *     and again the day before. It goes away when the token is renewed,
+         *     revoked or expired.
+         */
+        get: operations["listAccountNotices"];
+        /** Mark the notices of the account as read */
+        put: operations["markAccountNoticesRead"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1048,7 +1195,8 @@ export interface paths {
         delete: operations["revokeSession"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** Name the device of a session */
+        patch: operations["renameSession"];
         trace?: never;
     };
     "/user/emails": {
@@ -1449,7 +1597,8 @@ export interface paths {
          * External identity providers configured on this instance
          * @description Sign in with a provider by navigating the browser to
          *     /auth/oidc/{name}/login?return_to=/path (outside /api/v1); the
-         *     provider redirects back to /auth/oidc/{name}/callback.
+         *     provider redirects back to /auth/oidc/{name}/callback. Add
+         *     remember=false for a session that ends with the browser.
          */
         get: operations["listOidcProviders"];
         put?: never;
@@ -1553,6 +1702,28 @@ export interface paths {
         post?: never;
         /** Revoke a personal access token */
         delete: operations["revokeAccessToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/user/tokens/{id}/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Extend a personal access token
+         * @description Moves the expiry of the token and keeps its secret, so nothing that
+         *     uses it has to change. Without expiresAt the token gets its earlier
+         *     lifetime again, from now. An expired token cannot be renewed (409).
+         */
+        post: operations["renewAccessToken"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -10914,6 +11085,18 @@ export interface components {
             lastUsedAt?: string;
             /** Format: date-time */
             createdAt: string;
+            /**
+             * Format: date-time
+             * @description Last time its expiry was extended
+             */
+            renewedAt?: string;
+        };
+        AccessTokenRenew: {
+            /**
+             * Format: date-time
+             * @description At most the configured maximum lifetime from now
+             */
+            expiresAt?: string;
         };
         AccessTokenCreate: {
             name: string;
@@ -11839,6 +12022,47 @@ export interface components {
             /** @description Username or email address */
             login: string;
             password: string;
+            remember?: components["schemas"]["Remember"];
+            proof?: components["schemas"]["SolvedProof"];
+        };
+        /**
+         * @description Keep the browser signed in: the session lasts while it is used, up
+         *     to auth.session_max_age. false ends it when the browser closes, or
+         *     after auth.session_temporary_timeout without use.
+         * @default true
+         */
+        Remember: boolean;
+        LoginProofRequest: {
+            /** @description Username or email address, as it will be sent to POST /auth/login */
+            login: string;
+        };
+        LoginProof: {
+            /**
+             * @description none: the attempt can be made. proof: solve the challenge and
+             *     send it with the attempt. wait: no proof helps, try again after
+             *     retryAfter seconds.
+             * @enum {string}
+             */
+            needed: "none" | "proof" | "wait";
+            /** @description Seconds an attempt without a proof has to wait */
+            retryAfter?: number;
+            /** @description Opaque signed challenge, to send back as it is */
+            challenge?: string;
+            /**
+             * @description Number of puzzles. For each puzzle i (from 0) find a counter c
+             *     such that SHA-256(P || i || c) starts with `bits` zero bits,
+             *     where P is the SHA-256 of the challenge string and i and c are
+             *     32-bit big-endian numbers.
+             */
+            puzzles?: number;
+            bits?: number;
+            /** Format: date-time */
+            expiresAt?: string;
+        };
+        SolvedProof: {
+            challenge: string;
+            /** @description The counter of each puzzle, in order */
+            solutions: number[];
         };
         TokenRequest: {
             token: string;
@@ -11879,6 +12103,11 @@ export interface components {
              * @description Last use of a session
              */
             lastActivity?: string;
+            /**
+             * Format: int64
+             * @description Devices that skip the second factor; only in the answers about one user
+             */
+            trustedDevices?: number;
         };
         /** @description Unfiltered counts for the filter shortcuts */
         AdminUserCounts: {
@@ -12041,6 +12270,11 @@ export interface components {
              * @description No attempt is accepted before; in the past when the wait is over
              */
             until: string;
+            /**
+             * @description The website asks for a proof instead of the wait, which is left
+             *     for the clients that cannot give one.
+             */
+            proof?: boolean;
         };
         /**
          * @description A private address that forwards client addresses (X-Forwarded-For)
@@ -12224,8 +12458,75 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             lastSeenAt: string;
+            /**
+             * Format: date-time
+             * @description When the session ends if it is not used before
+             */
+            expiresAt: string;
+            /** @description Name given by the user, absent without one */
+            name?: string;
+            /** @description The browser stays signed in; false for a session that ends with the browser */
+            remembered?: boolean;
+        };
+        DeviceName: {
+            /** @description Empty removes the name */
+            name: string;
+        };
+        TrustedDevice: {
+            /** Format: uuid */
+            id: string;
+            /** @description The browser that asks */
+            current: boolean;
+            /** @description Name given by the user, absent without one */
+            name?: string;
+            /** @description Address of the last sign-in */
+            ip: string;
+            userAgent: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            lastUsedAt: string;
             /** Format: date-time */
             expiresAt: string;
+        };
+        Confirmation: {
+            /**
+             * Format: date-time
+             * @description Sensitive changes are accepted until then; absent when a confirmation is due
+             */
+            confirmedUntil?: string;
+            /**
+             * @description How the account can confirm. Empty when it has neither a
+             *     password nor a second factor: sign in again instead.
+             */
+            methods: ("password" | "passkey" | "code")[];
+        };
+        ConfirmationRequest: {
+            password?: string;
+            code?: string;
+            /** @description Token of POST /user/confirmation/passkey, with credential */
+            challenge?: string;
+            /** @description PublicKeyCredential JSON (toJSON), binary fields in base64url */
+            credential?: {
+                [key: string]: unknown;
+            };
+            proof?: components["schemas"]["SolvedProof"];
+        };
+        AccountNotice: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "token_expiring";
+            unread: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            token: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** Format: date-time */
+                expiresAt: string;
+            };
         };
         EmailAddress: {
             /** Format: uuid */
@@ -12751,11 +13052,32 @@ export interface components {
             enrollmentRequired: boolean;
             /** Format: date-time */
             expiresAt: string;
+            /**
+             * Format: int64
+             * @description How long a browser can skip this step when the answer sends
+             *     trustDevice (auth.trusted_device_ttl); absent when the instance
+             *     does not allow it.
+             */
+            trustedDeviceSeconds?: number;
         };
+        MfaCodeRequest: {
+            code: string;
+            trustDevice?: components["schemas"]["TrustDevice"];
+        };
+        /**
+         * @description Do not ask for the second factor again in this browser for the time
+         *     of trustedDeviceSeconds. The password is always asked. Sets the
+         *     HttpOnly erepo_device cookie.
+         * @default false
+         */
+        TrustDevice: boolean;
         CodeRequest: {
             code: string;
         };
-        /** @description Either the password or a current authenticator app or recovery code */
+        /**
+         * @description Either the password or a current authenticator app or recovery code.
+         *     A confirmed session can leave both out (POST /user/confirmation).
+         */
         ReauthRequest: {
             password?: string;
             code?: string;
@@ -12785,6 +13107,7 @@ export interface components {
             credential: {
                 [key: string]: unknown;
             };
+            trustDevice?: components["schemas"]["TrustDevice"];
         };
         PasskeyChallenge: {
             /** @description Ceremony token to send back with the response */
@@ -12798,6 +13121,7 @@ export interface components {
             credential: {
                 [key: string]: unknown;
             };
+            remember?: components["schemas"]["Remember"];
         };
         PasskeyRegisterRequest: {
             challenge: string;
@@ -14513,8 +14837,16 @@ export interface components {
             lastReadAt?: string;
         };
         NotificationCount: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Unread notification threads
+             */
             unread: number;
+            /**
+             * Format: int64
+             * @description Unread notices of the account (GET /user/notices)
+             */
+            accountNotices?: number;
         };
         NotificationSettings: {
             /** @description Also send notifications by mail */
@@ -14662,7 +14994,9 @@ export interface components {
              *     registration_closed, invite_required, mail_disabled,
              *     reauth_failed, two_factor_required, two_factor_missing,
              *     two_factor_exists, two_factor_no_setup, two_factor_not_set_up,
-             *     passkeys_unavailable, passkey_name_invalid.
+             *     passkeys_unavailable, passkey_name_invalid,
+             *     confirmation_required, confirmation_failed, token_expired_renew,
+             *     device_name_invalid.
              * @example invalid_credentials
              */
             code?: string;
@@ -15648,6 +15982,28 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    forgetAdminUserTrustedDevices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                login: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Forgotten */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     createAdminUserResetLink: {
         parameters: {
             query?: never;
@@ -16009,6 +16365,33 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    createLoginProof: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginProofRequest"];
+            };
+        };
+        responses: {
+            /** @description What to do before the next attempt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginProof"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
+        };
+    };
     logout: {
         parameters: {
             query?: never;
@@ -16301,6 +16684,216 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getConfirmation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description State of the session */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Confirmation"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    confirmSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmationRequest"];
+            };
+        };
+        responses: {
+            /** @description Confirmed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Confirmation"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    beginPasskeyConfirmation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ceremony token and options for navigator.credentials.get */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyChallenge"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listTrustedDevices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Trusted devices, most recently used first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrustedDevice"][];
+                };
+            };
+            401: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    forgetTrustedDevices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Forgotten */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    forgetTrustedDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Forgotten */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    renameTrustedDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceName"];
+            };
+        };
+        responses: {
+            /** @description Renamed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listAccountNotices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Notices, the most urgent first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountNotice"][];
+                };
+            };
+            401: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    markAccountNoticesRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Marked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     listSessions: {
         parameters: {
             query?: never;
@@ -16361,6 +16954,34 @@ export interface operations {
                 };
                 content?: never;
             };
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    renameSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceName"];
+            };
+        };
+        responses: {
+            /** @description Renamed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
@@ -16520,7 +17141,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CodeRequest"];
+                "application/json": components["schemas"]["MfaCodeRequest"];
             };
         };
         responses: {
@@ -16548,7 +17169,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CodeRequest"];
+                "application/json": components["schemas"]["MfaCodeRequest"];
             };
         };
         responses: {
@@ -17123,6 +17744,38 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    renewAccessToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AccessTokenRenew"];
+            };
+        };
+        responses: {
+            /** @description Renewed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessToken"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

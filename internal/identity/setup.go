@@ -38,6 +38,7 @@ func HasherParams(a config.Auth) auth.Argon2Params {
 func limiterConfig(a config.Auth) auth.LimiterConfig {
 	return auth.LimiterConfig{
 		Off:                 !a.LoginProtection,
+		Proof:               a.LoginChallenge == config.LoginChallengeProof,
 		FreeFailuresAccount: a.LoginFreeFailuresAccount, FreeFailuresAccountAll: a.LoginFreeFailuresAccountAll,
 		FreeFailuresIP: a.LoginFreeFailuresIP,
 		BackoffBase:    time.Duration(a.LoginBackoffBase), BackoffMax: time.Duration(a.LoginBackoffMax),
@@ -53,9 +54,10 @@ func Setup(cfg *config.Config, pool *pgxpool.Pool, jobs Enqueuer, log *slog.Logg
 		return nil, fmt.Errorf("password hasher: %w", err)
 	}
 	policy := config.NewAuthPolicy(cfg.Auth)
-	ss := &auth.Sessions{Store: dbgen.New(pool), Now: now, Lifetimes: func() (idle, maxAge time.Duration) {
+	ss := &auth.Sessions{Store: dbgen.New(pool), Now: now, Lifetimes: func() auth.Lifetimes {
 		a := policy.Get()
-		return time.Duration(a.SessionIdleTimeout), time.Duration(a.SessionMaxAge)
+		return auth.Lifetimes{Idle: time.Duration(a.SessionIdleTimeout), MaxAge: time.Duration(a.SessionMaxAge),
+			TemporaryIdle: time.Duration(a.SessionTemporaryTimeout), Confirm: time.Duration(a.ConfirmTTL)}
 	}}
 	lim := auth.NewLimiter(limiterConfig(cfg.Auth), now)
 	svc := New(Options{Pool: pool, Hasher: h, Sessions: ss, Limiter: lim, Jobs: jobs, Log: log, Config: cfg, Policy: policy, Now: now})

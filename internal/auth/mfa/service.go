@@ -37,6 +37,7 @@ const (
 	kindLogin    = "login"
 	kindRegister = "webauthn_register"
 	kindPasskey  = "passkey_login"
+	kindConfirm  = "confirm"
 )
 
 // Audit actions of the second factors.
@@ -73,7 +74,13 @@ type Identity interface {
 	Authenticate(ctx context.Context, login, password string, c identity.Client) (auth.Principal, error)
 	StartSession(ctx context.Context, userID uuid.UUID, oldToken string, c identity.Client, method string) (identity.LoginResult, error)
 	VerifyPassword(ctx context.Context, userID uuid.UUID, password string, c identity.Client) error
+	HasPassword(ctx context.Context, userID uuid.UUID) (bool, error)
 	User(ctx context.Context, id uuid.UUID) (identity.User, error)
+	ConfirmSession(ctx context.Context, p auth.Principal) error
+	RecordConfirmation(ctx context.Context, p auth.Principal, method string, c identity.Client) time.Time
+	TrustedDeviceTTL() time.Duration
+	UseTrustedDevice(ctx context.Context, userID uuid.UUID, c identity.Client) (bool, error)
+	TrustDevice(ctx context.Context, userID uuid.UUID, name string, c identity.Client) (*identity.NewDevice, error)
 }
 
 // Service implements the second factors and the two-step login.
@@ -145,6 +152,9 @@ type Pending struct {
 	// Enroll means the account has no factor yet but policy requires one:
 	// the login completes by setting up an authenticator app.
 	Enroll bool
+	// TrustFor is how long this browser can skip the step next time; zero
+	// when the instance does not allow it.
+	TrustFor time.Duration
 }
 
 // Outcome is the result of the first step: a session or a pending login.
@@ -173,7 +183,7 @@ type Passkey struct {
 }
 
 // Reauth confirms a sensitive change: the password, or a current TOTP or
-// recovery code.
+// recovery code. It may be empty in a session confirmed a moment ago.
 type Reauth struct {
 	Password string
 	Code     string
@@ -220,15 +230,29 @@ func (s *Service) Gate(ctx context.Context, p auth.Principal, oldToken string, c
 			return Outcome{Session: &res}, nil
 		}
 		enroll, methods = true, []string{MethodTOTP}
-	} else if len(methods) == 0 {
-		// Only passkeys while WebAuthn is off: recovery codes still work.
-		methods = []string{MethodRecovery}
+	} else {
+		trusted, err := s.ids.UseTrustedDevice(ctx, p.UserID, c)
+		if err != nil {
+			return Outcome{}, err
+		}
+		if trusted {
+			res, err := s.ids.StartSession(ctx, p.UserID, oldToken, c, method+"+device")
+			if err != nil {
+				return Outcome{}, err
+			}
+			return Outcome{Session: &res}, nil
+		}
+		if len(methods) == 0 {
+			// Only passkeys while WebAuthn is off: recovery codes still work.
+			methods = []string{MethodRecovery}
+		}
 	}
 	token, exp, err := s.newChallenge(ctx, kindLogin, uuid.NullUUID{UUID: p.UserID, Valid: true}, enroll, nil, c)
 	if err != nil {
 		return Outcome{}, err
 	}
-	return Outcome{Pending: &Pending{Token: token, ExpiresAt: exp, Methods: methods, Enroll: enroll}}, nil
+	return Outcome{Pending: &Pending{Token: token, ExpiresAt: exp, Methods: methods, Enroll: enroll,
+		TrustFor: s.ids.TrustedDeviceTTL()}}, nil
 }
 
 // PendingInfo describes a pending login (for a page reload).
@@ -252,7 +276,7 @@ func (s *Service) PendingInfo(ctx context.Context, token string) (Pending, error
 		methods = append(methods, MethodWebAuthn)
 	}
 	methods = append(methods, MethodRecovery)
-	return Pending{ExpiresAt: ch.ExpiresAt.Time, Methods: methods}, nil
+	return Pending{ExpiresAt: ch.ExpiresAt.Time, Methods: methods, TrustFor: s.ids.TrustedDeviceTTL()}, nil
 }
 
 // VerifyTOTP completes a pending login with a TOTP code.
@@ -369,7 +393,8 @@ func (s *Service) ConfirmEnrollTOTP(ctx context.Context, token, code, oldToken s
 }
 
 // finish consumes the pending login (once: a concurrent or later reuse
-// fails) and starts the session.
+// fails) and starts the session, as chosen in the first step. The browser
+// becomes a trusted device when the user asked for it.
 func (s *Service) finish(ctx context.Context, ch dbgen.GetMFAChallengeRow, attempt *auth.Attempt, oldToken string, c identity.Client, method string) (identity.LoginResult, error) {
 	n, err := s.q.ConsumeMFAChallenge(ctx, ch.ID)
 	if err != nil {
@@ -379,7 +404,16 @@ func (s *Service) finish(ctx context.Context, ch dbgen.GetMFAChallengeRow, attem
 		return identity.LoginResult{}, ErrChallenge
 	}
 	attempt.Succeed()
-	return s.ids.StartSession(ctx, ch.UserID.UUID, oldToken, c, method)
+	c.Temporary = !ch.Persistent
+	res, err := s.ids.StartSession(ctx, ch.UserID.UUID, oldToken, c, method)
+	if err != nil || !c.TrustDevice || ch.Enroll {
+		return res, err
+	}
+	if res.Device, err = s.ids.TrustDevice(ctx, ch.UserID.UUID, res.DeviceName, c); err != nil {
+		// Signed in all the same: the code is only asked again next time.
+		s.log.ErrorContext(ctx, "trust device", "error", err)
+	}
+	return res, nil
 }
 
 // fail counts a wrong second factor: against the account backoff and the
@@ -489,6 +523,9 @@ func (s *Service) DisableTOTP(ctx context.Context, p auth.Principal, r Reauth, c
 				return fmt.Errorf("delete recovery codes: %w", err)
 			}
 		}
+		if err := forgetDevices(ctx, q, p.UserID); err != nil {
+			return err
+		}
 		return audit.Record(ctx, q, audit.Event{Actor: p.UserID, Action: ActionTOTPDisabled, TargetType: "user",
 			TargetID: p.UserID.String(), IP: c.IP})
 	})
@@ -510,6 +547,9 @@ func (s *Service) RegenerateRecoveryCodes(ctx context.Context, p auth.Principal,
 	err = s.tx(ctx, func(q *dbgen.Queries) error {
 		var err error
 		if codes, err = replaceRecoveryCodes(ctx, q, p.UserID); err != nil {
+			return err
+		}
+		if err := forgetDevices(ctx, q, p.UserID); err != nil {
 			return err
 		}
 		return audit.Record(ctx, q, audit.Event{Actor: p.UserID, Action: ActionRecoveryRegenerated, TargetType: "user",
@@ -579,6 +619,9 @@ func (s *Service) confirmTOTP(ctx context.Context, userID uuid.UUID, code string
 			if codes, err = replaceRecoveryCodes(ctx, q, userID); err != nil {
 				return err
 			}
+		}
+		if err := forgetDevices(ctx, q, userID); err != nil {
+			return err
 		}
 		return audit.Record(ctx, q, audit.Event{Actor: userID, Action: ActionTOTPEnabled, TargetType: "user",
 			TargetID: userID.String(), IP: c.IP})
@@ -658,9 +701,34 @@ func replaceRecoveryCodes(ctx context.Context, q *dbgen.Queries, userID uuid.UUI
 	return codes, nil
 }
 
-// reauth confirms a sensitive change with the password or a code. A code
-// used here is used up like at login.
+// forgetDevices belongs to every change of the second factors: a device was
+// trusted for the ones it had seen.
+func forgetDevices(ctx context.Context, q *dbgen.Queries, userID uuid.UUID) error {
+	if _, err := q.DeleteUserTrustedDevices(ctx, userID); err != nil {
+		return fmt.Errorf("forget trusted devices: %w", err)
+	}
+	return nil
+}
+
+// reauth confirms a sensitive change with the password or a code, which also
+// confirm the session for the next ones. Without them the session must have
+// been confirmed a moment ago.
 func (s *Service) reauth(ctx context.Context, p auth.Principal, r Reauth, c identity.Client) error {
+	if r.Password == "" && r.Code == "" {
+		if !p.Confirmed(s.now()) {
+			return identity.ErrConfirm
+		}
+		return nil
+	}
+	if err := s.prove(ctx, p, r, c); err != nil {
+		return err
+	}
+	return s.ids.ConfirmSession(ctx, p)
+}
+
+// prove checks the password or a code of the signed-in user. A code used here
+// is used up like at login.
+func (s *Service) prove(ctx context.Context, p auth.Principal, r Reauth, c identity.Client) error {
 	switch {
 	case r.Password != "":
 		err := s.ids.VerifyPassword(ctx, p.UserID, r.Password, c)
@@ -768,7 +836,7 @@ func (s *Service) newChallenge(ctx context.Context, kind string, userID uuid.Nul
 	exp := time.Now().Add(ChallengeTTL)
 	if err := s.q.InsertMFAChallenge(ctx, dbgen.InsertMFAChallengeParams{
 		ID: id, TokenHash: hash, Kind: kind, UserID: userID, Enroll: enroll, Webauthn: wa,
-		Ip: c.IP, UserAgent: truncate(c.UserAgent, 512), ExpiresAt: timestamptz(exp),
+		Ip: c.IP, UserAgent: truncate(c.UserAgent, 512), ExpiresAt: timestamptz(exp), Persistent: !c.Temporary,
 	}); err != nil {
 		return "", time.Time{}, fmt.Errorf("insert challenge: %w", err)
 	}
