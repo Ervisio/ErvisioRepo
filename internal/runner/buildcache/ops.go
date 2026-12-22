@@ -18,6 +18,7 @@ const (
 	OpEnd    = "end"
 	OpApply  = "apply"
 	OpProbe  = "probe"
+	OpPlain  = "plain"
 )
 
 // TaskIn names a job, and its workspace for OpPlace and OpPark.
@@ -30,10 +31,10 @@ type TaskIn struct {
 	// ones of the repository settings (OpPark).
 	JobWorkspace string   `json:"job_workspace"`
 	Folders      []string `json:"folders"`
-}
 	// Below is the folder of the workspace the checkout is about to clean, "."
 	// for all of it (OpPark).
 	Below string `json:"below"`
+}
 
 // Placed is the answer of OpPlace.
 type Placed struct {
@@ -86,6 +87,8 @@ func (s *Store) Do(ctx context.Context, op string, in json.RawMessage) (any, err
 		return struct{}{}, s.End(a.Task)
 	case OpProbe:
 		return s.Probe(a.Task)
+	case OpPlain:
+		return struct{}{}, s.Plain(a.Task)
 	}
 	return nil, fmt.Errorf("unknown operation %q", op)
 }

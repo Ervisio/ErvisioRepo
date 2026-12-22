@@ -26,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -44,6 +45,9 @@ const (
 	minSave = 512 << 10
 	// maxRemoved bounds the remembered reasons of removals.
 	maxRemoved = 200
+	// plainKeep is how long a job that does not run any more is remembered as
+	// one that gets no mounts.
+	plainKeep = 60 * 24 * time.Hour
 )
 
 // minFree is the free space of a disk below which caches are given up: a
@@ -118,6 +122,9 @@ type index struct {
 	Entries map[string]*entry  `json:"entries"`
 	Sizes   map[string]Size    `json:"sizes"` // folder of the pool → size
 	Removed map[string]removal `json:"removed"`
+	// Plain are the jobs that get no mounts (Store.Plain), with the time of
+	// their last run.
+	Plain map[string]time.Time `json:"plain,omitempty"`
 	// Off: the server said to forget the repository; the jobs still running
 	// save nothing.
 	Off bool `json:"off,omitempty"`
@@ -204,6 +211,9 @@ func (s *Store) load(repo string) (*index, error) {
 	}
 	if idx.Removed == nil {
 		idx.Removed = map[string]removal{}
+	}
+	if idx.Plain == nil {
+		idx.Plain = map[string]time.Time{}
 	}
 	for id, e := range idx.Entries {
 		// Folders somebody deleted by hand.
@@ -299,7 +309,9 @@ func (idx *index) expire(l Limits, leased map[string]bool, now time.Time) {
 		for id := range idx.Entries {
 			idx.drop(id, ColdCleared, now)
 		}
+		clear(idx.Plain)
 	}
+	maps.DeleteFunc(idx.Plain, func(_ string, at time.Time) bool { return now.Sub(at) > plainKeep })
 	l.Epoch = max(l.Epoch, idx.Limits.Epoch)
 	idx.Limits = l
 	if l.KeepSeconds <= 0 {
@@ -336,6 +348,7 @@ type lease struct {
 	Repository string           `json:"repository"`
 	Epoch      int64            `json:"epoch"`
 	Env        string           `json:"env"`
+	Job        string           `json:"job"`
 	Entries    []string         `json:"entries"`
 	Tools      map[string]*part `json:"tools"`
 	Folders    []leasedFolder   `json:"folders"`
@@ -460,6 +473,8 @@ type Begun struct {
 	Scope string `json:"scope"`
 	Bytes int64  `json:"bytes"`
 	Cold  string `json:"cold"`
+	// Plain: this job gets no mounts, see Store.Plain.
+	Plain bool `json:"plain"`
 }
 
 // Mount are the layers of a cache, newest first, and the folders OverlayFS
@@ -499,7 +514,10 @@ func (s *Store) Begin(in BeginIn) (*Begun, error) {
 	idx.expire(p.Limits, leasedEntries[p.Repository], now)
 
 	out := &Begun{Tools: []Mount{}, Folders: []Folder{}}
-	l := &lease{Repository: p.Repository, Epoch: idx.Limits.Epoch, Env: in.Env, Tools: map[string]*part{}}
+	l := &lease{Repository: p.Repository, Epoch: idx.Limits.Epoch, Env: in.Env, Job: p.Job, Tools: map[string]*part{}}
+	if _, out.Plain = idx.Plain[p.Job]; out.Plain {
+		idx.Plain[p.Job], in.Mounts = now, nil
+	}
 	work := s.work(in.Task)
 	if err := removeTree(work); err != nil {
 		return nil, fmt.Errorf("work folder: %w", err)
@@ -785,6 +803,7 @@ func (s *Store) Park(ctx context.Context, in TaskIn) error {
 		l.Cloned = s.now()
 	}
 	cargo := findCargoTargets(in.Workspace)
+	cleaned := func(rel string) bool { return in.Below == "." || inside(in.Below, rel) }
 	for _, rel := range slices.Concat(cargo, in.Folders) {
 		if CheckFolder(rel) == nil && cleaned(rel) && !slices.ContainsFunc(l.Folders, func(f leasedFolder) bool { return f.Path == rel }) {
 			l.Folders = append(l.Folders, leasedFolder{Path: rel, Cargo: slices.Contains(cargo, rel), Placed: true})
@@ -803,7 +822,6 @@ func (s *Store) Park(ctx context.Context, in TaskIn) error {
 		if !ok {
 			continue
 		}
-	cleaned := func(rel string) bool { return in.Below == "." || inside(in.Below, rel) }
 		f.Parked = true
 		if !f.Cargo {
 			continue
@@ -1244,6 +1262,26 @@ func CheckFolder(p string) error {
 	return nil
 }
 
+// Plain remembers that a job tries to delete or move the folder of a cache.
+// That fails on a mount: the next ones with its name get none.
+func (s *Store) Plain(task string) error {
+	l, err := s.leaseOf(task)
+	if err != nil {
+		return err
+	}
+	unlock, err := s.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	idx, err := s.load(l.Repository)
+	if err != nil {
+		return err
+	}
+	idx.Plain[l.Job] = s.now()
+	return s.save(l.Repository, idx)
+}
+
 // End drops the work folder of a job and with it its lease.
 func (s *Store) End(task string) error {
 	if !idRe.MatchString(task) {
@@ -1399,7 +1437,7 @@ func (s *Store) enforce(in ApplyIn) (*Report, error) {
 	rep := &Report{Limit: limit, Disk: disk, Entries: []ReportEntry{}}
 	for id, idx := range all {
 		s.sweep(id, idx, leasedDirs[id])
-		if _, busy := leasedEntries[id]; !busy && len(idx.Entries) == 0 && (idx.Off || len(idx.Removed) == 0) {
+		if _, busy := leasedEntries[id]; !busy && len(idx.Entries) == 0 && (idx.Off || len(idx.Removed)+len(idx.Plain) == 0) {
 			s.discard(s.repo(id))
 			continue
 		}
