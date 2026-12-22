@@ -356,7 +356,12 @@ func (r *RunnerService) saveBuildCaches(ctx context.Context, rn dbgen.ActionsRun
 		return rn
 	}
 	var raw []byte
-	if rep != nil {
+	if rep == nil {
+		// An older version was put back: it does not look after what is there.
+		if err := s.q.DeleteMissingActionsBuildCaches(ctx, dbgen.DeleteMissingActionsBuildCachesParams{RunnerID: rn.ID, Present: []string{}}); err != nil {
+			s.log.Warn("delete build cache entries", "runner_id", rn.ID, "err", err)
+		}
+	} else {
 		sum := RunnerBuildCache{Problem: truncate(printable(rep.GetProblem()), 500), Bytes: max(rep.GetBytes(), 0), Limit: max(rep.GetLimitBytes(), 0)}
 		present := []string{}
 		entries := rep.GetEntries()

@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"debug/elf"
 	"encoding/hex"
@@ -14,6 +15,8 @@ import (
 	"log/slog"
 	"os"
 	"path"
+	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -38,7 +41,7 @@ import (
 const (
 	helperRepo = "ervisio-runner/cache-helper"
 	// helperLabel marks the containers, and mountLabel the volumes, of the
-	// runner whose id is the value.
+	// cache whose id is the value.
 	helperLabel = "dev.ervisio.runner.cache-helper"
 	mountLabel  = "dev.ervisio.runner.cache-mount"
 	helperExe   = "/ervisio-runner"
@@ -49,7 +52,7 @@ const (
 
 // dockerCache is the build cache of the jobs in containers.
 type dockerCache struct {
-	runner string // short id of the runner, in the names of Docker
+	runner string // id of the cache of this runner, in the names of Docker
 	log    *slog.Logger
 
 	mu        sync.Mutex
@@ -60,9 +63,36 @@ type dockerCache struct {
 	facts     map[string]imageFacts
 }
 
-func newDockerCache(runnerID string, log *slog.Logger) *dockerCache {
-	h := sha256.Sum256([]byte(runnerID))
-	return &dockerCache{runner: hex.EncodeToString(h[:4]), log: log, facts: map[string]imageFacts{}}
+func newDockerCache(stateFile string, log *slog.Logger) (*dockerCache, error) {
+	id, err := cacheID(stateFile)
+	if err != nil {
+		return nil, err
+	}
+	return &dockerCache{runner: id, log: log, facts: map[string]imageFacts{}}, nil
+}
+
+// cacheIDFile holds the id of the cache, next to the state file: a runner
+// registered again finds its volume. install.sh reads it to uninstall.
+const cacheIDFile = "build-cache-id"
+
+var cacheIDRe = regexp.MustCompile(`^[0-9a-f]{8,32}$`)
+
+func cacheID(stateFile string) (string, error) {
+	file := filepath.Join(filepath.Dir(stateFile), cacheIDFile)
+	if data, err := os.ReadFile(file); err == nil {
+		if id := strings.TrimSpace(string(data)); cacheIDRe.MatchString(id) {
+			return id, nil
+		}
+	}
+	b := make([]byte, 6)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("build cache id: %w", err)
+	}
+	id := hex.EncodeToString(b)
+	if err := os.WriteFile(file, []byte(id+"\n"), 0o600); err != nil {
+		return "", fmt.Errorf("build cache id: %w", err)
+	}
+	return id, nil
 }
 
 func (d *dockerCache) volume() string { return "ervisio-runner-cache-" + d.runner }

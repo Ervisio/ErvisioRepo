@@ -103,7 +103,7 @@ func NewDaemon(cfg *config.Config, st *State, version string, logger *slog.Logge
 			return nil, fmt.Errorf("container.docker_host: %w", err)
 		}
 	}
-	caches := newJobCaches(cfg, st.ID, labels, logger)
+	caches := newJobCaches(cfg, labels, logger)
 	images, used := newLocalImages(), loadUsedImages(cfg.Runner.StateFile, logger)
 	d := &Daemon{
 		cfg:        cfg,

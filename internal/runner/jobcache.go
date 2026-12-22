@@ -85,7 +85,7 @@ type jobCaches struct {
 	perStore map[cacheBackend]int64
 }
 
-func newJobCaches(cfg *config.Config, runnerID string, labels config.Labels, log *slog.Logger) *jobCaches {
+func newJobCaches(cfg *config.Config, labels config.Labels, log *slog.Logger) *jobCaches {
 	c := &jobCaches{cfg: cfg, log: log.With("component", "build-cache"), kick: make(chan struct{}, 1), changed: make(chan struct{}, 1), perStore: map[cacheBackend]int64{}}
 	if !cfg.BuildCache.Enabled {
 		c.off = "off"
@@ -93,7 +93,12 @@ func newJobCaches(cfg *config.Config, runnerID string, labels config.Labels, log
 		return c
 	}
 	if labels.HasDocker() {
-		c.docker = newDockerCache(runnerID, c.log)
+		docker, err := newDockerCache(cfg.Runner.StateFile, c.log)
+		if err != nil {
+			c.log.Warn("no build cache for the jobs in containers", "err", err)
+		} else {
+			c.docker = docker
+		}
 	}
 	if slices.ContainsFunc(labels, func(l config.Label) bool { return l.Scheme == config.SchemeHost }) {
 		store, err := buildcache.Open(filepath.Join(cfg.Runner.CacheDir, "build-cache"))
@@ -460,6 +465,8 @@ func (j *jobCache) begin(ctx context.Context) error {
 			// could not write to them.
 			j.paths = toolPaths(img, j.env)
 			in.Mounts = slices.Sorted(maps.Keys(j.paths))
+		} else {
+			j.say("Build cache: only build folders, the container does not run as root")
 		}
 	}
 	begun := &buildcache.Begun{}
@@ -512,7 +519,7 @@ var coldTexts = map[string]string{
 	buildcache.ColdFirst:   "nothing kept yet on this runner",
 	buildcache.ColdExpired: "the one kept here was not used for too long",
 	buildcache.ColdCleared: "it was cleared",
-	buildcache.ColdSpace:   "it was removed to free space on this runner",
+	buildcache.ColdSpace:   "there was no room for it on this runner",
 }
 
 // announce says at the top of the job what it starts from.

@@ -921,6 +921,12 @@ func (s *Store) Finish(ctx context.Context, in FinishIn) (*Finished, error) {
 		out.Skipped = ColdCleared
 		return out, s.save(l.Repository, idx)
 	}
+	for _, id := range l.Entries {
+		// In use until now.
+		if e := idx.Entries[id]; e != nil {
+			e.Used = now
+		}
+	}
 	if err := s.commit(in, l, idx, tools, folders, now); err != nil {
 		return nil, err
 	}

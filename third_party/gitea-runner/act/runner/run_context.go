@@ -237,7 +237,7 @@ func (rc *RunContext) startHostEnvironment() common.Executor {
 		if toolCache == "" {
 			toolCache = filepath.Join(cacheDir, "tool_cache")
 		}
-		rc.Config.Hooks.starting(ctx, &JobEnvironment{Workspace: rc.Config.Workdir, Env: maps0.Clone(rc.GetEnv())}) // Ervisio patch
+		rc.Config.Hooks.starting(ctx, &JobEnvironment{Workspace: path, Env: maps0.Clone(rc.GetEnv())}) // Ervisio patch
 		rc.JobContainer = &container.HostEnvironment{
 			Path:         path,
 			TmpDir:       runnerTmp,

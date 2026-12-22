@@ -162,6 +162,10 @@ if [ $uninstall -eq 1 ]; then
     systemctl_ daemon-reload 2>/dev/null || true
   fi
   rm -f "$bin"
+  if [ -s "$data_dir/build-cache-id" ] && command -v docker >/dev/null 2>&1; then
+    docker volume rm "ervisio-runner-cache-$(cat "$data_dir/build-cache-id")" >/dev/null 2>&1 || true
+    docker images -q ervisio-runner/cache-helper 2>/dev/null | xargs -r docker rmi -f >/dev/null 2>&1 || true
+  fi
   rm -rf "$cfg_dir" "$data_dir"
   if [ $root -eq 1 ] && id "$SVC_USER" >/dev/null 2>&1; then
     userdel "$SVC_USER" 2>/dev/null || true
