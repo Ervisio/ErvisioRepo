@@ -26,10 +26,12 @@ const (
 	// maxFiles bounds a listing, maxText the text of a file.
 	maxFiles = 5000
 	maxText  = 1 << 20
-	// rangeChunk is what one read of the storage brings; maxRanges bounds
-	// the bytes read for one request.
-	rangeChunk = 512 << 10
-	maxRanges  = 64 << 20
+	// rangeChunk is what one read of the storage brings. maxDirectory bounds
+	// the bytes read for the list of files, which is kept in memory, and
+	// maxContent those read for one file.
+	rangeChunk   = 512 << 10
+	maxDirectory = 8 << 20
+	maxContent   = 64 << 20
 )
 
 // Errors of the files of an artifact.
@@ -116,13 +118,15 @@ func (s *Service) openZip(ctx context.Context, repoID uuid.UUID, id int64) (*zip
 	if a.StorageKey == "" || a.Size <= 0 {
 		return nil, ErrNotZip
 	}
-	z, err := zip.NewReader(&rangeReader{ctx: ctx, class: s.class, a: a, left: maxRanges}, a.Size)
+	r := &rangeReader{ctx: ctx, class: s.class, a: a, left: maxDirectory}
+	z, err := zip.NewReader(r, a.Size)
 	if errors.Is(err, zip.ErrFormat) || errors.Is(err, errTooMuch) {
 		return nil, ErrNotZip
 	}
 	if err != nil {
 		return nil, fmt.Errorf("open artifact: %w", err)
 	}
+	r.left = maxContent
 	return z, nil
 }
 
