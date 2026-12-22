@@ -88,6 +88,11 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 - `container.docker_host` in the runner configuration was ignored.
 - The page of an earlier attempt of a run showed the badge of the latest one.
 - On phones the caches page could be scrolled sideways.
+- **Leaving a page with text that is not saved asks first**: the file editor, a new issue, a release and a comment lost it without a word. The settings already asked.
+- The notes of a ToDo opened from the Kanban or from the page of an organization were lost when its window was closed with Esc.
+- The list of the jobs of a run shows the failed ones in red, and on phones the open job is always in sight.
+- The name of a reviewer was cut to one letter, or to none, beside a pull request, and long labels were cut without dots.
+- On phones the page of an issue says whether it is open or closed without opening the details.
 
 ## [1.37.0] - 2026-12-22
 
