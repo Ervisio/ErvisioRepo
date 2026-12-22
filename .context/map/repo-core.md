@@ -30,7 +30,7 @@ Sign-in protection (2026-12-22):
 - Problem documents carry `code` (internal/httpapi/problem.go, auth.Code*): part of the API, translated by the SPA.
 - Next release (not built): extra proof instead of waiting (hook: where Reserve returns a wait), keep me signed in, trusted devices, OIDC provider.
 Interface data (1.38):
-- /user/events (internal/httpapi/userevents.go) sends `refs` only unless the client asks with `events=refs,runs,todos,notifications`; with a token todos and notifications need user:read. internal/refevents listens on erepo_refs and erepo_live; the triggers of migration 00722 notify ids, never contents, and each event is checked against what the reader may see.
+- /user/events (internal/httpapi/userevents.go) sends `refs` only unless the client asks with `events=refs,runs,todos,notifications`; with a token todos and notifications need user:read. A stream ends after 30 minutes so rights are checked again; EventSource reconnects by itself. internal/refevents listens on erepo_refs and erepo_live; the triggers of migration 00722 notify ids, never contents, and each event is checked against what the reader may see.
 - GET /user/repos/runs-state (runsstateapi.go): latest run that counts (not cancelled or skipped) of up to 200 repositories, anonymous allowed, same not_found/moved answers as refs-state.
 - repos.hidden_sections only changes the navigation: endpoints and permissions of a hidden section are the same.
 Related: map/deploy.md (caddy CLI, install), map/runner.md, map/plugin.md

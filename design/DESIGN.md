@@ -293,7 +293,11 @@ Riferimento visivo: `design/mock/direzione-a.html` e lo screenshot approvato in 
   - **Pagina:** il documento non scorre, scorre `#main`. Colonna di 1280 px o piena; le pagine da leggere usano tutta la larghezza. Gli stili delle pagine si adattano allo spazio vero con `@container main`, non alla finestra.
   - **Token nuovi:** `--thin` (filetti fra righe), `--float` (menu e dialog), `--shadow`, `--row`, `--row-pad`, `--ctl`, `--fs`, `--gut`, `--pagew`. Accento blu, lilla, verde, arancio o rosa, ognuno con un colore per il testo e uno per i riempimenti, verificati a 4,5:1 nei tre temi.
   - **Tastiera:** `Ctrl K` o `/`, `B`, `R`, `T`, `N`, `J` e `K`, `?`. Quelle con un solo tasto si spengono da Aspetto.
-  - Ancora con il contenuto di prima: Codice, Actions, commit, ToDo, notifiche, release, organizzazione e runner; la vista affiancata (`V`) arriva con loro.
+  - **Pagine piatte:** una sola barra degli strumenti per elenco (ricerca mentre si scrive, viste, filtri, azione principale a destra), poi le righe sulla pagina con un filo sottile fra una e l'altra. Un riquadro resta solo a ciò che raggruppa azioni, avvisa o è codice (unione di una pull request, avvisi, schede della Home). Mai un riquadro dentro un altro e mai il titolo ripetuto sotto la testata.
+  - **Elenco e pannello:** ToDo e notifiche aprono la voce in un pannello di fianco; `Esc` lo chiude e il fuoco torna alla riga. Su telefono la voce prende la pagina.
+  - **Vista affiancata:** spenta di default. `V` (o il pulsante, o Aspetto) mette l'elenco dei run o dei commit accanto a quello aperto, nelle finestre da 1000 px in su; `J` e `K` scorrono.
+  - **Diff:** automatico, affiancato quando il suo spazio arriva a 720 px; una scelta fatta a mano vale fino a 480 px.
+  - **Vuoti:** icona, una frase e l'azione che serve, a sinistra dove comincerebbe l'elenco.
 
 ## Implementazione (web/src/ui)
 
