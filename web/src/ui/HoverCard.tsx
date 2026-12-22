@@ -73,7 +73,7 @@ export function HoverCardProvider({ children }: { children: ReactNode }) {
     const linkOf = (t: EventTarget | null): HTMLAnchorElement | null => {
       if (!(t instanceof Element)) return null;
       const a = t.closest("a");
-      if (!a || a.closest(".hc, .tb-top, [data-hovercard='off']")) return null;
+      if (!a || a.closest(".hc, .sh-bar, .sh-hdr, .sh-strip, [role=dialog], [data-hovercard='off']")) return null;
       return a;
     };
     const enter = (a: HTMLAnchorElement, delay: number) => {

@@ -7,6 +7,8 @@ import { currentLocale } from "../../i18n/locale.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Badge, Icon, Person, type IconName } from "../../ui/index.ts";
 import { useRepoSize, When } from "./common.tsx";
+import { RepoImage } from "../../ui/AvatarImg.tsx";
+import { ForkLine } from "../imports/RepoBits.tsx";
 
 const SHOWN_CONTRIBUTORS = 12;
 const visibilityIcon: Record<Repo["visibility"], IconName> = { private: "lock", internal: "shield", public: "users" };
@@ -41,6 +43,8 @@ function About({ repo, hasReadme }: { repo: Repo; hasReadme: boolean }) {
   const size = useRepoSize(repo);
   return (
     <Group title={t("side.about")}>
+      <ForkLine repo={repo} />
+      {repo.avatarUrl && <RepoImage src={repo.avatarUrl} size={40} zoom />}
       {repo.description ? <p className="rp-sd">{repo.description}</p> : <p className="rp-sd rp-none">{t("side.noDescription")}</p>}
       <ul className="rp-sf">
         {hasReadme && (

@@ -61,7 +61,7 @@
 .cn-log li > .rp-when { justify-self: end; text-align: right; }
 .cn-log-repo { color: var(--ink2); }
 .cn-log-ev { grid-column: 1 / 4; color: var(--ink2); }
-@media (max-width: 640px) {
+@container main (max-width: 640px) {
   .cn-log li { grid-template-columns: minmax(0, 1fr) auto; }
   .cn-log li > .rp-when { justify-self: start; text-align: left; }
   .cn-log-ev { grid-column: 1 / -1; }

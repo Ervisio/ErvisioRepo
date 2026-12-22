@@ -106,7 +106,7 @@ export const useTokens = () => useList<TokenInfo>("tokens", "/user/tokens");
 export const useSSHKeys = () => useList<SSHKey>("ssh-keys", "/user/keys/ssh");
 export const useGPGKeys = () => useList<GPGKey>("gpg-keys", "/user/keys/gpg");
 export const useLinked = () => useList<LinkedAccount>("identities", "/user/oidc");
-export const useMyOrgs = () => useQuery({ queryKey: ["orgs"], queryFn: () => request<Org[]>("GET", "/orgs") });
+export const useMyOrgs = (enabled = true) => useQuery({ queryKey: ["orgs"], queryFn: () => request<Org[]>("GET", "/orgs"), enabled });
 export const useSecurity = () =>
   useQuery({ queryKey: ["user", "security"], queryFn: () => request<SecurityStatus>("GET", "/user/security") });
 
@@ -151,9 +151,10 @@ export const passkeyLoginFinish = (b: S["PasskeyLoginRequest"]) => request<User>
 
 // Organizations: members, teams, invitations.
 export const acceptOrgInvite = (token: string) => request<S["OrgInviteAccepted"]>("POST", "/orgs/invites/accept", { token });
-export const useOrg = (org: string) =>
+export const useOrg = (org: string, enabled = true) =>
   useQuery({
     queryKey: ["orgs", org],
+    enabled,
     queryFn: () => request<Org>("GET", `/orgs/${enc(org)}`),
     retry: (count, err) => count < 3 && !(err instanceof ApiError && (err.status === 403 || err.status === 404)),
   });

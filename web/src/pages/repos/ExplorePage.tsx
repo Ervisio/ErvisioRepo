@@ -7,7 +7,7 @@ import { useExploreRepos } from "../../api/personal.ts";
 import { useWeeklyActivity } from "../../api/profile.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Button, EmptyState, Input, Page, Select } from "../../ui/index.ts";
-import { Avatar } from "../../ui/shell/ConsoleShell.tsx";
+import { Avatar } from "../../ui/Avatar.tsx";
 import { AvatarImg } from "../../ui/AvatarImg.tsx";
 import { Pager } from "../code/common.tsx";
 import { RepoRow } from "./RepoList.tsx";
@@ -42,7 +42,6 @@ export function ExplorePage({ search }: { search: ExploreSearch }) {
   return (
     <Page section="code" title={t("explore.title")} quiet>
       <header className="px-h">
-        <p className="px-t" aria-hidden="true">{t("explore.title")}</p>
         <nav className="ui-seg" aria-label={t("explore.views")}>
           {views.map((v) => (
             <ExploreLink key={v.id ?? "repos"} to="/explore" search={{ view: v.id }} className="ui-segi" current={view === v.id} onClick={() => setDraft("")}>
@@ -101,7 +100,7 @@ function RepoResults({ search, onPage }: { search: ExploreSearch; onPage: (n: nu
       {list.data.items.length === 0 ? (
         <p className="ui-note rl-none">{search.q ? t("explore.noMatch") : t("explore.empty")}</p>
       ) : (
-        <ul className="rl-list">{list.data.items.map((r) => <RepoRow key={r.id} repo={r} showOwner pin={false} weeks={activity.data?.get(r.id)} />)}</ul>
+        <ul className="rl-list" data-list=".rl-name">{list.data.items.map((r) => <RepoRow key={r.id} repo={r} showOwner pin={false} weeks={activity.data?.get(r.id)} />)}</ul>
       )}
       <Pager page={page} hasMore={page * PER_PAGE < list.data.totalCount} onPage={onPage} />
     </>
@@ -120,7 +119,7 @@ function OrgResults({ q }: { q?: string }) {
   const rows = (orgs.data ?? []).filter((o) => !needle || `${o.name} ${o.displayName} ${o.description}`.toLowerCase().includes(needle));
   if (rows.length === 0) return <p className="ui-note rl-none">{needle ? t("explore.noMatch") : t("explore.noOrgs")}</p>;
   return (
-    <ul className="rl-list">
+    <ul className="rl-list" data-list=".rl-name">
       {rows.map((o) => (
         <li key={o.name} className="rl-row px-who">
           <AvatarImg src={o.avatarUrl} className="px-org">{(o.displayName || o.name).slice(0, 1).toUpperCase()}</AvatarImg>
@@ -154,7 +153,7 @@ function UserResults({ q }: { q?: string }) {
   const rows = users.data ?? [];
   if (rows.length === 0) return <p className="ui-note rl-none">{t("explore.noUsers")}</p>;
   return (
-    <ul className="rl-list">
+    <ul className="rl-list" data-list=".rl-name">
       {rows.map((u) => (
         <li key={u.username} className="rl-row px-who">
           <Avatar user={u} size="xl" />

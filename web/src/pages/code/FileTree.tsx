@@ -1,26 +1,17 @@
 import { Link } from "@tanstack/react-router";
-import { useDeferredValue, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
 import { canWrite, isHydrating, useFiles, useTreeLevels, useTreeNames, type Tree, type TreeEntry } from "../../api/code.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
 import { fuzzyFind } from "../../lib/fuzzy.ts";
 import { Button, Icon } from "../../ui/index.ts";
 import { RefSwitcher } from "./common.tsx";
+import { useNarrow } from "../../ui/shell/width.ts";
 
 const TREE_KEY = "erepo.codeTree";
-const NARROW = "(max-width: 900px)";
+/** The tree goes away when the room for the page is less (code.css has the same number). */
+const NARROW = 900;
 const FILTER_LIMIT = 50;
-
-function useNarrow(): boolean {
-  return useSyncExternalStore(
-    (fn) => {
-      const mq = window.matchMedia(NARROW);
-      mq.addEventListener("change", fn);
-      return () => mq.removeEventListener("change", fn);
-    },
-    () => window.matchMedia(NARROW).matches,
-  );
-}
 
 function readClosed(): boolean {
   try {
@@ -54,7 +45,7 @@ export function CodeLayout({ repo, refName, path, isDir, onPickRef, minimal, top
   children: ReactNode;
 }) {
   const t = useT("code");
-  const narrow = useNarrow();
+  const narrow = useNarrow(NARROW);
   const [closed, setClosed] = useState(readClosed);
   const [mobileOpen, setMobileOpen] = useState(false);
   const shown = narrow ? mobileOpen : !closed;

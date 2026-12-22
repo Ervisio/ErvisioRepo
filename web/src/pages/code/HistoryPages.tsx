@@ -10,6 +10,7 @@ import { Button, Dialog, DialogClose, EmptyState, Icon, Menu, MenuItem, MenuSepa
 import { useNotify } from "../account/common.tsx";
 import { DiffView, filePath } from "../../ui/code/DiffView.tsx";
 import { AuthorAvatar, AuthorName, CopyButton, Crumb, dayLabel, Gate, Pager, RefSwitcher, RepoFrame, shortSha, When } from "./common.tsx";
+import { repoPath, useStepList } from "../../ui/shell/steps.ts";
 
 /** Branch heads and tags of the first ref pages, by commit sha (labels on commit rows). */
 export type RefLabel = { name: string; tag: boolean };
@@ -86,7 +87,7 @@ function ClaudeCoauthor({ user }: { user: CommitUser }) {
 /** History of a ref, optionally limited to one path, as a timeline grouped by day. */
 export function CommitsPage({ owner, name, refName, path = "" }: { owner: string; name: string; refName?: string; path?: string; page?: number }) {
   return (
-    <RepoFrame owner={owner} name={name} tab="commits" head={false}>
+    <RepoFrame owner={owner} name={name} tab="commits">
       {(repo) => <CommitsBody repo={repo} refName={refName || repo.defaultBranch} path={path} />}
     </RepoFrame>
   );
@@ -115,10 +116,10 @@ function CommitsBody({ repo, refName, path }: { repo: Repo; refName: string; pat
   const authors = useMemo(() => [...new Set(all.map((c) => c.author.name))].sort((a, b) => a.localeCompare(b)), [all]);
   const q = filter.trim().toLowerCase();
   const shown = all.filter((c) => (!author || c.author.name === author) && (!q || c.message.toLowerCase().includes(q)));
+  useStepList(shown.map((c) => repoPath(owner, name, "commit", c.sha)));
   return (
     <div className="cm-page">
       <div className="cm-top">
-        <h2>{t("commits.heading")}</h2>
         <RefSwitcher owner={owner} name={name} current={refName} onPick={(ref) => void navigate({ to: "/$owner/$name/commits", params: { owner, name }, search: { ref, path: path || undefined } })} />
         {path && <Crumb owner={owner} name={name} refName={refName} path={path} linkLast />}
         <span className="acc-grow" />
@@ -152,7 +153,7 @@ function CommitsBody({ repo, refName, path }: { repo: Repo; refName: string; pat
           shown.length === 0 ? (
             <p className="ui-note acc-pad">{all.length === 0 ? t("commits.empty") : t("commits.noMatch")}</p>
           ) : (
-            <ol className="cm-tl">
+            <ol className="cm-tl" data-list=".cm-ttl">
               {byDay(shown).map(([day, cs]) => (
                 <li key={day}>
                   <h2 className="cm-day">{day}</h2>
@@ -181,7 +182,7 @@ function CommitsBody({ repo, refName, path }: { repo: Repo; refName: string; pat
 /** One commit: big header, then its diff against the first parent in the shared diff layout. */
 export function CommitPage({ owner, name, sha }: { owner: string; name: string; sha: string }) {
   return (
-    <RepoFrame owner={owner} name={name} tab="commits" head={false}>
+    <RepoFrame owner={owner} name={name} tab="commits">
       {(repo) => <CommitBody repo={repo} sha={sha} />}
     </RepoFrame>
   );
@@ -284,7 +285,7 @@ function usePullsByHead(repo: Repo): Map<string, PullRequest> {
 /** Branch table (round 020): view, search, compare; ahead/behind against the default branch and the PR of each branch. */
 export function BranchesPage({ owner, name, page = 1 }: { owner: string; name: string; page?: number }) {
   return (
-    <RepoFrame owner={owner} name={name} tab="branches" head={false}>
+    <RepoFrame owner={owner} name={name} tab="branches">
       {(repo) => <BranchesBody repo={repo} page={page} />}
     </RepoFrame>
   );
@@ -308,7 +309,6 @@ function BranchesBody({ repo, page }: { repo: Repo; page: number }) {
   return (
     <div className="cm-page br-page">
       <div className="cm-top">
-        <h2>{t("branches.title")}</h2>
         <div className="ui-seg" role="group" aria-label={t("branches.view")}>
           {branchViews.map((v) => (
             <button key={v} type="button" className="ui-segi" aria-pressed={view === v} onClick={() => setView(v)}>
@@ -462,7 +462,7 @@ function MakeDefault({ repo, branch }: { repo: Repo; branch: string }) {
 /** Tag table with source downloads. */
 export function TagsPage({ owner, name, page = 1 }: { owner: string; name: string; page?: number }) {
   return (
-    <RepoFrame owner={owner} name={name} tab="tags" head={false}>
+    <RepoFrame owner={owner} name={name} tab="tags">
       {(repo) => <TagsBody repo={repo} page={page} />}
     </RepoFrame>
   );
@@ -475,9 +475,6 @@ function TagsBody({ repo, page }: { repo: Repo; page: number }) {
   const tags = useTags(owner, name, page - 1);
   return (
     <div className="cm-page br-page">
-      <div className="cm-top">
-        <h2>{t("tags.title")}</h2>
-      </div>
       <Gate query={tags}>
         {(p) => (
           <div className="ui-box">

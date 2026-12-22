@@ -38,7 +38,7 @@ export function MyTodoPage({ tab }: { tab?: MyTodoTab }) {
       title={t("mine.title")}
       actions={quick && <Button variant="primary" icon="plus" aria-keyshortcuts="N" onClick={quick.open}>{t("new")}</Button>}
     >
-      <div className="td-page td-mine">
+      <div className="td-page td-mine" data-list=".td-ttl">
         <div className="td-tabs">
           <nav aria-label={t("filters.label")}>
             {tabs.map((f) => (

@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { brotliCompress, constants, gzip } from "node:zlib";
@@ -29,6 +29,7 @@ function precompress(): Plugin {
     apply: "build",
     async closeBundle() {
       const dir = resolve(dist, "assets");
+      if (!existsSync(dir)) return; // the build failed: let its own error show
       await Promise.all(
         readdirSync(dir)
           .filter((f) => /\.(?:js|css|svg|json)$/.test(f))

@@ -22,7 +22,7 @@ export type BlobMode = "code" | "blame" | "preview";
 /** One file: source, blame, Markdown or media; raw and download links. */
 export function BlobPage({ owner, name, refName, path, view }: { owner: string; name: string; refName?: string; path: string; view?: BlobMode }) {
   return (
-    <RepoFrame owner={owner} name={name} tab="code" head={false}>
+    <RepoFrame owner={owner} name={name} tab="code">
       {(repo) => <BlobBody repo={repo} refName={refName || repo.defaultBranch} path={path} view={view ?? (hasPreview(path) ? "preview" : "code")} />}
     </RepoFrame>
   );

@@ -4,7 +4,7 @@ import { decideConnectorConsent, getConnectorConsent, parseConnectorQuery, type 
 import { isUnauthenticated, useSession } from "../../api/identity.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Badge, Button, EmptyState } from "../../ui/index.ts";
-import { Avatar } from "../../ui/shell/ConsoleShell.tsx";
+import { Avatar } from "../../ui/Avatar.tsx";
 import { AuthFrame } from "../auth/AuthFrame.tsx";
 import { useProblemText } from "../auth/useProblemText.ts";
 import { AppLogo } from "./common.tsx";

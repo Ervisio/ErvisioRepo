@@ -162,7 +162,7 @@
   "fork.submit": "Crea fork",
   "fork.done": "Fork creato",
   "pin.add": "Fissa",
-  "pin.remove": "Rimuovi",
+  "pin.remove": "Togli dai fissati",
   "pin.limit": "Puoi fissare al massimo {count} repository. Rimuovine prima uno.",
   "pin.error": "Impossibile modificare il repository fissato",
   "explore.title": "Esplora",
@@ -260,5 +260,9 @@
   "presence.off": "Presenza e lock dei file disattivati",
   "settings.section.remote": "Collegamento remoto",
   "settings.section.upstream": "Upstream",
-  "create.import": "Importa un repository"
+  "create.import": "Importa un repository",
+  "sections.title": "Sezioni visibili",
+  "sections.hint": "Quelle spente escono dalla navigazione per tutti. Restano raggiungibili da «Altre sezioni», dalla ricerca e al loro indirizzo; non si disattiva nulla.",
+  "sections.code": "Il codice è sempre visibile.",
+  "sections.saved": "Sezioni aggiornate"
 }

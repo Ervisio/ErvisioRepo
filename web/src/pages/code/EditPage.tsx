@@ -19,7 +19,7 @@ import { CodeLayout } from "./FileTree.tsx";
 /** Web editor: `edit` changes the file at `path`, `new` creates a file inside directory `path`. */
 export function EditPage({ owner, name, refName, path = "", mode }: { owner: string; name: string; refName?: string; path?: string; mode: "edit" | "new" }) {
   return (
-    <RepoFrame owner={owner} name={name} tab="code" head={false}>
+    <RepoFrame owner={owner} name={name} tab="code">
       {(repo) =>
         mode === "edit" ? (
           <EditExisting repo={repo} refName={refName || repo.defaultBranch} path={path} />

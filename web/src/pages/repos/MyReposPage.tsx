@@ -30,7 +30,6 @@ export function MyReposPage({ view }: { view?: MyReposView }) {
   return (
     <Page section="code" title={t("mine.title")} quiet>
       <header className="px-h">
-        <p className="px-t" aria-hidden="true">{t("mine.title")}</p>
         <nav className="ui-seg" aria-label={t("mine.views")}>
           {views.map((v) => (
             <Link key={v.id ?? "all"} to="/repos" search={{ view: v.id }} className="ui-segi" aria-current={view === v.id ? "page" : undefined}>

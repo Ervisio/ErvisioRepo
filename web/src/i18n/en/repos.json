@@ -260,5 +260,9 @@
   "presence.off": "Presence and file locks turned off",
   "settings.section.remote": "Remote link",
   "settings.section.upstream": "Upstream",
-  "create.import": "Import a repository"
+  "create.import": "Import a repository",
+  "sections.title": "Visible sections",
+  "sections.hint": "The ones turned off leave the navigation for everyone. They stay within reach under \"Other sections\", in the search and at their address; nothing is disabled.",
+  "sections.code": "The code is always visible.",
+  "sections.saved": "Sections updated"
 }

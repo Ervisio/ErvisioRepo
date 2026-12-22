@@ -480,5 +480,6 @@
   "codebuild.st.failed": "Failed",
   "codebuild.st.stopped": "Stopped",
   "codebuild.console": "AWS console",
-  "codebuild.took": "took {duration}"
+  "codebuild.took": "took {duration}",
+  "dispatch.workflow": "Workflow"
 }

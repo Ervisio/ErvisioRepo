@@ -58,13 +58,12 @@ type LoadedBoard = BoardApi & { board: TodoBoard };
 /* ---------- Quick add line ---------- */
 
 /** "Add a ToDo…": Enter saves; `@user`, `!high` and a day in the text fill the other fields. */
-export function AddLine({ api, inputRef, defaults, shortcut, placeholder }: {
+export function AddLine({ api, inputRef, defaults, shortcut }: {
   api: LoadedBoard;
   inputRef?: Ref<HTMLInputElement>;
   defaults?: Partial<TodoItemCreate>;
   /** Shows the N hint (the page takes the shortcut). */
   shortcut?: boolean;
-  placeholder?: string;
 }) {
   const t = useT("todo");
   const hintId = useId();
@@ -93,7 +92,7 @@ export function AddLine({ api, inputRef, defaults, shortcut, placeholder }: {
         aria-label={t("addLabel")}
         aria-describedby={hintId}
         aria-keyshortcuts={shortcut ? "N" : undefined}
-        placeholder={full ? t("itemLimit", { max: maxItems }) : placeholder ?? t("addPlaceholder")}
+        placeholder={full ? t("itemLimit", { max: maxItems }) : t("addPlaceholder")}
         value={text}
         maxLength={300}
         disabled={full}

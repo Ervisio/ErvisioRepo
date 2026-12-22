@@ -29,7 +29,6 @@ export function Home() {
 
   return (
     <div className="page hp">
-      <h1 className="sr-only">{t("title")}</h1>
       <Header username={user?.username ?? ""} brief={brief} repos={repos.data} pins={pins.data} fresh={fresh} onCreate={() => setCreating(true)} />
       <CreateRepoDialog open={creating} onOpenChange={setCreating} />
       {deciding ? (

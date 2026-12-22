@@ -18,3 +18,10 @@ export function useT(namespace: string) {
   const messages = catalog[`./${locale}/${namespace}.json`];
   return (key: string, params?: Record<string, string | number>): string => format(messages?.[key] ?? key, params);
 }
+
+/** The keys of a namespace that begin with `prefix`, for the lists built from the messages (the search of the settings). */
+export const messageKeys = (namespace: string, prefix: string): string[] =>
+  Object.keys(catalog[`./${locale}/${namespace}.json`] ?? {}).filter((k) => k.startsWith(prefix));
+
+/** One message, outside a component. */
+export const message = (namespace: string, key: string): string => catalog[`./${locale}/${namespace}.json`]?.[key] ?? key;

@@ -38,6 +38,7 @@ import { DetailLayout, WorkHeader } from "../issues/IssuesPages.tsx";
 import { Body, CommentBox, Composer, EventRow, FilterChip, IconTrigger, LabelChip, ListFrame, ListSearch, RowGroups, SideBlock, StateIcon, StatePill, StatusBox, WorkRow, type WorkState } from "../work/common.tsx";
 import { canTriage, Conversation, IssueMeta, type TimelineExtra } from "../work/Conversation.tsx";
 import { PullFiles } from "./PullFiles.tsx";
+import { repoPath, useStepList } from "../../ui/shell/steps.ts";
 
 export type PullSearch = {
   state?: "closed" | "merged" | "all";
@@ -57,7 +58,7 @@ export const pullState = (p: PullRequest): WorkState => (p.state === "merged" ? 
 
 export function PullsPage({ owner, name, search }: { owner: string; name: string; search: PullSearch }) {
   return (
-    <RepoFrame owner={owner} name={name} tab="pulls" section="pr" head={false}>
+    <RepoFrame owner={owner} name={name} tab="pulls" section="pr">
       {(repo) => <PullList repo={repo} search={search} />}
     </RepoFrame>
   );
@@ -101,6 +102,7 @@ function PullList({ repo, search }: { repo: Repo; search: PullSearch }) {
   const current = views.find((v) => search.state === v.search.state && search.author === v.search.author && search.reviewRequested === v.search.reviewRequested);
   const plain = current?.id === "open" && !search.q && !search.base;
 
+  useStepList(list.data?.items.map((i) => repoPath(repo.owner, repo.name, "pulls", String(i.issue.number))));
   return (
     <ListFrame
       viewsLabel={t("filters.views")}
@@ -273,7 +275,7 @@ function NewPullDialog({ repo, branches, open, onOpenChange }: { repo: Repo; bra
 
 export function PullPage({ owner, name, number, tab, page }: { owner: string; name: string; number: number; tab?: PullTab; page?: number }) {
   return (
-    <RepoFrame owner={owner} name={name} tab="pulls" section="pr" head={false}>
+    <RepoFrame owner={owner} name={name} tab="pulls" section="pr">
       {(repo) => <PullLoader repo={repo} number={number} tab={tab} page={page ?? 1} />}
     </RepoFrame>
   );

@@ -9,6 +9,7 @@ import { Button, EmptyState, Icon, Input, Person, shownUser, type IconName } fro
 import { useNotify } from "../account/common.tsx";
 import { Pager, When } from "../code/common.tsx";
 import { Body } from "../work/common.tsx";
+import { isNarrow } from "../../ui/shell/width.ts";
 
 /**
  * Inbox views: unread (default), review requests, assignments, everything. Review and Assigned read every
@@ -29,7 +30,6 @@ const reasonChip: Partial<Record<NotificationThread["reason"], string>> = {
 };
 
 // Below this width only the list shows, and a row opens its subject directly.
-const narrow = () => window.matchMedia("(max-width: 720px)").matches;
 
 /** Notifications as a mail client (round 017 C): the list on the left, a preview of the picked thread on the right. */
 export function NotificationsPage({ search }: { search: InboxSearch }) {
@@ -76,7 +76,7 @@ export function NotificationsPage({ search }: { search: InboxSearch }) {
       <div className="nt-l">
         <div className="nt-tb">
           <div className="nt-row">
-            <h1>{t("title")}</h1>
+            <span className="acc-grow" />
             <Button
               variant="ghost"
               icon="check"
@@ -107,7 +107,7 @@ export function NotificationsPage({ search }: { search: InboxSearch }) {
             </span>
           )}
         </div>
-        <div className="nt-ls">
+        <div className="nt-ls" data-list=".nt-r">
           {inbox.isPending ? (
             <p className="nt-note" role="status">{t("loading")}</p>
           ) : inbox.isError ? (
@@ -122,7 +122,7 @@ export function NotificationsPage({ search }: { search: InboxSearch }) {
                     type="button"
                     className={n.unread ? "nt-r" : "nt-r read"}
                     aria-current={current?.id === n.id ? "true" : undefined}
-                    onClick={() => (narrow() ? openThread(n) : setPicked(n.id))}
+                    onClick={() => (isNarrow(760) ? openThread(n) : setPicked(n.id))}
                   >
                     <span className="ui-udot" />
                     {n.unread && <span className="sr-only">{t("unread")}</span>}

@@ -16,7 +16,7 @@ export type TodoSearch = { view?: "board"; tab?: Exclude<Filter, "open">; cat?: 
 /** Repository ToDo tab (round 033 B "solo l'essenziale"): list or Kanban of the shared list of the repository. */
 export function TodoPage({ owner, name, search }: { owner: string; name: string; search: TodoSearch }) {
   return (
-    <RepoFrame owner={owner} name={name} tab="todo" section="issue" head={false}>
+    <RepoFrame owner={owner} name={name} tab="todo" section="issue">
       {() => <RepoTodo key={`${owner}/${name}`} owner={owner} name={name} search={search} />}
     </RepoFrame>
   );
@@ -75,9 +75,8 @@ function RepoTodo({ owner, name, search }: { owner: string; name: string; search
   const categoryLabel = category === uncategorized ? t("uncategorized") : board.categories.find((c) => c.id === category)?.name ?? t("categories.all");
 
   return (
-    <div className="td-page">
+    <div className="td-page" data-list=".td-ttl">
       <div className="td-hd">
-        <h2>{t("title")}</h2>
         <span className="td-hd-r">
           <div className="ui-seg" role="group" aria-label={t("view.label")}>
             <button type="button" className="ui-segi" aria-pressed={view === "list"} aria-label={t("view.list")} title={t("view.list")} onClick={() => go({ view: undefined })}>

@@ -7,11 +7,10 @@ import { Button, EmptyState, Icon, Menu, MenuItem, MenuSeparator } from "../../u
 import { usePageTitle } from "../../ui/shell/title.ts";
 import { EmptyRepoCard } from "../repos/RepoPage.tsx";
 import { RepoImportBanner } from "../imports/RepoBits.tsx";
-import { TodoDock } from "../todo/TodoDock.tsx";
 import { AuthorAvatar, AuthorName, Crumb, dirOf, Gate, RefSwitcher, RepoFrame, shortSha, When } from "./common.tsx";
 import { CodeLayout } from "./FileTree.tsx";
 import { Readme, RepoDocs } from "./Readme.tsx";
-import { CloneMenu } from "./RepoHead.tsx";
+import { CloneMenu } from "./CloneMenu.tsx";
 import { RepoSidebar } from "./RepoSidebar.tsx";
 
 /** Rows of the file list on the repository home before "show all": the README has to be near. */
@@ -20,7 +19,7 @@ const HOME_ROWS = 12;
 /** Repository home and directory browsing: tree, last commit, README. */
 export function TreePage({ owner, name, refName, path = "" }: { owner: string; name: string; refName?: string; path?: string }) {
   return (
-    <RepoFrame owner={owner} name={name} tab="code" head={path === ""}>
+    <RepoFrame owner={owner} name={name} tab="code">
       {(repo) =>
         path === "" ? <HomeBody repo={repo} refName={refName || repo.defaultBranch} /> : <FolderBody repo={repo} refName={refName || repo.defaultBranch} path={path} />
       }
@@ -49,7 +48,6 @@ function HomeBody({ repo, refName }: { repo: Repo; refName: string }) {
   const notFound =
     refName === repo.defaultBranch ? <EmptyRepoCard repo={repo} /> : <EmptyState icon="folder" title={t("tree.notFound")} description={t("tree.notFoundHint", { ref: refName })} />;
   return (
-    <>
       <div className="rp-home">
         <div className="rp-main">
           <RepoImportBanner repo={repo} />
@@ -66,8 +64,6 @@ function HomeBody({ repo, refName }: { repo: Repo; refName: string }) {
         </div>
         <RepoSidebar repo={repo} refName={refName} hasReadme={!!tree?.readme} />
       </div>
-      <TodoDock repo={repo} />
-    </>
   );
 }
 
@@ -119,7 +115,7 @@ function latest(entries: TreeEntry[]) {
   return best;
 }
 
-/** Repository actions behind one menu: history, add file, settings. Pin, Watch, Fork and Star sit in the header. */
+/** Actions on the code behind one menu: history, add file, settings. */
 function RepoMore({ repo, refName, path }: { repo: Repo; refName: string; path: string }) {
   const t = useT("code");
   const tr = useT("repos");

@@ -27,6 +27,8 @@ import { CopyButton, formatBytes, Gate, Pager, RepoFrame, shortSha, When } from 
 import { useInAppLinks, useMarkdownContext } from "../code/Readme.tsx";
 import { classify, splitAssets } from "./files.ts";
 import { ExtLabel, FileExts, FileName, FilesSection, QuickDownload, SectionNav, sectionIds, SourceSection, VerifySection } from "./Sections.tsx";
+import { repoPath, useStepList } from "../../ui/shell/steps.ts";
+import { useTrailName } from "../../ui/shell/trail.ts";
 
 /* Releases (redesign 2026-12-04, round 032 C "Tutto in una pagina", on round 024 B): the list opens on the
    latest release with a quick download, then files grouped by platform, source code, verification and the
@@ -86,7 +88,6 @@ export function ReleasesPage({ owner, name, page = 1 }: { owner: string; name: s
       {(repo) => (
         <div className="rel-page rel-wide">
           <div className="rel-lh">
-            <h2>{t("list.title")}</h2>
             <RefSeg repo={repo} current="releases" />
             {canWrite(repo.permission) && (
               <Link to="/$owner/$name/releases/new" params={{ owner, name }} className="rel-push">
@@ -106,6 +107,7 @@ function ReleaseList({ repo, page }: { repo: Repo; page: number }) {
   const { owner, name } = repo;
   const navigate = useNavigate();
   const list = useReleases(owner, name, page - 1);
+  useStepList(list.data?.map((r) => repoPath(owner, name, "releases", "tag", r.tag)));
   return (
     <Gate query={list}>
       {(rows) => {
@@ -249,7 +251,7 @@ function PreviousReleases({ repo, rows, titled }: { repo: Repo; rows: Release[];
               <th scope="col" className="rel-tx"><span className="sr-only">{t("assets.actions")}</span></th>
             </tr>
           </thead>
-          <tbody>
+          <tbody data-list=".rel-v">
             {rows.map((r) => (
               <tr key={r.id}>
                 <th scope="row">
@@ -305,6 +307,7 @@ function ReleaseDetail({ repo, id, byTag }: { repo: Repo; id: string; byTag?: bo
   const writer = canWrite(repo.permission);
   const [deleting, setDeleting] = useState(false);
   const [uploading, setUploading] = useState(false);
+  useTrailName(rel.data && (rel.data.name || rel.data.tag));
   usePageTitle(rel.data && `${rel.data.name || rel.data.tag} · Release · ${repo.fullName}`);
   return (
     <Gate query={rel} notFound={<EmptyState icon="pkg" title={t("detail.notFound")} />}>

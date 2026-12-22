@@ -60,7 +60,7 @@ import {
   type SettingsNavGroup,
   type SettingsNavItem,
 } from "../ui/index.ts";
-import { Avatar } from "../ui/shell/ConsoleShell.tsx";
+import { Avatar } from "../ui/Avatar.tsx";
 import { AvatarImg } from "../ui/AvatarImg.tsx";
 import { ImagePicker } from "./settings/ImagePicker.tsx";
 import { useOwnerRepos } from "../api/repos.ts";
@@ -79,6 +79,7 @@ import { InstalledApps, type InstalledNav } from "./apps/Installed.tsx";
 import { RemoteCredentials } from "./imports/Credentials.tsx";
 import { isOrgSettingsTab, orgTabs, type OrgSettingsTab, type OrgTab } from "../ui/shell/nav.tsx";
 import { SharedTodo } from "./todo/SharedTodo.tsx";
+import { optionsOf } from "./settingsIndex.ts";
 
 const roles: OrgRole[] = ["owner", "admin", "member"];
 const permissions: Permission[] = ["none", "read", "triage", "write", "maintain", "admin"];
@@ -628,15 +629,10 @@ function OrgSettings({ org, tab, app, installation }: { org: OrgWithSettings; ta
   ];
   return (
     <SettingsLayout
+      options={optionsOf("org")}
       label={t("settings.sections")}
       groups={groups}
       active={tab}
-      header={{
-        avatar: <AvatarImg src={org.avatarUrl} className="st-ph-org">{(org.displayName || org.name).slice(0, 1).toUpperCase()}</AvatarImg>,
-        name: org.displayName || org.name,
-        label: t("settings.header"),
-        action: <Link to="/orgs/$org" params={{ org: org.name }} className="ui-btn ui-btn-secondary">{t("settings.toOrg")}</Link>,
-      }}
       renderLink={(it, props) => <Link to="/orgs/$org" params={{ org: org.name }} search={{ tab: it.id as OrgTab }} {...props} />}
     >
       {tab === "settings" && <Settings key={org.updatedAt} org={org} />}

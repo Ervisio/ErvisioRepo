@@ -282,5 +282,6 @@
   "goto.error": "The file list could not be loaded.",
   "goto.truncated": "Only the first {count} files are searched.",
   "diff.scroller": "Changes of {file}",
-  "diff.longUnified": "This file is too long to show side by side."
+  "diff.longUnified": "This file is too long to show side by side.",
+  "head.actions": "Repository actions"
 }

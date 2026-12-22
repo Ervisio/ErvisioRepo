@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { memo, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { rawUrl, type Diff, type DiffLine, type FileDiff } from "../../api/code.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Icon } from "../Icon.tsx";
@@ -6,6 +6,7 @@ import { columns, ROW } from "./CodeView.tsx";
 import { mediaKindOfPath, type MediaKind } from "./media.ts";
 import { MediaView } from "./MediaView.tsx";
 import { RENDER_ALL, useVirtualRows } from "./virtual.ts";
+import { useNarrow } from "../shell/width.ts";
 
 /** Changed span of a line [start, end) for the word-level highlight. */
 type Span = [number, number];
@@ -18,7 +19,8 @@ type Row =
 export type DiffMode = "unified" | "split";
 
 const MODE_KEY = "erepo.diffMode";
-const NARROW = "(max-width: 900px)";
+/** Room for the page under which two sides do not fit. */
+const NARROW = 900;
 
 function readMode(): DiffMode {
   try {
@@ -28,23 +30,12 @@ function readMode(): DiffMode {
   }
 }
 
-function useNarrow(): boolean {
-  return useSyncExternalStore(
-    (fn) => {
-      const mq = window.matchMedia(NARROW);
-      mq.addEventListener("change", fn);
-      return () => mq.removeEventListener("change", fn);
-    },
-    () => window.matchMedia(NARROW).matches,
-  );
-}
-
 /**
  * Side by side is the default (round 020) on wide screens; below 900 px only unified
  * fits. The choice is remembered per browser.
  */
 export function useDiffMode(): [DiffMode, (m: DiffMode) => void, boolean] {
-  const narrow = useNarrow();
+  const narrow = useNarrow(NARROW);
   const [mode, setMode] = useState<DiffMode>(readMode);
   const set = (m: DiffMode) => {
     setMode(m);

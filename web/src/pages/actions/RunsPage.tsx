@@ -8,8 +8,10 @@ import { BotMark, Button, Dialog, DialogClose, EmptyState, Icon, Input, Select }
 import { useNotify } from "../account/common.tsx";
 import { Gate, Pager, RepoFrame, shortSha, When } from "../code/common.tsx";
 import { branchOf, duration, StatusIcon } from "./common.tsx";
+import { repoPath, useStepList } from "../../ui/shell/steps.ts";
 
-export type RunsSearch = RunFilter;
+/** `start` opens the dialog that starts a workflow (New > Run a workflow). */
+export type RunsSearch = RunFilter & { start?: boolean };
 
 const events = ["push", "pull_request", "workflow_dispatch", "schedule", "release"];
 const statuses = ["queued", "in_progress", "completed", "success", "failure", "cancelled"];
@@ -31,7 +33,6 @@ export function WorkflowNav({ repo, search, go, page }: { repo: Repo; search: Ru
   const workflows = useWorkflows(repo.owner, repo.name);
   return (
     <nav className="ax-nav" aria-label={t("workflows.label")}>
-      <h2>{t("run.actions")}</h2>
       <button type="button" className="ax-ni" aria-current={!page && !search.workflow ? "page" : undefined} onClick={() => go({ workflow: undefined })}>
         {t("workflows.all")}
       </button>
@@ -65,10 +66,13 @@ function Runs({ repo, search }: { repo: Repo; search: RunsSearch }) {
   const { owner, name } = repo;
   const navigate = useNavigate();
   const workflows = useWorkflows(owner, name);
-  const runs = useRuns(owner, name, search);
+  const { start, ...filter } = search;
+  const runs = useRuns(owner, name, filter);
+  useStepList(runs.data?.runs.filter((r) => !r.external).map((r) => repoPath(owner, name, "actions", "runs", r.id)));
   const go = (patch: Partial<RunsSearch>) =>
-    void navigate({ to: "/$owner/$name/actions", params: { owner, name }, search: { ...search, page: undefined, ...patch } });
+    void navigate({ to: "/$owner/$name/actions", params: { owner, name }, search: { ...filter, page: undefined, ...patch } });
   const current = workflows.data?.find((w) => w.path === search.workflow);
+  const startable = workflows.data?.filter((w) => w.onDefaultBranch !== false) ?? [];
 
   return (
     <div className="ax-layout">
@@ -76,7 +80,9 @@ function Runs({ repo, search }: { repo: Repo; search: RunsSearch }) {
       <div className="ax-main">
         <div className="ax-lh">
           <h2 className="ax-h2">{current ? current.name || current.path : t("workflows.all")}</h2>
-          {current && canWrite(repo.permission) && <DispatchDialog repo={repo} workflow={current} />}
+          {canWrite(repo.permission) && startable.length > 0 && (
+            <DispatchDialog key={current?.path} repo={repo} workflows={startable} first={current} open={start === true} onOpenChange={(o) => void navigate({ to: "/$owner/$name/actions", params: { owner, name }, search: { ...search, start: o || undefined }, replace: true })} />
+          )}
         </div>
         <form
           className="ax-find"
@@ -102,7 +108,7 @@ function Runs({ repo, search }: { repo: Repo; search: RunsSearch }) {
                   <EmptyState icon="play" title={t("runs.empty")} description={t("runs.emptyHint")} />
                 </div>
               ) : (
-                <ul className="ui-in ax-rows">
+                <ul className="ui-in ax-rows" data-list=".ax-rr-t">
                   {list.runs.map((r) => (
                     <RunRow key={r.id} repo={repo} run={r} />
                   ))}
@@ -155,11 +161,12 @@ function RunRow({ repo, run: r }: { repo: Repo; run: ActionsRun }) {
 }
 
 /** Start a workflow_dispatch run: a ref and free-form inputs, one KEY=value per line. */
-function DispatchDialog({ repo, workflow }: { repo: Repo; workflow: ActionsWorkflow }) {
+function DispatchDialog({ repo, workflows, first, open, onOpenChange: setOpen }: { repo: Repo; workflows: ActionsWorkflow[]; first?: ActionsWorkflow; open: boolean; onOpenChange: (open: boolean) => void }) {
   const t = useT("actions");
   const notify = useNotify();
   const dispatch = useDispatch(repo.owner, repo.name);
-  const [open, setOpen] = useState(false);
+  const [path, setPath] = useState((first ?? workflows[0])?.path ?? "");
+  const workflow = workflows.find((w) => w.path === path);
   const [ref, setRef] = useState(repo.defaultBranch);
   const [inputs, setInputs] = useState("");
 
@@ -171,14 +178,17 @@ function DispatchDialog({ repo, workflow }: { repo: Repo; workflow: ActionsWorkf
       if (i > 0) parsed[line.slice(0, i).trim()] = line.slice(i + 1).trim();
     }
     dispatch.mutate(
-      { workflow: workflow.path, ref: ref.trim() || undefined, inputs: Object.keys(parsed).length ? parsed : undefined },
+      { workflow: path, ref: ref.trim() || undefined, inputs: Object.keys(parsed).length ? parsed : undefined },
       { onSuccess: () => (notify.ok(t("dispatch.done")), setOpen(false)), onError: notify.fail },
     );
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen} title={t("dispatch.title", { name: workflow.name || workflow.path })} description={t("dispatch.hint")} trigger={<Button variant="primary" icon="play">{t("dispatch.button")}</Button>}>
+    <Dialog open={open} onOpenChange={setOpen} title={t("dispatch.title", { name: workflow?.name || path })} description={t("dispatch.hint")} trigger={<Button variant="primary" icon="play">{t("dispatch.button")}</Button>}>
       <form className="acc-form" onSubmit={submit}>
+        {workflows.length > 1 && (
+          <Select label={t("dispatch.workflow")} value={path} onValueChange={setPath} options={workflows.map((w) => ({ value: w.path, label: w.name || w.path }))} />
+        )}
         <Input label={t("dispatch.ref")} mono required value={ref} onChange={(e) => setRef(e.target.value)} />
         <div className="ui-field">
           <label htmlFor="ax-inputs">{t("dispatch.inputs")}</label>

@@ -8,47 +8,31 @@ import { isFullSha } from "../../api/queryClient.ts";
 import { isUnauthenticated, useSession } from "../../api/identity.ts";
 import { repoSize, useRepo, type Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
+import { relative, relativeDay } from "../../lib/relative.ts";
 import { Button, EmptyState, Icon, Menu, MenuItem, MenuLabel, MenuSeparator, Page, Person } from "../../ui/index.ts";
 import type { Section } from "../../ui/shell/nav.tsx";
 import { useNotify } from "../account/common.tsx";
 import { useProblemText } from "../auth/useProblemText.ts";
-import { RepoHead } from "./RepoHead.tsx";
 
 export type RepoTab = "code" | "issues" | "pulls" | "todo" | "commits" | "branches" | "tags" | "releases" | "actions" | "search";
 
 export const shortSha = (sha: string) => sha.slice(0, 7);
 
-/**
- * Repository pages: the repository query and its states. The top bar carries the name and the sections, so only
- * the Code home (`head`) opens with the repository header.
- */
-export function RepoFrame({ owner, name, tab, section = "code", actions, head = false, children }: {
+/** Repository pages: the repository query and its states. The shell carries the name, the sections and the actions. */
+export function RepoFrame({ owner, name, tab, section = "code", children }: {
   owner: string;
   name: string;
   tab: RepoTab;
   section?: Section;
-  actions?: ReactNode;
-  /** The repository header with Pin, Watch, Fork and Star. */
-  head?: boolean;
   children: (repo: Repo) => ReactNode;
 }) {
   const t = useT("code");
   const repo = useRepo(owner, name);
   const full = repo.data?.fullName ?? `${owner}/${name}`;
   const title = tab === "code" ? full : `${t(`nav.${tab}`)} · ${full}`;
-  if (repo.isPending || repo.isError) {
-    return (
-      <Page section={section} title={title} quiet>
-        <Gate query={repo} notFound={<SignInToView />}>{() => null}</Gate>
-      </Page>
-    );
-  }
-  const r = repo.data;
   return (
     <Page section={section} title={title} quiet>
-      {head && <RepoHead repo={r} />}
-      {actions && <div className="page-actions rh-page-act">{actions}</div>}
-      {children(r)}
+      {repo.isPending || repo.isError ? <Gate query={repo} notFound={<SignInToView />}>{() => null}</Gate> : children(repo.data)}
     </Page>
   );
 }
@@ -273,7 +257,7 @@ export function dayLabel(iso: string): string {
   const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const diff = Math.round((day(new Date()) - day(d)) / 86400000);
   if (diff === 0 || diff === 1) {
-    const s = rtf.format(-diff, "day");
+    const s = relativeDay(-diff);
     return s.charAt(0).toLocaleUpperCase() + s.slice(1);
   }
   return d.toLocaleDateString(undefined, { day: "numeric", month: "long", year: diff > 300 ? "numeric" : undefined });
@@ -305,22 +289,6 @@ export function When({ iso }: { iso: string }) {
       {relative(d)}
     </time>
   );
-}
-
-const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-const steps: [Intl.RelativeTimeFormatUnit, number][] = [
-  ["year", 365 * 86400],
-  ["month", 30 * 86400],
-  ["week", 7 * 86400],
-  ["day", 86400],
-  ["hour", 3600],
-  ["minute", 60],
-];
-
-function relative(d: Date): string {
-  const s = (d.getTime() - Date.now()) / 1000;
-  for (const [unit, secs] of steps) if (Math.abs(s) >= secs) return rtf.format(Math.round(s / secs), unit);
-  return rtf.format(Math.round(s), "second");
 }
 
 /** Size in B / KiB / MiB / GiB. */

@@ -1,0 +1,45 @@
+import { useSyncExternalStore } from "react";
+
+// Room there really is: the window for the shell, #main for the pages, which have a sidebar beside them. The styles
+// of the pages use @container main with the same numbers.
+
+const appWidth = () => document.documentElement.clientWidth;
+const onResize = (fn: () => void) => {
+  window.addEventListener("resize", fn);
+  return () => window.removeEventListener("resize", fn);
+};
+
+/** Width of the window, for the shell. */
+export const useAppWidth = () => useSyncExternalStore(onResize, appWidth);
+/** The shell of a phone: drawer, strip at the bottom, menus as sheets. */
+export const PHONE = 760;
+export const usePhone = () => useSyncExternalStore(onResize, () => appWidth() <= PHONE);
+
+let main: HTMLElement | null = null;
+const listeners = new Set<() => void>();
+const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => listeners.forEach((fn) => fn())) : undefined;
+
+/** Ref of #main, given by the shell. */
+export function watchMain(el: HTMLElement | null) {
+  observer?.disconnect();
+  main = el;
+  if (!el) return;
+  observer?.observe(el);
+  // The header ends where the page does, not over its scrollbar.
+  el.parentElement?.style.setProperty("--scrollbar", `${el.offsetWidth - el.clientWidth}px`);
+}
+
+const mainWidth = () => main?.clientWidth ?? appWidth();
+
+/** True while the room for the page is at most `max` pixels wide. */
+export function useNarrow(max: number): boolean {
+  return useSyncExternalStore(
+    (fn) => {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    () => mainWidth() <= max,
+  );
+}
+/** The same, once, for code that runs on an event. */
+export const isNarrow = (max: number) => mainWidth() <= max;

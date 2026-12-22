@@ -6,6 +6,7 @@ import {
   usePresence,
   useRepo,
   useSetDefaultBranch,
+  useSetHiddenSections,
   useSetPresenceEnabled,
   useTransferRepo,
   useUpdateRepo,
@@ -58,6 +59,7 @@ import { RemoteLinkSettings } from "../imports/RemoteLinkSettings.tsx";
 import { UpstreamSettings } from "../imports/UpstreamSettings.tsx";
 import { visibilities } from "./RepoList.tsx";
 import { BranchProtections, TagRules } from "./RulesSettings.tsx";
+import { optionsOf } from "../settingsIndex.ts";
 
 export const repoSettingsSections = ["collaborators", "labels", "milestones", "protection", "tags", "hooks", "github", "remote", "upstream", "secrets", "variables", "environments", "runners", "caches"] as const;
 export type RepoSettingsSection = (typeof repoSettingsSections)[number];
@@ -174,6 +176,33 @@ function DefaultBranch({ repo }: { repo: Repo }) {
             </Link>
           </p>
         )}
+      </SettingsCard>
+    </SettingsSection>
+  );
+}
+
+/** Sections in the navigation: a switch each, applied at once. A section that is off keeps working at its address. */
+const sectionKeys = ["actions", "releases", "todo", "pulls", "issues"] as const;
+function VisibleSections({ repo }: { repo: Repo }) {
+  const t = useT("repos");
+  const ts = useT("shell");
+  const notify = useNotify();
+  const set = useSetHiddenSections(repo.owner, repo.name);
+  const hidden = repo.hiddenSections;
+  return (
+    <SettingsSection title={t("sections.title")} description={t("sections.hint")}>
+      <SettingsCard>
+        {sectionKeys.map((key) => (
+          <SettingRow key={key} label={ts(`repo.${key}`)}>
+            <Toggle
+              label={ts(`repo.${key}`)}
+              checked={!hidden.includes(key)}
+              disabled={set.isPending}
+              onChange={(on) => set.mutate(on ? hidden.filter((x) => x !== key) : [...hidden, key], { onSuccess: () => notify.ok(t("sections.saved")), onError: notify.fail })}
+            />
+          </SettingRow>
+        ))}
+        <p className="ui-note">{t("sections.code")}</p>
       </SettingsCard>
     </SettingsSection>
   );
@@ -336,14 +365,14 @@ export function RepoSettings({ owner, name, section: wanted }: { owner: string; 
 
   if (repo.isPending) {
     return (
-      <Page title={title} compact>
+      <Page title={title} quiet>
         <p role="status">{tc("state.loading")}</p>
       </Page>
     );
   }
   if (repo.isError) {
     return (
-      <Page title={title} compact>
+      <Page title={title} quiet>
         <div role="alert">
           <EmptyState icon="alert" title={t("error")} description={repo.error.message} action={<Button onClick={() => void repo.refetch()}>{tc("action.retry")}</Button>} />
         </div>
@@ -353,9 +382,10 @@ export function RepoSettings({ owner, name, section: wanted }: { owner: string; 
   const r = repo.data;
   const scope = { kind: "repo" as const, owner: r.owner, name: r.name };
   return (
-    <Page section="code" title={t("settings.title")} subtitle={r.fullName} quiet>
+    <Page section="code" title={t("settings.title")} quiet>
       {r.permission === "admin" ? (
         <SettingsLayout
+          options={optionsOf("repo")}
           label={t("settings.sections")}
           groups={groups}
           active={section ?? "general"}
@@ -365,8 +395,9 @@ export function RepoSettings({ owner, name, section: wanted }: { owner: string; 
         >
           {section === undefined && (
             <>
-              <General key={r.updatedAt} repo={r} />
+              <General key={`${r.fullName} ${r.description} ${r.visibility}`} repo={r} />
               <DefaultBranch key={r.defaultBranch} repo={r} />
+              <VisibleSections repo={r} />
               <PresenceSetting repo={r} />
               <StorageUsage repo={r} />
               <Danger repo={r} />

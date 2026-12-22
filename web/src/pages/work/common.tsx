@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import type { UserSummary } from "../../api/identity.ts";
 import { REACTION_EMOJI, REACTIONS, uploadAttachment, type Label, type ReactionGroup } from "../../api/issues.ts";
 import { useT } from "../../i18n/useT.ts";
@@ -7,6 +7,7 @@ import { Markdown } from "../../lib/markdown.tsx";
 import { Button, Icon, Menu, MenuItem, Person, shownUser, type ButtonProps, type IconName } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
 import { useInAppLinks, useMarkdownContext } from "../code/Readme.tsx";
+import { useNarrow } from "../../ui/shell/width.ts";
 
 /** Label pill: the label colour at 18% behind text mixed from it, with a 40% ring (DESIGN 2026-11-17). */
 export function LabelChip({ label }: { label: Pick<Label, "name" | "color" | "description"> }) {
@@ -115,7 +116,7 @@ export function RowGroups<T>({ groups, label, getKey, row }: {
   row: (x: T) => ReactNode;
 }) {
   return (
-    <div className="wk-rows" aria-label={label} role="group">
+    <div className="wk-rows" aria-label={label} role="group" data-list=".wk-ir-t">
       {groups.map((g) => (
         <section key={g.key} className="wk-rgroup">
           {g.title && (
@@ -423,20 +424,15 @@ export function StatusBox({ children }: { children: ReactNode }) {
   );
 }
 
-const WIDE = "(min-width: 901px)";
+/** Room for the page under which the properties fold into one row (work.css has the same number). */
+const NARROW = 900;
 
 /** The metadata groups: always open next to the timeline, one collapsible "Details" row on narrow screens. */
 export function SideDetails({ summary, children }: { summary: string; children: ReactNode }) {
   const t = useT("work");
-  const [open, setOpen] = useState(() => window.matchMedia(WIDE).matches);
-  useEffect(() => {
-    const mq = window.matchMedia(WIDE);
-    const sync = () => setOpen(mq.matches);
-    mq.addEventListener("change", sync);
-    return () => mq.removeEventListener("change", sync);
-  }, []);
+  const narrow = useNarrow(NARROW);
   return (
-    <details className="wk-det" open={open}>
+    <details key={String(narrow)} className="wk-det" open={!narrow}>
       <summary>
         <span className="wk-det-t">{t("side.details")}</span>
         <span className="wk-det-s ui-note">{summary}</span>

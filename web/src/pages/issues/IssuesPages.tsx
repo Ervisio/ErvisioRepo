@@ -26,6 +26,7 @@ import { useNotify } from "../account/common.tsx";
 import { Gate, Pager, RepoFrame } from "../code/common.tsx";
 import { Composer, FilterChip, IconTrigger, LabelChip, ListFrame, ListSearch, RowGroups, SideBlock, StateIcon, WorkRow, type WorkState } from "../work/common.tsx";
 import { AssigneesMenu, canTriage, Conversation, IssueMeta, LabelsMenu, LockMenuItems, MilestoneMenu } from "../work/Conversation.tsx";
+import { repoPath, useStepList } from "../../ui/shell/steps.ts";
 
 export type IssueSearch = {
   state?: "closed" | "all";
@@ -45,7 +46,7 @@ const issueState = (i: Issue): WorkState => (i.state === "closed" ? "closed" : "
 /** Open, closed or all issues of a repository: saved views, filter chips, rows grouped by milestone. */
 export function IssuesPage({ owner, name, search }: { owner: string; name: string; search: IssueSearch }) {
   return (
-    <RepoFrame owner={owner} name={name} tab="issues" section="issue" head={false}>
+    <RepoFrame owner={owner} name={name} tab="issues" section="issue">
       {(repo) => <IssueList repo={repo} search={search} />}
     </RepoFrame>
   );
@@ -117,6 +118,7 @@ function IssueList({ repo, search }: { repo: Repo; search: IssueSearch }) {
   };
   const assignees = Array.from(new Set([...(me ? [me] : []), ...(people.data ?? []).map((p) => p.username)]));
 
+  useStepList(list.data?.items.map((i) => repoPath(repo.owner, repo.name, "issues", String(i.number))));
   return (
     <ListFrame
       viewsLabel={t("filters.views")}
@@ -280,7 +282,7 @@ export function People({ users }: { users: string[] }) {
 
 export function IssuePage({ owner, name, number }: { owner: string; name: string; number: number }) {
   return (
-    <RepoFrame owner={owner} name={name} tab="issues" section="issue" head={false}>
+    <RepoFrame owner={owner} name={name} tab="issues" section="issue">
       {(repo) => <IssueLoader repo={repo} number={number} />}
     </RepoFrame>
   );
@@ -320,18 +322,9 @@ export function WorkHeader({ kind, repo, title, number, canEdit, onRename, savin
   usePageTitle(`${title} · ${ts(kind === "issues" ? "title.issue" : "title.pull")} #${number} · ${repo.fullName}`);
   return (
     <header className="wk-dh">
-      <nav className="wk-bc" aria-label={t("detail.crumb")}>
-        <Link to={kind === "issues" ? "/$owner/$name/issues" : "/$owner/$name/pulls"} params={{ owner: repo.owner, name: repo.name }}>
-          {t(`crumb.${kind}`)}
-        </Link>
-        <span aria-hidden="true">/</span>
-        <span className="ui-mono" aria-current="page">
-          #{number}
-        </span>
-      </nav>
       {draft === undefined ? (
         <div className="wk-dh-title">
-          <h2>{title}</h2>
+          <h2>{title} <span className="wk-dh-n">#{number}</span></h2>
           {canEdit && <IconTrigger icon="edit" label={t("detail.editTitle")} onClick={() => setDraft(title)} />}
         </div>
       ) : (
@@ -491,7 +484,7 @@ function LinkedPullsBlock({ repo, issue }: { repo: Repo; issue: Issue }) {
 
 export function NewIssuePage({ owner, name }: { owner: string; name: string }) {
   return (
-    <RepoFrame owner={owner} name={name} tab="issues" section="issue" head={false}>
+    <RepoFrame owner={owner} name={name} tab="issues" section="issue">
       {(repo) => <NewIssue repo={repo} />}
     </RepoFrame>
   );
@@ -625,13 +618,6 @@ function IssueForm({ repo, template }: { repo: Repo; template?: IssueTemplate })
         className="wk-cps-new"
         before={
           <>
-            <nav className="wk-bc" aria-label={t("detail.crumb")}>
-              <Link to="/$owner/$name/issues" params={{ owner: repo.owner, name: repo.name }}>
-                {repo.name}
-              </Link>
-              <span aria-hidden="true">/</span>
-              <span aria-current="page">{t("list.new")}</span>
-            </nav>
             <label htmlFor={titleId} className="wk-sr">
               {t("new.title")}
             </label>

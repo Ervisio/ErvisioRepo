@@ -282,5 +282,6 @@
   "goto.error": "Impossibile caricare l'elenco dei file.",
   "goto.truncated": "La ricerca copre solo i primi {count} file.",
   "diff.scroller": "Modifiche di {file}",
-  "diff.longUnified": "Questo file è troppo lungo per essere mostrato affiancato."
+  "diff.longUnified": "Questo file è troppo lungo per essere mostrato affiancato.",
+  "head.actions": "Azioni sul repository"
 }

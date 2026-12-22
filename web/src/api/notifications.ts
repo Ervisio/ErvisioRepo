@@ -56,11 +56,13 @@ export function useSetSubjectSubscription(r: SubjectRef) {
   });
 }
 
-export const useUnreadCount = () =>
+/** `poll`: how often to ask, in milliseconds, while the tab is visible. */
+export const useUnreadCount = (enabled = true, poll: number | false = 60_000) =>
   useQuery({
     queryKey: ["notifications", "count"],
     queryFn: () => request<S["NotificationCount"]>("GET", "/notifications/count"),
-    refetchInterval: 60_000,
+    enabled,
+    refetchInterval: poll,
     refetchOnWindowFocus: "always",
     retry: false,
   });

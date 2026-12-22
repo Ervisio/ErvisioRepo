@@ -177,7 +177,7 @@ export function RepoRows({ query, showOwner, action, languages, pin = true }: { 
           shown.length === 0 ? (
             <p className="ui-note rl-none">{t("explore.noMatch")}</p>
           ) : (
-            <ul className="rl-list">
+            <ul className="rl-list" data-list=".rl-name">
               {shown.map((r) => <RepoRow key={r.id} repo={r} showOwner={showOwner} pin={pin} lang={languages?.get(r.fullName)} weeks={activity.data?.get(r.id)} />)}
             </ul>
           )

@@ -11,7 +11,7 @@ export type CodeSearchParams = { q?: string; ref?: string; path?: string; regexp
 /** In-repository code search (git grep on one ref). */
 export function SearchPage({ owner, name, params }: { owner: string; name: string; params: CodeSearchParams }) {
   return (
-    <RepoFrame owner={owner} name={name} tab="search" head={false}>
+    <RepoFrame owner={owner} name={name} tab="search">
       {(repo) => <SearchBody repo={repo} params={params} />}
     </RepoFrame>
   );
