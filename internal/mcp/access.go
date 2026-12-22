@@ -60,22 +60,41 @@ func (c *call) deniedError(msg string) error {
 // forgive forgets the refusals of optional requests.
 func (c *call) forgive() { c.denied, c.widen, c.need = false, false, credentials.AccessNeed{} }
 
+// reaches reports whether the connection covers owner/name and its user can
+// see it. An answer must not tell a repository that is hidden from the user
+// from a name nobody has, also when the connection covers its whole owner.
+func (c *call) reaches(owner, name string) bool {
+	row, err := c.store.GetRepoByPath(c.ctx, dbgen.GetRepoByPathParams{Owner: owner, Name: name})
+	if err != nil || !c.p.Connector.Covers(row.Repo.ID, row.Repo.OwnerID) {
+		return false
+	}
+	r, err := c.send(http.MethodGet, path("repos", owner, name), nil, nil)
+	return err == nil && r.ok()
+}
+
 // uncovered returns the repository of the API path p when status comes from
 // the connection not covering it, "" otherwise. It says nothing about
 // whether the repository exists: the message does not either.
 func (c *call) uncovered(p string, status int) string {
-	g := c.p.Connector
-	if g.AllRepos || c.store == nil || status != http.StatusNotFound && status != http.StatusForbidden {
+	if c.p.Connector.AllRepos || c.store == nil || status != http.StatusNotFound && status != http.StatusForbidden {
 		return ""
+	}
+	if rest, ok := strings.CutPrefix(apiPrefix+p, c.movedFrom); ok && c.movedFrom != "" && (rest == "" || rest[0] == '/') {
+		p = strings.TrimPrefix(c.movedTo, apiPrefix) // it answered with its new name
 	}
 	seg := strings.Split(strings.Trim(p, "/"), "/")
 	if len(seg) < 3 || seg[0] != "repos" {
 		return ""
 	}
 	owner, name := unescape(seg[1]), unescape(seg[2])
-	row, err := c.store.GetRepoByPath(c.ctx, dbgen.GetRepoByPathParams{Owner: owner, Name: name})
-	if err == nil && (g.Covers(row.Repo.ID, row.Repo.OwnerID) || status == http.StatusNotFound && row.Repo.Visibility == "public") {
+	if c.reaches(owner, name) {
 		return ""
+	}
+	if status == http.StatusNotFound {
+		row, err := c.store.GetRepoByPath(c.ctx, dbgen.GetRepoByPathParams{Owner: owner, Name: name})
+		if err == nil && row.Repo.Visibility == "public" {
+			return "" // readable without being covered: something in it is missing
+		}
 	}
 	return owner + "/" + name
 }
@@ -161,6 +180,12 @@ func requestAccess(c *call, a args) (any, error) {
 	}
 	if need.Empty() {
 		return nil, errors.New("say what is needed: permissions, repos, destructive or git")
+	}
+	if c.store != nil {
+		need.Repos = slices.DeleteFunc(need.Repos, func(full string) bool {
+			owner, name, ok := strings.Cut(strings.TrimSuffix(full, ".git"), "/")
+			return ok && c.reaches(owner, name)
+		})
 	}
 	if c.access == nil || c.web == "" {
 		return nil, errors.New("requests are not available on this instance: the user can change the connection in Settings > AI connections")
