@@ -23,10 +23,21 @@ import (
 // /compare) are routes of the SPA.
 func mountWebLinks(r chi.Router, d Deps) {
 	get := func(pattern string, h func(w http.ResponseWriter, req *http.Request, d Deps, api string)) {
-		r.With(d.Auth.LoadSession).Get("/{owner}/{name}"+pattern, func(w http.ResponseWriter, req *http.Request) {
+		serve := func(w http.ResponseWriter, req *http.Request) {
 			w.Header().Set("Cache-Control", "private, no-cache")
+			p, ok := streamPrincipal(w, req, "repo:read")
+			if !ok {
+				return
+			}
+			if to := movedLink(req, d, p); to != "" {
+				http.Redirect(w, req, to, http.StatusFound) //nolint:gosec // a path on this host
+				return
+			}
 			h(w, req, d, "/api/v1/repos/"+url.PathEscape(chi.URLParam(req, "owner"))+"/"+url.PathEscape(chi.URLParam(req, "name")))
-		})
+		}
+		// HEAD too: the SPA would answer it with the status of a page.
+		r.With(d.Auth.LoadSession).Get("/{owner}/{name}"+pattern, serve)
+		r.With(d.Auth.LoadSession).Head("/{owner}/{name}"+pattern, serve)
 	}
 	get("/raw/*", rawLink)
 	get("/archive/*", archiveLink)
@@ -36,6 +47,22 @@ func mountWebLinks(r chi.Router, d Deps) {
 		get(kind+"{number:[0-9]+}.diff", pullTextLink)
 		get(kind+"{number:[0-9]+}.patch", pullTextLink)
 	}
+}
+
+// movedLink returns the same address under the new name of a repository that
+// was renamed or transferred, "" for any other. The redirect of the REST API
+// would lose the file.
+func movedLink(req *http.Request, d Deps, p auth.Principal) string {
+	if d.Repos == nil {
+		return ""
+	}
+	_, err := d.Repos.Get(req.Context(), p, chi.URLParam(req, "owner"), chi.URLParam(req, "name"))
+	var mv *repos.MovedError
+	if !errors.As(err, &mv) {
+		return ""
+	}
+	seg := strings.SplitN(req.URL.EscapedPath(), "/", 4) // "", owner, name, the rest
+	return "/" + url.PathEscape(mv.Owner) + "/" + url.PathEscape(mv.Name) + "/" + seg[3]
 }
 
 // linkParam is a path parameter, decoded: chi matches the escaped path when
@@ -80,14 +107,11 @@ func archiveLink(w http.ResponseWriter, req *http.Request, _ Deps, api string) {
 // releaseDownloadLink sends /releases/download/<tag>/<file> and
 // /releases/latest/download/<file> to the asset.
 func releaseDownloadLink(w http.ResponseWriter, req *http.Request, d Deps, api string) {
-	p, ok := streamPrincipal(w, req, "repo:read")
-	if !ok {
-		return
-	}
 	if d.Releases == nil {
 		writeProblem(w, http.StatusServiceUnavailable, "releases are not available")
 		return
 	}
+	p, _ := auth.PrincipalFrom(req.Context())
 	owner, name := chi.URLParam(req, "owner"), chi.URLParam(req, "name")
 	rel, file, err := linkedRelease(req, d, p, owner, name)
 	if err != nil {

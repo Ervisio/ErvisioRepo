@@ -83,9 +83,17 @@ type RefPath struct {
 // SplitRefPath splits value ("feature/x/docs/a.md") into the ref it starts
 // with and the path in it. Ref names may contain slashes: git never has
 // both "a" and "a/b" of a kind, so the longest name found is the ref; then
-// "HEAD" (the default branch) and a commit id are tried.
+// "HEAD" (the default branch) and a commit id are tried. GitHub also writes
+// the full name of the ref ("refs/heads/main/a.md").
 func (s *Service) SplitRefPath(ctx context.Context, repo Repo, value string) (RefPath, error) {
-	parts := strings.Split(strings.Trim(value, "/"), "/")
+	value = strings.Trim(value, "/")
+	full := "" // refs/heads/ or refs/tags/ when value starts with it
+	for _, kind := range []string{"refs/heads/", "refs/tags/"} {
+		if short, ok := strings.CutPrefix(value, kind); ok {
+			value, full = short, kind
+		}
+	}
+	parts := strings.Split(value, "/")
 	if parts[0] == "" {
 		return RefPath{}, invalidf("empty ref")
 	}
@@ -97,15 +105,20 @@ func (s *Service) SplitRefPath(ctx context.Context, repo Repo, value string) (Re
 	}
 	split := func(known func(ref string) bool) (ref, path string) {
 		for _, n := range names {
-			if known("refs/heads/"+n) || known("refs/tags/"+n) {
-				return n, strings.TrimPrefix(strings.Trim(value, "/")[len(n):], "/")
+			path = strings.TrimPrefix(value[len(n):], "/")
+			branch, tag := known("refs/heads/"+n), known("refs/tags/"+n)
+			switch {
+			case full == "refs/tags/" && tag && branch:
+				return full + n, path // the short name is the branch
+			case branch && full != "refs/tags/", tag && full != "refs/heads/":
+				return n, path
 			}
 		}
 		ref = parts[0]
-		if ref == "HEAD" {
+		if full == "" && ref == "HEAD" {
 			ref = repo.DefaultBranch
 		}
-		return ref, strings.Join(parts[1:], "/")
+		return full + ref, strings.Join(parts[1:], "/")
 	}
 	if row, cold := s.coldState(ctx, repo); cold {
 		res, err := s.coldSplit(ctx, row, repo, split)
