@@ -98,6 +98,10 @@ func (e *executor) run(ctx context.Context, task *runnerv1.Task, slot int) {
 			rep.InfrastructureFailure(err.Error())
 		}
 	}
+	if rep.Result() != runnerv1.Result_RESULT_UNSPECIFIED {
+		// A step already said what went wrong.
+		lastWords = ""
+	}
 	if cerr := rep.Close(lastWords); cerr != nil {
 		e.logger.Error("final job report failed", "task_id", task.GetId(), "err", cerr)
 	}

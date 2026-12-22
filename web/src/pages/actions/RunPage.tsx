@@ -69,7 +69,7 @@ function RunDetail({ repo, runId, search }: { repo: Repo; runId: string; search:
                 <div className="ax-grid">
                   <JobNav repo={repo} run={r} jobs={list} selected={sel?.id ?? SUMMARY} onSelect={select} />
                   {sel ? (
-                    <JobLog key={sel.id} owner={owner} name={name} job={sel} actions={<JobActions repo={repo} job={sel} rerun={!attempt && !isActive(r.status)} />} />
+                    <JobLog key={sel.id} owner={owner} name={name} job={sel} tools={!attempt && !isActive(r.status) && <RerunJob repo={repo} job={sel} />} actions={<JobActions repo={repo} job={sel} />} />
                   ) : (
                     <div className="ax-main">
                       <RunSummary repo={repo} run={r} jobs={list} attempt={attempt} onSelect={select} />
@@ -173,23 +173,32 @@ function RunHeader({ repo, run: r, attempt, onAttempt }: { repo: Repo; run: Acti
   );
 }
 
-/** Cancel the selected job or repeat it, or review its deployment to an environment. */
-function JobActions({ repo, job, rerun }: { repo: Repo; job?: ActionsJob; rerun: boolean }) {
+/** Repeat the selected job of a finished run. */
+function RerunJob({ repo, job }: { repo: Repo; job: ActionsJob }) {
+  const t = useT("actions");
+  const notify = useNotify();
+  const again = useRerunJob(repo.owner, repo.name);
+  if (!canWrite(repo.permission) || isActive(job.status) || job.conclusion === "skipped") return null;
+  return (
+    <Button size="sm" icon="play" disabled={again.isPending} title={t("job.rerunHint")} onClick={() => again.mutate(job.id, { onSuccess: () => notify.ok(t("run.rerunDone")), onError: notify.fail })}>
+      {t("job.rerun")}
+    </Button>
+  );
+}
+
+/** Cancel the selected job, or review its deployment to an environment. */
+function JobActions({ repo, job }: { repo: Repo; job: ActionsJob }) {
   const t = useT("actions");
   const notify = useNotify();
   const cancel = useCancelJob(repo.owner, repo.name);
   const review = useReviewDeployment(repo.owner, repo.name);
-  const again = useRerunJob(repo.owner, repo.name);
-  if (!job) return null;
   const awaiting = job.environment !== "" && job.status === "waiting" && !job.approved && (job.wait?.reason ?? "approval") === "approval";
-  const repeat = rerun && !isActive(job.status) && job.conclusion !== "skipped";
   const writer = canWrite(repo.permission);
-  if (!job.carriedOver && (!writer || (!awaiting && !repeat && !isActive(job.status)))) return null;
+  if (!job.carriedOver && (!writer || (!awaiting && !isActive(job.status)))) return null;
   const opts = (done: string) => ({ onSuccess: () => notify.ok(done), onError: notify.fail });
   return (
     <div className={awaiting ? "ax-jobact" : "ax-jobact ax-info"} role="group" aria-label={t("job.actions", { job: job.name })}>
       {job.carriedOver && <span>{t("job.carriedOver")}</span>}
-      {writer && repeat && <Button size="sm" icon="play" disabled={again.isPending} title={t("job.rerunHint")} onClick={() => again.mutate(job.id, opts(t("run.rerunDone")))}>{t("job.rerun")}</Button>}
       {writer && awaiting && (
         <>
           <span>{t("job.awaiting", { env: job.environment })}</span>

@@ -67,7 +67,7 @@ const hashLine = () => {
   return m ? Number(m[1]) - 1 : undefined;
 };
 
-export function JobLog({ owner, name, job, actions }: { owner: string; name: string; job: ActionsJob; actions?: ReactNode }) {
+export function JobLog({ owner, name, job, tools, actions }: { owner: string; name: string; job: ActionsJob; /** Buttons of the header. */ tools?: ReactNode; /** Notes and decisions above the log. */ actions?: ReactNode }) {
   const t = useT("actions");
   const qc = useQueryClient();
   const running = isActive(job.status);
@@ -132,6 +132,7 @@ export function JobLog({ owner, name, job, actions }: { owner: string; name: str
               {t("log.raw")}
             </a>
           )}
+          {tools}
         </span>
       </header>
       {actions}

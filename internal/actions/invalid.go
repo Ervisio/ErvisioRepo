@@ -1,10 +1,12 @@
 package actions
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -62,10 +64,41 @@ func explainError(path string, err error) (string, int) {
 	return truncate(strings.TrimSpace(msg), maxRunError), line
 }
 
+// syntaxErrorLine finds the line of a YAML syntax error, 0 when raw parses.
+// The decoder names the line where the enclosing block began, which can be
+// far above the mistake: the first lines of the file that already give the
+// same error end on it.
+func syntaxErrorLine(raw []byte) int {
+	message := func(b []byte) string {
+		var n yaml.Node
+		if err := yaml.Unmarshal(b, &n); err != nil {
+			return yamlLineRe.ReplaceAllString(err.Error(), "")
+		}
+		return ""
+	}
+	want := message(raw)
+	if want == "" {
+		return 0
+	}
+	lines := bytes.SplitAfter(raw, []byte("\n"))
+	return sort.Search(len(lines), func(i int) bool {
+		return message(bytes.Join(lines[:i+1], nil)) == want
+	}) + 1
+}
+
+// nameRe finds the name of a workflow in a file that does not parse.
+var nameRe = regexp.MustCompile(`(?m)^name:[ \t]*["']?([^"'#\r\n]+)`)
+
 // workflowName reads the name of a workflow file that may not parse.
 func workflowName(f workflowFile) string {
 	var doc yaml.Node
-	if yaml.Unmarshal(f.Content, &doc) == nil && len(doc.Content) == 1 {
+	if yaml.Unmarshal(f.Content, &doc) != nil {
+		if m := nameRe.FindSubmatch(f.Content); m != nil {
+			return strings.TrimSpace(string(m[1]))
+		}
+		return f.Path
+	}
+	if len(doc.Content) == 1 {
 		if n := mapGet(doc.Content[0], "name"); n != nil && n.Kind == yaml.ScalarNode && n.Value != "" {
 			return n.Value
 		}
@@ -77,6 +110,9 @@ func workflowName(f workflowFile) string {
 // cannot start, so that the mistake is visible where the run is expected.
 func (s *Service) invalidRun(ctx context.Context, in runInput, f workflowFile, name string, cause error) error {
 	msg, line := explainError(f.Path, cause)
+	if n := syntaxErrorLine(f.Content); n > 0 {
+		line = n
+	}
 	id, err := uuid.NewV7()
 	if err != nil {
 		return fmt.Errorf("run id: %w", err)

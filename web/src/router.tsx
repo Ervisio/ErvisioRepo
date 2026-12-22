@@ -63,7 +63,7 @@ const num = (v: unknown) => {
   const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : NaN;
   return Number.isInteger(n) && n > 1 ? n : undefined;
 };
-// Positive integer ids (installation ids), 1 included.
+// Positive integer ids (installation ids, run attempts), 1 included.
 const id = (v: unknown) => {
   const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : NaN;
   return Number.isSafeInteger(n) && n > 0 ? n : undefined;
@@ -541,7 +541,7 @@ const actionCachesRoute = createRoute({
 const actionRunRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: "/$owner/$name/actions/runs/$runId",
-  validateSearch: (s: Record<string, unknown>): RunSearch => ({ job: str(s.job), attempt: num(s.attempt) }),
+  validateSearch: (s: Record<string, unknown>): RunSearch => ({ job: str(s.job), attempt: id(s.attempt) }),
   component: function ActionRun() {
     const p = actionRunRoute.useParams();
     return <RunPage owner={p.owner} name={p.name} runId={p.runId} search={actionRunRoute.useSearch()} />;
