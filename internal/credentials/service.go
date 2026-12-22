@@ -72,6 +72,9 @@ type Service struct {
 	// mcpEnabled and dynamicRegistration are mcp.enabled and
 	// mcp.dynamic_registration.
 	mcpEnabled, dynamicRegistration bool
+	// callsPerHour is mcp.calls_per_hour, shown with the usage of a
+	// connection (internal/mcp enforces it).
+	callsPerHour int
 	// register limits the dynamic client registrations per IP.
 	register *auth.Limiter
 }
@@ -94,7 +97,10 @@ type Options struct {
 	// themselves (mcp.dynamic_registration).
 	MCPEnabled             bool
 	MCPDynamicRegistration bool
-	Now                    func() time.Time
+	// MCPCallsPerHour is the tool call limit of a connection
+	// (mcp.calls_per_hour).
+	MCPCallsPerHour int
+	Now             func() time.Time
 }
 
 // New returns a Service.
@@ -120,7 +126,8 @@ func New(o Options) *Service {
 	register := auth.NewLimiter(auth.LimiterConfig{ActionsPerHour: connectorRegistrationsPerHour}, now)
 	return &Service{pool: o.Pool, q: dbgen.New(o.Pool), log: log, maxTTL: maxTTL, now: now,
 		device: device, host: host, appRegistration: o.AppRegistration, issuer: strings.TrimRight(o.PublicURL, "/"),
-		mcpEnabled: o.MCPEnabled, dynamicRegistration: o.MCPDynamicRegistration, register: register}
+		mcpEnabled: o.MCPEnabled, dynamicRegistration: o.MCPDynamicRegistration, register: register,
+		callsPerHour: o.MCPCallsPerHour}
 }
 
 // MaxTokenTTL is the longest lifetime of a new token.

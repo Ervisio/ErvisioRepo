@@ -24,7 +24,7 @@ var Editable = []string{
 	"webhooks.allow_private", "webhooks.allowed_cidrs", "webhooks.timeout", "webhooks.max_attempts",
 	"ui.default_layout",
 	"updates.check",
-	"mcp.enabled", "mcp.dynamic_registration",
+	"mcp.enabled", "mcp.dynamic_registration", "mcp.calls_per_hour",
 }
 
 // Live reports whether a change to the "section.key" setting applies at once,

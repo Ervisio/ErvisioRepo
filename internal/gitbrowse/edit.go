@@ -18,13 +18,16 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/quota"
 )
 
-// Web edit operations. OpWrite (multi-file edits only) creates the file or
-// replaces it.
+// Web edit operations. The last three are for multi-file edits only:
+// OpWrite creates the file or replaces it, OpEdit replaces pieces of its
+// text, OpMove renames it (or a whole directory).
 const (
 	OpCreate = "create"
 	OpUpdate = "update"
 	OpDelete = "delete"
 	OpWrite  = "write"
+	OpEdit   = "edit"
+	OpMove   = "move"
 )
 
 // ErrQuota: a web edit would exceed the owner's storage quota.
@@ -33,8 +36,13 @@ var ErrQuota = errors.New("storage quota exceeded")
 // MaxCommitMessage bounds the message of a web edit.
 const MaxCommitMessage = 64 << 10
 
-// MaxEditFiles bounds the files of one multi-file edit.
-const MaxEditFiles = 100
+// MaxEditFiles bounds the files of one multi-file edit; maxMoveFiles bounds
+// the files of a moved directory and blobWriters the blobs written at once.
+const (
+	MaxEditFiles = 100
+	maxMoveFiles = 10000
+	blobWriters  = 4
+)
 
 // editTimeout bounds each git command of a web edit.
 const editTimeout = time.Minute
@@ -67,15 +75,34 @@ type NewFile struct {
 
 // FileEdit is one file of a multi-file edit.
 type FileEdit struct {
-	Op   string // OpCreate, OpUpdate, OpDelete or OpWrite
+	Op   string // OpCreate, OpUpdate, OpDelete, OpWrite, OpEdit or OpMove
 	Path string
-	// Content is the new content (all but delete).
+	// From is the current path of a moved file or directory; Path must not
+	// exist.
+	From string
+	// Content is the new content (create, update, write).
 	Content []byte
-	// ExpectedOID is the blob the change started from (update, delete);
+	// Edits are applied in order to the current text (edit, and move of a
+	// file).
+	Edits []TextEdit
+	// ExpectedOID is the blob the change started from (all but create);
 	// a different current blob is a conflict. Empty skips the check.
 	ExpectedOID string
 
-	fileMode string
+	// cur is the entry changed, filled under the lease; its mode is kept.
+	cur treeEntry
+	// blob is the content to store, nil when the change needs none, and oid
+	// the id of the file once written.
+	blob []byte
+	oid  string
+}
+
+// source is the path the change starts from.
+func (e *FileEdit) source() string {
+	if e.Op == OpMove {
+		return e.From
+	}
+	return e.Path
 }
 
 // FileChanges is a web edit of several files in one commit.
@@ -93,9 +120,18 @@ type FileChanges struct {
 type EditResult struct {
 	Branch string
 	Commit Commit
+	// Files are the files written, with their new blob ids; deleted files
+	// and moved directories are left out.
+	Files []EditedFile
 }
 
-// treeEntry is one line of ls-tree/mktree.
+// EditedFile is a file written by an edit.
+type EditedFile struct {
+	Path string
+	OID  string
+}
+
+// treeEntry is one line of ls-tree.
 type treeEntry struct {
 	mode, typ, oid, name string
 }
@@ -122,7 +158,7 @@ func (s *Service) Edit(ctx context.Context, repo Repo, e Edit) (EditResult, erro
 }
 
 // EditFiles commits the changes of fc at once without a working tree
-// (hash-object, mktree, commit-tree) and moves the branch with a
+// (hash-object, a temporary index, commit-tree) and moves the branch with a
 // compare-and-swap update-ref. It holds the Write lease and runs update-ref
 // inside a githooks session, so that the journal records the change like a
 // push.
@@ -161,15 +197,12 @@ func (s *Service) EditFiles(ctx context.Context, repo Repo, fc FileChanges) (Edi
 			return res, fmt.Errorf("%w: branch %q already exists", ErrConflict, target)
 		}
 	}
+	if err := s.prepareChanges(ctx, rp, parent, fc.Changes); err != nil {
+		return res, err
+	}
 	var added int64
 	for i := range fc.Changes {
-		c := &fc.Changes[i]
-		if err := s.checkPath(ctx, rp, parent, c); err != nil {
-			return res, err
-		}
-		if c.Op != OpDelete {
-			added += int64(len(c.Content))
-		}
+		added += int64(len(fc.Changes[i].blob))
 	}
 	if added > 0 {
 		err := quota.Check(ctx, s.q, repo.OwnerID, quota.Delta{Bytes: added})
@@ -181,28 +214,13 @@ func (s *Service) EditFiles(ctx context.Context, repo Repo, fc FileChanges) (Edi
 			return res, fmt.Errorf("check quota: %w", err)
 		}
 	}
-
-	tree := ""
-	if parent != "" {
-		tree = parent + "^{tree}"
+	updates, err := s.treeUpdates(ctx, rp, parent, fc.Changes)
+	if err != nil {
+		return res, err
 	}
-	for _, c := range fc.Changes {
-		var entry *treeEntry
-		if c.Op != OpDelete {
-			oid, err := gitIn(ctx, rp, c.Content, nil, "hash-object", "-w", "--stdin")
-			if err != nil {
-				return res, fmt.Errorf("write blob: %w", err)
-			}
-			entry = &treeEntry{mode: c.fileMode, typ: "blob", oid: oid}
-		}
-		if tree, err = writeTree(ctx, rp, tree, strings.Split(c.Path, "/"), entry); err != nil {
-			return res, err
-		}
-	}
-	if tree == "" {
-		if tree, err = mktree(ctx, rp, nil); err != nil {
-			return res, err
-		}
+	tree, err := git.UpdateTree(ctx, rp, parent, updates, editTimeout)
+	if err != nil {
+		return res, fmt.Errorf("write tree: %w", err)
 	}
 	if parent != "" {
 		old, err := run(ctx, rp, editTimeout, "rev-parse", "--verify", parent+"^{tree}")
@@ -254,11 +272,16 @@ func (s *Service) EditFiles(ctx context.Context, repo Repo, fc FileChanges) (Edi
 	s.log.InfoContext(ctx, "web edit committed", "repo", repo.ID, "user", fc.AuthorID,
 		"op", op, "files", len(fc.Changes), "branch", target, "commit", commit)
 
-	cs, err := commitsOf(ctx, rp, 1, commit)
-	if err != nil || len(cs) == 0 {
-		return EditResult{Branch: target, Commit: Commit{SHA: commit}}, nil //nolint:nilerr // the edit is committed
+	res = EditResult{Branch: target, Commit: Commit{SHA: commit}}
+	for i := range fc.Changes {
+		if c := &fc.Changes[i]; c.oid != "" {
+			res.Files = append(res.Files, EditedFile{Path: c.Path, OID: c.oid})
+		}
 	}
-	return EditResult{Branch: target, Commit: cs[0]}, nil
+	if cs, err := commitsOf(ctx, rp, 1, commit); err == nil && len(cs) > 0 {
+		res.Commit = cs[0]
+	}
+	return res, nil
 }
 
 // checkChanges validates and normalises the arguments of an edit.
@@ -272,11 +295,32 @@ func (s *Service) checkChanges(fc *FileChanges, repo Repo) error {
 	if len(fc.Changes) > MaxEditFiles {
 		return invalidf("at most %d files per commit", MaxEditFiles)
 	}
-	seen := map[string]bool{}
+	seen, sources := map[string]bool{}, map[string]bool{}
 	for i := range fc.Changes {
 		c := &fc.Changes[i]
 		switch c.Op {
 		case OpCreate, OpUpdate, OpDelete, OpWrite:
+			if len(c.Edits) > 0 || c.From != "" {
+				return invalidf("%s takes no edits and no from", c.Op)
+			}
+		case OpEdit:
+			if len(c.Edits) == 0 || c.From != "" {
+				return invalidf("edit needs edits and takes no from")
+			}
+			c.Content = nil
+		case OpMove:
+			c.From = strings.TrimSuffix(c.From, "/")
+			if c.From == "" || git.ValidateTreePath(c.From) != nil {
+				return invalidf("move needs a valid from")
+			}
+			if c.From == c.Path || strings.HasPrefix(c.Path, c.From+"/") {
+				return invalidf("%q cannot move to %q", c.From, c.Path)
+			}
+			if sources[c.From] {
+				return invalidf("%q is given twice", c.From)
+			}
+			sources[c.From] = true
+			c.Content = nil
 		default:
 			return invalidf("unknown operation %q", c.Op)
 		}
@@ -299,6 +343,12 @@ func (s *Service) checkChanges(fc *FileChanges, repo Repo) error {
 			c.Content = nil
 		} else if int64(len(c.Content)) > s.o.MaxEditSize {
 			return fmt.Errorf("%w: the file exceeds %d bytes; use git or Git LFS", ErrTooLarge, s.o.MaxEditSize)
+		}
+	}
+	for i := range fc.Changes {
+		// A moved path may be written again, but not changed or deleted.
+		if c := &fc.Changes[i]; sources[c.Path] && c.Op != OpCreate && c.Op != OpWrite && c.Op != OpMove {
+			return invalidf("%q is given twice", c.Path)
 		}
 	}
 	// Resolved refs carry the full name (refs/heads/main): accept it too.
@@ -328,51 +378,6 @@ func (s *Service) checkChanges(fc *FileChanges, repo Repo) error {
 	return nil
 }
 
-// checkPath checks the current state of the path in the parent commit and
-// sets the mode of the written file: the mode of the replaced file, 100644
-// for a new one. OpWrite becomes OpCreate or OpUpdate.
-func (s *Service) checkPath(ctx context.Context, rp, parent string, c *FileEdit) error {
-	c.fileMode = "100644"
-	cur := treeEntry{}
-	if parent != "" {
-		out, err := run(ctx, rp, editTimeout, "ls-tree", "-z", parent, "--", c.Path)
-		if err != nil {
-			return fmt.Errorf("read tree: %w", err)
-		}
-		if line := strings.TrimSuffix(string(out), "\x00"); line != "" {
-			if ent, ok := parseTreeLine(line); ok && ent.name == c.Path {
-				cur = ent
-			}
-		}
-	}
-	if c.Op == OpWrite {
-		c.Op = OpUpdate
-		if cur.oid == "" {
-			c.Op = OpCreate
-		}
-	}
-	if c.Op == OpCreate {
-		if cur.oid != "" {
-			return fmt.Errorf("%w: %q already exists", ErrConflict, c.Path)
-		}
-		return nil
-	}
-	if cur.oid == "" {
-		return notFoundf("path %q", c.Path)
-	}
-	if c.ExpectedOID != "" && c.ExpectedOID != cur.oid {
-		return fmt.Errorf("%w: %q changed since it was opened", ErrConflict, c.Path)
-	}
-	switch {
-	case cur.typ == "blob" && (cur.mode == "100644" || cur.mode == "100755"):
-		c.fileMode = cur.mode
-	case c.Op == OpDelete && cur.typ == "blob": // a symlink
-	default:
-		return invalidf("%q is not a regular file", c.Path)
-	}
-	return nil
-}
-
 // parseTreeLine parses "<mode> <type> <oid>\t<name>".
 func parseTreeLine(line string) (treeEntry, bool) {
 	meta, name, ok := strings.Cut(line, "\t")
@@ -381,78 +386,6 @@ func parseTreeLine(line string) (treeEntry, bool) {
 		return treeEntry{}, false
 	}
 	return treeEntry{mode: f[0], typ: f[1], oid: f[2], name: name}, true
-}
-
-// writeTree writes the tree base (a tree-ish, "" = empty) with the entry at
-// parts replaced by entry (nil removes it) and returns its id, or "" when
-// the result is empty. Empty directories are pruned.
-func writeTree(ctx context.Context, rp, base string, parts []string, entry *treeEntry) (string, error) {
-	var entries []treeEntry
-	if base != "" {
-		out, err := run(ctx, rp, editTimeout, "ls-tree", "-z", base)
-		if err != nil {
-			return "", fmt.Errorf("read tree: %w", err)
-		}
-		for _, line := range strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00") {
-			if ent, ok := parseTreeLine(line); ok {
-				entries = append(entries, ent)
-			}
-		}
-	}
-	name := parts[0]
-	idx := -1
-	for i, ent := range entries {
-		if ent.name == name {
-			idx = i
-			break
-		}
-	}
-	var repl *treeEntry
-	if len(parts) == 1 {
-		if entry != nil {
-			repl = &treeEntry{mode: entry.mode, typ: entry.typ, oid: entry.oid, name: name}
-		}
-	} else {
-		sub := ""
-		if idx >= 0 {
-			if entries[idx].typ != "tree" {
-				return "", invalidf("%q is not a directory", name)
-			}
-			sub = entries[idx].oid
-		}
-		oid, err := writeTree(ctx, rp, sub, parts[1:], entry)
-		if err != nil {
-			return "", err
-		}
-		if oid != "" {
-			repl = &treeEntry{mode: "040000", typ: "tree", oid: oid, name: name}
-		}
-	}
-	switch {
-	case idx >= 0 && repl != nil:
-		entries[idx] = *repl
-	case idx >= 0:
-		entries = append(entries[:idx], entries[idx+1:]...)
-	case repl != nil:
-		entries = append(entries, *repl)
-	}
-	if len(entries) == 0 {
-		return "", nil
-	}
-	return mktree(ctx, rp, entries)
-}
-
-// mktree writes a tree from its entries (git mktree sorts them).
-func mktree(ctx context.Context, rp string, entries []treeEntry) (string, error) {
-	var in bytes.Buffer
-	for _, ent := range entries {
-		fmt.Fprintf(&in, "%s %s %s\t%s\x00", ent.mode, ent.typ, ent.oid, ent.name)
-	}
-	oid, err := gitIn(ctx, rp, in.Bytes(), nil, "mktree", "-z")
-	if err != nil {
-		return "", fmt.Errorf("write tree: %w", err)
-	}
-	return oid, nil
 }
 
 // gitIn runs git with stdin and returns the trimmed stdout.

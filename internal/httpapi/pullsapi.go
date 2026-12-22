@@ -29,6 +29,7 @@ type Pulls interface {
 	ListCommits(ctx context.Context, who auth.Principal, owner, name string, number int64, offset, limit int) ([]gitbrowse.Commit, bool, error)
 	ListFiles(ctx context.Context, who auth.Principal, owner, name string, number int64) ([]gitbrowse.FileChange, error)
 	Diff(ctx context.Context, who auth.Principal, owner, name string, number int64, paths []string) (gitbrowse.Diff, error)
+	Patch(ctx context.Context, who auth.Principal, owner, name string, number int64, q gitbrowse.PatchQuery) (gitbrowse.PatchPage, error)
 	Mergeability(ctx context.Context, who auth.Principal, owner, name string, number int64) (pulls.Mergeability, error)
 
 	Merge(ctx context.Context, who auth.Principal, owner, name string, number int64, in pulls.MergeInput) (string, error)
@@ -237,6 +238,9 @@ func (s *v1Server) MergePull(ctx context.Context, req v1gen.MergePullRequestObje
 		in = pulls.MergeInput{Method: string(deref(b.Method)), Title: deref(b.Title), Message: deref(b.Message),
 			SHA: deref(b.Sha), DeleteBranch: deref(b.DeleteBranch)}
 	}
+	if in.DeleteBranch && !destructiveAllowed(ctx) {
+		return errDestructive, nil
+	}
 	sha, err := s.pulls.Merge(ctx, principal(ctx), req.Owner, req.Name, req.Number, in)
 	if err != nil {
 		return pullsFail(err, http.MethodPost, pullSuffix(req.Number, "/merge"))
@@ -251,6 +255,9 @@ func (s *v1Server) UpdatePullBranch(ctx context.Context, req v1gen.UpdatePullBra
 	in := pulls.UpdateBranchInput{}
 	if b := req.Body; b != nil {
 		in = pulls.UpdateBranchInput{Method: string(deref(b.Method)), ExpectedHeadSHA: deref(b.ExpectedHeadSha)}
+	}
+	if in.Method == pulls.MethodRebase && !destructiveAllowed(ctx) {
+		return errDestructive, nil // a rebase rewrites the head branch
 	}
 	sha, err := s.pulls.UpdateBranch(ctx, principal(ctx), req.Owner, req.Name, req.Number, in)
 	if err != nil {
@@ -283,6 +290,9 @@ func (s *v1Server) EnablePullAutoMerge(ctx context.Context, req v1gen.EnablePull
 	if b := req.Body; b != nil {
 		in = pulls.AutoMergeInput{Method: string(deref(b.Method)), Title: deref(b.Title), Message: deref(b.Message),
 			DeleteBranch: deref(b.DeleteBranch)}
+	}
+	if in.DeleteBranch && !destructiveAllowed(ctx) {
+		return errDestructive, nil
 	}
 	pr, err := s.pulls.EnableAutoMerge(ctx, principal(ctx), req.Owner, req.Name, req.Number, in)
 	if err != nil {

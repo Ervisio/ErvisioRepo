@@ -1141,6 +1141,8 @@ func (e FileChangeEncoding) Valid() bool {
 const (
 	FileChangeOpCreate FileChangeOp = "create"
 	FileChangeOpDelete FileChangeOp = "delete"
+	FileChangeOpEdit   FileChangeOp = "edit"
+	FileChangeOpMove   FileChangeOp = "move"
 	FileChangeOpUpdate FileChangeOp = "update"
 	FileChangeOpWrite  FileChangeOp = "write"
 )
@@ -1151,6 +1153,10 @@ func (e FileChangeOp) Valid() bool {
 	case FileChangeOpCreate:
 		return true
 	case FileChangeOpDelete:
+		return true
+	case FileChangeOpEdit:
+		return true
+	case FileChangeOpMove:
 		return true
 	case FileChangeOpUpdate:
 		return true
@@ -2028,6 +2034,33 @@ func (e OrgRole) Valid() bool {
 	case OrgRoleMember:
 		return true
 	case OrgRoleOwner:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PatchFileStatus.
+const (
+	PatchFileStatusAdded    PatchFileStatus = "added"
+	PatchFileStatusCopied   PatchFileStatus = "copied"
+	PatchFileStatusDeleted  PatchFileStatus = "deleted"
+	PatchFileStatusModified PatchFileStatus = "modified"
+	PatchFileStatusRenamed  PatchFileStatus = "renamed"
+)
+
+// Valid indicates whether the value is a known member of the PatchFileStatus enum.
+func (e PatchFileStatus) Valid() bool {
+	switch e {
+	case PatchFileStatusAdded:
+		return true
+	case PatchFileStatusCopied:
+		return true
+	case PatchFileStatusDeleted:
+		return true
+	case PatchFileStatusModified:
+		return true
+	case PatchFileStatusRenamed:
 		return true
 	default:
 		return false
@@ -3381,6 +3414,30 @@ func (e TreeEntryType) Valid() bool {
 	}
 }
 
+// Defines values for TreeFileEntryType.
+const (
+	TreeFileEntryTypeBlob      TreeFileEntryType = "blob"
+	TreeFileEntryTypeSubmodule TreeFileEntryType = "submodule"
+	TreeFileEntryTypeSymlink   TreeFileEntryType = "symlink"
+	TreeFileEntryTypeTree      TreeFileEntryType = "tree"
+)
+
+// Valid indicates whether the value is a known member of the TreeFileEntryType enum.
+func (e TreeFileEntryType) Valid() bool {
+	switch e {
+	case TreeFileEntryTypeBlob:
+		return true
+	case TreeFileEntryTypeSubmodule:
+		return true
+	case TreeFileEntryTypeSymlink:
+		return true
+	case TreeFileEntryTypeTree:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UpdateStatusDeploy.
 const (
 	UpdateStatusDeployDocker UpdateStatusDeploy = "docker"
@@ -4609,6 +4666,12 @@ type ActionsRunList struct {
 	TotalCount int64        `json:"totalCount"`
 }
 
+// ActionsRunWait defines model for ActionsRunWait.
+type ActionsRunWait struct {
+	Jobs []ActionsJob `json:"jobs"`
+	Run  ActionsRun   `json:"run"`
+}
+
 // ActionsRunner defines model for ActionsRunner.
 type ActionsRunner struct {
 	// AutoLabels Labels the server derives from the latest resource report:
@@ -5421,6 +5484,44 @@ type BlobFile struct {
 	Truncated bool `json:"truncated"`
 }
 
+// BlobPart defines model for BlobPart.
+type BlobPart struct {
+	Binary bool `json:"binary"`
+
+	// Content Text of the lines returned; missing for binary files
+	Content     *string `json:"content,omitempty"`
+	ContentType string  `json:"contentType"`
+
+	// EndLine Last line returned; 0 when none is
+	EndLine int `json:"endLine"`
+
+	// Error Why the path could not be read
+	Error *string     `json:"error,omitempty"`
+	Lfs   *LfsPointer `json:"lfs,omitempty"`
+
+	// LineCut The last line returned is longer than the page and was cut
+	LineCut *bool `json:"lineCut,omitempty"`
+
+	// NextLine Line to go on from; missing when the range is complete
+	NextLine *int   `json:"nextLine,omitempty"`
+	Oid      string `json:"oid"`
+	Path     string `json:"path"`
+	Size     int64  `json:"size"`
+
+	// StartLine First line returned; 0 when none is
+	StartLine int `json:"startLine"`
+
+	// TotalLines Lines of the file; 0 when binary
+	TotalLines int `json:"totalLines"`
+}
+
+// BlobParts defines model for BlobParts.
+type BlobParts struct {
+	// Files One entry per requested path, in order
+	Files []BlobPart  `json:"files"`
+	Ref   ResolvedRef `json:"ref"`
+}
+
 // BodyEdit defines model for BodyEdit.
 type BodyEdit struct {
 	// Body The body before the edit
@@ -5442,6 +5543,13 @@ type Branch struct {
 	Commit  GitCommitSummary `json:"commit"`
 	Default bool             `json:"default"`
 	Name    string           `json:"name"`
+}
+
+// BranchCreate defines model for BranchCreate.
+type BranchCreate struct {
+	// From Branch
+	From *string `json:"from,omitempty"`
+	Name string  `json:"name"`
 }
 
 // BranchPage defines model for BranchPage.
@@ -5652,9 +5760,14 @@ type CheckSuiteList struct {
 
 // CodeMatch defines model for CodeMatch.
 type CodeMatch struct {
-	Line int    `json:"line"`
-	Path string `json:"path"`
-	Text string `json:"text"`
+	// After Lines after the match (context)
+	After *[]string `json:"after,omitempty"`
+
+	// Before Lines before the match (context)
+	Before *[]string `json:"before,omitempty"`
+	Line   int       `json:"line"`
+	Path   string    `json:"path"`
+	Text   string    `json:"text"`
 }
 
 // CodeRequest defines model for CodeRequest.
@@ -5767,7 +5880,8 @@ type Connection struct {
 	Client    ConnectorClient `json:"client"`
 	CreatedAt time.Time       `json:"createdAt"`
 
-	// Destructive Deletions, transfers and visibility changes are allowed
+	// Destructive Deletions, transfers, visibility changes, history rewrites and
+	// weaker protection rules are allowed
 	Destructive bool               `json:"destructive"`
 	Id          openapi_types.UUID `json:"id"`
 	LastUsedAt  *time.Time         `json:"lastUsedAt,omitempty"`
@@ -5779,8 +5893,12 @@ type Connection struct {
 	// statuses, actions, secrets, variables, administration, workflows,
 	// deployments; metadata is always read) and account areas (profile,
 	// notifications, todos, orgs, admin) with level read or write
-	Permissions   ConnectorPermissions    `json:"permissions"`
-	RepoSelection ConnectionRepoSelection `json:"repoSelection"`
+	Permissions ConnectorPermissions `json:"permissions"`
+
+	// ReconnectNeeded No sign-in of the app is valid any more: it has to connect again,
+	// the permissions are kept
+	ReconnectNeeded bool                    `json:"reconnectNeeded"`
+	RepoSelection   ConnectionRepoSelection `json:"repoSelection"`
 
 	// Repos Selected repositories (repoSelection selected)
 	Repos     []ConnectionRepo `json:"repos"`
@@ -5789,6 +5907,32 @@ type Connection struct {
 
 // ConnectionRepoSelection defines model for Connection.RepoSelection.
 type ConnectionRepoSelection string
+
+// ConnectionActivity defines model for ConnectionActivity.
+type ConnectionActivity struct {
+	HasMore bool              `json:"hasMore"`
+	Items   []ConnectionEvent `json:"items"`
+
+	// Usage Tool calls of the connection
+	Usage ConnectionUsage `json:"usage"`
+}
+
+// ConnectionEvent defines model for ConnectionEvent.
+type ConnectionEvent struct {
+	// Action connector.tool for a tool call, or connector.grant_created, .grant_updated, .refresh_reuse
+	Action string             `json:"action"`
+	At     time.Time          `json:"at"`
+	Id     openapi_types.UUID `json:"id"`
+
+	// Outcome ok, error, denied or rate_limited; empty for the other actions
+	Outcome string `json:"outcome"`
+
+	// Repo Repository given to the tool as owner/name; empty when none
+	Repo string `json:"repo"`
+
+	// Tool Tool called; empty for the other actions
+	Tool string `json:"tool"`
+}
 
 // ConnectionOwner defines model for ConnectionOwner.
 type ConnectionOwner struct {
@@ -5822,6 +5966,17 @@ type ConnectionUpdate struct {
 
 // ConnectionUpdateRepoSelection defines model for ConnectionUpdate.RepoSelection.
 type ConnectionUpdateRepoSelection string
+
+// ConnectionUsage Tool calls of the connection
+type ConnectionUsage struct {
+	// FailedLastDay Calls that ended in an error or a refusal
+	FailedLastDay int64 `json:"failedLastDay"`
+
+	// HourlyLimit Calls allowed per hour (mcp.calls_per_hour)
+	HourlyLimit int   `json:"hourlyLimit"`
+	LastDay     int64 `json:"lastDay"`
+	LastHour    int64 `json:"lastHour"`
+}
 
 // ConnectorClient defines model for ConnectorClient.
 type ConnectorClient struct {
@@ -6034,6 +6189,12 @@ type DiffLine struct {
 
 // DiffLineType defines model for DiffLine.Type.
 type DiffLineType string
+
+// EditedFile defines model for EditedFile.
+type EditedFile struct {
+	Oid  string `json:"oid"`
+	Path string `json:"path"`
+}
 
 // EmailAddress defines model for EmailAddress.
 type EmailAddress struct {
@@ -6489,12 +6650,18 @@ type FieldProblem struct {
 // FileChange defines model for FileChange.
 type FileChange struct {
 	// Content New content (create, update, write)
-	Content  *string             `json:"content,omitempty"`
-	Encoding *FileChangeEncoding `json:"encoding,omitempty"`
-	Op       FileChangeOp        `json:"op"`
-	Path     string              `json:"path"`
+	Content *string `json:"content,omitempty"`
 
-	// Sha Blob id the change started from (update, delete)
+	// Edits Text replacements applied in order (edit, move)
+	Edits    *[]TextEdit         `json:"edits,omitempty"`
+	Encoding *FileChangeEncoding `json:"encoding,omitempty"`
+
+	// From Current path of the file (move)
+	From *string      `json:"from,omitempty"`
+	Op   FileChangeOp `json:"op"`
+	Path string       `json:"path"`
+
+	// Sha Blob id the change started from (update, delete, write, edit, move)
 	Sha *string `json:"sha,omitempty"`
 }
 
@@ -6566,6 +6733,9 @@ type FileEditOp string
 type FileEditResult struct {
 	Branch string    `json:"branch"`
 	Commit GitCommit `json:"commit"`
+
+	// Files Files written, with their new blob ids
+	Files *[]EditedFile `json:"files,omitempty"`
 }
 
 // ForkCreate defines model for ForkCreate.
@@ -7933,6 +8103,48 @@ type PasskeyRegisterRequest struct {
 type PasswordChange struct {
 	CurrentPassword *string `json:"currentPassword,omitempty"`
 	NewPassword     string  `json:"newPassword"`
+}
+
+// PatchFile defines model for PatchFile.
+type PatchFile struct {
+	Additions int  `json:"additions"`
+	Binary    bool `json:"binary"`
+	Deletions int  `json:"deletions"`
+
+	// OldPath Previous path of a renamed or copied file
+	OldPath *string         `json:"oldPath,omitempty"`
+	Path    string          `json:"path"`
+	Status  PatchFileStatus `json:"status"`
+}
+
+// PatchFileStatus defines model for PatchFile.Status.
+type PatchFileStatus string
+
+// PatchPage defines model for PatchPage.
+type PatchPage struct {
+	// Additions In all pages (first page and statOnly)
+	Additions *int `json:"additions,omitempty"`
+
+	// Base Commit id of the old side; empty for the first commit
+	Base string `json:"base"`
+
+	// Deletions In all pages (first page and statOnly)
+	Deletions *int `json:"deletions,omitempty"`
+
+	// Files Changed files in all pages (first page and statOnly)
+	Files *int `json:"files,omitempty"`
+
+	// Head Commit id of the new side
+	Head string `json:"head"`
+
+	// Items Files of the page (statOnly)
+	Items *[]PatchFile `json:"items,omitempty"`
+
+	// Next Cursor of the next page; missing on the last one
+	Next *int64 `json:"next,omitempty"`
+
+	// Patch Text of the page
+	Patch *string `json:"patch,omitempty"`
 }
 
 // Permission defines model for Permission.
@@ -9602,6 +9814,16 @@ type StorageWarning struct {
 // StorageWarningCode defines model for StorageWarning.Code.
 type StorageWarningCode string
 
+// TagCreate defines model for TagCreate.
+type TagCreate struct {
+	// Message Makes an annotated tag
+	Message *string `json:"message,omitempty"`
+	Name    string  `json:"name"`
+
+	// Target Branch
+	Target *string `json:"target,omitempty"`
+}
+
 // TagPage defines model for TagPage.
 type TagPage struct {
 	HasMore bool     `json:"hasMore"`
@@ -9694,6 +9916,15 @@ type TeamRoleRequestRole string
 type TeamUpdate struct {
 	Description *string `json:"description,omitempty"`
 	Name        *string `json:"name,omitempty"`
+}
+
+// TextEdit defines model for TextEdit.
+type TextEdit struct {
+	NewText string `json:"newText"`
+
+	// OldText Exact text of the file; must occur once unless replaceAll
+	OldText    string `json:"oldText"`
+	ReplaceAll *bool  `json:"replaceAll,omitempty"`
 }
 
 // ThreadSubscription defines model for ThreadSubscription.
@@ -9996,6 +10227,31 @@ type TreeEntry struct {
 
 // TreeEntryType defines model for TreeEntry.Type.
 type TreeEntryType string
+
+// TreeFileEntry defines model for TreeFileEntry.
+type TreeFileEntry struct {
+	// Files Files a directory contains
+	Files *int   `json:"files,omitempty"`
+	Path  string `json:"path"`
+
+	// Size Bytes; -1 for trees and submodules
+	Size int64             `json:"size"`
+	Type TreeFileEntryType `json:"type"`
+}
+
+// TreeFileEntryType defines model for TreeFileEntry.Type.
+type TreeFileEntryType string
+
+// TreeFileList defines model for TreeFileList.
+type TreeFileList struct {
+	HasMore bool            `json:"hasMore"`
+	Items   []TreeFileEntry `json:"items"`
+	Path    string          `json:"path"`
+	Ref     ResolvedRef     `json:"ref"`
+
+	// Total Entries that match in all pages
+	Total int `json:"total"`
+}
 
 // UntrustedProxy A private address that forwards client addresses (X-Forwarded-For)
 // without being in server.trusted_proxies: every visitor behind it
@@ -10481,6 +10737,9 @@ type CheckSuiteId = openapi_types.UUID
 // CodeFilePath defines model for CodeFilePath.
 type CodeFilePath = string
 
+// CodeGlob defines model for CodeGlob.
+type CodeGlob = string
+
 // CodePath defines model for CodePath.
 type CodePath = string
 
@@ -10836,6 +11095,15 @@ type ListActionsRunJobsParams struct {
 	Attempt *ActionsAttempt `form:"attempt,omitempty" json:"attempt,omitempty"`
 }
 
+// WaitActionsRunParams defines parameters for WaitActionsRun.
+type WaitActionsRunParams struct {
+	// Timeout Seconds to wait
+	Timeout *int `form:"timeout,omitempty" json:"timeout,omitempty"`
+
+	// Failed Failed jobs to ignore (repeatable)
+	Failed *[]openapi_types.UUID `form:"failed,omitempty" json:"failed,omitempty"`
+}
+
 // ListRepoActionsSecretsParams defines parameters for ListRepoActionsSecrets.
 type ListRepoActionsSecretsParams struct {
 	// Environment An environment of the repository instead of the repository itself
@@ -10894,6 +11162,22 @@ type GetBlobParams struct {
 
 	// Path File path
 	Path CodeFilePath `form:"path" json:"path"`
+}
+
+// GetBlobsParams defines parameters for GetBlobs.
+type GetBlobsParams struct {
+	// Ref Branch, tag or commit id; empty means the default branch
+	Ref *CodeRef `form:"ref,omitempty" json:"ref,omitempty"`
+
+	// Path File paths (repeatable)
+	Path []string `form:"path" json:"path"`
+
+	// Lines Line range of the path at the same position, as "from-to",
+	// "from-" or empty for the whole file (repeatable)
+	Lines *[]string `form:"lines,omitempty" json:"lines,omitempty"`
+
+	// MaxBytes Bytes of content in the whole answer
+	MaxBytes *int `form:"maxBytes,omitempty" json:"maxBytes,omitempty"`
 }
 
 // ListBranchesParams defines parameters for ListBranches.
@@ -10974,6 +11258,9 @@ type ListCheckSuitesForRefParams struct {
 type CompareRefsParams struct {
 	Base string `form:"base" json:"base"`
 	Head string `form:"head" json:"head"`
+
+	// Diff false leaves the diff empty (see the patch endpoint)
+	Diff *bool `form:"diff,omitempty" json:"diff,omitempty"`
 }
 
 // ListContributorsParams defines parameters for ListContributors.
@@ -11099,6 +11386,27 @@ type ListMilestonesParams struct {
 // ListMilestonesParamsState defines parameters for ListMilestones.
 type ListMilestonesParamsState string
 
+// GetPatchParams defines parameters for GetPatch.
+type GetPatchParams struct {
+	// Head Branch, tag or commit id
+	Head string `form:"head" json:"head"`
+
+	// Base Branch, tag or commit id; the first parent of head when empty
+	Base *string `form:"base,omitempty" json:"base,omitempty"`
+
+	// Path Only these files or directories (repeatable, literal)
+	Path *[]string `form:"path,omitempty" json:"path,omitempty"`
+
+	// StatOnly List the changed files with their line counts instead of the patch
+	StatOnly *bool `form:"statOnly,omitempty" json:"statOnly,omitempty"`
+
+	// Cursor Where the page starts, the next of the previous page
+	Cursor *int64 `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Bytes of patch in the page, or files with statOnly (at most 1000)
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // DeletePresenceHeartbeatParams defines parameters for DeletePresenceHeartbeat.
 type DeletePresenceHeartbeatParams struct {
 	ClientId openapi_types.UUID `form:"clientId" json:"clientId"`
@@ -11157,6 +11465,21 @@ type ListPullCommitsParams struct {
 type GetPullDiffParams struct {
 	// Path Literal file paths (repeatable)
 	Path *[]string `form:"path,omitempty" json:"path,omitempty"`
+}
+
+// GetPullPatchParams defines parameters for GetPullPatch.
+type GetPullPatchParams struct {
+	// Path Only these files or directories (repeatable, literal)
+	Path *[]string `form:"path,omitempty" json:"path,omitempty"`
+
+	// StatOnly List the changed files with their line counts instead of the patch
+	StatOnly *bool `form:"statOnly,omitempty" json:"statOnly,omitempty"`
+
+	// Cursor Where the page starts, the next of the previous page
+	Cursor *int64 `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Bytes of patch in the page, or files with statOnly (at most 1000)
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // RemovePullReviewersParams defines parameters for RemovePullReviewers.
@@ -11219,6 +11542,15 @@ type SearchCodeParams struct {
 	Regexp     *bool `form:"regexp,omitempty" json:"regexp,omitempty"`
 	IgnoreCase *bool `form:"ignoreCase,omitempty" json:"ignoreCase,omitempty"`
 	Limit      *int  `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Glob Path patterns separated by commas, e.g. "*.{ts,tsx},!node_modules":
+	// "**" crosses directories, "!" excludes, a pattern without "/" matches
+	// the name of a file or a directory at any depth
+	Glob *CodeGlob `form:"glob,omitempty" json:"glob,omitempty"`
+
+	// Context Lines to return before and after each match
+	Context *int        `form:"context,omitempty" json:"context,omitempty"`
+	Offset  *PageOffset `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
 // ListStargazersParams defines parameters for ListStargazers.
@@ -11247,6 +11579,25 @@ type GetTreeParams struct {
 	// Path Directory path; empty means the root
 	Path        *CodePath `form:"path,omitempty" json:"path,omitempty"`
 	LastCommits *bool     `form:"lastCommits,omitempty" json:"lastCommits,omitempty"`
+}
+
+// ListTreeFilesParams defines parameters for ListTreeFiles.
+type ListTreeFilesParams struct {
+	// Ref Branch, tag or commit id; empty means the default branch
+	Ref *CodeRef `form:"ref,omitempty" json:"ref,omitempty"`
+
+	// Path Directory path; empty means the root
+	Path *CodePath `form:"path,omitempty" json:"path,omitempty"`
+
+	// Glob Path patterns separated by commas, e.g. "*.{ts,tsx},!node_modules":
+	// "**" crosses directories, "!" excludes, a pattern without "/" matches
+	// the name of a file or a directory at any depth
+	Glob *CodeGlob `form:"glob,omitempty" json:"glob,omitempty"`
+
+	// Depth Levels below path to list; everything when missing
+	Depth  *int        `form:"depth,omitempty" json:"depth,omitempty"`
+	Offset *PageOffset `form:"offset,omitempty" json:"offset,omitempty"`
+	Limit  *int        `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // CompareRepoUpstreamParams defines parameters for CompareRepoUpstream.
@@ -11282,6 +11633,13 @@ type ListUserActionsRunsParams struct {
 type ListUserActivityParams struct {
 	Offset *PageOffset `form:"offset,omitempty" json:"offset,omitempty"`
 	Limit  *PageLimit  `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// ListConnectionActivityParams defines parameters for ListConnectionActivity.
+type ListConnectionActivityParams struct {
+	// Before Id of the last entry of the previous page
+	Before *openapi_types.UUID `form:"before,omitempty" json:"before,omitempty"`
+	Limit  *int                `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // GetConnectorConsentParams defines parameters for GetConnectorConsent.
@@ -11724,6 +12082,9 @@ type EvaluateRefUpdateJSONRequestBody = RefUpdateCheck
 // UpdateBranchProtectionJSONRequestBody defines body for UpdateBranchProtection for application/json ContentType.
 type UpdateBranchProtectionJSONRequestBody = BranchProtectionInput
 
+// CreateBranchJSONRequestBody defines body for CreateBranch for application/json ContentType.
+type CreateBranchJSONRequestBody = BranchCreate
+
 // CreateCheckRunJSONRequestBody defines body for CreateCheckRun for application/json ContentType.
 type CreateCheckRunJSONRequestBody = CheckRunCreate
 
@@ -11861,6 +12222,9 @@ type CreateTagRuleJSONRequestBody = TagRuleInput
 
 // UpdateTagRuleJSONRequestBody defines body for UpdateTagRule for application/json ContentType.
 type UpdateTagRuleJSONRequestBody = TagRuleInput
+
+// CreateTagJSONRequestBody defines body for CreateTag for application/json ContentType.
+type CreateTagJSONRequestBody = TagCreate
 
 // PatchRepoTodoJSONRequestBody defines body for PatchRepoTodo for application/json ContentType.
 type PatchRepoTodoJSONRequestBody = TodoPreference
@@ -12732,6 +13096,9 @@ type ServerInterface interface {
 	// RerunActionsRun Start a new attempt of a completed run
 	// (POST /repos/{owner}/{name}/actions/runs/{runId}/rerun)
 	RerunActionsRun(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, runId ActionsRunId)
+	// WaitActionsRun Wait for a run to end
+	// (GET /repos/{owner}/{name}/actions/runs/{runId}/wait)
+	WaitActionsRun(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, runId ActionsRunId, params WaitActionsRunParams)
 	// ListRepoActionsSecrets Actions secrets (names only)
 	// (GET /repos/{owner}/{name}/actions/secrets)
 	ListRepoActionsSecrets(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ListRepoActionsSecretsParams)
@@ -12771,6 +13138,9 @@ type ServerInterface interface {
 	// GetBlob A file of a ref
 	// (GET /repos/{owner}/{name}/blob)
 	GetBlob(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params GetBlobParams)
+	// GetBlobs Several files of a ref, or parts of them
+	// (GET /repos/{owner}/{name}/blobs)
+	GetBlobs(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params GetBlobsParams)
 	// ListBranchProtections Branch protection rules of the repository
 	// (GET /repos/{owner}/{name}/branch-protections)
 	ListBranchProtections(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
@@ -12792,6 +13162,12 @@ type ServerInterface interface {
 	// ListBranches Branches, most recently committed first
 	// (GET /repos/{owner}/{name}/branches)
 	ListBranches(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ListBranchesParams)
+	// CreateBranch Create a branch
+	// (POST /repos/{owner}/{name}/branches)
+	CreateBranch(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
+	// DeleteBranch Delete a branch
+	// (DELETE /repos/{owner}/{name}/branches/{branch})
+	DeleteBranch(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, branch string)
 	// CreateCheckRun Report a check run
 	// (POST /repos/{owner}/{name}/check-runs)
 	CreateCheckRun(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
@@ -13008,6 +13384,9 @@ type ServerInterface interface {
 	// UpdateMilestone Edit, close or reopen a milestone
 	// (PATCH /repos/{owner}/{name}/milestones/{milestoneId})
 	UpdateMilestone(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, milestoneId openapi_types.UUID)
+	// GetPatch The changes between two refs as a unified patch, in pages
+	// (GET /repos/{owner}/{name}/patch)
+	GetPatch(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params GetPatchParams)
 	// GetPresence Presence and file locks of a repository
 	// (GET /repos/{owner}/{name}/presence)
 	GetPresence(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
@@ -13083,6 +13462,9 @@ type ServerInterface interface {
 	// GetPullMergeability Whether a pull request can be merged
 	// (GET /repos/{owner}/{name}/pulls/{number}/mergeability)
 	GetPullMergeability(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, number PullNumber)
+	// GetPullPatch The changes of a pull request as a unified patch, in pages
+	// (GET /repos/{owner}/{name}/pulls/{number}/patch)
+	GetPullPatch(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, number PullNumber, params GetPullPatchParams)
 	// RemovePullReviewers Withdraw review requests
 	// (DELETE /repos/{owner}/{name}/pulls/{number}/requested-reviewers)
 	RemovePullReviewers(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, number PullNumber, params RemovePullReviewersParams)
@@ -13206,6 +13588,12 @@ type ServerInterface interface {
 	// ListTags Tags of commits, newest first
 	// (GET /repos/{owner}/{name}/tags)
 	ListTags(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ListTagsParams)
+	// CreateTag Create a tag
+	// (POST /repos/{owner}/{name}/tags)
+	CreateTag(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
+	// DeleteTag Delete a tag
+	// (DELETE /repos/{owner}/{name}/tags/{tag})
+	DeleteTag(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, tag string)
 	// GetRepoTodo Get the repository Todo list and the viewer's display preference
 	// (GET /repos/{owner}/{name}/todo)
 	GetRepoTodo(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
@@ -13233,6 +13621,9 @@ type ServerInterface interface {
 	// GetTree A directory of a ref
 	// (GET /repos/{owner}/{name}/tree)
 	GetTree(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params GetTreeParams)
+	// ListTreeFiles The files of a ref as a flat list
+	// (GET /repos/{owner}/{name}/tree/files)
+	ListTreeFiles(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ListTreeFilesParams)
 	// DeleteRepoUpstream Stop following the upstream (refs/upstream/* are removed)
 	// (DELETE /repos/{owner}/{name}/upstream)
 	DeleteRepoUpstream(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
@@ -13293,6 +13684,9 @@ type ServerInterface interface {
 	// UpdateConnection Change the permissions, repositories or destructive flag of an AI connection
 	// (PATCH /user/connections/{id})
 	UpdateConnection(w http.ResponseWriter, r *http.Request, id CredentialID)
+	// ListConnectionActivity What an AI connection did, newest first
+	// (GET /user/connections/{id}/activity)
+	ListConnectionActivity(w http.ResponseWriter, r *http.Request, id CredentialID, params ListConnectionActivityParams)
 	// GetConnectorConsent Check an MCP connector authorization request and describe it for the consent page
 	// (GET /user/connector-consent)
 	GetConnectorConsent(w http.ResponseWriter, r *http.Request, params GetConnectorConsentParams)
@@ -14862,6 +15256,12 @@ func (_ Unimplemented) RerunActionsRun(w http.ResponseWriter, r *http.Request, o
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// WaitActionsRun Wait for a run to end
+// (GET /repos/{owner}/{name}/actions/runs/{runId}/wait)
+func (_ Unimplemented) WaitActionsRun(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, runId ActionsRunId, params WaitActionsRunParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // ListRepoActionsSecrets Actions secrets (names only)
 // (GET /repos/{owner}/{name}/actions/secrets)
 func (_ Unimplemented) ListRepoActionsSecrets(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ListRepoActionsSecretsParams) {
@@ -14940,6 +15340,12 @@ func (_ Unimplemented) GetBlob(w http.ResponseWriter, r *http.Request, owner Rep
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetBlobs Several files of a ref, or parts of them
+// (GET /repos/{owner}/{name}/blobs)
+func (_ Unimplemented) GetBlobs(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params GetBlobsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // ListBranchProtections Branch protection rules of the repository
 // (GET /repos/{owner}/{name}/branch-protections)
 func (_ Unimplemented) ListBranchProtections(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
@@ -14979,6 +15385,18 @@ func (_ Unimplemented) UpdateBranchProtection(w http.ResponseWriter, r *http.Req
 // ListBranches Branches, most recently committed first
 // (GET /repos/{owner}/{name}/branches)
 func (_ Unimplemented) ListBranches(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ListBranchesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateBranch Create a branch
+// (POST /repos/{owner}/{name}/branches)
+func (_ Unimplemented) CreateBranch(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteBranch Delete a branch
+// (DELETE /repos/{owner}/{name}/branches/{branch})
+func (_ Unimplemented) DeleteBranch(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, branch string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -15414,6 +15832,12 @@ func (_ Unimplemented) UpdateMilestone(w http.ResponseWriter, r *http.Request, o
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetPatch The changes between two refs as a unified patch, in pages
+// (GET /repos/{owner}/{name}/patch)
+func (_ Unimplemented) GetPatch(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params GetPatchParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetPresence Presence and file locks of a repository
 // (GET /repos/{owner}/{name}/presence)
 func (_ Unimplemented) GetPresence(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
@@ -15561,6 +15985,12 @@ func (_ Unimplemented) MergePull(w http.ResponseWriter, r *http.Request, owner R
 // GetPullMergeability Whether a pull request can be merged
 // (GET /repos/{owner}/{name}/pulls/{number}/mergeability)
 func (_ Unimplemented) GetPullMergeability(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, number PullNumber) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetPullPatch The changes of a pull request as a unified patch, in pages
+// (GET /repos/{owner}/{name}/pulls/{number}/patch)
+func (_ Unimplemented) GetPullPatch(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, number PullNumber, params GetPullPatchParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -15810,6 +16240,18 @@ func (_ Unimplemented) ListTags(w http.ResponseWriter, r *http.Request, owner Re
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// CreateTag Create a tag
+// (POST /repos/{owner}/{name}/tags)
+func (_ Unimplemented) CreateTag(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteTag Delete a tag
+// (DELETE /repos/{owner}/{name}/tags/{tag})
+func (_ Unimplemented) DeleteTag(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, tag string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetRepoTodo Get the repository Todo list and the viewer's display preference
 // (GET /repos/{owner}/{name}/todo)
 func (_ Unimplemented) GetRepoTodo(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
@@ -15861,6 +16303,12 @@ func (_ Unimplemented) TransferRepo(w http.ResponseWriter, r *http.Request, owne
 // GetTree A directory of a ref
 // (GET /repos/{owner}/{name}/tree)
 func (_ Unimplemented) GetTree(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params GetTreeParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListTreeFiles The files of a ref as a flat list
+// (GET /repos/{owner}/{name}/tree/files)
+func (_ Unimplemented) ListTreeFiles(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ListTreeFilesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -15981,6 +16429,12 @@ func (_ Unimplemented) GetConnection(w http.ResponseWriter, r *http.Request, id 
 // UpdateConnection Change the permissions, repositories or destructive flag of an AI connection
 // (PATCH /user/connections/{id})
 func (_ Unimplemented) UpdateConnection(w http.ResponseWriter, r *http.Request, id CredentialID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListConnectionActivity What an AI connection did, newest first
+// (GET /user/connections/{id}/activity)
+func (_ Unimplemented) ListConnectionActivity(w http.ResponseWriter, r *http.Request, id CredentialID, params ListConnectionActivityParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -24448,6 +24902,87 @@ func (siw *ServerInterfaceWrapper) RerunActionsRun(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// WaitActionsRun operation middleware
+func (siw *ServerInterfaceWrapper) WaitActionsRun(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "runId" -------------
+	var runId ActionsRunId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "runId", chi.URLParam(r, "runId"), &runId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "runId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"anonymous"})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:read"})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params WaitActionsRunParams
+
+	// ------------- Optional query parameter "timeout" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "timeout", r.URL.Query(), &params.Timeout, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "timeout"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "timeout", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "failed" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "failed", r.URL.Query(), &params.Failed, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "failed"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "failed", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.WaitActionsRun(w, r, owner, name, runId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListRepoActionsSecrets operation middleware
 func (siw *ServerInterfaceWrapper) ListRepoActionsSecrets(w http.ResponseWriter, r *http.Request) {
 
@@ -25231,6 +25766,104 @@ func (siw *ServerInterfaceWrapper) GetBlob(w http.ResponseWriter, r *http.Reques
 	handler.ServeHTTP(w, r)
 }
 
+// GetBlobs operation middleware
+func (siw *ServerInterfaceWrapper) GetBlobs(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"anonymous"})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:read"})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetBlobsParams
+
+	// ------------- Optional query parameter "ref" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "ref", r.URL.Query(), &params.Ref, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ref"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ref", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "path", r.URL.Query(), &params.Path, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "path", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "lines" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "lines", r.URL.Query(), &params.Lines, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "lines"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "lines", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "maxBytes" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "maxBytes", r.URL.Query(), &params.MaxBytes, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "maxBytes"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "maxBytes", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBlobs(w, r, owner, name, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListBranchProtections operation middleware
 func (siw *ServerInterfaceWrapper) ListBranchProtections(w http.ResponseWriter, r *http.Request) {
 
@@ -25579,6 +26212,101 @@ func (siw *ServerInterfaceWrapper) ListBranches(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListBranches(w, r, owner, name, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateBranch operation middleware
+func (siw *ServerInterfaceWrapper) CreateBranch(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:write"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateBranch(w, r, owner, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteBranch operation middleware
+func (siw *ServerInterfaceWrapper) DeleteBranch(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "branch" -------------
+	var branch string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "branch", chi.URLParam(r, "branch"), &branch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "branch", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:write"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteBranch(w, r, owner, name, branch)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -26664,6 +27392,19 @@ func (siw *ServerInterfaceWrapper) CompareRefs(w http.ResponseWriter, r *http.Re
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "head"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "head", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "diff" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "diff", r.URL.Query(), &params.Diff, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "diff"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "diff", Err: err})
 		}
 		return
 	}
@@ -29940,6 +30681,130 @@ func (siw *ServerInterfaceWrapper) UpdateMilestone(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// GetPatch operation middleware
+func (siw *ServerInterfaceWrapper) GetPatch(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"anonymous"})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:read"})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetPatchParams
+
+	// ------------- Required query parameter "head" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "head", r.URL.Query(), &params.Head, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "head"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "head", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "base" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "base", r.URL.Query(), &params.Base, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "base"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "base", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "path", r.URL.Query(), &params.Path, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "path", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "statOnly" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "statOnly", r.URL.Query(), &params.StatOnly, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "statOnly"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "statOnly", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPatch(w, r, owner, name, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetPresence operation middleware
 func (siw *ServerInterfaceWrapper) GetPresence(w http.ResponseWriter, r *http.Request) {
 
@@ -31385,6 +32250,113 @@ func (siw *ServerInterfaceWrapper) GetPullMergeability(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetPullMergeability(w, r, owner, name, number)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPullPatch operation middleware
+func (siw *ServerInterfaceWrapper) GetPullPatch(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "number" -------------
+	var number PullNumber
+
+	err = runtime.BindStyledParameterWithOptions("simple", "number", chi.URLParam(r, "number"), &number, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "number", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"anonymous"})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:read"})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetPullPatchParams
+
+	// ------------- Optional query parameter "path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "path", r.URL.Query(), &params.Path, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "path", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "statOnly" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "statOnly", r.URL.Query(), &params.StatOnly, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "statOnly"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "statOnly", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPullPatch(w, r, owner, name, number, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -33051,6 +34023,45 @@ func (siw *ServerInterfaceWrapper) SearchCode(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	// ------------- Optional query parameter "glob" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "glob", r.URL.Query(), &params.Glob, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "glob"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "glob", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "context" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "context", r.URL.Query(), &params.Context, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "context"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "context", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SearchCode(w, r, owner, name, params)
 	}))
@@ -33753,6 +34764,101 @@ func (siw *ServerInterfaceWrapper) ListTags(w http.ResponseWriter, r *http.Reque
 	handler.ServeHTTP(w, r)
 }
 
+// CreateTag operation middleware
+func (siw *ServerInterfaceWrapper) CreateTag(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:write"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateTag(w, r, owner, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteTag operation middleware
+func (siw *ServerInterfaceWrapper) DeleteTag(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "tag" -------------
+	var tag string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tag", chi.URLParam(r, "tag"), &tag, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tag", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:write"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteTag(w, r, owner, name, tag)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetRepoTodo operation middleware
 func (siw *ServerInterfaceWrapper) GetRepoTodo(w http.ResponseWriter, r *http.Request) {
 
@@ -34191,6 +35297,130 @@ func (siw *ServerInterfaceWrapper) GetTree(w http.ResponseWriter, r *http.Reques
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetTree(w, r, owner, name, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListTreeFiles operation middleware
+func (siw *ServerInterfaceWrapper) ListTreeFiles(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"anonymous"})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:read"})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListTreeFilesParams
+
+	// ------------- Optional query parameter "ref" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "ref", r.URL.Query(), &params.Ref, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ref"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ref", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "path", r.URL.Query(), &params.Path, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "path", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "glob" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "glob", r.URL.Query(), &params.Glob, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "glob"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "glob", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "depth" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "depth", r.URL.Query(), &params.Depth, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "depth"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "depth", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListTreeFiles(w, r, owner, name, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -34962,6 +36192,67 @@ func (siw *ServerInterfaceWrapper) UpdateConnection(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateConnection(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListConnectionActivity operation middleware
+func (siw *ServerInterfaceWrapper) ListConnectionActivity(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id CredentialID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListConnectionActivityParams
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", r.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListConnectionActivity(w, r, id, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -38498,6 +39789,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Patch(options.BaseURL+"/user/connections/{id}", wrapper.UpdateConnection)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/user/connections/{id}/activity", wrapper.ListConnectionActivity)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/connectors", wrapper.ListConnectorClients)
 	})
 	r.Group(func(r chi.Router) {
@@ -38873,10 +40167,31 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/repos/{owner}/{name}/branches", wrapper.ListBranches)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/repos/{owner}/{name}/branches", wrapper.CreateBranch)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/repos/{owner}/{name}/branches/{branch}", wrapper.DeleteBranch)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/repos/{owner}/{name}/tags", wrapper.ListTags)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/repos/{owner}/{name}/tags", wrapper.CreateTag)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/repos/{owner}/{name}/tags/{tag}", wrapper.DeleteTag)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/repos/{owner}/{name}/compare", wrapper.CompareRefs)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/repos/{owner}/{name}/tree/files", wrapper.ListTreeFiles)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/repos/{owner}/{name}/blobs", wrapper.GetBlobs)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/repos/{owner}/{name}/patch", wrapper.GetPatch)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/repos/{owner}/{name}/search/code", wrapper.SearchCode)
@@ -39009,6 +40324,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/repos/{owner}/{name}/pulls/{number}/diff", wrapper.GetPullDiff)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/repos/{owner}/{name}/pulls/{number}/patch", wrapper.GetPullPatch)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/repos/{owner}/{name}/pulls/{number}/mergeability", wrapper.GetPullMergeability)
@@ -39411,6 +40729,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/repos/{owner}/{name}/actions/runs/{runId}/jobs", wrapper.ListActionsRunJobs)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/repos/{owner}/{name}/actions/runs/{runId}/wait", wrapper.WaitActionsRun)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/repos/{owner}/{name}/actions/runs/{runId}/rerun", wrapper.RerunActionsRun)
@@ -56620,6 +57941,100 @@ func (response RerunActionsRundefaultApplicationProblemPlusJSONResponse) VisitRe
 	return err
 }
 
+type WaitActionsRunRequestObject struct {
+	Owner  RepoOwner    `json:"owner"`
+	Name   RepoName     `json:"name"`
+	RunId  ActionsRunId `json:"runId"`
+	Params WaitActionsRunParams
+}
+
+type WaitActionsRunResponseObject interface {
+	VisitWaitActionsRunResponse(w http.ResponseWriter) error
+}
+
+type WaitActionsRun200JSONResponse ActionsRunWait
+
+func (response WaitActionsRun200JSONResponse) VisitWaitActionsRunResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type WaitActionsRun307ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response WaitActionsRun307ApplicationProblemPlusJSONResponse) VisitWaitActionsRunResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(307)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type WaitActionsRun404ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response WaitActionsRun404ApplicationProblemPlusJSONResponse) VisitWaitActionsRunResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type WaitActionsRun503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response WaitActionsRun503ApplicationProblemPlusJSONResponse) VisitWaitActionsRunResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type WaitActionsRundefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response WaitActionsRundefaultApplicationProblemPlusJSONResponse) VisitWaitActionsRunResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListRepoActionsSecretsRequestObject struct {
 	Owner  RepoOwner `json:"owner"`
 	Name   RepoName  `json:"name"`
@@ -58024,6 +59439,113 @@ func (response GetBlobdefaultApplicationProblemPlusJSONResponse) VisitGetBlobRes
 	return err
 }
 
+type GetBlobsRequestObject struct {
+	Owner  RepoOwner `json:"owner"`
+	Name   RepoName  `json:"name"`
+	Params GetBlobsParams
+}
+
+type GetBlobsResponseObject interface {
+	VisitGetBlobsResponse(w http.ResponseWriter) error
+}
+
+type GetBlobs200JSONResponse BlobParts
+
+func (response GetBlobs200JSONResponse) VisitGetBlobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBlobs301ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response GetBlobs301ApplicationProblemPlusJSONResponse) VisitGetBlobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(301)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBlobs400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetBlobs400ApplicationProblemPlusJSONResponse) VisitGetBlobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBlobs404ApplicationProblemPlusJSONResponse Problem
+
+func (response GetBlobs404ApplicationProblemPlusJSONResponse) VisitGetBlobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBlobs503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response GetBlobs503ApplicationProblemPlusJSONResponse) VisitGetBlobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBlobsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetBlobsdefaultApplicationProblemPlusJSONResponse) VisitGetBlobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListBranchProtectionsRequestObject struct {
 	Owner RepoOwner `json:"owner"`
 	Name  RepoName  `json:"name"`
@@ -58698,6 +60220,270 @@ type ListBranchesdefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response ListBranchesdefaultApplicationProblemPlusJSONResponse) VisitListBranchesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBranchRequestObject struct {
+	Owner RepoOwner `json:"owner"`
+	Name  RepoName  `json:"name"`
+	Body  *CreateBranchJSONRequestBody
+}
+
+type CreateBranchResponseObject interface {
+	VisitCreateBranchResponse(w http.ResponseWriter) error
+}
+
+type CreateBranch201JSONResponse Branch
+
+func (response CreateBranch201JSONResponse) VisitCreateBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBranch307ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response CreateBranch307ApplicationProblemPlusJSONResponse) VisitCreateBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(307)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBranch400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response CreateBranch400ApplicationProblemPlusJSONResponse) VisitCreateBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBranch403ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateBranch403ApplicationProblemPlusJSONResponse) VisitCreateBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBranch404ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateBranch404ApplicationProblemPlusJSONResponse) VisitCreateBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBranch409ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateBranch409ApplicationProblemPlusJSONResponse) VisitCreateBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBranch503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response CreateBranch503ApplicationProblemPlusJSONResponse) VisitCreateBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBranchdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CreateBranchdefaultApplicationProblemPlusJSONResponse) VisitCreateBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBranchRequestObject struct {
+	Owner  RepoOwner `json:"owner"`
+	Name   RepoName  `json:"name"`
+	Branch string    `json:"branch"`
+}
+
+type DeleteBranchResponseObject interface {
+	VisitDeleteBranchResponse(w http.ResponseWriter) error
+}
+
+type DeleteBranch204Response struct {
+}
+
+func (response DeleteBranch204Response) VisitDeleteBranchResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteBranch307ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteBranch307ApplicationProblemPlusJSONResponse) VisitDeleteBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(307)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBranch400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteBranch400ApplicationProblemPlusJSONResponse) VisitDeleteBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBranch403ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteBranch403ApplicationProblemPlusJSONResponse) VisitDeleteBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBranch404ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteBranch404ApplicationProblemPlusJSONResponse) VisitDeleteBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBranch409ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteBranch409ApplicationProblemPlusJSONResponse) VisitDeleteBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBranch503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteBranch503ApplicationProblemPlusJSONResponse) VisitDeleteBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBranchdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DeleteBranchdefaultApplicationProblemPlusJSONResponse) VisitDeleteBranchResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -65708,6 +67494,113 @@ func (response UpdateMilestonedefaultApplicationProblemPlusJSONResponse) VisitUp
 	return err
 }
 
+type GetPatchRequestObject struct {
+	Owner  RepoOwner `json:"owner"`
+	Name   RepoName  `json:"name"`
+	Params GetPatchParams
+}
+
+type GetPatchResponseObject interface {
+	VisitGetPatchResponse(w http.ResponseWriter) error
+}
+
+type GetPatch200JSONResponse PatchPage
+
+func (response GetPatch200JSONResponse) VisitGetPatchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPatch301ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response GetPatch301ApplicationProblemPlusJSONResponse) VisitGetPatchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(301)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPatch400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetPatch400ApplicationProblemPlusJSONResponse) VisitGetPatchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPatch404ApplicationProblemPlusJSONResponse Problem
+
+func (response GetPatch404ApplicationProblemPlusJSONResponse) VisitGetPatchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPatch503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response GetPatch503ApplicationProblemPlusJSONResponse) VisitGetPatchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPatchdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetPatchdefaultApplicationProblemPlusJSONResponse) VisitGetPatchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetPresenceRequestObject struct {
 	Owner RepoOwner `json:"owner"`
 	Name  RepoName  `json:"name"`
@@ -68405,6 +70298,114 @@ type GetPullMergeabilitydefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response GetPullMergeabilitydefaultApplicationProblemPlusJSONResponse) VisitGetPullMergeabilityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPullPatchRequestObject struct {
+	Owner  RepoOwner  `json:"owner"`
+	Name   RepoName   `json:"name"`
+	Number PullNumber `json:"number"`
+	Params GetPullPatchParams
+}
+
+type GetPullPatchResponseObject interface {
+	VisitGetPullPatchResponse(w http.ResponseWriter) error
+}
+
+type GetPullPatch200JSONResponse PatchPage
+
+func (response GetPullPatch200JSONResponse) VisitGetPullPatchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPullPatch307ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response GetPullPatch307ApplicationProblemPlusJSONResponse) VisitGetPullPatchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(307)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPullPatch400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetPullPatch400ApplicationProblemPlusJSONResponse) VisitGetPullPatchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPullPatch404ApplicationProblemPlusJSONResponse Problem
+
+func (response GetPullPatch404ApplicationProblemPlusJSONResponse) VisitGetPullPatchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPullPatch503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response GetPullPatch503ApplicationProblemPlusJSONResponse) VisitGetPullPatchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPullPatchdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetPullPatchdefaultApplicationProblemPlusJSONResponse) VisitGetPullPatchResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -72437,6 +74438,270 @@ func (response ListTagsdefaultApplicationProblemPlusJSONResponse) VisitListTagsR
 	return err
 }
 
+type CreateTagRequestObject struct {
+	Owner RepoOwner `json:"owner"`
+	Name  RepoName  `json:"name"`
+	Body  *CreateTagJSONRequestBody
+}
+
+type CreateTagResponseObject interface {
+	VisitCreateTagResponse(w http.ResponseWriter) error
+}
+
+type CreateTag201JSONResponse GitTag
+
+func (response CreateTag201JSONResponse) VisitCreateTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTag307ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response CreateTag307ApplicationProblemPlusJSONResponse) VisitCreateTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(307)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTag400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response CreateTag400ApplicationProblemPlusJSONResponse) VisitCreateTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTag403ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateTag403ApplicationProblemPlusJSONResponse) VisitCreateTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTag404ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateTag404ApplicationProblemPlusJSONResponse) VisitCreateTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTag409ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateTag409ApplicationProblemPlusJSONResponse) VisitCreateTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTag503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response CreateTag503ApplicationProblemPlusJSONResponse) VisitCreateTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTagdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CreateTagdefaultApplicationProblemPlusJSONResponse) VisitCreateTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTagRequestObject struct {
+	Owner RepoOwner `json:"owner"`
+	Name  RepoName  `json:"name"`
+	Tag   string    `json:"tag"`
+}
+
+type DeleteTagResponseObject interface {
+	VisitDeleteTagResponse(w http.ResponseWriter) error
+}
+
+type DeleteTag204Response struct {
+}
+
+func (response DeleteTag204Response) VisitDeleteTagResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteTag307ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteTag307ApplicationProblemPlusJSONResponse) VisitDeleteTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(307)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTag400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteTag400ApplicationProblemPlusJSONResponse) VisitDeleteTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTag403ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteTag403ApplicationProblemPlusJSONResponse) VisitDeleteTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTag404ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteTag404ApplicationProblemPlusJSONResponse) VisitDeleteTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTag409ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteTag409ApplicationProblemPlusJSONResponse) VisitDeleteTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTag503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteTag503ApplicationProblemPlusJSONResponse) VisitDeleteTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTagdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DeleteTagdefaultApplicationProblemPlusJSONResponse) VisitDeleteTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetRepoTodoRequestObject struct {
 	Owner RepoOwner `json:"owner"`
 	Name  RepoName  `json:"name"`
@@ -73032,6 +75297,113 @@ type GetTreedefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response GetTreedefaultApplicationProblemPlusJSONResponse) VisitGetTreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTreeFilesRequestObject struct {
+	Owner  RepoOwner `json:"owner"`
+	Name   RepoName  `json:"name"`
+	Params ListTreeFilesParams
+}
+
+type ListTreeFilesResponseObject interface {
+	VisitListTreeFilesResponse(w http.ResponseWriter) error
+}
+
+type ListTreeFiles200JSONResponse TreeFileList
+
+func (response ListTreeFiles200JSONResponse) VisitListTreeFilesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTreeFiles301ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response ListTreeFiles301ApplicationProblemPlusJSONResponse) VisitListTreeFilesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(301)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTreeFiles400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListTreeFiles400ApplicationProblemPlusJSONResponse) VisitListTreeFilesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTreeFiles404ApplicationProblemPlusJSONResponse Problem
+
+func (response ListTreeFiles404ApplicationProblemPlusJSONResponse) VisitListTreeFilesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTreeFiles503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response ListTreeFiles503ApplicationProblemPlusJSONResponse) VisitListTreeFilesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTreeFilesdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListTreeFilesdefaultApplicationProblemPlusJSONResponse) VisitListTreeFilesResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -74620,6 +76992,76 @@ type UpdateConnectiondefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response UpdateConnectiondefaultApplicationProblemPlusJSONResponse) VisitUpdateConnectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListConnectionActivityRequestObject struct {
+	Id     CredentialID `json:"id"`
+	Params ListConnectionActivityParams
+}
+
+type ListConnectionActivityResponseObject interface {
+	VisitListConnectionActivityResponse(w http.ResponseWriter) error
+}
+
+type ListConnectionActivity200JSONResponse ConnectionActivity
+
+func (response ListConnectionActivity200JSONResponse) VisitListConnectionActivityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListConnectionActivity401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListConnectionActivity401ApplicationProblemPlusJSONResponse) VisitListConnectionActivityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListConnectionActivity404ApplicationProblemPlusJSONResponse Problem
+
+func (response ListConnectionActivity404ApplicationProblemPlusJSONResponse) VisitListConnectionActivityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListConnectionActivitydefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListConnectionActivitydefaultApplicationProblemPlusJSONResponse) VisitListConnectionActivityResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -81077,6 +83519,9 @@ type StrictServerInterface interface {
 	// RerunActionsRun Start a new attempt of a completed run
 	// (POST /repos/{owner}/{name}/actions/runs/{runId}/rerun)
 	RerunActionsRun(ctx context.Context, request RerunActionsRunRequestObject) (RerunActionsRunResponseObject, error)
+	// WaitActionsRun Wait for a run to end
+	// (GET /repos/{owner}/{name}/actions/runs/{runId}/wait)
+	WaitActionsRun(ctx context.Context, request WaitActionsRunRequestObject) (WaitActionsRunResponseObject, error)
 	// ListRepoActionsSecrets Actions secrets (names only)
 	// (GET /repos/{owner}/{name}/actions/secrets)
 	ListRepoActionsSecrets(ctx context.Context, request ListRepoActionsSecretsRequestObject) (ListRepoActionsSecretsResponseObject, error)
@@ -81116,6 +83561,9 @@ type StrictServerInterface interface {
 	// GetBlob A file of a ref
 	// (GET /repos/{owner}/{name}/blob)
 	GetBlob(ctx context.Context, request GetBlobRequestObject) (GetBlobResponseObject, error)
+	// GetBlobs Several files of a ref, or parts of them
+	// (GET /repos/{owner}/{name}/blobs)
+	GetBlobs(ctx context.Context, request GetBlobsRequestObject) (GetBlobsResponseObject, error)
 	// ListBranchProtections Branch protection rules of the repository
 	// (GET /repos/{owner}/{name}/branch-protections)
 	ListBranchProtections(ctx context.Context, request ListBranchProtectionsRequestObject) (ListBranchProtectionsResponseObject, error)
@@ -81137,6 +83585,12 @@ type StrictServerInterface interface {
 	// ListBranches Branches, most recently committed first
 	// (GET /repos/{owner}/{name}/branches)
 	ListBranches(ctx context.Context, request ListBranchesRequestObject) (ListBranchesResponseObject, error)
+	// CreateBranch Create a branch
+	// (POST /repos/{owner}/{name}/branches)
+	CreateBranch(ctx context.Context, request CreateBranchRequestObject) (CreateBranchResponseObject, error)
+	// DeleteBranch Delete a branch
+	// (DELETE /repos/{owner}/{name}/branches/{branch})
+	DeleteBranch(ctx context.Context, request DeleteBranchRequestObject) (DeleteBranchResponseObject, error)
 	// CreateCheckRun Report a check run
 	// (POST /repos/{owner}/{name}/check-runs)
 	CreateCheckRun(ctx context.Context, request CreateCheckRunRequestObject) (CreateCheckRunResponseObject, error)
@@ -81353,6 +83807,9 @@ type StrictServerInterface interface {
 	// UpdateMilestone Edit, close or reopen a milestone
 	// (PATCH /repos/{owner}/{name}/milestones/{milestoneId})
 	UpdateMilestone(ctx context.Context, request UpdateMilestoneRequestObject) (UpdateMilestoneResponseObject, error)
+	// GetPatch The changes between two refs as a unified patch, in pages
+	// (GET /repos/{owner}/{name}/patch)
+	GetPatch(ctx context.Context, request GetPatchRequestObject) (GetPatchResponseObject, error)
 	// GetPresence Presence and file locks of a repository
 	// (GET /repos/{owner}/{name}/presence)
 	GetPresence(ctx context.Context, request GetPresenceRequestObject) (GetPresenceResponseObject, error)
@@ -81428,6 +83885,9 @@ type StrictServerInterface interface {
 	// GetPullMergeability Whether a pull request can be merged
 	// (GET /repos/{owner}/{name}/pulls/{number}/mergeability)
 	GetPullMergeability(ctx context.Context, request GetPullMergeabilityRequestObject) (GetPullMergeabilityResponseObject, error)
+	// GetPullPatch The changes of a pull request as a unified patch, in pages
+	// (GET /repos/{owner}/{name}/pulls/{number}/patch)
+	GetPullPatch(ctx context.Context, request GetPullPatchRequestObject) (GetPullPatchResponseObject, error)
 	// RemovePullReviewers Withdraw review requests
 	// (DELETE /repos/{owner}/{name}/pulls/{number}/requested-reviewers)
 	RemovePullReviewers(ctx context.Context, request RemovePullReviewersRequestObject) (RemovePullReviewersResponseObject, error)
@@ -81551,6 +84011,12 @@ type StrictServerInterface interface {
 	// ListTags Tags of commits, newest first
 	// (GET /repos/{owner}/{name}/tags)
 	ListTags(ctx context.Context, request ListTagsRequestObject) (ListTagsResponseObject, error)
+	// CreateTag Create a tag
+	// (POST /repos/{owner}/{name}/tags)
+	CreateTag(ctx context.Context, request CreateTagRequestObject) (CreateTagResponseObject, error)
+	// DeleteTag Delete a tag
+	// (DELETE /repos/{owner}/{name}/tags/{tag})
+	DeleteTag(ctx context.Context, request DeleteTagRequestObject) (DeleteTagResponseObject, error)
 	// GetRepoTodo Get the repository Todo list and the viewer's display preference
 	// (GET /repos/{owner}/{name}/todo)
 	GetRepoTodo(ctx context.Context, request GetRepoTodoRequestObject) (GetRepoTodoResponseObject, error)
@@ -81578,6 +84044,9 @@ type StrictServerInterface interface {
 	// GetTree A directory of a ref
 	// (GET /repos/{owner}/{name}/tree)
 	GetTree(ctx context.Context, request GetTreeRequestObject) (GetTreeResponseObject, error)
+	// ListTreeFiles The files of a ref as a flat list
+	// (GET /repos/{owner}/{name}/tree/files)
+	ListTreeFiles(ctx context.Context, request ListTreeFilesRequestObject) (ListTreeFilesResponseObject, error)
 	// DeleteRepoUpstream Stop following the upstream (refs/upstream/* are removed)
 	// (DELETE /repos/{owner}/{name}/upstream)
 	DeleteRepoUpstream(ctx context.Context, request DeleteRepoUpstreamRequestObject) (DeleteRepoUpstreamResponseObject, error)
@@ -81638,6 +84107,9 @@ type StrictServerInterface interface {
 	// UpdateConnection Change the permissions, repositories or destructive flag of an AI connection
 	// (PATCH /user/connections/{id})
 	UpdateConnection(ctx context.Context, request UpdateConnectionRequestObject) (UpdateConnectionResponseObject, error)
+	// ListConnectionActivity What an AI connection did, newest first
+	// (GET /user/connections/{id}/activity)
+	ListConnectionActivity(ctx context.Context, request ListConnectionActivityRequestObject) (ListConnectionActivityResponseObject, error)
 	// GetConnectorConsent Check an MCP connector authorization request and describe it for the consent page
 	// (GET /user/connector-consent)
 	GetConnectorConsent(ctx context.Context, request GetConnectorConsentRequestObject) (GetConnectorConsentResponseObject, error)
@@ -88071,6 +90543,35 @@ func (sh *strictHandler) RerunActionsRun(w http.ResponseWriter, r *http.Request,
 	}
 }
 
+// WaitActionsRun operation middleware
+func (sh *strictHandler) WaitActionsRun(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, runId ActionsRunId, params WaitActionsRunParams) {
+	var request WaitActionsRunRequestObject
+
+	request.Owner = owner
+	request.Name = name
+	request.RunId = runId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.WaitActionsRun(ctx, request.(WaitActionsRunRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "WaitActionsRun")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(WaitActionsRunResponseObject); ok {
+		if err := validResponse.VisitWaitActionsRunResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListRepoActionsSecrets operation middleware
 func (sh *strictHandler) ListRepoActionsSecrets(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ListRepoActionsSecretsParams) {
 	var request ListRepoActionsSecretsRequestObject
@@ -88461,6 +90962,34 @@ func (sh *strictHandler) GetBlob(w http.ResponseWriter, r *http.Request, owner R
 	}
 }
 
+// GetBlobs operation middleware
+func (sh *strictHandler) GetBlobs(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params GetBlobsParams) {
+	var request GetBlobsRequestObject
+
+	request.Owner = owner
+	request.Name = name
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetBlobs(ctx, request.(GetBlobsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBlobs")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetBlobsResponseObject); ok {
+		if err := validResponse.VisitGetBlobsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListBranchProtections operation middleware
 func (sh *strictHandler) ListBranchProtections(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
 	var request ListBranchProtectionsRequestObject
@@ -88668,6 +91197,68 @@ func (sh *strictHandler) ListBranches(w http.ResponseWriter, r *http.Request, ow
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListBranchesResponseObject); ok {
 		if err := validResponse.VisitListBranchesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateBranch operation middleware
+func (sh *strictHandler) CreateBranch(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	var request CreateBranchRequestObject
+
+	request.Owner = owner
+	request.Name = name
+
+	var body CreateBranchJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateBranch(ctx, request.(CreateBranchRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateBranch")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateBranchResponseObject); ok {
+		if err := validResponse.VisitCreateBranchResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteBranch operation middleware
+func (sh *strictHandler) DeleteBranch(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, branch string) {
+	var request DeleteBranchRequestObject
+
+	request.Owner = owner
+	request.Name = name
+	request.Branch = branch
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteBranch(ctx, request.(DeleteBranchRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteBranch")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteBranchResponseObject); ok {
+		if err := validResponse.VisitDeleteBranchResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -90843,6 +93434,34 @@ func (sh *strictHandler) UpdateMilestone(w http.ResponseWriter, r *http.Request,
 	}
 }
 
+// GetPatch operation middleware
+func (sh *strictHandler) GetPatch(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params GetPatchParams) {
+	var request GetPatchRequestObject
+
+	request.Owner = owner
+	request.Name = name
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetPatch(ctx, request.(GetPatchRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPatch")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPatchResponseObject); ok {
+		if err := validResponse.VisitGetPatchResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetPresence operation middleware
 func (sh *strictHandler) GetPresence(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
 	var request GetPresenceRequestObject
@@ -91604,6 +94223,35 @@ func (sh *strictHandler) GetPullMergeability(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetPullMergeabilityResponseObject); ok {
 		if err := validResponse.VisitGetPullMergeabilityResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPullPatch operation middleware
+func (sh *strictHandler) GetPullPatch(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, number PullNumber, params GetPullPatchParams) {
+	var request GetPullPatchRequestObject
+
+	request.Owner = owner
+	request.Name = name
+	request.Number = number
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetPullPatch(ctx, request.(GetPullPatchRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPullPatch")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPullPatchResponseObject); ok {
+		if err := validResponse.VisitGetPullPatchResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -92854,6 +95502,68 @@ func (sh *strictHandler) ListTags(w http.ResponseWriter, r *http.Request, owner 
 	}
 }
 
+// CreateTag operation middleware
+func (sh *strictHandler) CreateTag(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
+	var request CreateTagRequestObject
+
+	request.Owner = owner
+	request.Name = name
+
+	var body CreateTagJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateTag(ctx, request.(CreateTagRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateTag")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateTagResponseObject); ok {
+		if err := validResponse.VisitCreateTagResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteTag operation middleware
+func (sh *strictHandler) DeleteTag(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, tag string) {
+	var request DeleteTagRequestObject
+
+	request.Owner = owner
+	request.Name = name
+	request.Tag = tag
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteTag(ctx, request.(DeleteTagRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteTag")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteTagResponseObject); ok {
+		if err := validResponse.VisitDeleteTagResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetRepoTodo operation middleware
 func (sh *strictHandler) GetRepoTodo(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
 	var request GetRepoTodoRequestObject
@@ -93128,6 +95838,34 @@ func (sh *strictHandler) GetTree(w http.ResponseWriter, r *http.Request, owner R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetTreeResponseObject); ok {
 		if err := validResponse.VisitGetTreeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListTreeFiles operation middleware
+func (sh *strictHandler) ListTreeFiles(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ListTreeFilesParams) {
+	var request ListTreeFilesRequestObject
+
+	request.Owner = owner
+	request.Name = name
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListTreeFiles(ctx, request.(ListTreeFilesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListTreeFiles")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListTreeFilesResponseObject); ok {
+		if err := validResponse.VisitListTreeFilesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -93673,6 +96411,33 @@ func (sh *strictHandler) UpdateConnection(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateConnectionResponseObject); ok {
 		if err := validResponse.VisitUpdateConnectionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListConnectionActivity operation middleware
+func (sh *strictHandler) ListConnectionActivity(w http.ResponseWriter, r *http.Request, id CredentialID, params ListConnectionActivityParams) {
+	var request ListConnectionActivityRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListConnectionActivity(ctx, request.(ListConnectionActivityRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListConnectionActivity")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListConnectionActivityResponseObject); ok {
+		if err := validResponse.VisitListConnectionActivityResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

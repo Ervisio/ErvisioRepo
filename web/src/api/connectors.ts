@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { request, toError } from "./http.ts";
 import type { components } from "./schema";
 
@@ -13,6 +13,7 @@ export type Connection = S["Connection"];
 export type ConnectionUpdate = S["ConnectionUpdate"];
 export type ConnectionRepo = S["ConnectionRepo"];
 export type ConnectionOwner = S["ConnectionOwner"];
+export type ConnectionEvent = S["ConnectionEvent"];
 
 export type Level = "none" | "read" | "write";
 export const LEVELS: readonly Level[] = ["none", "read", "write"];
@@ -60,6 +61,15 @@ export function parseConnectorQuery(search: string): Omit<ConnectorConsentDecisi
 
 export const useConnections = () =>
   useQuery({ queryKey: ["user", "connections"], queryFn: () => request<Connection[]>("GET", "/user/connections") });
+
+/** Tool calls and grant changes of a connection, newest first, with its usage. */
+export const useConnectionActivity = (id: string) =>
+  useInfiniteQuery({
+    queryKey: ["user", "connection-activity", id],
+    initialPageParam: "",
+    queryFn: ({ pageParam }) => request<S["ConnectionActivity"]>("GET", `${connectionPath(id)}/activity${pageParam && `?before=${enc(pageParam)}`}`),
+    getNextPageParam: (last) => (last.hasMore ? last.items.at(-1)?.id : undefined),
+  });
 
 export function useUpdateConnection(id: string) {
   const qc = useQueryClient();

@@ -65,7 +65,7 @@ func connectorClientDTO(c credentials.ConnectorClient) v1gen.ConnectorClient {
 func aiConnectionDTO(c credentials.Connection) v1gen.Connection {
 	out := v1gen.Connection{Id: c.ID, Client: connectorClientDTO(c.Client), Permissions: v1gen.ConnectorPermissions(c.Permissions),
 		RepoSelection: v1gen.ConnectionRepoSelection(c.RepoSelection), Destructive: c.Destructive,
-		CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, LastUsedAt: c.LastUsedAt,
+		ReconnectNeeded: c.ReconnectNeeded, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, LastUsedAt: c.LastUsedAt,
 		Repos: make([]v1gen.ConnectionRepo, 0, len(c.Repos)), Owners: make([]v1gen.ConnectionOwner, 0, len(c.Owners))}
 	if out.Permissions == nil {
 		out.Permissions = v1gen.ConnectorPermissions{}
@@ -220,6 +220,39 @@ func (s *v1Server) UpdateConnection(ctx context.Context, req v1gen.UpdateConnect
 		return nil, err
 	}
 	return v1gen.UpdateConnection200JSONResponse(aiConnectionDTO(c)), nil
+}
+
+func (p problemResponse) VisitListConnectionActivityResponse(w http.ResponseWriter) error {
+	return p.write(w)
+}
+
+func (s *v1Server) ListConnectionActivity(ctx context.Context, req v1gen.ListConnectionActivityRequestObject) (v1gen.ListConnectionActivityResponseObject, error) {
+	if s.creds == nil {
+		return errCredentialsUnavailable, nil
+	}
+	p, ok := caller(ctx)
+	if !ok {
+		return errAuthRequired, nil
+	}
+	limit := 20
+	if req.Params.Limit != nil {
+		limit = min(max(*req.Params.Limit, 1), 100)
+	}
+	list, more, usage, err := s.creds.ConnectionActivity(ctx, p.UserID, req.Id, deref(req.Params.Before), limit)
+	if prob, ok := connectorProblem(err); ok {
+		return prob, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := v1gen.ConnectionActivity{Items: make([]v1gen.ConnectionEvent, 0, len(list)), HasMore: more,
+		Usage: v1gen.ConnectionUsage{LastHour: usage.LastHour, LastDay: usage.LastDay, FailedLastDay: usage.FailedLastDay,
+			HourlyLimit: usage.HourlyLimit}}
+	for _, e := range list {
+		out.Items = append(out.Items, v1gen.ConnectionEvent{Id: e.ID, At: e.At, Action: e.Action, Tool: e.Tool, Repo: e.Repo,
+			Outcome: e.Outcome})
+	}
+	return v1gen.ListConnectionActivity200JSONResponse(out), nil
 }
 
 func (s *v1Server) RevokeConnection(ctx context.Context, req v1gen.RevokeConnectionRequestObject) (v1gen.RevokeConnectionResponseObject, error) {

@@ -45,7 +45,7 @@ Claude / ChatGPT ──OAuth 2.1 + PKCE──▶ /oauth/authorize ─▶ SPA con
 - `GET /.well-known/oauth-protected-resource` e `/.well-known/oauth-protected-resource/mcp` (RFC 9728): `resource`, `authorization_servers`, `scopes_supported`, `bearer_methods_supported`.
 - `GET /.well-known/oauth-authorization-server` (RFC 8414): issuer, authorize, token, registration, revocation, `code_challenge_methods_supported: [S256]`, `grant_types_supported: [authorization_code, refresh_token]`, `token_endpoint_auth_methods_supported: [none, client_secret_post]`.
 - `POST /oauth/register` (RFC 7591): solo client pubblici (`none`). I `redirect_uris` devono essere https o loopback. Rate limit per IP. Si attiva con l'impostazione d'istanza `mcp.enabled` (default on) e `mcp.dynamic_registration` (default on). I client finiscono in `oauth_apps` con `kind = 'connector'`, senza owner, con `last_used_at` per la pulizia di quelli mai usati (job giornaliero, 30 giorni).
-- `GET /oauth/authorize`: valida e reindirizza alla SPA di consenso; PKCE obbligatorio, `resource` obbligatorio e uguale a `<base>/mcp`.
+- `GET /oauth/authorize`: valida e reindirizza alla SPA di consenso; PKCE obbligatorio, `resource` uguale a `<base>/mcp` (se manca vale quello).
 - `POST /oauth/token` (form, JSON RFC 6749): `authorization_code` e `refresh_token`. Access token 1 h. Il refresh token ruota a ogni uso; se uno già usato viene ripresentato, il grant viene revocato.
 - `POST /oauth/revoke` (RFC 7009).
 - Migrazione: `oauth_apps.kind`, `connector_grants`, `oauth_refresh_tokens`, `oauth_codes.resource`, `oauth_codes.grant_draft`.
@@ -91,6 +91,8 @@ Il flag distruttivo non è uno scope: si attiva solo con la spunta esplicita al 
 | Admin | `admin_overview`, `admin_list_users`, `admin_runners` |
 | Generico | `api_request` (method, path sotto `/api/v1`, query, body) |
 
+Dopo la 1.36 il catalogo ha anche `repo_overview`, `read_files`, `edit_files`, `create_ref`, `delete_ref`*, `wait_run` e `review_thread`; l'elenco aggiornato è in `.context/map/connector.md`.
+
 `*` = distruttivo: annotazione `destructiveHint` e richiede il flag.
 
 `api_request` ha una blocklist fissa: token e PAT, chiavi SSH/GPG, OAuth App e App, `/user/connections`, password/MFA/email, valori dei segreti. Così l'AI non può allargarsi i permessi da sola né leggere credenziali. Ogni `DELETE` richiede il flag distruttivo.
@@ -105,8 +107,8 @@ Il flag distruttivo non è uno scope: si attiva solo con la spunta esplicita al 
 
 ## Sicurezza
 
-- PKCE S256 obbligatorio, redirect URI confrontati esattamente con quelli registrati, `state` passato invariato.
-- Token legato all'audience `/mcp`, refresh con rotazione e rilevamento del riuso, revoca immediata dalla pagina Connessioni.
+- PKCE S256 obbligatorio, redirect URI confrontati esattamente con quelli registrati (la porta di un indirizzo loopback può cambiare), `state` passato invariato.
+- Token legato all'audience `/mcp`, refresh con rotazione a famiglie (una per accesso) e un minuto di tolleranza; il riuso successivo revoca solo la famiglia, il grant resta. Revoca immediata dalla pagina Connessioni.
 - I client registrati da soli sono sempre «non verificati»: il consenso mostra l'host del redirect, non solo il nome dichiarato.
 - Il connettore non vede mai segreti in chiaro né credenziali e non può creare token.
 - Log `slog` e audit senza token né contenuti.

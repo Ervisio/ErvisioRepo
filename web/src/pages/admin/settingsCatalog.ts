@@ -2,10 +2,10 @@
 // of values where there is one, and the format hint for text values. The server owns validation;
 // the value type (switch, number, text, list) comes from the value the API returns.
 
-export const settingSections = ["auth", "registration", "email", "git", "actions", "webhooks", "appearance", "server"] as const;
+export const settingSections = ["auth", "registration", "email", "git", "actions", "webhooks", "ai", "appearance", "server"] as const;
 export type SettingSection = (typeof settingSections)[number];
 /** Sections reached through the "Settings" entry; auth and email have their own. */
-export const generalSections = ["server", "registration", "git", "actions", "webhooks", "appearance"] as const satisfies readonly SettingSection[];
+export const generalSections = ["server", "registration", "git", "actions", "webhooks", "ai", "appearance"] as const satisfies readonly SettingSection[];
 export const isSettingSection = (s: string): s is SettingSection => (settingSections as readonly string[]).includes(s);
 
 export type SettingFormat = "duration" | "size";
@@ -34,6 +34,7 @@ export function sectionOf(key: string): SettingSection {
     case "ssh": return "git";
     case "actions": return "actions";
     case "webhooks": return "webhooks";
+    case "mcp": return "ai";
     case "ui": return "appearance";
     default: return "server";
   }

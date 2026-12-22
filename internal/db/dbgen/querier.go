@@ -106,6 +106,8 @@ type Querier interface {
 	// Steps left open when a job ends are closed with the job.
 	CompleteOpenActionsSteps(ctx context.Context, arg CompleteOpenActionsStepsParams) error
 	ConfirmTOTP(ctx context.Context, arg ConfirmTOTPParams) (int64, error)
+	// Whether a sign-in of the client is still valid.
+	ConnectorGrantSignedIn(ctx context.Context, grantID uuid.UUID) (bool, error)
 	ConsumeActionsRunnerDevice(ctx context.Context, id uuid.UUID) error
 	ConsumeDeviceCode(ctx context.Context, arg ConsumeDeviceCodeParams) error
 	ConsumeInvite(ctx context.Context, arg ConsumeInviteParams) (ConsumeInviteRow, error)
@@ -207,6 +209,7 @@ type Querier interface {
 	DeleteBranchProtection(ctx context.Context, arg DeleteBranchProtectionParams) (int64, error)
 	DeleteConnectorClient(ctx context.Context, clientID string) (DeleteConnectorClientRow, error)
 	DeleteConnectorGrant(ctx context.Context, id uuid.UUID) (int64, error)
+	DeleteConnectorTokenFamily(ctx context.Context, arg DeleteConnectorTokenFamilyParams) error
 	// Removes a network without members (its pool can then be trashed).
 	DeleteEmptyForkNetwork(ctx context.Context, id uuid.UUID) (int64, error)
 	DeleteErvisioCodeDevice(ctx context.Context, arg DeleteErvisioCodeDeviceParams) (int64, error)
@@ -265,6 +268,7 @@ type Querier interface {
 	DeleteRecoveryCodes(ctx context.Context, userID uuid.UUID) error
 	// Releases the locks of a deleted branch.
 	DeleteRefLocks(ctx context.Context, arg DeleteRefLocksParams) ([]uuid.UUID, error)
+	DeleteRefreshTokenFamily(ctx context.Context, arg DeleteRefreshTokenFamilyParams) error
 	DeleteRelease(ctx context.Context, arg DeleteReleaseParams) (int64, error)
 	DeleteReleaseAsset(ctx context.Context, arg DeleteReleaseAssetParams) (int64, error)
 	DeleteRemoteCredential(ctx context.Context, id uuid.UUID) (int64, error)
@@ -409,6 +413,9 @@ type Querier interface {
 	GetConnectorGrantByUser(ctx context.Context, arg GetConnectorGrantByUserParams) (ConnectorGrant, error)
 	// A connector access token with the client it was issued to.
 	GetConnectorTokenByHash(ctx context.Context, tokenHash []byte) (GetConnectorTokenByHashRow, error)
+	// Tool calls of a connection since the audit id since_id (UUIDv7, so in
+	// time order), and those after hour_ago that the hourly limit let through.
+	GetConnectorUsage(ctx context.Context, arg GetConnectorUsageParams) (GetConnectorUsageRow, error)
 	GetDeviceCodeByHashForUpdate(ctx context.Context, deviceCodeHash []byte) (OauthDeviceCode, error)
 	// Quotas per user and organization, and their usage counters (PLAN §8.2).
 	// Limits of a namespace (override, else instance default; -1 = unlimited)
@@ -817,6 +824,8 @@ type Querier interface {
 	ListCheckSuites(ctx context.Context, arg ListCheckSuitesParams) ([]CheckSuite, error)
 	// Every status of a commit, newest first, with the creator's name.
 	ListCommitStatuses(ctx context.Context, arg ListCommitStatusesParams) ([]ListCommitStatusesRow, error)
+	// Tool calls and grant changes of a connection, newest first.
+	ListConnectorActivity(ctx context.Context, arg ListConnectorActivityParams) ([]ListConnectorActivityRow, error)
 	ListConnectorClients(ctx context.Context) ([]ListConnectorClientsRow, error)
 	// Repositories still waiting for replication since before "before".
 	ListDirtyRepos(ctx context.Context, arg ListDirtyReposParams) ([]uuid.UUID, error)
@@ -1048,6 +1057,7 @@ type Querier interface {
 	ListUserActionsRuns(ctx context.Context, arg ListUserActionsRunsParams) ([]ListUserActionsRunsRow, error)
 	// Newest first events of the readable repositories.
 	ListUserActivity(ctx context.Context, arg ListUserActivityParams) ([]ListUserActivityRow, error)
+	// reconnect_needed: no sign-in of the client is valid any more.
 	ListUserConnectorGrants(ctx context.Context, userID uuid.UUID) ([]ListUserConnectorGrantsRow, error)
 	// UTC years in which the actor has events in readable repositories, newest first.
 	ListUserContributionYears(ctx context.Context, arg ListUserContributionYearsParams) ([]int32, error)
@@ -1104,6 +1114,9 @@ type Querier interface {
 	// each other at the same time.
 	LockAdminChanges(ctx context.Context) error
 	LockApp(ctx context.Context, id uuid.UUID) error
+	// Taken before the row of a refresh token: a rotation of the same family that
+	// is under way would otherwise add a token its revocation does not see.
+	LockConnectorGrantOfToken(ctx context.Context, tokenHash []byte) error
 	// Serializes secret changes of one app inside a transaction.
 	LockOAuthApp(ctx context.Context, appID uuid.UUID) error
 	// Serializes membership changes of one organization inside a transaction,

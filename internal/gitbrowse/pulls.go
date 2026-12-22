@@ -50,24 +50,32 @@ func (s *Service) ChangedFiles(ctx context.Context, repo Repo, from, to string) 
 	}
 	var out []FileChange
 	err := s.read(ctx, repo, func(rp string) error {
-		status, err := run(ctx, rp, readTimeout, "diff-tree", "-r", "-M", "-z", "--name-status", from, to)
-		if err != nil {
-			return fmt.Errorf("diff-tree: %w", err)
-		}
-		nums, err := run(ctx, rp, readTimeout, "diff-tree", "-r", "-M", "-z", "--numstat", from, to)
-		if err != nil {
-			return fmt.Errorf("diff-tree: %w", err)
-		}
-		out = parseNameStatus(status)
-		counts := parseNumstat(nums)
-		for i := range out {
-			if c, ok := counts[out[i].NewPath]; ok {
-				out[i].Additions, out[i].Deletions, out[i].Binary = c.Additions, c.Deletions, c.Binary
-			}
-		}
-		return nil
+		var err error
+		out, err = changedFiles(ctx, rp, from, to)
+		return err
 	})
 	return out, err
+}
+
+// changedFiles runs diff-tree with revs (and pathspecs) and lists the files
+// with their line counts.
+func changedFiles(ctx context.Context, rp string, revs ...string) ([]FileChange, error) {
+	status, err := run(ctx, rp, readTimeout, append([]string{"diff-tree", "-r", "-M", "-z", "--name-status"}, revs...)...)
+	if err != nil {
+		return nil, fmt.Errorf("diff-tree: %w", err)
+	}
+	nums, err := run(ctx, rp, readTimeout, append([]string{"diff-tree", "-r", "-M", "-z", "--numstat"}, revs...)...)
+	if err != nil {
+		return nil, fmt.Errorf("diff-tree: %w", err)
+	}
+	out := parseNameStatus(status)
+	counts := parseNumstat(nums)
+	for i := range out {
+		if c, ok := counts[out[i].NewPath]; ok {
+			out[i].Additions, out[i].Deletions, out[i].Binary = c.Additions, c.Deletions, c.Binary
+		}
+	}
+	return out, nil
 }
 
 // parseNameStatus parses diff-tree -z --name-status.

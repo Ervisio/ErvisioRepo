@@ -41,6 +41,8 @@ func protectionFail(err error, method, suffix string) (protectionResponse, error
 		return badRequest(err.Error()), nil
 	case errors.Is(err, protection.ErrNotFound), errors.Is(err, gitstore.ErrNotFound):
 		return problemResponse{status: http.StatusNotFound, detail: err.Error()}, nil
+	case errors.Is(err, protection.ErrWeaker):
+		return problemResponse{status: http.StatusForbidden, detail: err.Error()}, nil
 	case errors.Is(err, protection.ErrConflict):
 		return problemResponse{status: http.StatusConflict, detail: err.Error()}, nil
 	case errors.Is(err, protection.ErrUnavailable):

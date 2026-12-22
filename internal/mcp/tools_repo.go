@@ -1,29 +1,27 @@
 package mcp
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
-	"strconv"
+	"slices"
 	"strings"
 )
 
 var repoListKeys = []string{"fullName", "description", "visibility", "defaultBranch", "permission", "starsCount",
 	"updatedAt"}
 
-// Repository, code and branch tools.
+// Repository tools, and those that change files and branches.
 func repoTools() []*tool {
 	return []*tool{
 		{name: "list_repos", title: "List repositories", method: http.MethodGet, route: "/user/repos",
-			desc: "Repositories of the user, or of owner (a user or an organization) when given.",
-			props: props(pageProps, map[string]any{"owner": pStr("User or organization; the user's own " +
-				"repositories (owned, member or collaborator) when omitted")}),
-			run: listRepos},
+			desc:  "Repositories of the user, or of owner (a user or an organization) when given.",
+			props: props(pageProps, map[string]any{"owner": pStr("User or organization; all of the user's if omitted")}),
+			run:   listRepos},
 		{name: "search_repos", title: "Search repositories", method: http.MethodGet, route: "/search/repos",
 			desc:     "Find repositories by name.",
-			props:    props(pageProps, map[string]any{"query": pStr("Text to look for in repository names")}),
+			props:    props(pageProps, map[string]any{"query": pStr("")}),
 			required: []string{"query"},
 			run: func(c *call, a args) (any, error) {
 				q, err := a.need("query")
@@ -44,16 +42,17 @@ func repoTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				return c.result(r)
+				v, err := c.result(r)
+				return withURL(v, c.link(owner, name)), err
 			}},
 		{name: "create_repo", title: "Create a repository", method: http.MethodPost, route: "/user/repos",
 			desc: "Create a repository for the user, or in organization owner.",
-			props: map[string]any{"owner": pStr("Organization to create it in; the user when omitted"),
-				"name": pStr("Repository name"), "description": pStr("Short description"),
-				"visibility":     pEnum("Visibility (default private)", "private", "internal", "public"),
-				"auto_init":      pBool("Create a first commit with a README"),
-				"default_branch": pStr("Name of the default branch"), "gitignore_template": pStr("A .gitignore template"),
-				"license_template": pStr("A license template (SPDX id)")},
+			props: map[string]any{"owner": pStr("Organization; the user if omitted"),
+				"name": pStr(""), "description": pStr(""),
+				"visibility":     pEnum("Default private", "private", "internal", "public"),
+				"auto_init":      pBool("First commit with a README"),
+				"default_branch": pStr(""), "gitignore_template": pStr("e.g. Go, Node"),
+				"license_template": pStr("SPDX id")},
 			required: []string{"name"},
 			run: func(c *call, a args) (any, error) {
 				p := "/user/repos"
@@ -66,19 +65,19 @@ func repoTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				return c.result(r, repoListKeys...)
+				return c.repoResult(r)
 			}},
 		{name: "update_repo", title: "Update a repository", method: http.MethodPatch, route: "/repos/{owner}/{name}",
 			idempotent: true, desc: "Rename a repository or change its description.",
-			props: props(repoProps, map[string]any{"new_name": pStr("New repository name"),
-				"description": pStr("New description")}),
+			props: props(repoProps, map[string]any{"new_name": pStr(""),
+				"description": pStr("")}),
 			required: []string{"repo"},
 			run: func(c *call, a args) (any, error) {
 				return c.patchRepo(a, a.body("new_name=name", "description"))
 			}},
 		{name: "set_default_branch", title: "Set the default branch", method: http.MethodPatch,
 			route: "/repos/{owner}/{name}", idempotent: true, desc: "Make an existing branch the default branch.",
-			props: props(repoProps, map[string]any{"branch": pStr("Existing branch")}), required: []string{"repo", "branch"},
+			props: props(repoProps, map[string]any{"branch": pStr("")}), required: []string{"repo", "branch"},
 			run: func(c *call, a args) (any, error) {
 				b, err := a.need("branch")
 				if err != nil {
@@ -89,7 +88,7 @@ func repoTools() []*tool {
 		{name: "set_repo_visibility", title: "Change repository visibility", method: http.MethodPatch,
 			route: "/repos/{owner}/{name}", destructive: true, idempotent: true,
 			desc: "Make a repository private, internal or public. Confirm with the user first.",
-			props: props(repoProps, map[string]any{"visibility": pEnum("New visibility", "private", "internal",
+			props: props(repoProps, map[string]any{"visibility": pEnum("", "private", "internal",
 				"public")}),
 			required: []string{"repo", "visibility"},
 			run: func(c *call, a args) (any, error) {
@@ -97,8 +96,8 @@ func repoTools() []*tool {
 			}},
 		{name: "fork_repo", title: "Fork a repository", method: http.MethodPost, route: "/repos/{owner}/{name}/forks",
 			desc: "Fork a repository into the user's account or an organization.",
-			props: props(repoProps, map[string]any{"owner": pStr("Organization to fork into; the user when omitted"),
-				"name": pStr("Name of the fork; the same name when omitted")}),
+			props: props(repoProps, map[string]any{"owner": pStr("Organization; the user if omitted"),
+				"name": pStr("Same name if omitted")}),
 			required: []string{"repo"},
 			run: func(c *call, a args) (any, error) {
 				owner, name, err := a.repo()
@@ -109,17 +108,16 @@ func repoTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				return c.result(r, repoListKeys...)
+				return c.repoResult(r)
 			}},
 		{name: "import_repo", title: "Import a repository", method: http.MethodPost, route: "/imports",
-			desc: "Import a public repository from another Git host (GitHub, GitLab, Gitea, any Git URL). " +
-				"The import runs in the background.",
-			props: map[string]any{"url": pStr("Clone URL or web URL of the source repository"),
-				"owner": pStr("User or organization receiving it; the user when omitted"),
-				"name":  pStr("Repository name; the source name when omitted"), "description": pStr("Description"),
-				"visibility": pEnum("Visibility", "private", "internal", "public"),
-				"mode":       pEnum("new (default): a standalone copy; fork: keep the link; upstream: follow the source", "new", "fork", "upstream"),
-				"lfs":        pBool("Also import Git LFS objects")},
+			desc: "Import a public repository from another Git host, in the background.",
+			props: map[string]any{"url": pStr("Clone or web URL"),
+				"owner": pStr("User or organization; the user if omitted"),
+				"name":  pStr("Source name if omitted"), "description": pStr(""),
+				"visibility": pEnum("", "private", "internal", "public"),
+				"mode":       pEnum("new (default): a copy; fork: linked; upstream: follows the source", "new", "fork", "upstream"),
+				"lfs":        pBool("")},
 			required: []string{"url"},
 			run: func(c *call, a args) (any, error) {
 				r, err := c.do(http.MethodPost, "/imports", nil,
@@ -132,8 +130,8 @@ func repoTools() []*tool {
 		{name: "transfer_repo", title: "Transfer a repository", method: http.MethodPost,
 			route: "/repos/{owner}/{name}/transfer", destructive: true,
 			desc: "Move a repository to another user or organization. Confirm with the user first.",
-			props: props(repoProps, map[string]any{"new_owner": pStr("User or organization receiving it"),
-				"new_name": pStr("New name; unchanged when omitted")}),
+			props: props(repoProps, map[string]any{"new_owner": pStr("User or organization"),
+				"new_name": pStr("If it changes")}),
 			required: []string{"repo", "new_owner"},
 			run: func(c *call, a args) (any, error) {
 				owner, name, err := a.repo()
@@ -145,7 +143,7 @@ func repoTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				return c.result(r, repoListKeys...)
+				return c.repoResult(r)
 			}},
 		{name: "delete_repo", title: "Delete a repository", method: http.MethodDelete, route: "/repos/{owner}/{name}",
 			destructive: true, idempotent: true,
@@ -162,168 +160,46 @@ func repoTools() []*tool {
 				return map[string]any{"deleted": owner + "/" + name}, nil
 			}},
 
-		{name: "list_tree", title: "List files", method: http.MethodGet, route: "/repos/{owner}/{name}/tree",
-			desc: "Files and directories of a directory of the repository.",
-			props: props(repoProps, map[string]any{"ref": propRef,
-				"path": pStr("Directory, relative to the root; the root when omitted")}),
-			required: []string{"repo"}, run: listTree},
-		{name: "read_file", title: "Read a file", method: http.MethodGet, route: "/repos/{owner}/{name}/blob",
-			desc: "Content of a file (cut at 256 KiB; use start_line/end_line for parts of large files). " +
-				"Returns its sha, needed to update it with write_files.",
-			props: props(repoProps, map[string]any{"ref": propRef, "path": pStr("File path, relative to the root"),
-				"start_line": pInt("First line to return (from 1)"), "end_line": pInt("Last line to return")}),
-			required: []string{"repo", "path"}, run: readFile},
-		{name: "search_code", title: "Search code", method: http.MethodGet, route: "/repos/{owner}/{name}/search/code",
-			desc: "Search the files of a repository for a text or a regular expression.",
-			props: props(repoProps, map[string]any{"query": pStr("Text to find"), "ref": propRef,
-				"path": pStr("Only under this directory"), "regexp": pBool("query is a regular expression"),
-				"ignore_case": pBool("Case-insensitive"), "limit": pInt("Maximum matches (default 100)")}),
-			required: []string{"repo", "query"},
-			run: func(c *call, a args) (any, error) {
-				owner, name, err := a.repo()
-				if err != nil {
-					return nil, err
-				}
-				q := url.Values{"q": {a.str("query")}}
-				if q.Get("q") == "" {
-					return nil, errors.New("argument query is required")
-				}
-				setq(q, a, "ref", "path", "regexp", "ignore_case=ignoreCase", "limit")
-				r, err := c.do(http.MethodGet, path("repos", owner, name, "search", "code"), q, nil)
-				if err != nil {
-					return nil, err
-				}
-				return c.result(r)
-			}},
-		{name: "list_commits", title: "List commits", method: http.MethodGet, route: "/repos/{owner}/{name}/commits",
-			desc: "History of a branch, newest first, optionally only the commits touching path.",
-			props: props(repoProps, pageProps, map[string]any{"ref": propRef,
-				"path": pStr("Only commits that touch this path")}),
-			required: []string{"repo"},
-			run: func(c *call, a args) (any, error) {
-				owner, name, err := a.repo()
-				if err != nil {
-					return nil, err
-				}
-				pg, err := a.paging()
-				if err != nil {
-					return nil, err
-				}
-				q := pg.offsetQuery(nil)
-				setq(q, a, "ref", "path")
-				var page struct {
-					Commits []json.RawMessage `json:"commits"`
-					HasMore bool              `json:"hasMore"`
-				}
-				r, err := c.do(http.MethodGet, path("repos", owner, name, "commits"), q, nil)
-				if err != nil {
-					return nil, err
-				}
-				if err := r.decode(&page); err != nil {
-					return nil, err
-				}
-				list, err := items(r, "commits")
-				if err != nil {
-					return nil, err
-				}
-				return pg.list(commitSummaries(list), page.HasMore), nil
-			}},
-		{name: "get_commit", title: "Get a commit", method: http.MethodGet, route: "/repos/{owner}/{name}/commits/{sha}",
-			desc:     "A commit with its message and diff.",
-			props:    props(repoProps, map[string]any{"sha": pStr("Commit SHA, branch or tag")}),
-			required: []string{"repo", "sha"},
-			run: func(c *call, a args) (any, error) {
-				owner, name, err := a.repo()
-				if err != nil {
-					return nil, err
-				}
-				sha, err := a.need("sha")
-				if err != nil {
-					return nil, err
-				}
-				r, err := c.do(http.MethodGet, path("repos", owner, name, "commits", sha), nil, nil)
-				if err != nil {
-					return nil, err
-				}
-				v, err := c.result(r)
-				if err != nil {
-					return nil, err
-				}
-				m, _ := v.(map[string]any)
-				return map[string]any{"commit": commitSummary(m["commit"], true), "diff": diffText(m["diff"])}, nil
-			}},
-		{name: "compare", title: "Compare refs", method: http.MethodGet, route: "/repos/{owner}/{name}/compare",
-			desc:     "Commits and diff between base and head (branches, tags or SHAs).",
-			props:    props(repoProps, map[string]any{"base": pStr("Base ref"), "head": pStr("Head ref")}),
-			required: []string{"repo", "base", "head"},
-			run: func(c *call, a args) (any, error) {
-				owner, name, err := a.repo()
-				if err != nil {
-					return nil, err
-				}
-				q := url.Values{"base": {a.str("base")}, "head": {a.str("head")}}
-				r, err := c.do(http.MethodGet, path("repos", owner, name, "compare"), q, nil)
-				if err != nil {
-					return nil, err
-				}
-				v, err := c.result(r)
-				if err != nil {
-					return nil, err
-				}
-				m, _ := v.(map[string]any)
-				commits, _ := m["commits"].([]any)
-				return map[string]any{"ahead": m["ahead"], "behind": m["behind"], "mergeBase": m["mergeBase"],
-					"commits": commitSummaries(commits), "commitsTruncated": m["commitsTruncated"],
-					"diff": diffText(m["diff"])}, nil
-			}},
+		{name: "edit_files", title: "Edit files", method: http.MethodPost, route: "/repos/{owner}/{name}/commits",
+			desc: "Change parts of files, or move them, in a single commit: nothing is written if one edit does not match. " +
+				"Returns the new sha of each file.",
+			props: props(repoProps, commitProps, map[string]any{
+				"files": map[string]any{"type": "array", "description": "Up to 100 files",
+					"items": map[string]any{"type": "object", "required": []string{"path"},
+						"properties": map[string]any{
+							"path":    pStr("Current path"),
+							"move_to": pStr("New path of the file or directory"),
+							"sha":     pStr("Blob sha read; refuses if the file changed since"),
+							"edits": map[string]any{"type": "array", "description": "Applied in order",
+								"items": map[string]any{"type": "object", "required": []string{"old_text", "new_text"},
+									"properties": map[string]any{
+										"old_text":    pStr("Exact text, unique in the file"),
+										"new_text":    pStr(""),
+										"replace_all": pBool("Every occurrence")}}}}}}}),
+			required: []string{"repo", "message", "files"}, run: editFiles},
 		{name: "write_files", title: "Write files", method: http.MethodPost, route: "/repos/{owner}/{name}/commits",
-			desc: "Create or replace one or more files in a single commit. Pass the sha from read_file to refuse " +
-				"the change if the file changed meanwhile. Use new_branch to commit on a new branch.",
-			props: props(repoProps, map[string]any{
-				"branch":     pStr("Branch to commit on (or to start new_branch from); the default branch when omitted"),
-				"new_branch": pStr("Create this branch for the commit"), "message": pStr("Commit message"),
-				"files": map[string]any{"type": "array", "minItems": 1, "maxItems": 100, "description": "Files to write",
+			desc: "Create or replace whole files in a single commit. Prefer edit_files to change existing ones. " +
+				"Returns the new sha of each file.",
+			props: props(repoProps, commitProps, map[string]any{
+				"files": map[string]any{"type": "array", "description": "Up to 100 files",
 					"items": map[string]any{"type": "object", "required": []string{"path", "content"},
-						"additionalProperties": false, "properties": map[string]any{
-							"path":     pStr("File path, relative to the root"),
-							"content":  pStr("New content of the file"),
-							"encoding": pEnum("Encoding of content (default utf-8)", "utf-8", "base64"),
-							"sha":      pStr("Blob sha the change is based on (from read_file); omit for new files")}}}}),
-			required: []string{"repo", "message", "files"},
-			run: func(c *call, a args) (any, error) {
-				files, _ := a["files"].([]any)
-				var changes []map[string]any
-				for i, f := range files {
-					m, _ := f.(map[string]any)
-					fa := args(m)
-					if fa.str("path") == "" {
-						return nil, fmt.Errorf("files[%d].path is required", i)
-					}
-					ch := map[string]any{"op": "write", "path": fa.str("path"), "content": fa.raw("content")}
-					if e := fa.str("encoding"); e != "" {
-						ch["encoding"] = e
-					}
-					if sha := fa.str("sha"); sha != "" {
-						ch["sha"] = sha
-					}
-					changes = append(changes, ch)
-				}
-				return c.commit(a, changes)
-			}},
+						"properties": map[string]any{
+							"path":     pStr(""),
+							"content":  pStr("Whole content"),
+							"encoding": pEnum("Of content (default utf-8)", "utf-8", "base64"),
+							"sha":      pStr("Blob sha read; refuses if the file changed since")}}}}),
+			required: []string{"repo", "message", "files"}, run: writeFiles},
 		{name: "delete_files", title: "Delete files", method: http.MethodPost, route: "/repos/{owner}/{name}/commits",
 			destructive: true,
 			desc:        "Delete one or more files in a single commit. Confirm with the user first.",
-			props: props(repoProps, map[string]any{"branch": pStr("Branch; the default branch when omitted"),
-				"new_branch": pStr("Create this branch for the commit"), "message": pStr("Commit message"),
-				"paths": map[string]any{"type": "array", "minItems": 1, "maxItems": 100, "description": "Files to delete",
-					"items": map[string]any{"type": "string"}}}),
-			required: []string{"repo", "message", "paths"},
+			props:       props(repoProps, commitProps, map[string]any{"paths": pStrs("Up to 100 files")}),
+			required:    []string{"repo", "message", "paths"},
 			run: func(c *call, a args) (any, error) {
 				paths, _ := a["paths"].([]any)
 				var changes []map[string]any
 				for _, p := range paths {
 					if ps, _ := p.(string); ps != "" {
-						changes = append(changes, map[string]any{"op": "delete", "path": ps})
+						changes = append(changes, map[string]any{"op": "delete", "path": strings.TrimPrefix(ps, "/")})
 					}
 				}
 				return c.commit(a, changes)
@@ -335,6 +211,17 @@ func repoTools() []*tool {
 		{name: "list_tags", title: "List tags", method: http.MethodGet, route: "/repos/{owner}/{name}/tags",
 			desc: "Tags of a repository, newest first.", props: props(repoProps, pageProps), required: []string{"repo"},
 			run: func(c *call, a args) (any, error) { return c.refPage(a, "tags") }},
+		{name: "create_ref", title: "Create a branch or tag", method: http.MethodPost, route: "/repos/{owner}/{name}/branches",
+			desc: "Create a branch or a tag at a branch, tag or commit.",
+			props: props(repoProps, map[string]any{"type": pEnum("", "branch", "tag"), "name": pStr(""),
+				"from":    pStr("Branch, tag or SHA; default branch if omitted"),
+				"message": pStr("Tags: makes an annotated tag")}),
+			required: []string{"repo", "type", "name"}, run: createRef},
+		{name: "delete_ref", title: "Delete a branch or tag", method: http.MethodDelete,
+			route: "/repos/{owner}/{name}/branches/{branch}", destructive: true, idempotent: true,
+			desc:     "Delete a branch or a tag. Confirm with the user first.",
+			props:    props(repoProps, map[string]any{"type": pEnum("", "branch", "tag"), "name": pStr("")}),
+			required: []string{"repo", "type", "name"}, run: deleteRef},
 		{name: "get_branch_protection", title: "Get branch protection", method: http.MethodGet,
 			route: "/repos/{owner}/{name}/branch-protections", desc: "The branch protection rules of a repository.",
 			props: repoProps, required: []string{"repo"},
@@ -350,20 +237,21 @@ func repoTools() []*tool {
 				return c.result(r)
 			}},
 		{name: "set_branch_protection", title: "Set branch protection", method: http.MethodPut,
-			route: "/repos/{owner}/{name}/branch-protections/{id}", idempotent: true,
-			desc: "Create the protection rule of a branch pattern, or replace the existing rule with that pattern.",
-			props: props(repoProps, map[string]any{"pattern": pStr("Branch name or glob, e.g. main or release/*"),
-				"requiredApprovals":       pInt("Approving reviews needed to merge"),
-				"requiredStatusChecks":    pStrs("Status checks that must pass"),
-				"strictStatusChecks":      pBool("Branches must be up to date before merging"),
+			route: "/repos/{owner}/{name}/branch-protections/{id}", idempotent: true, mayDestroy: true,
+			desc: "Protect a branch pattern, or change its rule: settings left out keep their value. Weakening a rule needs " +
+				"destructive actions.",
+			props: props(repoProps, map[string]any{"pattern": pStr("e.g. main, release/*"),
+				"requiredApprovals":       pInt("Reviews needed to merge"),
+				"requiredStatusChecks":    pStrs(""),
+				"strictStatusChecks":      pBool("Up to date with the base"),
 				"requireLinearHistory":    pBool("Forbid merge commits"),
-				"requireSignedCommits":    pBool("Require signed commits"),
-				"requireCodeOwnerReviews": pBool("Require code owner reviews"),
-				"dismissStaleReviews":     pBool("Dismiss approvals when new commits are pushed"),
-				"allowForcePushes":        pBool("Allow force pushes"), "allowDeletions": pBool("Allow deleting the branch"),
+				"requireSignedCommits":    pBool(""),
+				"requireCodeOwnerReviews": pBool(""),
+				"dismissStaleReviews":     pBool("On new commits"),
+				"allowForcePushes":        pBool(""), "allowDeletions": pBool(""),
 				"restrictPushes": pBool("Only pushUsers and pushTeams may push"),
-				"pushUsers":      pStrs("Users allowed to push"), "pushTeams": pStrs("Teams allowed to push"),
-				"adminsBypass": pBool("Administrators may bypass the rule")}),
+				"pushUsers":      pStrs(""), "pushTeams": pStrs(""),
+				"adminsBypass": pBool("")}),
 			required: []string{"repo", "pattern"}, run: setBranchProtection},
 	}
 }
@@ -424,185 +312,77 @@ func (c *call) patchRepo(a args, body map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.result(r, repoListKeys...)
+	return c.repoResult(r)
 }
 
-func listTree(c *call, a args) (any, error) {
-	owner, name, err := a.repo()
-	if err != nil {
-		return nil, err
-	}
-	q := url.Values{}
-	setq(q, a, "ref", "path")
-	r, err := c.do(http.MethodGet, path("repos", owner, name, "tree"), q, nil)
-	if err != nil {
-		return nil, err
-	}
-	v, err := c.result(r)
-	if err != nil {
-		return nil, err
-	}
-	m, _ := v.(map[string]any)
-	entries, _ := m["entries"].([]any)
-	return map[string]any{"path": m["path"], "ref": refName(m["ref"]), "truncated": m["truncated"],
-		"entries": pick(entries, "name", "path", "type", "size")}, nil
+// commitProps are the arguments of every tool that commits.
+var commitProps = map[string]any{
+	"branch":     pStr("Commit here, or start new_branch here; default branch if omitted"),
+	"new_branch": pStr("Commit on this new branch"), "message": pStr(""),
 }
 
-func refName(v any) any {
-	if m, ok := v.(map[string]any); ok {
-		return pick(m, "name", "commit")
+// repoResult is a repository with its web page.
+func (c *call) repoResult(r *response) (any, error) {
+	v, err := c.result(r, repoListKeys...)
+	owner, name, _ := repoOfFullName(asMap(v))
+	if err != nil || owner == "" {
+		return v, err
 	}
-	return v
+	return withURL(v, c.link(owner, name)), nil
 }
 
-func readFile(c *call, a args) (any, error) {
-	owner, name, err := a.repo()
-	if err != nil {
-		return nil, err
-	}
-	p, err := a.need("path")
-	if err != nil {
-		return nil, err
-	}
-	q := url.Values{"path": {p}}
-	setq(q, a, "ref")
-	var f struct {
-		Path      string          `json:"path"`
-		Oid       string          `json:"oid"`
-		Size      int64           `json:"size"`
-		Binary    bool            `json:"binary"`
-		Truncated bool            `json:"truncated"`
-		Content   *string         `json:"content"`
-		Lfs       json.RawMessage `json:"lfs"`
-		Ref       struct {
-			Name   string `json:"name"`
-			Commit string `json:"commit"`
-		} `json:"ref"`
-	}
-	if err := c.get(path("repos", owner, name, "blob"), q, &f); err != nil {
-		return nil, err
-	}
-	out := map[string]any{"path": f.Path, "sha": f.Oid, "size": f.Size, "ref": f.Ref.Name, "commit": f.Ref.Commit}
-	if f.Binary || f.Content == nil {
-		out["binary"] = true
-		if len(f.Lfs) > 0 && string(f.Lfs) != "null" {
-			out["lfs"] = true
+func writeFiles(c *call, a args) (any, error) {
+	files, _ := a["files"].([]any)
+	changes := make([]map[string]any, 0, len(files))
+	for i, f := range files {
+		fa := args(asMap(f))
+		if fa.str("path") == "" {
+			return nil, fmt.Errorf("files[%d].path is required", i)
 		}
-		out["notice"] = "binary file: content not shown"
-		return out, nil
-	}
-	text := *f.Content
-	from, err := a.int("start_line", 0)
-	if err != nil {
-		return nil, err
-	}
-	to, err := a.int("end_line", 0)
-	if err != nil {
-		return nil, err
-	}
-	if from > 0 || to > 0 {
-		lines := strings.SplitAfter(text, "\n")
-		from = max(from, 1)
-		if to <= 0 || to > int64(len(lines)) {
-			to = int64(len(lines))
+		ch := map[string]any{"op": "write", "path": strings.TrimPrefix(fa.str("path"), "/"), "content": fa.raw("content")}
+		if e := fa.str("encoding"); e != "" {
+			ch["encoding"] = e
 		}
-		if from > to {
-			text = ""
-		} else {
-			text = strings.Join(lines[from-1:to], "")
+		if sha := fa.str("sha"); sha != "" {
+			ch["sha"] = sha
 		}
-		out["lines"] = strconv.FormatInt(from, 10) + "-" + strconv.FormatInt(to, 10)
+		changes = append(changes, ch)
 	}
-	text, cut := clip(text, maxFileBytes)
-	out["content"] = text
-	if cut || f.Truncated {
-		out["notice"] = "content truncated at 256 KiB; read the rest with start_line/end_line"
-	}
-	return out, nil
+	return c.commit(a, changes)
 }
 
-// commitSummary keeps the useful fields of a GitCommit.
-func commitSummary(v any, full bool) any {
-	m, ok := v.(map[string]any)
-	if !ok {
-		return v
-	}
-	out := map[string]any{"sha": m["sha"], "summary": m["summary"]}
-	if full {
-		out["message"] = m["message"]
-		out["parents"] = m["parents"]
-	}
-	if au, ok := m["author"].(map[string]any); ok {
-		out["author"] = au["name"]
-		out["date"] = au["date"]
-		if u, ok := au["user"].(map[string]any); ok && u["username"] != nil {
-			out["author_login"] = u["username"]
+func editFiles(c *call, a args) (any, error) {
+	files, _ := a["files"].([]any)
+	changes := make([]map[string]any, 0, len(files))
+	for i, f := range files {
+		fa := args(asMap(f))
+		p := strings.TrimPrefix(fa.str("path"), "/")
+		if p == "" {
+			return nil, fmt.Errorf("files[%d].path is required", i)
 		}
-	}
-	return out
-}
-
-func commitSummaries(list []any) []any {
-	out := make([]any, len(list))
-	for i, e := range list {
-		out[i] = commitSummary(e, false)
-	}
-	return out
-}
-
-// diffText renders a Diff as a unified diff, cut at maxOutput.
-func diffText(v any) any {
-	d, ok := v.(map[string]any)
-	if !ok {
-		return v
-	}
-	var b strings.Builder
-	files, _ := d["files"].([]any)
-	for _, f := range files {
-		fm, _ := f.(map[string]any)
-		if fm == nil {
-			continue
+		ch := map[string]any{"op": "edit", "path": p}
+		if to := strings.TrimPrefix(fa.str("move_to"), "/"); to != "" {
+			ch = map[string]any{"op": "move", "path": to, "from": p}
 		}
-		fmt.Fprintf(&b, "--- a/%s\n+++ b/%s (%s", s(fm, "oldPath"), s(fm, "newPath"), s(fm, "status"))
-		if bin, _ := fm["binary"].(bool); bin {
-			b.WriteString(", binary")
+		list, _ := fa["edits"].([]any)
+		if len(list) == 0 && ch["op"] == "edit" {
+			return nil, fmt.Errorf("files[%d] needs edits or move_to", i)
 		}
-		b.WriteString(")\n")
-		hunks, _ := fm["hunks"].([]any)
-		for _, h := range hunks {
-			hm, _ := h.(map[string]any)
-			b.WriteString(s(hm, "header"))
-			b.WriteByte('\n')
-			lines, _ := hm["lines"].([]any)
-			for _, l := range lines {
-				lm, _ := l.(map[string]any)
-				prefix := " "
-				switch s(lm, "type") {
-				case "add":
-					prefix = "+"
-				case "delete":
-					prefix = "-"
-				case "no-newline":
-					prefix = "\\"
-				}
-				b.WriteString(prefix)
-				b.WriteString(strings.TrimRight(s(lm, "text"), "\n"))
-				b.WriteByte('\n')
-			}
+		var edits []map[string]any
+		for _, e := range list {
+			ea := args(asMap(e))
+			edits = append(edits, map[string]any{"oldText": ea.raw("old_text"), "newText": ea.raw("new_text"),
+				"replaceAll": ea.str("replace_all") == "true"})
 		}
-		if t, _ := fm["truncated"].(bool); t {
-			b.WriteString("(file diff truncated)\n")
+		if edits != nil {
+			ch["edits"] = edits
 		}
-		if b.Len() > maxOutput {
-			break
+		if sha := fa.str("sha"); sha != "" {
+			ch["sha"] = sha
 		}
+		changes = append(changes, ch)
 	}
-	text, cut := clip(b.String(), maxOutput)
-	out := map[string]any{"additions": d["additions"], "deletions": d["deletions"], "files": len(files), "patch": text}
-	if t, _ := d["truncated"].(bool); t || cut {
-		out["notice"] = "diff truncated"
-	}
-	return out
+	return c.commit(a, changes)
 }
 
 // commit posts a multi-file change set for write_files and delete_files.
@@ -624,8 +404,71 @@ func (c *call) commit(a args, changes []map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	m, _ := v.(map[string]any)
-	return map[string]any{"branch": m["branch"], "commit": commitSummary(m["commit"], false)}, nil
+	m := asMap(v)
+	cm := asMap(commitSummary(m["commit"]))
+	out := map[string]any{"branch": m["branch"], "commit": cm}
+	if files, _ := m["files"].([]any); len(files) > 0 {
+		list := make([]any, len(files))
+		for i, f := range files {
+			fm := asMap(f)
+			list[i] = map[string]any{"path": fm["path"], "sha": fm["oid"]}
+		}
+		out["files"] = list
+	}
+	return withURL(out, c.link(owner, name, "commit", s(cm, "sha"))), nil
+}
+
+// refKind is the collection of the type argument.
+func refKind(a args) (string, error) {
+	switch a.str("type") {
+	case "branch":
+		return "branches", nil
+	case "tag":
+		return "tags", nil
+	}
+	return "", errors.New("argument type must be branch or tag")
+}
+
+func createRef(c *call, a args) (any, error) {
+	owner, name, err := a.repo()
+	if err != nil {
+		return nil, err
+	}
+	kind, err := refKind(a)
+	if err != nil {
+		return nil, err
+	}
+	body := a.body("name", "from")
+	if kind == "tags" {
+		body = a.body("name", "from=target", "message")
+	} else if a.str("message") != "" {
+		return nil, errors.New("only a tag has a message")
+	}
+	r, err := c.do(http.MethodPost, path("repos", owner, name, kind), nil, body)
+	if err != nil {
+		return nil, err
+	}
+	v, err := c.result(r)
+	if err != nil {
+		return nil, err
+	}
+	m := asMap(v)
+	return map[string]any{"type": a.str("type"), "name": m["name"], "commit": pick(m["commit"], "sha", "summary")}, nil
+}
+
+func deleteRef(c *call, a args) (any, error) {
+	owner, name, err := a.repo()
+	if err != nil {
+		return nil, err
+	}
+	kind, err := refKind(a)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := c.do(http.MethodDelete, path("repos", owner, name, kind, a.str("name")), nil, nil); err != nil {
+		return nil, err
+	}
+	return map[string]any{"deleted": a.str("name"), "type": a.str("type")}, nil
 }
 
 // refPage lists branches or tags.
@@ -677,23 +520,49 @@ func setBranchProtection(c *call, a args) (any, error) {
 		return nil, err
 	}
 	base := path("repos", owner, name, "branch-protections")
-	var rules []struct {
-		ID      string `json:"id"`
-		Pattern string `json:"pattern"`
-	}
+	var rules []map[string]any
 	if err := c.get(base, nil, &rules); err != nil {
 		return nil, err
 	}
-	body := a.body(protectionFields...)
+	body := map[string]any{}
 	method, p := http.MethodPost, base
 	for _, rule := range rules {
-		if rule.Pattern == pattern {
-			method, p = http.MethodPut, base+path(rule.ID)
+		if rule["pattern"] != pattern {
+			continue
+		}
+		// The API replaces the whole rule: start from the current one.
+		method, p = http.MethodPut, base+path(s(rule, "id"))
+		for _, k := range append([]string{"requiredCheckApps"}, protectionFields...) {
+			if v, ok := rule[k]; ok && v != nil {
+				body[k] = v
+			}
 		}
 	}
+	for k, v := range a.body(protectionFields...) {
+		body[k] = v
+	}
+	keepCheckApps(body)
 	r, err := c.do(method, p, nil, body)
 	if err != nil {
 		return nil, err
 	}
 	return c.result(r)
+}
+
+// keepCheckApps drops the pinned apps of the checks that are not required
+// any more, which the API refuses.
+func keepCheckApps(body map[string]any) {
+	apps, ok := body["requiredCheckApps"].(map[string]any)
+	if !ok {
+		return
+	}
+	checks, _ := body["requiredStatusChecks"].([]any)
+	for k := range apps {
+		if !slices.Contains(checks, any(k)) {
+			delete(apps, k)
+		}
+	}
+	if len(apps) == 0 {
+		delete(body, "requiredCheckApps")
+	}
 }

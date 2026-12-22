@@ -744,6 +744,17 @@ func (s *Service) Diff(ctx context.Context, who auth.Principal, owner, name stri
 	return s.o.Browse.DiffRange(ctx, gr, p.MergeBaseSha, p.HeadSha, paths)
 }
 
+// Patch returns a page of the changes of a pull request (merge base to
+// head); the refs of q are ignored.
+func (s *Service) Patch(ctx context.Context, who auth.Principal, owner, name string, number int64, q gitbrowse.PatchQuery) (gitbrowse.PatchPage, error) {
+	gr, p, err := s.pullRange(ctx, who, owner, name, number)
+	if err != nil {
+		return gitbrowse.PatchPage{}, err
+	}
+	q.Base, q.Head = p.MergeBaseSha, p.HeadSha
+	return s.o.Browse.Patch(ctx, gr, q)
+}
+
 // ---- mergeability ----
 
 // Mergeability returns the merge status of a pull request.

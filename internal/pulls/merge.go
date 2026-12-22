@@ -59,7 +59,37 @@ func (s *Service) Merge(ctx context.Context, who auth.Principal, owner, name str
 	if !canMerge(r) {
 		return "", ErrForbidden
 	}
+	if err := s.catchUp(ctx, who.Actor(), r, number); err != nil {
+		return "", err
+	}
 	return s.merge(ctx, who, r, number, in, true)
+}
+
+// catchUp moves an open pull request to the tip of its head branch when the
+// last push has not reached it yet (PushHandler runs a moment later): merging
+// in between would close it without the last commits. Heads in a fork wait
+// for the handler.
+func (s *Service) catchUp(ctx context.Context, actor uuid.UUID, r repos.Repo, number int64) error {
+	i, p, err := s.load(ctx, s.q, r.ID, number)
+	if err != nil {
+		return err
+	}
+	if i.State != issues.StateOpen || p.HeadRepoID.UUID != r.ID {
+		return nil
+	}
+	l, err := s.acquire(ctx, r.ID, gitstore.Read)
+	if err != nil {
+		return err
+	}
+	tip, err := git.ResolveRef(ctx, l.Path, nil, "refs/heads/"+p.HeadRef)
+	l.Release()
+	if err != nil {
+		return fmt.Errorf("resolve head: %w", err)
+	}
+	if tip == "" || tip == p.HeadSha {
+		return nil
+	}
+	return s.synchronize(ctx, actor, p, r.ID, p.HeadRef)
 }
 
 // merge merges the pull request. allowBypass lets a repository admin merge

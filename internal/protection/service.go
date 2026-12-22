@@ -213,6 +213,9 @@ func (e *Engine) CreateBranchRule(ctx context.Context, who auth.Principal, owner
 	if err != nil {
 		return BranchRule{}, err
 	}
+	if err := e.checkBranchRule(ctx, who, r.ID, uuid.Nil, in, users, teams); err != nil {
+		return BranchRule{}, err
+	}
 	row, err := e.q.InsertBranchProtection(ctx, dbgen.InsertBranchProtectionParams{
 		ID: uuid.New(), RepoID: r.ID, Pattern: in.Pattern, RequiredApprovals: int32(in.RequiredApprovals), //nolint:gosec // validated 0..10
 		RequireCodeOwnerReviews: in.RequireCodeOwnerReviews, DismissStaleReviews: in.DismissStaleReviews,
@@ -238,6 +241,9 @@ func (e *Engine) UpdateBranchRule(ctx context.Context, who auth.Principal, owner
 	}
 	users, teams, err := e.validateBranch(ctx, r, &in)
 	if err != nil {
+		return BranchRule{}, err
+	}
+	if err := e.checkBranchRule(ctx, who, r.ID, id, in, users, teams); err != nil {
 		return BranchRule{}, err
 	}
 	row, err := e.q.UpdateBranchProtection(ctx, dbgen.UpdateBranchProtectionParams{
@@ -323,6 +329,9 @@ func (e *Engine) CreateTagRule(ctx context.Context, who auth.Principal, owner, n
 	if err != nil {
 		return TagRule{}, err
 	}
+	if err := e.checkTagRule(ctx, who, r.ID, uuid.Nil, in, users, teams); err != nil {
+		return TagRule{}, err
+	}
 	row, err := e.q.InsertTagRule(ctx, dbgen.InsertTagRuleParams{
 		ID: uuid.New(), RepoID: r.ID, Pattern: in.Pattern, CreateMin: in.Create, UpdateMin: in.Update,
 		DeleteMin: in.Delete, AllowedUserIds: users, AllowedTeamIds: teams, AdminsBypass: in.AdminsBypass,
@@ -343,6 +352,9 @@ func (e *Engine) UpdateTagRule(ctx context.Context, who auth.Principal, owner, n
 	}
 	users, teams, err := e.validateTag(ctx, r, &in)
 	if err != nil {
+		return TagRule{}, err
+	}
+	if err := e.checkTagRule(ctx, who, r.ID, id, in, users, teams); err != nil {
 		return TagRule{}, err
 	}
 	row, err := e.q.UpdateTagRule(ctx, dbgen.UpdateTagRuleParams{

@@ -345,7 +345,7 @@ func (s *v1Server) CompareRefs(ctx context.Context, req v1gen.CompareRefsRequest
 	if fail != nil || err != nil {
 		return fail, err
 	}
-	c, err := s.browse.Compare(ctx, gitRepo(repo), req.Params.Base, req.Params.Head)
+	c, err := s.browse.Compare(ctx, gitRepo(repo), req.Params.Base, req.Params.Head, req.Params.Diff == nil || *req.Params.Diff)
 	if err != nil {
 		return browseFail(err, http.MethodGet, suffix)
 	}
@@ -362,13 +362,21 @@ func (s *v1Server) SearchCode(ctx context.Context, req v1gen.SearchCodeRequestOb
 		return fail, err
 	}
 	res, err := s.browse.Grep(ctx, gitRepo(repo), deref(p.Ref), p.Q, gitbrowse.GrepOptions{Regexp: deref(p.Regexp),
-		IgnoreCase: deref(p.IgnoreCase), Path: deref(p.Path), Limit: deref(p.Limit)})
+		IgnoreCase: deref(p.IgnoreCase), Path: deref(p.Path), Glob: deref(p.Glob), Context: deref(p.Context),
+		Offset: deref(p.Offset), Limit: deref(p.Limit)})
 	if err != nil {
 		return browseFail(err, http.MethodGet, suffix)
 	}
 	out := v1gen.CodeSearchResult{Ref: resolvedDTO(res.Ref), Truncated: res.Truncated, Matches: make([]v1gen.CodeMatch, 0, len(res.Matches))}
 	for _, m := range res.Matches {
-		out.Matches = append(out.Matches, v1gen.CodeMatch{Path: m.Path, Line: m.Line, Text: m.Text})
+		cm := v1gen.CodeMatch{Path: m.Path, Line: m.Line, Text: m.Text}
+		if len(m.Before) > 0 {
+			cm.Before = &m.Before
+		}
+		if len(m.After) > 0 {
+			cm.After = &m.After
+		}
+		out.Matches = append(out.Matches, cm)
 	}
 	return v1gen.SearchCode200JSONResponse(out), nil
 }
@@ -383,9 +391,12 @@ func (s *v1Server) EditContents(ctx context.Context, req v1gen.EditContentsReque
 	}
 	who := principal(ctx)
 	if !authz.Allowed(repo.Permission, authz.ActPush) {
-		return problemResponse{status: http.StatusForbidden, detail: "push permission is required"}, nil
+		return errPushRequired, nil
 	}
 	b := req.Body
+	if string(b.Op) == gitbrowse.OpDelete && !destructiveAllowed(ctx) {
+		return errDestructive, nil
+	}
 	var content []byte
 	if b.Content != nil {
 		if deref(b.Encoding) == v1gen.FileEditEncodingBase64 {
@@ -402,7 +413,7 @@ func (s *v1Server) EditContents(ctx context.Context, req v1gen.EditContentsReque
 	if err != nil {
 		return browseFail(err, http.MethodPost, "/contents")
 	}
-	return v1gen.EditContents201JSONResponse(v1gen.FileEditResult{Branch: res.Branch, Commit: commitDTO(res.Commit)}), nil
+	return v1gen.EditContents201JSONResponse(editResultDTO(res)), nil
 }
 
 func (s *v1Server) CreateCommit(ctx context.Context, req v1gen.CreateCommitRequestObject) (v1gen.CreateCommitResponseObject, error) {
@@ -414,12 +425,15 @@ func (s *v1Server) CreateCommit(ctx context.Context, req v1gen.CreateCommitReque
 		return fail, err
 	}
 	if !authz.Allowed(repo.Permission, authz.ActPush) {
-		return problemResponse{status: http.StatusForbidden, detail: "push permission is required"}, nil
+		return errPushRequired, nil
 	}
 	b := req.Body
 	fc := gitbrowse.FileChanges{Branch: deref(b.Branch), NewBranch: deref(b.NewBranch), Message: deref(b.Message),
 		AuthorID: principal(ctx).UserID}
 	for i, c := range b.Changes {
+		if string(c.Op) == gitbrowse.OpDelete && !destructiveAllowed(ctx) {
+			return errDestructive, nil
+		}
 		var content []byte
 		if c.Content != nil {
 			if deref(c.Encoding) == v1gen.FileChangeEncodingBase64 {
@@ -430,14 +444,17 @@ func (s *v1Server) CreateCommit(ctx context.Context, req v1gen.CreateCommitReque
 				content = []byte(*c.Content)
 			}
 		}
-		fc.Changes = append(fc.Changes, gitbrowse.FileEdit{Op: string(c.Op), Path: c.Path, Content: content,
-			ExpectedOID: deref(c.Sha)})
+		edit := gitbrowse.FileEdit{Op: string(c.Op), Path: c.Path, From: deref(c.From), Content: content, ExpectedOID: deref(c.Sha)}
+		for _, e := range deref(c.Edits) {
+			edit.Edits = append(edit.Edits, gitbrowse.TextEdit{Old: e.OldText, New: e.NewText, All: deref(e.ReplaceAll)})
+		}
+		fc.Changes = append(fc.Changes, edit)
 	}
 	res, err := s.browse.EditFiles(ctx, gitRepo(repo), fc)
 	if err != nil {
 		return browseFail(err, http.MethodPost, "/commits")
 	}
-	return v1gen.CreateCommit201JSONResponse(v1gen.FileEditResult{Branch: res.Branch, Commit: commitDTO(res.Commit)}), nil
+	return v1gen.CreateCommit201JSONResponse(editResultDTO(res)), nil
 }
 
 func (s *v1Server) SearchRepos(ctx context.Context, req v1gen.SearchReposRequestObject) (v1gen.SearchReposResponseObject, error) {
@@ -458,6 +475,14 @@ func (s *v1Server) SearchRepos(ctx context.Context, req v1gen.SearchReposRequest
 }
 
 // ---- DTOs ----
+
+func editResultDTO(r gitbrowse.EditResult) v1gen.FileEditResult {
+	files := make([]v1gen.EditedFile, 0, len(r.Files))
+	for _, f := range r.Files {
+		files = append(files, v1gen.EditedFile{Path: f.Path, Oid: f.OID})
+	}
+	return v1gen.FileEditResult{Branch: r.Branch, Commit: commitDTO(r.Commit), Files: &files}
+}
 
 func resolvedDTO(r gitbrowse.Resolved) v1gen.ResolvedRef {
 	return v1gen.ResolvedRef{Ref: r.Ref, Kind: v1gen.ResolvedRefKind(r.Kind), Name: r.Name, Commit: r.Commit}

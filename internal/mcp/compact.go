@@ -12,11 +12,10 @@ import (
 
 // Output limits.
 const (
-	maxFileBytes = 256 << 10
-	maxOutput    = 256 << 10
-	maxLogLines  = 2000
-	defPerPage   = 30
-	maxPerPage   = 100
+	maxOutput   = 128 << 10 // api_request
+	maxLogLines = 2000
+	defPerPage  = 30
+	maxPerPage  = 100
 )
 
 // noisyKeys are fields dropped from every result: links, avatars, sizes
@@ -52,6 +51,15 @@ func prune(v any) any {
 			t[i] = prune(t[i])
 		}
 		return t
+	}
+	return v
+}
+
+// withURL adds the web page of a top-level object to its summary: the lists
+// leave the links out, but what a tool made or read gets one.
+func withURL(v any, link string) any {
+	if m, ok := v.(map[string]any); ok && link != "" {
+		m["url"] = link
 	}
 	return v
 }
@@ -240,18 +248,6 @@ func clip(text string, limit int) (string, bool) {
 		cut--
 	}
 	return text[:cut], true
-}
-
-// clipTail keeps the last limit bytes of a text, on a rune boundary.
-func clipTail(text string, limit int) (string, bool) {
-	if len(text) <= limit {
-		return text, false
-	}
-	cut := len(text) - limit
-	for cut < len(text) && !utf8RuneStart(text[cut]) {
-		cut++
-	}
-	return text[cut:], true
 }
 
 func utf8RuneStart(b byte) bool { return b&0xC0 != 0x80 }
