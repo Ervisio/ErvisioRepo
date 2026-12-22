@@ -15,6 +15,14 @@ function useNow(): number {
   return now;
 }
 
+/** "Chrome, Windows" for a browser, the program as it calls itself otherwise. */
+function clientName(agent: string): string {
+  if (!agent.startsWith("Mozilla/")) return agent;
+  const browser = [["Edg/", "Edge"], ["OPR/", "Opera"], ["Firefox/", "Firefox"], ["Chrome/", "Chrome"], ["Safari/", "Safari"]].find(([k]) => k && agent.includes(k))?.[1];
+  const system = [["Android", "Android"], ["iPhone", "iOS"], ["iPad", "iOS"], ["Windows", "Windows"], ["Mac OS", "macOS"], ["Linux", "Linux"]].find(([k]) => k && agent.includes(k))?.[1];
+  return [browser, system].filter(Boolean).join(", ") || agent;
+}
+
 /** Accounts and addresses that wait after repeated failures, with what failed last and a button to let them in. */
 export function SignInLocks() {
   const t = useT("admin");
@@ -32,7 +40,7 @@ export function SignInLocks() {
       {query.isError && <p className="ui-note adm-err" role="alert">{query.error.message}</p>}
       {data && data.locks.length === 0 && <p className="ui-note">{t("locks.none")}</p>}
       {data && data.locks.length > 0 && (
-        <Table aria-label={t("locks.title")}>
+        <Table aria-label={t("locks.title")} className="adm-locks">
           <TableHead>
             <Tr><Th>{t("locks.who")}</Th><Th>{t("locks.channel")}</Th><Th>{t("locks.last")}</Th><Th>{t("locks.wait")}</Th><Th><span className="sr-only">{t("locks.unlock")}</span></Th></Tr>
           </TableHead>
@@ -66,7 +74,7 @@ function LockRow({ lock, now, pending, onUnlock }: { lock: SignInLock; now: numb
       <Td>
         <span className="adm-lk">
           <span>{t(`locks.reason.${lock.reason}`)}{lock.kind === "address" && lock.name ? <> <span className="ui-mono">{lock.name}</span></> : null}</span>
-          <small title={lock.agent}>{t("locks.count", { count: lock.failures })} · {formatDate(lock.lastFailure)}{lock.agent ? ` · ${lock.agent}` : ""}</small>
+          <small title={lock.agent}>{t("locks.count", { count: lock.failures })} · {formatDate(lock.lastFailure)}{lock.agent ? ` · ${clientName(lock.agent)}` : ""}</small>
         </span>
       </Td>
       <Td>{left > 0 ? formatSeconds(left) : <span className="ui-note">{t("locks.ready")}</span>}</Td>

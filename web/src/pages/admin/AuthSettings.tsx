@@ -47,8 +47,10 @@ function steps(first: number, longest: number): string {
  * Authentication page: sign-in protection with presets and a readable preview, the delays in force, then
  * sessions, passwords, two-factor and links. Everything here applies as soon as it is saved.
  */
-export function AuthSettings({ values, locked, field, onChange, saveBar }: {
+export function AuthSettings({ values, dirty, locked, field, onChange, saveBar }: {
   values: Values;
+  /** Keeps the save row in sight: the presets are far above it. */
+  dirty: boolean;
   locked: (key: string) => boolean;
   field: (key: string) => ReactNode;
   onChange: (key: string, v: DraftValue) => void;
@@ -120,7 +122,7 @@ export function AuthSettings({ values, locked, field, onChange, saveBar }: {
           {["auth.require_verified_email", "auth.verify_token_ttl", "auth.reset_token_ttl", "auth.invite_ttl", "auth.token_max_ttl"].map(field)}
         </SettingsCard>
       </SettingsSection>
-      {saveBar}
+      <div className={dirty ? "adm-save" : undefined}>{saveBar}</div>
     </>
   );
 }

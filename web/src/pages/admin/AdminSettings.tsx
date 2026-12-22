@@ -108,7 +108,7 @@ function SettingsForm({ data, section }: { data: InstanceSettings; section: Sett
   };
   const saveBar = <SaveBar draft={draft} labels={Object.fromEntries(data.settings.map((s) => [s.key, label(s.key)]))} onSave={save} saving={update.isPending} />;
   if (section === "auth") {
-    return <AuthSettings values={draft.value} locked={(k) => byKey.get(k)?.locked ?? true} field={field} onChange={change} saveBar={saveBar} />;
+    return <AuthSettings values={draft.value} dirty={draft.dirty.length > 0} locked={(k) => byKey.get(k)?.locked ?? true} field={field} onChange={change} saveBar={saveBar} />;
   }
 
   return (
