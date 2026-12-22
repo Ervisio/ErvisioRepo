@@ -1,16 +1,15 @@
 import { createLink, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useState, type ComponentPropsWithRef, type FormEvent } from "react";
+import type { ComponentPropsWithRef } from "react";
 import { request } from "../../api/http.ts";
 import { useMyOrgs, useSession, type UserSummary } from "../../api/identity.ts";
 import { useExploreRepos } from "../../api/personal.ts";
-import { useWeeklyActivity } from "../../api/profile.ts";
 import { useT } from "../../i18n/useT.ts";
-import { Button, EmptyState, Input, Page, Select } from "../../ui/index.ts";
+import { Button, EmptyState, Page, SearchField, Select } from "../../ui/index.ts";
 import { Avatar } from "../../ui/Avatar.tsx";
 import { AvatarImg } from "../../ui/AvatarImg.tsx";
 import { Pager } from "../code/common.tsx";
-import { RepoRow } from "./RepoList.tsx";
+import { RepoListRows } from "./RepoList.tsx";
 
 export type ExploreView = "orgs" | "users";
 export type ExploreSearch = { q?: string; sort?: "name" | "stars"; view?: ExploreView; page?: number };
@@ -26,44 +25,36 @@ export function ExplorePage({ search }: { search: ExploreSearch }) {
   const t = useT("repos");
   const navigate = useNavigate();
   const view = search.view;
-  const [draft, setDraft] = useState(search.q ?? "");
-  const go = (next: ExploreSearch) => void navigate({ to: "/explore", search: next });
+  const go = (next: ExploreSearch, replace = false) => void navigate({ to: "/explore", search: next, replace });
   const views: { id: ExploreView | undefined; label: string }[] = [
     { id: undefined, label: t("explore.view.repos") },
     { id: "orgs", label: t("explore.view.orgs") },
     { id: "users", label: t("explore.view.users") },
   ];
 
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    go({ q: draft.trim() || undefined, sort: search.sort, view });
-  }
-
   return (
     <Page section="code" title={t("explore.title")} quiet>
-      <header className="px-h">
-        <nav className="ui-seg" aria-label={t("explore.views")}>
-          {views.map((v) => (
-            <ExploreLink key={v.id ?? "repos"} to="/explore" search={{ view: v.id }} className="ui-segi" current={view === v.id} onClick={() => setDraft("")}>
-              {v.label}
-            </ExploreLink>
-          ))}
-        </nav>
-      </header>
       <div className="px-grid">
         <div className="px-main">
-          <form className="rl-bar" role="search" onSubmit={submit}>
-            <Input
-              className="rl-find"
+          <div className="ui-tools" role="search">
+            <SearchField
+              key={view ?? "repos"}
+              value={search.q ?? ""}
               label={t(view === "users" ? "explore.searchUsers" : view === "orgs" ? "explore.searchOrgs" : "explore.search")}
-              hideLabel
-              type="search"
               placeholder={t(view === "users" ? "explore.searchUsersHint" : view === "orgs" ? "explore.searchOrgs" : "explore.searchHint")}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(q) => go({ q: q || undefined, sort: search.sort, view }, true)}
             />
+            <nav className="ui-seg" aria-label={t("explore.views")}>
+              {views.map((v) => (
+                <ExploreLink key={v.id ?? "repos"} to="/explore" search={{ view: v.id }} className="ui-segi" current={view === v.id}>
+                  {v.label}
+                </ExploreLink>
+              ))}
+            </nav>
+            <span className="ui-grow" />
             {view === undefined && (
               <Select
+                className="px-sort"
                 label={t("explore.sort")}
                 hideLabel
                 value={search.sort ?? "updated"}
@@ -71,8 +62,7 @@ export function ExplorePage({ search }: { search: ExploreSearch }) {
                 options={[{ value: "updated", label: t("explore.sort.updated") }, { value: "name", label: t("explore.sort.name") }, { value: "stars", label: t("explore.sort.stars") }]}
               />
             )}
-            <Button type="submit" icon="search">{t("explore.go")}</Button>
-          </form>
+          </div>
           {view === "orgs" ? <OrgResults q={search.q} /> : view === "users" ? <UserResults q={search.q} /> : <RepoResults search={search} onPage={(n) => go({ ...search, page: n > 1 ? n : undefined })} />}
         </div>
         <ExploreAside />
@@ -86,7 +76,6 @@ function RepoResults({ search, onPage }: { search: ExploreSearch; onPage: (n: nu
   const tc = useT("common");
   const page = search.page ?? 1;
   const list = useExploreRepos({ q: search.q, sort: search.sort ?? "updated", page, perPage: PER_PAGE });
-  const activity = useWeeklyActivity(list.data?.items.map((r) => r.id) ?? []);
   if (list.isPending) return <p role="status" className="ui-note rl-none">{tc("state.loading")}</p>;
   if (list.isError) {
     return (
@@ -100,7 +89,7 @@ function RepoResults({ search, onPage }: { search: ExploreSearch; onPage: (n: nu
       {list.data.items.length === 0 ? (
         <p className="ui-note rl-none">{search.q ? t("explore.noMatch") : t("explore.empty")}</p>
       ) : (
-        <ul className="rl-list" data-list=".rl-name">{list.data.items.map((r) => <RepoRow key={r.id} repo={r} showOwner pin={false} weeks={activity.data?.get(r.id)} />)}</ul>
+        <RepoListRows repos={list.data.items} showOwner pin={false} />
       )}
       <Pager page={page} hasMore={page * PER_PAGE < list.data.totalCount} onPage={onPage} />
     </>
@@ -119,17 +108,14 @@ function OrgResults({ q }: { q?: string }) {
   const rows = (orgs.data ?? []).filter((o) => !needle || `${o.name} ${o.displayName} ${o.description}`.toLowerCase().includes(needle));
   if (rows.length === 0) return <p className="ui-note rl-none">{needle ? t("explore.noMatch") : t("explore.noOrgs")}</p>;
   return (
-    <ul className="rl-list" data-list=".rl-name">
+    <ul className="ui-rows" data-list=".ui-rw-n">
       {rows.map((o) => (
-        <li key={o.name} className="rl-row px-who">
+        <li key={o.name} className="ui-rw">
           <AvatarImg src={o.avatarUrl} className="px-org">{(o.displayName || o.name).slice(0, 1).toUpperCase()}</AvatarImg>
-          <div className="rl-main">
-            <h3 className="rl-h">
-              <Link to="/orgs/$org" params={{ org: o.name }} className="rl-name">{o.displayName || o.name}</Link>
-              <span className="rl-o">{o.name}</span>
-            </h3>
-            {o.description && <p className="rl-desc">{o.description}</p>}
-          </div>
+          <span className="ui-rw-t">
+            <Link to="/orgs/$org" params={{ org: o.name }} className="ui-rw-n">{o.displayName || o.name}</Link>
+            <span className="ui-rw-s"><span>@{o.name}</span>{o.description && <span className="rl-desc">{o.description}</span>}</span>
+          </span>
         </li>
       ))}
     </ul>
@@ -153,16 +139,14 @@ function UserResults({ q }: { q?: string }) {
   const rows = users.data ?? [];
   if (rows.length === 0) return <p className="ui-note rl-none">{t("explore.noUsers")}</p>;
   return (
-    <ul className="rl-list" data-list=".rl-name">
+    <ul className="ui-rows" data-list=".ui-rw-n">
       {rows.map((u) => (
-        <li key={u.username} className="rl-row px-who">
-          <Avatar user={u} size="xl" />
-          <div className="rl-main">
-            <h3 className="rl-h">
-              <Link to="/$owner" params={{ owner: u.username }} className="rl-name">{u.displayName || u.username}</Link>
-              <span className="rl-o">{u.username}</span>
-            </h3>
-          </div>
+        <li key={u.username} className="ui-rw">
+          <Avatar user={u} size="lg" />
+          <span className="ui-rw-t">
+            <Link to="/$owner" params={{ owner: u.username }} className="ui-rw-n">{u.displayName || u.username}</Link>
+            <span className="ui-rw-s">@{u.username}</span>
+          </span>
         </li>
       ))}
     </ul>

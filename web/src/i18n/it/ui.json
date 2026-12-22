@@ -121,5 +121,6 @@
   "pageError.retry": "Riprova",
   "pageError.reload": "Ricarica la pagina",
   "settings.results": "Impostazioni trovate",
-  "settings.general": "Generale"
+  "settings.general": "Generale",
+  "panel.close": "Chiudi (Esc)"
 }

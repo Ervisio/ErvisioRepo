@@ -3,12 +3,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useSession } from "../../api/identity.ts";
 import { localDay, statusOf, type TodoItem } from "../../api/todos.ts";
 import { useT } from "../../i18n/useT.ts";
-import { Button, EmptyState, Icon, Menu, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator } from "../../ui/index.ts";
+import { Button, EmptyState, Icon, Menu, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator, SidePanel } from "../../ui/index.ts";
 import { useClaimQuickTodo } from "../../ui/shell/QuickTodo.tsx";
 import { RepoFrame } from "../code/common.tsx";
 import { CategoryName } from "./bits.tsx";
 import { counts, filters, inCategory, matches, uncategorized, type Filter } from "./board.ts";
 import { TodoKanban } from "./TodoKanban.tsx";
+import { TodoDetail } from "./TodoDetail.tsx";
 import { AddLine, TodoGroups, useBoard, useBoardDialogs, type BoardApi } from "./TodoList.tsx";
 
 export type TodoSearch = { view?: "board"; tab?: Exclude<Filter, "open">; cat?: string; item?: string };
@@ -76,24 +77,8 @@ function RepoTodo({ owner, name, search }: { owner: string; name: string; search
 
   return (
     <div className="td-page" data-list=".td-ttl">
-      <div className="td-hd">
-        <span className="td-hd-r">
-          <div className="ui-seg" role="group" aria-label={t("view.label")}>
-            <button type="button" className="ui-segi" aria-pressed={view === "list"} aria-label={t("view.list")} title={t("view.list")} onClick={() => go({ view: undefined })}>
-              <Icon name="list" />
-            </button>
-            <button type="button" className="ui-segi" aria-pressed={view === "board"} aria-label={t("view.board")} title={t("view.board")} onClick={() => go({ view: "board" })}>
-              <Icon name="board" />
-            </button>
-          </div>
-          <Button variant="primary" icon="plus" className="td-new" aria-label={t("new")} aria-keyshortcuts="N" onClick={focusAdd}>
-            <span>{t("new")}</span>
-          </Button>
-        </span>
-      </div>
-
-      <div className="td-tabs">
-        <nav aria-label={t("filters.label")}>
+      <div className="ui-tools">
+        <nav className="ui-seg" aria-label={t("filters.label")}>
           {filters.map((f) => (
             <Link
               key={f}
@@ -101,7 +86,7 @@ function RepoTodo({ owner, name, search }: { owner: string; name: string; search
               params={{ owner, name }}
               search={{ ...search, tab: f === "open" ? undefined : f, item: undefined }}
               replace
-              className={f === "late" && n.late > 0 ? "td-tab td-tab-late" : "td-tab"}
+              className={f === "late" && n.late > 0 ? "ui-segi td-tab-late" : "ui-segi"}
               aria-current={filter === f ? "page" : undefined}
             >
               {t(`filters.${f}`)}
@@ -110,13 +95,12 @@ function RepoTodo({ owner, name, search }: { owner: string; name: string; search
           ))}
         </nav>
         <Menu
-          align="end"
           label={t("categories.label")}
           trigger={
-            <button type="button" className="td-flt" aria-label={`${t("categories.label")}: ${categoryLabel}`}>
+            <Button variant="ghost" aria-label={`${t("categories.label")}: ${categoryLabel}`}>
               {categoryLabel}
               <Icon name="down" />
-            </button>
+            </Button>
           }
         >
           <MenuRadioGroup value={category ?? ""} onValueChange={(value) => go({ cat: value || undefined })} label={t("categories.label")}>
@@ -129,6 +113,20 @@ function RepoTodo({ owner, name, search }: { owner: string; name: string; search
           <MenuSeparator />
           <MenuItem icon="plus" onSelect={() => dialogs.nameCategory()}>{t("newCategoryDots")}</MenuItem>
         </Menu>
+        <span className="ui-grow" />
+        <div className="ui-seg" role="group" aria-label={t("view.label")}>
+          <button type="button" className="ui-segi" aria-pressed={view === "list"} aria-label={t("view.list")} title={t("view.list")} onClick={() => go({ view: undefined })}>
+            <Icon name="list" />
+            <span className="cx-lbl">{t("view.list")}</span>
+          </button>
+          <button type="button" className="ui-segi" aria-pressed={view === "board"} aria-label={t("view.board")} title={t("view.board")} onClick={() => go({ view: "board", item: undefined })}>
+            <Icon name="board" />
+            <span className="cx-lbl">{t("view.board")}</span>
+          </button>
+        </div>
+        <Button variant="primary" icon="plus" className="td-new" aria-label={t("new")} aria-keyshortcuts="N" onClick={focusAdd}>
+          <span>{t("new")}</span>
+        </Button>
       </div>
 
       <AddLine
@@ -144,9 +142,10 @@ function RepoTodo({ owner, name, search }: { owner: string; name: string; search
       ) : view === "board" ? (
         <TodoKanban api={loaded} items={shown} open={search.item} onOpen={onOpen} dialogs={dialogs} categoryId={realCategory} />
       ) : (
+        <div className="ui-sd" data-open={openItem ? "" : undefined}>
         <div aria-busy={api.busy}>
           {shown.length ? (
-            <TodoGroups api={loaded} items={shown} open={search.item} onOpen={onOpen} dialogs={dialogs} />
+            <TodoGroups api={loaded} items={shown} open={search.item} onOpen={onOpen} dialogs={dialogs} detail="panel" />
           ) : (
             <p className="td-none">{t(`none.${filter}`)}</p>
           )}
@@ -156,9 +155,16 @@ function RepoTodo({ owner, name, search }: { owner: string; name: string; search
                 <Icon name={doneOpen ? "down" : "right"} />
                 {t("doneLine", { count: done.length })}
               </button>
-              {doneOpen && <TodoGroups api={loaded} items={done} open={search.item} onOpen={onOpen} dialogs={dialogs} categoryMenus={false} />}
+              {doneOpen && <TodoGroups api={loaded} items={done} open={search.item} onOpen={onOpen} dialogs={dialogs} detail="panel" categoryMenus={false} />}
             </>
           )}
+        </div>
+        {openItem && (
+          <SidePanel key={openItem.id} label={t("detail", { title: openItem.title })} head={t("title")} onClose={() => onOpen(undefined)}>
+            <h2>{openItem.title}</h2>
+            <TodoDetail api={loaded} item={openItem} place="panel" />
+          </SidePanel>
+        )}
         </div>
       )}
       {dialogs.node}

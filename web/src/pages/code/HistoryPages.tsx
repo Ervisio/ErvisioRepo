@@ -7,7 +7,7 @@ import { usePulls, type PullRequest } from "../../api/pulls.ts";
 import { useSetDefaultBranch, type Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
 import { usePageTitle } from "../../ui/shell/title.ts";
-import { Button, Dialog, DialogClose, EmptyState, Icon, Menu, MenuItem, MenuSeparator } from "../../ui/index.ts";
+import { Button, Dialog, DialogClose, EmptyState, Icon, Menu, MenuItem, MenuSeparator, SearchField } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
 import { DiffView, filePath } from "../../ui/code/DiffView.tsx";
 import { AuthorAvatar, AuthorName, CopyButton, Crumb, dayLabel, Gate, Pager, RefSwitcher, RepoFrame, shortSha, When } from "./common.tsx";
@@ -151,10 +151,7 @@ function Commits({ repo, refName, path, open }: { repo: Repo; refName: string; p
   const tools = (
     <div className="ui-tools">
       <RefSwitcher owner={owner} name={name} current={refName} onPick={(ref) => void navigate({ to: "/$owner/$name/commits", params: { owner, name }, search: { ref, path: path || undefined } })} />
-      <label className="ui-find">
-        <Icon name="search" />
-        <input type="search" value={filter} placeholder={t("commits.filter")} aria-label={t("commits.filter")} onChange={(e) => setFilter(e.target.value)} />
-      </label>
+      <SearchField value={filter} label={t("commits.filter")} delay={0} onChange={setFilter} />
       <Menu
         label={t("commits.author")}
         trigger={
@@ -182,10 +179,10 @@ function Commits({ repo, refName, path, open }: { repo: Repo; refName: string; p
   const row = (c: GitCommit) => <CommitRow key={c.sha} repo={repo} c={c} refs={refs.get(c.sha)} run={runOf(c.sha)} selected={c.sha === shown} />;
   const rows = (
     <>
-      <Gate query={log}>
+      <Gate query={log} notFound={<EmptyState icon="commit" title={t("commits.empty")} />}>
         {() =>
           list.length === 0 ? (
-            <p className="ui-note rp-pad">{all.length === 0 ? t("commits.empty") : t("commits.noMatch")}</p>
+            <EmptyState icon="commit" title={t(all.length === 0 ? "commits.empty" : "commits.noMatch")} />
           ) : split ? (
             <ul className="ui-rows" data-list=".ui-rw-n" aria-label={t("commits.list")}>{list.map(row)}</ul>
           ) : (
@@ -364,7 +361,7 @@ function BranchesBody({ repo, page }: { repo: Repo; page: number }) {
   const shown = items.filter((b) => matches(b, view) && (!q.trim() || b.name.toLowerCase().includes(q.trim().toLowerCase())));
   return (
     <div className="cm-page br-page">
-      <div className="cm-top">
+      <div className="ui-tools">
         <div className="ui-seg" role="group" aria-label={t("branches.view")}>
           {branchViews.map((v) => (
             <button key={v} type="button" className="ui-segi" aria-pressed={view === v} onClick={() => setView(v)}>
@@ -372,11 +369,8 @@ function BranchesBody({ repo, page }: { repo: Repo; page: number }) {
             </button>
           ))}
         </div>
-        <span className="acc-grow" />
-        <label className="cx-find cm-filter">
-          <Icon name="search" />
-          <input type="search" value={q} placeholder={t("branches.search")} aria-label={t("branches.search")} onChange={(e) => setQ(e.target.value)} />
-        </label>
+        <SearchField value={q} label={t("branches.search")} delay={0} onChange={setQ} />
+        <span className="ui-grow" />
         <Link className="ui-btn ui-btn-secondary" to="/$owner/$name/compare" params={{ owner, name }} search={{ base: repo.defaultBranch }}>
           {t("branches.compare")}
         </Link>
@@ -423,14 +417,16 @@ function BranchRow({ repo, b, pull }: { repo: Repo; b: Branch; pull?: PullReques
   return (
     <tr>
       <th scope="row">
-        <Link className="br-name ui-mono" to="/$owner/$name" params={{ owner, name }} search={{ ref: b.name }}>
-          {b.name}
-        </Link>
-        {b.default && <span className="ui-chip">{t("branches.default")}</span>}
+        <span className="br-in">
+          <Link className="br-name ui-mono" to="/$owner/$name" params={{ owner, name }} search={{ ref: b.name }}>
+            {b.name}
+          </Link>
+          {b.default && <span className="ui-chip">{t("branches.default")}</span>}
+        </span>
       </th>
       <td>
         <Link to="/$owner/$name/commit/$sha" params={{ owner, name, sha: b.commit.sha }} className="br-cm" title={b.commit.summary}>
-          <When iso={b.commit.date} /> · {b.commit.author}
+          <When iso={b.commit.date} />, {b.commit.author}
         </Link>
       </td>
       <td className="br-num">

@@ -20,10 +20,6 @@
   "reason.subscribed": "Seguita",
   "reason.comment": "Commento",
   "reason.state_change": "Cambio di stato",
-  "subject.issue": "Issue",
-  "subject.pull_request": "Pull request",
-  "subject.release": "Release",
-  "subject.commit": "Commit",
   "view.unread": "In arrivo",
   "view.review": "Review",
   "view.assigned": "Assegnate",
@@ -34,7 +30,6 @@
   "loading": "Caricamento…",
   "loadError": "Impossibile caricare le notifiche.",
   "preview": "Anteprima",
-  "pick": "Scegli una notifica per vederla qui.",
   "state.open": "Aperta",
   "state.closed": "Chiusa",
   "state.merged": "Unita",
@@ -44,5 +39,7 @@
   "wantsMerge": "vuole unire in",
   "from": "da",
   "empty.review": "Nessuna richiesta di review",
-  "empty.assigned": "Nulla assegnato a te"
+  "empty.assigned": "Nulla assegnato a te",
+  "noMatch": "Nessuna notifica corrisponde",
+  "retry": "Riprova"
 }

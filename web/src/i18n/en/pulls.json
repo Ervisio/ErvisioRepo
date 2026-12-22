@@ -188,5 +188,6 @@
   "checks.loading": "Loading checks",
   "checks.empty": "No checks",
   "checks.emptyHint": "Commit {sha} has no statuses or check runs.",
-  "checks.summary": "{passed} of {total} checks passed"
+  "checks.summary": "{passed} of {total} checks passed",
+  "ghost": "deleted user"
 }

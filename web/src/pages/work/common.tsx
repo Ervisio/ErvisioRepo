@@ -5,6 +5,7 @@ import { useT } from "../../i18n/useT.ts";
 import { parseHex } from "../../lib/color.ts";
 import { Markdown } from "../../lib/markdown.tsx";
 import { Button, Icon, Menu, MenuItem, Person, shownUser, type ButtonProps, type IconName } from "../../ui/index.ts";
+import { When } from "../code/common.tsx";
 import { useNotify } from "../account/common.tsx";
 import { useInAppLinks, useMarkdownContext } from "../code/Readme.tsx";
 import { useNarrow } from "../../ui/shell/width.ts";
@@ -42,51 +43,28 @@ export function StatePill({ state, label, kind }: { state: WorkState; label: str
   );
 }
 
-/* List pages (DESIGN 2026-11-17): saved views on the left, title row, search and filter chips, one-line rows. */
+/* List pages (1.38): one toolbar with search and views, the filters under it, flat rows. */
 
-/** Frame of the issue and pull request lists. `views` holds `.wk-vw-a` links (aria-current on the active one). */
-export function ListFrame({ views, viewsLabel, title, count, actions, toolbar, children }: {
+/** Frame of the issue and pull request lists. `views` holds `.ui-segi` links (aria-current on the active one). */
+export function ListFrame({ views, viewsLabel, search, actions, filters, children }: {
   views: ReactNode;
   viewsLabel: string;
-  title: string;
-  count?: string;
+  search: ReactNode;
   actions?: ReactNode;
-  toolbar: ReactNode;
+  filters: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <div className="wk-lg">
-      <nav className="wk-vw" aria-label={viewsLabel}>
-        {views}
-      </nav>
-      <div className="wk-lmain">
-        <div className="wk-lh">
-          <h2>{title}</h2>
-          {count && <span className="ui-tm">{count}</span>}
-          {actions && <span className="wk-lh-r">{actions}</span>}
-        </div>
-        <div className="wk-fb">{toolbar}</div>
-        {children}
+    <>
+      <div className="ui-tools">
+        {search}
+        <nav className="ui-seg" aria-label={viewsLabel}>{views}</nav>
+        <span className="ui-grow" />
+        {actions}
       </div>
-    </div>
-  );
-}
-
-/** Search field of a list toolbar; submits on Enter. */
-export function ListSearch({ label, placeholder, initial, onSearch }: { label: string; placeholder: string; initial: string; onSearch: (q: string) => void }) {
-  const [q, setQ] = useState(initial);
-  return (
-    <form
-      className="wk-search"
-      role="search"
-      onSubmit={(e) => {
-        e.preventDefault();
-        onSearch(q.trim());
-      }}
-    >
-      <Icon name="search" />
-      <input className="wk-search-in" type="search" aria-label={label} placeholder={placeholder} value={q} onChange={(e) => setQ(e.target.value)} />
-    </form>
+      <div className="wk-fb">{filters}</div>
+      {children}
+    </>
   );
 }
 
@@ -116,7 +94,7 @@ export function RowGroups<T>({ groups, label, getKey, row }: {
   row: (x: T) => ReactNode;
 }) {
   return (
-    <div className="wk-rows" aria-label={label} role="group" data-list=".wk-ir-t">
+    <div className="wk-rows" aria-label={label} role="group" data-list=".ui-rw-n">
       {groups.map((g) => (
         <section key={g.key} className="wk-rgroup">
           {g.title && (
@@ -125,9 +103,9 @@ export function RowGroups<T>({ groups, label, getKey, row }: {
               <span className="ui-tm">{g.items.length}</span>
             </h3>
           )}
-          <ul className="wk-list">
+          <ul className="ui-rows">
             {g.items.map((x) => (
-              <li key={getKey(x)}>{row(x)}</li>
+              <li key={getKey(x)} className="ui-rw">{row(x)}</li>
             ))}
           </ul>
         </section>
@@ -136,17 +114,25 @@ export function RowGroups<T>({ groups, label, getKey, row }: {
   );
 }
 
-/** One list row: state icon, #number, title link (stretched over the row), tags, comments, people. */
-export function WorkRow({ icon, number, link, tags, side, people }: { icon: ReactNode; number: number; link: ReactNode; tags?: ReactNode; side?: ReactNode; people?: ReactNode }) {
+/** One list row: state icon, title link (over the whole row) with its tags, who opened it and when, comments, people. */
+export function WorkRow({ icon, number, link, tags, author, date, side, people }: { icon: ReactNode; number: number; link: ReactNode; tags?: ReactNode; author: string; date: string; side?: ReactNode; people?: ReactNode }) {
   return (
-    <div className="wk-ir">
+    <>
       {icon}
-      <span className="wk-ir-n">#{number}</span>
-      {link}
-      <span className="wk-ir-l">{tags}</span>
-      <span className="wk-ir-c">{side}</span>
-      <span className="wk-ir-c">{people}</span>
-    </div>
+      <span className="ui-rw-t">
+        <span className="wk-ir-h">
+          {link}
+          <span className="wk-ir-l">{tags}</span>
+        </span>
+        <span className="ui-rw-s">
+          <span>#{number}</span>
+          <span>{author}</span>
+          <When iso={date} />
+        </span>
+      </span>
+      {side}
+      {people}
+    </>
   );
 }
 

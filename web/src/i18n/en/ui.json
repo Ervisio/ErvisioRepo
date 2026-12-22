@@ -121,5 +121,6 @@
   "pageError.retry": "Try again",
   "pageError.reload": "Reload the page",
   "settings.results": "Settings found",
-  "settings.general": "General"
+  "settings.general": "General",
+  "panel.close": "Close (Esc)"
 }

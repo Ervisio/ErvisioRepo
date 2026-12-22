@@ -67,9 +67,9 @@
 .au-bulk { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; border-radius: 12px; background: var(--sel); font-size: 13.5px; }
 .au-bulk b { margin-right: auto; font-weight: 600; }
 .au-t { display: flex; flex-direction: column; }
-.au-r { display: grid; grid-template-columns: 18px minmax(0, 1.6fr) 100px 110px 90px 120px; gap: 12px; align-items: center; padding: var(--row-pad) 12px; font-size: 13.5px; border-radius: 10px; }
-.au-r + .au-r:not(.on) { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--line) 45%, transparent); }
-.au-r.on { background: var(--raise); }
+.au-r { display: grid; grid-template-columns: 18px minmax(0, 1.6fr) 100px 110px 90px 120px; gap: 12px; align-items: center; padding: var(--row-pad) 0; font-size: 13.5px; }
+.au-r + .au-r { border-top: 1px solid var(--thin); }
+.au-r.on { background: var(--sel); }
 .au-h { padding-top: 4px; padding-bottom: 8px; font-size: 12px; color: var(--ink2); font-weight: 500; }
 .au-cb { width: 16px; height: 16px; margin: 0; accent-color: var(--acc-fill); }
 .au-u { display: flex; align-items: center; gap: 4px; min-width: 0; }

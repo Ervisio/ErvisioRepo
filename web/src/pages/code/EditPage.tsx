@@ -58,8 +58,12 @@ function EditExisting({ repo, refName, path }: { repo: Repo; refName: string; pa
 }
 
 function EditNew({ repo, refName, dir }: { repo: Repo; refName: string; dir: string }) {
+  const t = useT("code");
   const tree = useTreeNames(repo.owner, repo.name, refName, dir);
-  return <Gate query={tree}>{(tr) => (writable(repo, tr.ref) ? <EditorForm repo={repo} branch={shortBranch(tr.ref.name)} dir={dir} /> : <NotAllowed />)}</Gate>;
+  // The default branch has no root folder: the repository is empty, and this is its first file.
+  const first = refName === repo.defaultBranch && dir === "" && canWrite(repo.permission);
+  const notFound = first ? <EditorForm repo={repo} branch={refName} dir="" /> : <EmptyState icon="folder" title={t("tree.notFound")} description={t("tree.notFoundHint", { ref: refName })} />;
+  return <Gate query={tree} notFound={notFound}>{(tr) => (writable(repo, tr.ref) ? <EditorForm repo={repo} branch={shortBranch(tr.ref.name)} dir={dir} /> : <NotAllowed />)}</Gate>;
 }
 
 /** Problem with a new file name, or undefined when it is acceptable. */

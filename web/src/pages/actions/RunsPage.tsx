@@ -1,11 +1,11 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { RUNS_PER_PAGE, useDispatch, useRuns, useWorkflows, type ActionsRun, type ActionsWorkflow, type RunFilter } from "../../api/actions.ts";
 import { canMaintain, canWrite } from "../../api/code.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
 import { lazyPage } from "../../lib/lazyPage.tsx";
-import { BotMark, Button, Dialog, DialogClose, EmptyState, Icon, Input, Menu, MenuItem, MenuLabel, MenuSeparator, Select } from "../../ui/index.ts";
+import { BotMark, Button, Dialog, DialogClose, EmptyState, FilterTag, Input, Menu, MenuItem, MenuLabel, MenuSeparator, SearchField, Select } from "../../ui/index.ts";
 import { useLive } from "../../ui/shell/live.ts";
 import { SplitButton, SplitView, useSplit } from "../../ui/shell/SplitView.tsx";
 import { repoPath, useStepList } from "../../ui/shell/steps.ts";
@@ -140,10 +140,7 @@ function RunsTools({ repo, filter, total, go, start, onStart }: { repo: Repo; fi
         {otherStates.map((s) => pick("status", s, t(`filterStatus.${s}`)))}
       </Menu>
       {chips.map(([key, label]) => (
-        <button key={key} type="button" className="ui-tag" aria-label={t("filter.remove", { name: label })} title={t("filter.remove", { name: label })} onClick={() => go({ [key]: undefined })}>
-          <span>{label}</span>
-          <Icon name="x" />
-        </button>
+        <FilterTag key={key} label={label} remove={t("filter.remove", { name: label })} onRemove={() => go({ [key]: undefined })} />
       ))}
       <span className="ui-grow" />
       <span className="ui-lnks">
@@ -154,32 +151,6 @@ function RunsTools({ repo, filter, total, go, start, onStart }: { repo: Repo; fi
       <SplitButton />
       {canWrite(repo.permission) && startable.length > 0 && <DispatchDialog key={current?.path} repo={repo} workflows={startable} first={current && startable.includes(current) ? current : undefined} open={start} onOpenChange={onStart} />}
     </div>
-  );
-}
-
-/** Text that filters while one types; the address changes when the typing stops. */
-function SearchField({ value, label, onChange }: { value: string; label: string; onChange: (value: string) => void }) {
-  const [text, setText] = useState(value);
-  const [seen, setSeen] = useState(value);
-  if (seen !== value) {
-    // Changed from outside (back, "clear the filters").
-    setSeen(value);
-    if (text.trim() !== value) setText(value);
-  }
-  const send = useRef(onChange);
-  useEffect(() => {
-    send.current = onChange;
-  });
-  useEffect(() => {
-    if (text.trim() === value) return;
-    const timer = window.setTimeout(() => send.current(text.trim()), 300);
-    return () => window.clearTimeout(timer);
-  }, [text, value]);
-  return (
-    <label className="ui-find">
-      <Icon name="search" />
-      <input type="search" value={text} placeholder={label} aria-label={label} maxLength={200} autoComplete="off" spellCheck={false} onChange={(e) => setText(e.target.value)} />
-    </label>
   );
 }
 

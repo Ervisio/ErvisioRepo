@@ -188,5 +188,6 @@
   "checks.loading": "Caricamento dei controlli",
   "checks.empty": "Nessun controllo",
   "checks.emptyHint": "Il commit {sha} non ha stati né controlli.",
-  "checks.summary": "{passed} controlli su {total} superati"
+  "checks.summary": "{passed} controlli su {total} superati",
+  "ghost": "utente eliminato"
 }

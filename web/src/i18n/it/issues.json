@@ -74,5 +74,6 @@
   "new.titleHint": "Titolo",
   "new.bodyHint": "Descrivi il problema e come riprodurlo. Markdown supportato, trascina o incolla file per allegarli.",
   "new.another": "Creane un'altra",
-  "new.created": "Issue #{number} creata"
+  "new.created": "Issue #{number} creata",
+  "ghost": "utente eliminato"
 }

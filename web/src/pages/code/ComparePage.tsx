@@ -58,7 +58,7 @@ function CompareBody({ repo, base, head }: { repo: Repo; base: string; head: str
                   {c.commits.length === 0 ? (
                     <p className="ui-note acc-pad">{t("compare.identical")}</p>
                   ) : (
-                    <ul className="rp-list">
+                    <ul className="ui-rows">
                       {c.commits.map((x) => (
                         <CommitRow key={x.sha} repo={repo} c={x} />
                       ))}

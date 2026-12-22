@@ -275,7 +275,6 @@
   "runners.sum.slots": "slots in use",
   "runners.emptyTitle": "No runners",
   "runners.emptyHint": "Actions jobs stay queued until a runner is available. On a Linux server one command is enough: it shows a code to approve here.",
-  "runners.col.runner": "Runner",
   "runners.menuOf": "Actions for {name}",
   "runners.remove": "Remove",
   "runners.d.jobs": "Running jobs",
@@ -489,5 +488,7 @@
   "filterStatus.all": "All",
   "event.workflow_dispatch": "manual start",
   "event.schedule": "schedule",
-  "event.pull_request": "pull request"
+  "event.pull_request": "pull request",
+  "runners.slots": "{n} of {total} slots",
+  "runners.d.diskShort": "Disk"
 }

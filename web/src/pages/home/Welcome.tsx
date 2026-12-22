@@ -56,7 +56,7 @@ export function Welcome({ username, onCreate }: { username: string; onCreate: ()
     <div className="hp-body">
       <CreateOrgDialog open={creatingOrg} onOpenChange={setCreatingOrg} />
       <div className="hp-start">
-        <section className="ui-box" aria-labelledby="hp-start-h">
+        <section className="ui-box ui-fill" aria-labelledby="hp-start-h">
           <div className="ui-box-h">
             <Icon name="list" className="ui-st-info" />
             <h2 id="hp-start-h">{t("start.title")}</h2>
@@ -78,7 +78,7 @@ export function Welcome({ username, onCreate }: { username: string; onCreate: ()
             </ol>
           </div>
         </section>
-        <section className="ui-box" aria-labelledby="hp-push-h">
+        <section className="ui-box ui-fill" aria-labelledby="hp-push-h">
           <div className="ui-box-h">
             <Icon name="code" />
             <h2 id="hp-push-h">{t("push.title")}</h2>

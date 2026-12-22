@@ -67,7 +67,7 @@ export function Launchpad({ repos, pins }: { repos: UseQueryResult<Repo[]>; pins
               <li>
                 <Link to="/repos" className="hp-chip hp-chip-all">
                   <b>{t("repos.all")}</b>
-                  <span className="ui-n">{repos.data.length >= 100 ? "100+" : repos.data.length}</span>
+                  <span className="ui-n">{repos.data.length}</span>
                 </Link>
               </li>
             )}

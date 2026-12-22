@@ -247,14 +247,14 @@ img[data-zoom]:focus-visible { outline: 2px solid var(--hue); outline-offset: 2p
 .st-sh { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; padding-bottom: 10px; margin-bottom: 16px; border-bottom: 1px solid var(--soft); }
 .st-sh h2 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.01em; line-height: 1.3; }
 .st-sh .ui-note { margin-top: 4px; color: var(--ink2); font-size: 12.5px; }
-.st-sh-a { display: flex; gap: 8px; }
+.st-sh > :first-child { flex: 1 1 260px; }
+.st-sh-a { display: flex; flex-wrap: wrap; gap: 8px; }
 .st-body { display: flex; flex-direction: column; gap: 16px; }
 /* Cards inside a section lose their own box; lists and tables keep a bordered one. */
 :root:root .st-sec > .st-body :is(.ui-card, .st-card) { background: none; box-shadow: none; border-radius: 0; padding: 0; margin: 0; }
-:root:root .st-sec > .st-body .ui-table-wrap { background: none; border-radius: var(--r-ctl); box-shadow: inset 0 0 0 1px var(--line); padding: 0; margin: 0; overflow: hidden; }
-:root:root:root .st-sec > .st-body .ui-table-wrap { background: var(--surface); box-shadow: none; border-radius: var(--b-r); }
 .st-body .acc-block { margin: 0; }
-.st-body .ui-card-head { padding: 0 0 4px; }
+:root:root .st-body .ui-card-head { padding: 0 0 4px; }
+.st-body :is(.ui-card .acc-pad, .ui-inline) { padding-inline: 0; }
 .st-body .ui-card-head h3 { font-size: 14px; font-weight: 600; color: var(--ink); }
 .st-card { display: flex; flex-direction: column; gap: 16px; }
 .st-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
@@ -315,16 +315,9 @@ img[data-zoom]:focus-visible { outline: 2px solid var(--hue); outline-offset: 2p
 .st-drow .st-l { flex: 1 1 240px; }
 .st-drow .st-lb { font-size: 14px; }
 .st-drow-a { display: flex; gap: 8px; }
-.st-list { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-ctl); overflow: hidden; }
-:root:root .st-list { border: 0; border-radius: var(--b-r); background: var(--surface); padding: 6px; }
-.st-item { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 52px; padding: 10px 16px; }
-:root:root .st-item { background: var(--bg); padding: 10px 14px; }
-:root:root .st-item:first-child { border-radius: 10px 10px 0 0; }
-:root:root .st-item:last-child { border-radius: 0 0 10px 10px; }
-:root:root .st-item:only-child { border-radius: 10px; }
-.st-item + .st-item { border-top: 1px solid var(--soft); }
-.st-item:hover { background: var(--surface); }
-:root:root .st-item:hover { background: color-mix(in srgb, var(--bg) 85%, var(--ink) 4%); }
+.st-list { display: flex; flex-direction: column; }
+.st-item { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 52px; padding: 10px 0; }
+.st-item + .st-item { border-top: 1px solid var(--thin); }
 .st-item-m { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
 .st-item-a { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .st .ui-btn:not(.ui-btn-sm), .st .ui-input, .st .ui-select { height: var(--ctl); }
@@ -337,11 +330,8 @@ img[data-zoom]:focus-visible { outline: 2px solid var(--hue); outline-offset: 2p
 .st-add { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
 .st-add > .ui-field { flex: 1 1 180px; }
 .st-add > .st-narrow { flex: 0 1 140px; }
-/* Tables: surface header row, 40 px rows, rules between rows. */
-.st .ui-table th { height: 36px; padding: 0 16px; background: var(--strip); border-bottom: 1px solid var(--soft); font-size: 12px; font-weight: 600; }
-.st .ui-table td { height: var(--row); padding: min(8px, var(--row-pad)) 16px; border-bottom: 1px solid var(--soft); }
-.st .ui-table tbody tr:last-child td { border-bottom: 0; }
-.st .ui-table td:first-child, .st .ui-table th:first-child, .st .ui-table td:last-child, .st .ui-table th:last-child { border-radius: 0; }
+.st .ui-table th { height: 36px; }
+.st .ui-table td { height: var(--row); padding-block: min(8px, var(--row-pad)); }
 .st .adm-pager { padding-block: 10px; }
 
 @container main (max-width: 760px) {
@@ -424,12 +414,17 @@ img[data-zoom]:focus-visible { outline: 2px solid var(--hue); outline-offset: 2p
 :root:root :is(.ui-input, .ui-select):focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
 :root:root .ui-field-err .ui-input { box-shadow: inset 0 0 0 1px var(--err); }
 :root:root .ui-field > label { font-weight: 600; }
-:root:root :is(.ui-card, .ui-box, .ui-table-wrap, .ui-dialog) :is(.ui-input, .ui-select) { background: var(--bg); }
+:root:root :is(.ui-card, .ui-box, .ui-dialog) :is(.ui-input, .ui-select) { background: var(--bg); }
 :root:root .ui-dialog :is(.ui-input, .ui-select):hover:not(:disabled, [data-disabled]) { background: var(--raise); }
-:root:root :is(.ui-card, .ui-box, .ui-table-wrap) .ui-btn-secondary { background: var(--raise); }
-:root:root :is(.ui-card, .ui-box, .ui-table-wrap) .ui-btn-secondary:hover { background: color-mix(in srgb, var(--raise) 70%, var(--ink) 8%); filter: none; }
+:root:root :is(.ui-card, .ui-box) .ui-btn-secondary { background: var(--raise); }
+:root:root :is(.ui-card, .ui-box) .ui-btn-secondary:hover { background: color-mix(in srgb, var(--raise) 70%, var(--ink) 8%); filter: none; }
 :root:root :is(.ui-card, .ui-box) { background: var(--surface); border-radius: var(--b-r); padding: 6px; box-shadow: none; }
-:root:root .ui-table-wrap { background: var(--surface); border-radius: var(--b-r); box-shadow: none; }
+:root:root .ui-table-wrap { padding: 0; border-radius: 0; background: none; box-shadow: none; }
+.ui-table-wrap .ui-table :is(th, td):first-child { padding-left: 0; }
+.ui-table-wrap .ui-table :is(th, td):last-child { padding-right: 0; }
+.ui-table th { border-bottom: 1px solid var(--thin); font-weight: 500; }
+.ui-table tbody tr + tr td { border-top: 1px solid var(--thin); }
+.ui-table tbody tr:hover td { background: none; }
 :root:root .ui-card-head { padding: 8px 10px 10px; }
 :root:root .ui-card-head h3 { font-size: 14px; font-weight: 600; }
 :root:root .ui-row { border-radius: 8px; }
@@ -472,11 +467,11 @@ img[data-zoom]:focus-visible { outline: 2px solid var(--hue); outline-offset: 2p
 .ui-rw[aria-current]::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px; border-radius: 2px; background: var(--acc-fill); }
 .ui-rw-t { flex: 1; min-width: 0; }
 .ui-rw-n { display: block; overflow: hidden; color: var(--ink); font-size: 14px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-a.ui-rw-n:hover { color: var(--accent); }
+:is(a, button).ui-rw-n:hover { color: var(--accent); }
 /* The main link of a row covers it: its other controls stay above (.ui-rw-x). */
-a.ui-rw-n::before { content: ""; position: absolute; inset: 0; border-radius: 8px; }
-a.ui-rw-n:focus-visible { outline: none; }
-a.ui-rw-n:focus-visible::before { outline: 2px solid var(--accent); outline-offset: -2px; }
+:is(a, button).ui-rw-n::before { content: ""; position: absolute; inset: 0; border-radius: 8px; }
+:is(a, button).ui-rw-n:focus-visible { outline: none; }
+:is(a, button).ui-rw-n:focus-visible::before { outline: 2px solid var(--accent); outline-offset: -2px; }
 .ui-rw-x { position: relative; z-index: 1; }
 .ui-rw-s { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 10px; min-width: 0; color: var(--ink2); font-size: 13px; }
 .ui-rw-s > * { min-width: 0; }

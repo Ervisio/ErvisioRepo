@@ -7,7 +7,7 @@ import { useT } from "../../i18n/useT.ts";
 import { Button, EmptyState, Icon } from "../../ui/index.ts";
 import { useShell } from "../../ui/shell/context.ts";
 import { usePageTitle } from "../../ui/shell/title.ts";
-import { EmptyRepoCard } from "../repos/RepoPage.tsx";
+import { EmptyRepo } from "../repos/RepoPage.tsx";
 import { RepoImportBanner } from "../imports/RepoBits.tsx";
 import { AuthorAvatar, AuthorName, dirOf, Gate, RefSwitcher, RepoFrame, shortSha, When } from "./common.tsx";
 import { CodeLayout } from "./FileTree.tsx";
@@ -48,7 +48,7 @@ function HomeBody({ repo, refName }: { repo: Repo; refName: string }) {
   const navigate = useNavigate();
   const { query, tree, commits } = useDirectory(repo, refName, "");
   const notFound =
-    refName === repo.defaultBranch ? <EmptyRepoCard repo={repo} /> : <EmptyState icon="folder" title={t("tree.notFound")} description={t("tree.notFoundHint", { ref: refName })} />;
+    refName === repo.defaultBranch ? <EmptyRepo repo={repo} /> : <EmptyState icon="folder" title={t("tree.notFound")} description={t("tree.notFoundHint", { ref: refName })} />;
   const { goToFile } = useShell();
   const empty = refName === repo.defaultBranch && query.error instanceof ApiError && query.error.status === 404;
   return (

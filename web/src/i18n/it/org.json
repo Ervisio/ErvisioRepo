@@ -17,9 +17,7 @@
   "permission.admin": "Amministrazione",
   "members.title": "Membri",
   "members.empty": "Nessun membro",
-  "members.user": "Utente",
   "members.role": "Ruolo",
-  "members.actions": "Azioni",
   "members.roleOf": "Ruolo di {user}",
   "members.roleSaved": "Ruolo aggiornato",
   "members.remove": "Rimuovi {user}",
@@ -50,7 +48,6 @@
   "tab.hooks": "Webhook",
   "role.admin": "Amministratore",
   "permission.none": "Nessuno",
-  "members.since": "Membro dal",
   "invites.by": "invitato da {user}",
   "invites.link": "Link di invito (condividilo se l'email non arriva)",
   "settings.title": "Impostazioni dell'organizzazione",
@@ -127,5 +124,6 @@
   "settings.image.remove": "Rimuovi",
   "settings.image.uploaded": "Immagine aggiornata",
   "settings.image.removed": "Immagine rimossa",
-  "tab.credentials": "Credenziali Git"
+  "tab.credentials": "Credenziali Git",
+  "members.sinceDay": "nell'organizzazione dal {date}"
 }

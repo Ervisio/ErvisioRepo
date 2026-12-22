@@ -85,10 +85,8 @@
   "linkHints.branch": "Branch name",
   "linkHints.commit": "Commit SHA",
   "add": "Add",
-  "detail": "Details of {title}",
   "createdBy": "Created by {name}",
   "created": "Created",
-  "close": "close",
   "category": "Category",
   "notes": "Notes",
   "notesPlaceholder": "Notes (Markdown)…",
@@ -122,5 +120,6 @@
   "quick.orgList": "{org} (organization)",
   "quick.added": "ToDo added to {list}",
   "quick.denied": "You cannot add ToDo to this list.",
-  "quick.noLists": "No list available: open a repository or an organization first."
+  "quick.noLists": "No list available: open a repository or an organization first.",
+  "detail": "Details of {title}"
 }

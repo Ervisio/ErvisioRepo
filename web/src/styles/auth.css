@@ -73,7 +73,8 @@
 .auth-scope small { color: var(--ink3); font-size: 12.5px; }
 
 /* ---------- Account, organization, audit ---------- */
-.acc-pad { padding: 8px 10px; }
+.acc-pad { padding: 10px 0; }
+:is(.ui-card, .cx-tree, .ui-dialog) .acc-pad { padding: 8px 10px; }
 .acc-form { display: flex; flex-direction: column; gap: 12px; padding: 6px 10px 10px; max-width: 520px; }
 .acc-form.acc-pad { padding: 8px 10px; }
 .acc-inline { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; padding: 6px 10px; }
@@ -93,7 +94,7 @@
 .acc-code-multi { white-space: pre; overflow-x: auto; }
 .acc-scopes { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px 12px; }
 .acc-scopes legend { padding: 0; margin-bottom: 6px; font-size: 13px; font-weight: 700; }
-.acc-check { display: flex; align-items: center; gap: 8px; font: 500 12.5px var(--mono); }
+.acc-check { display: flex; align-items: center; gap: 8px; font: 400 13.5px var(--font); }
 .acc-toggle { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
 .acc-area { width: 100%; resize: vertical; height: auto; }
 

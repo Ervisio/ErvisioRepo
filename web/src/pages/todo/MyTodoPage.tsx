@@ -3,6 +3,7 @@ import { isLate, localDay, statusOf, useMyTodos, useTodoWrite, type MyTodo, type
 import { useT } from "../../i18n/useT.ts";
 import { Button, EmptyState, Icon, Page } from "../../ui/index.ts";
 import { useQuickTodo } from "../../ui/shell/QuickTodo.tsx";
+import { When } from "../code/common.tsx";
 import { Assignee, DueText, RowMarks, TodoCheck } from "./bits.tsx";
 
 export type MyTodoTab = "late" | "done";
@@ -33,21 +34,19 @@ export function MyTodoPage({ tab }: { tab?: MyTodoTab }) {
   const pending = write.update.isPending ? write.update.variables?.id : undefined;
 
   return (
-    <Page
-      section="issue"
-      title={t("mine.title")}
-      actions={quick && <Button variant="primary" icon="plus" aria-keyshortcuts="N" onClick={quick.open}>{t("new")}</Button>}
-    >
+    <Page section="issue" title={t("mine.title")}>
       <div className="td-page td-mine" data-list=".td-ttl">
-        <div className="td-tabs">
-          <nav aria-label={t("filters.label")}>
+        <div className="ui-tools">
+          <nav className="ui-seg" aria-label={t("filters.label")}>
             {tabs.map((f) => (
-              <Link key={f} to="/todo" search={{ tab: f === "open" ? undefined : f }} replace className={f === "late" && !!count.late ? "td-tab td-tab-late" : "td-tab"} aria-current={current === f ? "page" : undefined}>
+              <Link key={f} to="/todo" search={{ tab: f === "open" ? undefined : f }} replace className={f === "late" && !!count.late ? "ui-segi td-tab-late" : "ui-segi"} aria-current={current === f ? "page" : undefined}>
                 {t(`mine.${f}`)}
                 {count[f] !== undefined && <span className="td-tab-n">{count[f]}</span>}
               </Link>
             ))}
           </nav>
+          <span className="ui-grow" />
+          {quick && <Button variant="primary" icon="plus" className="td-new" aria-label={t("new")} aria-keyshortcuts="N" onClick={quick.open}><span>{t("new")}</span></Button>}
         </div>
         {write.update.isError && <p className="td-err" role="alert">{t("failed")}</p>}
         {list.isPending ? (
@@ -75,7 +74,7 @@ export function MyTodoPage({ tab }: { tab?: MyTodoTab }) {
                   )}
                   <span className="td-n">{items.length}</span>
                 </div>
-                <ul className="td-grp">
+                <ul className="ui-rows td-grp">
                   {items.map((row) => (
                     <MyRow
                       key={`${fullName}/${row.item.id}`}
@@ -102,8 +101,8 @@ function MyRow({ row, busy, onToggle }: { row: MyTodo; busy: boolean; onToggle: 
   const { board, item, category } = row;
   const done = statusOf(item) === "done";
   return (
-    <li className="td-li">
-      <div className={done ? "td-row td-row-mine td-done" : "td-row td-row-mine"}>
+    <li className="ui-rw td-li">
+      <div className={done ? "td-row td-done" : "td-row"}>
         <TodoCheck item={item} disabled={busy} onToggle={onToggle} />
         <span className="td-m">
           {board.kind === "repo" && board.owner ? (
@@ -114,8 +113,8 @@ function MyRow({ row, busy, onToggle }: { row: MyTodo; busy: boolean; onToggle: 
           <RowMarks item={item} />
           {category && <span className="td-cat td-cat-none td-cat-s">{category.name}</span>}
         </span>
-        <DueText item={item} />
-        <Assignee user={item.assignee} />
+        {item.due ? <DueText item={item} /> : <span className="td-due">{item.createdAt && <When iso={item.createdAt} />}</span>}
+        {item.assignee && <Assignee user={item.assignee} />}
       </div>
     </li>
   );

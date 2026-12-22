@@ -19,7 +19,7 @@ export function useNotify() {
 /** Loading, error and empty states around a list query. */
 export function Async<T>({ query, empty, children }: {
   query: UseQueryResult<T[]>;
-  empty: string;
+  empty: ReactNode;
   children: (rows: T[]) => ReactNode;
 }) {
   const tc = useT("common");
@@ -37,7 +37,7 @@ export function Async<T>({ query, empty, children }: {
       </div>
     );
   }
-  if (query.data.length === 0) return <p className="ui-note acc-pad">{empty}</p>;
+  if (query.data.length === 0) return typeof empty === "string" ? <p className="ui-note acc-pad">{empty}</p> : <>{empty}</>;
   return <>{children(query.data)}</>;
 }
 
