@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
+	"github.com/Ervisio/ErvisioRepo/internal/git"
 	"github.com/Ervisio/ErvisioRepo/internal/gitstore"
 )
 
@@ -552,4 +553,69 @@ func (s *Service) coldResolveRead(ctx context.Context, repo Repo, ref string) (R
 		return Resolved{}, false, nil
 	}
 	return r, true, err
+}
+
+// coldLevels answers TreeLevels; errColdMiss sends it to the hot path.
+func (s *Service) coldLevels(ctx context.Context, row dbgen.GetRepoStorageRow, repo Repo, ref string, dirs []string) ([]Tree, error) {
+	ctx, cancel := context.WithTimeout(ctx, coldTimeout)
+	defer cancel()
+	r, root, err := s.coldResolve(ctx, row, repo, ref)
+	if err != nil {
+		return nil, err
+	}
+	var levels []Tree
+	for _, dir := range dirs {
+		if dir != "" && !hasDir(levels[len(levels)-1].Entries, dir) {
+			break
+		}
+		entries, truncated, err := s.coldTree(ctx, repo.ID, root, dir)
+		if err != nil {
+			return nil, err
+		}
+		levels = append(levels, Tree{Ref: r, Path: dir, Entries: entries, Truncated: truncated, Readme: readmeOf(entries)})
+	}
+	return levels, nil
+}
+
+// coldSplit answers SplitRefPath from the refs snapshot; errColdMiss sends
+// it to the hot path.
+func (s *Service) coldSplit(ctx context.Context, row dbgen.GetRepoStorageRow, repo Repo,
+	split func(known func(ref string) bool) (ref, path string),
+) (RefPath, error) {
+	ctx, cancel := context.WithTimeout(ctx, coldTimeout)
+	defer cancel()
+	snap, err := s.coldRefs(ctx, row)
+	if err != nil {
+		return RefPath{}, err
+	}
+	ref, path := split(func(n string) bool { _, ok := snap.Refs[n]; return ok })
+	if err := git.ValidateTreePath(path); err != nil {
+		return RefPath{}, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	r, root, err := s.coldResolve(ctx, row, repo, ref)
+	if err != nil {
+		return RefPath{}, err
+	}
+	res := RefPath{Ref: r, Path: path, Type: TypeTree}
+	if path == "" {
+		return res, nil
+	}
+	dir := ""
+	if i := strings.LastIndexByte(path, '/'); i >= 0 {
+		dir = path[:i]
+	}
+	entries, _, err := s.coldTree(ctx, repo.ID, root, dir)
+	if err != nil && !errors.Is(err, ErrNotFound) && !errors.Is(err, ErrInvalid) {
+		return RefPath{}, err
+	}
+	res.Type = TypeMissing
+	if i := slices.IndexFunc(entries, func(e Entry) bool { return e.Path == path }); i >= 0 {
+		switch entries[i].Type {
+		case TypeTree:
+			res.Type = TypeTree
+		case TypeBlob, TypeSymlink:
+			res.Type = TypeBlob
+		}
+	}
+	return res, nil
 }

@@ -214,13 +214,16 @@ func avatarStorageDTO(v avatars.View) v1gen.AvatarStorage {
 }
 
 // mountAvatars serves the stored avatar images at /avatars/{file}: public,
-// content-addressed, so cached as immutable.
+// content-addressed, so cached as immutable. ?s=<pixels> answers a smaller
+// copy that covers that size.
 func mountAvatars(r chi.Router, d Deps) {
 	if d.Avatars == nil {
 		return
 	}
 	r.Get("/"+avatars.Prefix+"{file}", func(w http.ResponseWriter, req *http.Request) {
-		rc, info, err := d.Avatars.Open(req.Context(), chi.URLParam(req, "file"))
+		px, _ := strconv.Atoi(req.URL.Query().Get("s"))
+		size := avatars.VariantFor(px)
+		rc, info, err := d.Avatars.OpenSize(req.Context(), chi.URLParam(req, "file"), size)
 		if err != nil {
 			writeProblem(w, http.StatusNotFound, "avatar not found")
 			return
@@ -229,7 +232,11 @@ func mountAvatars(r chi.Router, d Deps) {
 		h := w.Header()
 		h.Set("Content-Type", avatars.ContentType)
 		h.Set("Cache-Control", "public, max-age=31536000, immutable")
-		h.Set("ETag", `"`+chi.URLParam(req, "file")+`"`)
+		etag := chi.URLParam(req, "file")
+		if size > 0 {
+			etag += "-" + strconv.Itoa(size)
+		}
+		h.Set("ETag", `"`+etag+`"`)
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 		h.Set("Cross-Origin-Resource-Policy", "cross-origin")

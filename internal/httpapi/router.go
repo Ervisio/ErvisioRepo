@@ -63,8 +63,6 @@ type Meta struct {
 	InstanceID   uuid.UUID
 	PublicURL    string
 	Registration string
-	// DefaultLayout is the layout new users start with (ui.default_layout).
-	DefaultLayout string
 	// AppRegistration is who may register apps (security.app_registration).
 	AppRegistration string
 }

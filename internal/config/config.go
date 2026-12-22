@@ -62,7 +62,9 @@ type Updates struct {
 	Dir string `toml:"dir"`
 }
 
-// Values of ui.default_layout.
+// Values of ui.default_layout. The console is the only layout since 1.37;
+// the others are still accepted, so that existing files and overrides stay
+// valid, and mean the console.
 const (
 	LayoutConsole = "console"
 	LayoutFoglio  = "foglio"
@@ -71,7 +73,7 @@ const (
 
 // UI holds the instance-wide defaults of the web interface.
 type UI struct {
-	// DefaultLayout is the shell shown to users without a preference.
+	// DefaultLayout has no effect any more (see LayoutConsole).
 	DefaultLayout string `toml:"default_layout"`
 }
 

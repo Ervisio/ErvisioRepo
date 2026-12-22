@@ -10,6 +10,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/auth/mfa"
 	"github.com/Ervisio/ErvisioRepo/internal/avatars"
 	"github.com/Ervisio/ErvisioRepo/internal/codeshare"
+	"github.com/Ervisio/ErvisioRepo/internal/config"
 	"github.com/Ervisio/ErvisioRepo/internal/credentials"
 	"github.com/Ervisio/ErvisioRepo/internal/dashboard"
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
@@ -104,10 +105,9 @@ func (s *v1Server) GetMeta(context.Context, v1gen.GetMetaRequestObject) (v1gen.G
 	if s.meta.Commit != "" {
 		m.Commit = &s.meta.Commit
 	}
-	if s.meta.DefaultLayout != "" {
-		l := v1gen.MetaDefaultLayout(s.meta.DefaultLayout)
-		m.DefaultLayout = &l
-	}
+	// Kept for the clients that read it: the console is the only layout.
+	l := v1gen.MetaDefaultLayout(config.LayoutConsole)
+	m.DefaultLayout = &l
 	if s.meta.AppRegistration != "" {
 		a := v1gen.MetaAppRegistration(s.meta.AppRegistration)
 		m.AppRegistration = &a

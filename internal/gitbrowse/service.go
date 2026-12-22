@@ -113,6 +113,7 @@ type Service struct {
 	cat   *git.Pool
 	owned bool
 	cache *lastCommitCache
+	files fileListCache
 	refs  refsCache
 	// written dedupes the browse cache writes.
 	written written

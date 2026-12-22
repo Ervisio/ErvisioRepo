@@ -15,7 +15,7 @@ import (
 // + Retry-After after a short wait (gitbrowse.Interactive), and the page
 // follows the hydration progress.
 var browseOperations = map[string]bool{
-	"ResolveRef": true, "GetTree": true, "GetBlob": true, "GetReadme": true, "GetBlame": true,
+	"ResolveRef": true, "SplitRefPath": true, "GetTree": true, "GetTreeLevels": true, "ListFiles": true, "GetBlob": true, "GetReadme": true, "GetBlame": true,
 	"ListCommits": true, "ListContributors": true, "ListLanguages": true, "GetCommit": true,
 	"ListBranches": true, "ListTags": true, "CompareRefs": true, "SearchCode": true,
 }

@@ -20,7 +20,10 @@ import (
 	"log/slog"
 	"net/url"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -104,6 +107,8 @@ type Options struct {
 type Service struct {
 	opt Options
 	q   *dbgen.Queries
+	// resizing makes each small copy once (OpenSize), striped by file name.
+	resizing [16]sync.Mutex
 }
 
 // New returns a Service.
@@ -301,6 +306,48 @@ func (s *Service) setAvatar(ctx context.Context, userID uuid.UUID, ip, avatarURL
 	return nil
 }
 
+// OpenSize returns the copy of a stored image whose side is size (one of
+// Variants; 0 is the stored image). The copy is made once, on the first
+// request, and kept beside the original.
+func (s *Service) OpenSize(ctx context.Context, file string, size int) (io.ReadCloser, blob.Info, error) {
+	if size == 0 || !slices.Contains(Variants, size) {
+		return s.Open(ctx, file)
+	}
+	if !fileName.MatchString(file) {
+		return nil, blob.Info{}, ErrNotFound
+	}
+	small := strings.TrimSuffix(file, ".png") + "-" + strconv.Itoa(size) + ".png"
+	if rc, info, _, err := s.open(ctx, small); err == nil {
+		return rc, info, nil
+	}
+	mu := &s.resizing[int(file[0])%len(s.resizing)]
+	mu.Lock()
+	defer mu.Unlock()
+	if rc, info, _, err := s.open(ctx, small); err == nil { // made while waiting
+		return rc, info, nil
+	}
+	rc, _, tgt, err := s.open(ctx, file)
+	if err != nil {
+		return nil, blob.Info{}, err
+	}
+	data, err := io.ReadAll(io.LimitReader(rc, MaxUploadBytes+1))
+	_ = rc.Close()
+	if err != nil {
+		return nil, blob.Info{}, fmt.Errorf("read avatar: %w", err)
+	}
+	img, err := resize(data, size)
+	if err != nil {
+		s.opt.Log.WarnContext(ctx, "resize avatar", "file", file, "error", err)
+	}
+	if err != nil || len(img) >= len(data) {
+		img = data // no gain: the original is always right
+	}
+	if _, err := tgt.Store.Put(ctx, Prefix+small, bytes.NewReader(img), int64(len(img)), blob.PutOpts{ContentType: ContentType}); err != nil {
+		s.opt.Log.WarnContext(ctx, "store small avatar", "target", tgt.Name, "file", small, "error", err)
+	}
+	return io.NopCloser(bytes.NewReader(img)), blob.Info{Key: Prefix + small, Size: int64(len(img))}, nil
+}
+
 // Open returns a stored image by file name (<sha256>.png). It looks on the
 // configured target first, then on every other running target, so images
 // stored before a change of target stay reachable.
@@ -308,6 +355,12 @@ func (s *Service) Open(ctx context.Context, file string) (io.ReadCloser, blob.In
 	if !fileName.MatchString(file) {
 		return nil, blob.Info{}, ErrNotFound
 	}
+	rc, info, _, err := s.open(ctx, file)
+	return rc, info, err
+}
+
+// open reads Prefix+file from the first running target that has it.
+func (s *Service) open(ctx context.Context, file string) (io.ReadCloser, blob.Info, *tier.Target, error) {
 	key := Prefix + file
 	var first *tier.Target
 	if st, err := s.settings(ctx); err == nil {
@@ -321,11 +374,11 @@ func (s *Service) Open(ctx context.Context, file string) (io.ReadCloser, blob.In
 		tried[t.Name] = true
 		rc, info, err := t.Store.Get(ctx, key, nil)
 		if err == nil {
-			return rc, info, nil
+			return rc, info, t, nil
 		}
 		if !errors.Is(err, blob.ErrNotFound) {
 			s.opt.Log.WarnContext(ctx, "read avatar", "target", t.Name, "file", file, "error", err)
 		}
 	}
-	return nil, blob.Info{}, ErrNotFound
+	return nil, blob.Info{}, nil, ErrNotFound
 }

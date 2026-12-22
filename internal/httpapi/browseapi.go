@@ -70,7 +70,10 @@ func browseFail(err error, method, suffix string) (browseResponse, error) {
 // browseResponse is answered by problemResponse and movedResponse.
 type browseResponse interface {
 	v1gen.ResolveRefResponseObject
+	v1gen.SplitRefPathResponseObject
 	v1gen.GetTreeResponseObject
+	v1gen.GetTreeLevelsResponseObject
+	v1gen.ListFilesResponseObject
 	v1gen.GetBlobResponseObject
 	v1gen.GetReadmeResponseObject
 	v1gen.GetBlameResponseObject
@@ -151,17 +154,22 @@ func (s *v1Server) GetTree(ctx context.Context, req v1gen.GetTreeRequestObject) 
 	if err != nil {
 		return browseFail(err, http.MethodGet, suffix)
 	}
-	out := v1gen.Tree{Ref: resolvedDTO(t.Ref), Path: t.Path, Truncated: t.Truncated, Entries: make([]v1gen.TreeEntry, 0, len(t.Entries))}
-	if t.Readme != "" {
-		out.Readme = &t.Readme
-	}
 	var emails []string
 	for _, e := range t.Entries {
 		if e.LastCommit != nil {
 			emails = append(emails, e.LastCommit.AuthorEmail)
 		}
 	}
-	acc := s.commitAccounts(ctx, emails)
+	return v1gen.GetTree200JSONResponse(treeDTO(t, s.commitAccounts(ctx, emails))), nil
+}
+
+// treeDTO maps a listing; acc holds the accounts of the last commit authors
+// (nil for a listing without last commits).
+func treeDTO(t gitbrowse.Tree, acc map[string]gitbrowse.Account) v1gen.Tree {
+	out := v1gen.Tree{Ref: resolvedDTO(t.Ref), Path: t.Path, Truncated: t.Truncated, Entries: make([]v1gen.TreeEntry, 0, len(t.Entries))}
+	if t.Readme != "" {
+		out.Readme = &t.Readme
+	}
 	for _, e := range t.Entries {
 		te := v1gen.TreeEntry{Name: e.Name, Path: e.Path, Type: v1gen.TreeEntryType(e.Type), Mode: e.Mode, Oid: e.OID, Size: e.Size}
 		if e.LastCommit != nil {
@@ -171,7 +179,54 @@ func (s *v1Server) GetTree(ctx context.Context, req v1gen.GetTreeRequestObject) 
 		}
 		out.Entries = append(out.Entries, te)
 	}
-	return v1gen.GetTree200JSONResponse(out), nil
+	return out
+}
+
+func (s *v1Server) GetTreeLevels(ctx context.Context, req v1gen.GetTreeLevelsRequestObject) (v1gen.GetTreeLevelsResponseObject, error) {
+	suffix := withQuery("/tree/levels", refQuery(req.Params.Ref, url.Values{"path": {deref(req.Params.Path)}}))
+	repo, fail, err := s.browseRepo(ctx, req.Owner, req.Name, http.MethodGet, suffix)
+	if fail != nil || err != nil {
+		return fail, err
+	}
+	levels, err := s.browse.TreeLevels(ctx, gitRepo(repo), deref(req.Params.Ref), deref(req.Params.Path))
+	if err != nil {
+		return browseFail(err, http.MethodGet, suffix)
+	}
+	out := make(v1gen.GetTreeLevels200JSONResponse, 0, len(levels))
+	for _, t := range levels {
+		out = append(out, treeDTO(t, nil))
+	}
+	return out, nil
+}
+
+func (s *v1Server) ListFiles(ctx context.Context, req v1gen.ListFilesRequestObject) (v1gen.ListFilesResponseObject, error) {
+	suffix := withQuery("/files", refQuery(req.Params.Ref, nil))
+	repo, fail, err := s.browseRepo(ctx, req.Owner, req.Name, http.MethodGet, suffix)
+	if fail != nil || err != nil {
+		return fail, err
+	}
+	f, err := s.browse.Files(ctx, gitRepo(repo), deref(req.Params.Ref))
+	if err != nil {
+		return browseFail(err, http.MethodGet, suffix)
+	}
+	out := v1gen.ListFiles200JSONResponse{Ref: resolvedDTO(f.Ref), Paths: f.Paths, Truncated: f.Truncated}
+	if out.Paths == nil {
+		out.Paths = []string{}
+	}
+	return out, nil
+}
+
+func (s *v1Server) SplitRefPath(ctx context.Context, req v1gen.SplitRefPathRequestObject) (v1gen.SplitRefPathResponseObject, error) {
+	suffix := withQuery("/refs/split", url.Values{"value": {req.Params.Value}})
+	repo, fail, err := s.browseRepo(ctx, req.Owner, req.Name, http.MethodGet, suffix)
+	if fail != nil || err != nil {
+		return fail, err
+	}
+	rp, err := s.browse.SplitRefPath(ctx, gitRepo(repo), req.Params.Value)
+	if err != nil {
+		return browseFail(err, http.MethodGet, suffix)
+	}
+	return v1gen.SplitRefPath200JSONResponse{Ref: resolvedDTO(rp.Ref), Path: rp.Path, Type: v1gen.RefPathType(rp.Type)}, nil
 }
 
 func (s *v1Server) GetBlob(ctx context.Context, req v1gen.GetBlobRequestObject) (v1gen.GetBlobResponseObject, error) {
@@ -817,35 +872,41 @@ func serveArchive(w http.ResponseWriter, req *http.Request, d Deps) {
 
 // Visit methods let problemResponse and movedResponse answer every code
 // browsing operation.
-func (p problemResponse) VisitResolveRefResponse(w http.ResponseWriter) error   { return p.write(w) }
-func (p problemResponse) VisitGetTreeResponse(w http.ResponseWriter) error      { return p.write(w) }
-func (p problemResponse) VisitGetBlobResponse(w http.ResponseWriter) error      { return p.write(w) }
-func (p problemResponse) VisitGetReadmeResponse(w http.ResponseWriter) error    { return p.write(w) }
-func (p problemResponse) VisitGetBlameResponse(w http.ResponseWriter) error     { return p.write(w) }
-func (p problemResponse) VisitListCommitsResponse(w http.ResponseWriter) error  { return p.write(w) }
-func (p problemResponse) VisitGetCommitResponse(w http.ResponseWriter) error    { return p.write(w) }
-func (p problemResponse) VisitListBranchesResponse(w http.ResponseWriter) error { return p.write(w) }
-func (p problemResponse) VisitListTagsResponse(w http.ResponseWriter) error     { return p.write(w) }
-func (p problemResponse) VisitCompareRefsResponse(w http.ResponseWriter) error  { return p.write(w) }
-func (p problemResponse) VisitSearchCodeResponse(w http.ResponseWriter) error   { return p.write(w) }
-func (p problemResponse) VisitEditContentsResponse(w http.ResponseWriter) error { return p.write(w) }
-func (p problemResponse) VisitSearchReposResponse(w http.ResponseWriter) error  { return p.write(w) }
-func (p problemResponse) VisitCreateCommitResponse(w http.ResponseWriter) error { return p.write(w) }
+func (p problemResponse) VisitResolveRefResponse(w http.ResponseWriter) error    { return p.write(w) }
+func (p problemResponse) VisitSplitRefPathResponse(w http.ResponseWriter) error  { return p.write(w) }
+func (p problemResponse) VisitGetTreeLevelsResponse(w http.ResponseWriter) error { return p.write(w) }
+func (p problemResponse) VisitListFilesResponse(w http.ResponseWriter) error     { return p.write(w) }
+func (p problemResponse) VisitGetTreeResponse(w http.ResponseWriter) error       { return p.write(w) }
+func (p problemResponse) VisitGetBlobResponse(w http.ResponseWriter) error       { return p.write(w) }
+func (p problemResponse) VisitGetReadmeResponse(w http.ResponseWriter) error     { return p.write(w) }
+func (p problemResponse) VisitGetBlameResponse(w http.ResponseWriter) error      { return p.write(w) }
+func (p problemResponse) VisitListCommitsResponse(w http.ResponseWriter) error   { return p.write(w) }
+func (p problemResponse) VisitGetCommitResponse(w http.ResponseWriter) error     { return p.write(w) }
+func (p problemResponse) VisitListBranchesResponse(w http.ResponseWriter) error  { return p.write(w) }
+func (p problemResponse) VisitListTagsResponse(w http.ResponseWriter) error      { return p.write(w) }
+func (p problemResponse) VisitCompareRefsResponse(w http.ResponseWriter) error   { return p.write(w) }
+func (p problemResponse) VisitSearchCodeResponse(w http.ResponseWriter) error    { return p.write(w) }
+func (p problemResponse) VisitEditContentsResponse(w http.ResponseWriter) error  { return p.write(w) }
+func (p problemResponse) VisitSearchReposResponse(w http.ResponseWriter) error   { return p.write(w) }
+func (p problemResponse) VisitCreateCommitResponse(w http.ResponseWriter) error  { return p.write(w) }
 
-func (m movedResponse) VisitResolveRefResponse(w http.ResponseWriter) error   { return m.write(w) }
-func (m movedResponse) VisitGetTreeResponse(w http.ResponseWriter) error      { return m.write(w) }
-func (m movedResponse) VisitGetBlobResponse(w http.ResponseWriter) error      { return m.write(w) }
-func (m movedResponse) VisitGetReadmeResponse(w http.ResponseWriter) error    { return m.write(w) }
-func (m movedResponse) VisitGetBlameResponse(w http.ResponseWriter) error     { return m.write(w) }
-func (m movedResponse) VisitListCommitsResponse(w http.ResponseWriter) error  { return m.write(w) }
-func (m movedResponse) VisitGetCommitResponse(w http.ResponseWriter) error    { return m.write(w) }
-func (m movedResponse) VisitListBranchesResponse(w http.ResponseWriter) error { return m.write(w) }
-func (m movedResponse) VisitListTagsResponse(w http.ResponseWriter) error     { return m.write(w) }
-func (m movedResponse) VisitCompareRefsResponse(w http.ResponseWriter) error  { return m.write(w) }
-func (m movedResponse) VisitSearchCodeResponse(w http.ResponseWriter) error   { return m.write(w) }
-func (m movedResponse) VisitEditContentsResponse(w http.ResponseWriter) error { return m.write(w) }
-func (m movedResponse) VisitSearchReposResponse(w http.ResponseWriter) error  { return m.write(w) }
-func (m movedResponse) VisitCreateCommitResponse(w http.ResponseWriter) error { return m.write(w) }
+func (m movedResponse) VisitResolveRefResponse(w http.ResponseWriter) error    { return m.write(w) }
+func (m movedResponse) VisitSplitRefPathResponse(w http.ResponseWriter) error  { return m.write(w) }
+func (m movedResponse) VisitGetTreeLevelsResponse(w http.ResponseWriter) error { return m.write(w) }
+func (m movedResponse) VisitListFilesResponse(w http.ResponseWriter) error     { return m.write(w) }
+func (m movedResponse) VisitGetTreeResponse(w http.ResponseWriter) error       { return m.write(w) }
+func (m movedResponse) VisitGetBlobResponse(w http.ResponseWriter) error       { return m.write(w) }
+func (m movedResponse) VisitGetReadmeResponse(w http.ResponseWriter) error     { return m.write(w) }
+func (m movedResponse) VisitGetBlameResponse(w http.ResponseWriter) error      { return m.write(w) }
+func (m movedResponse) VisitListCommitsResponse(w http.ResponseWriter) error   { return m.write(w) }
+func (m movedResponse) VisitGetCommitResponse(w http.ResponseWriter) error     { return m.write(w) }
+func (m movedResponse) VisitListBranchesResponse(w http.ResponseWriter) error  { return m.write(w) }
+func (m movedResponse) VisitListTagsResponse(w http.ResponseWriter) error      { return m.write(w) }
+func (m movedResponse) VisitCompareRefsResponse(w http.ResponseWriter) error   { return m.write(w) }
+func (m movedResponse) VisitSearchCodeResponse(w http.ResponseWriter) error    { return m.write(w) }
+func (m movedResponse) VisitEditContentsResponse(w http.ResponseWriter) error  { return m.write(w) }
+func (m movedResponse) VisitSearchReposResponse(w http.ResponseWriter) error   { return m.write(w) }
+func (m movedResponse) VisitCreateCommitResponse(w http.ResponseWriter) error  { return m.write(w) }
 
 func (p problemResponse) VisitListContributorsResponse(w http.ResponseWriter) error {
 	return p.write(w)
