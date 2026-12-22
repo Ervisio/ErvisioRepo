@@ -69,7 +69,8 @@ level = "info"   # debug | info | warn | error
 format = "json"  # json | text
 
 [container]
-# Docker daemon; empty uses DOCKER_HOST or the default socket.
+# Docker daemon; empty uses DOCKER_HOST or the default socket. "-" uses that
+# too and keeps its socket out of the job containers.
 docker_host = ""
 # Network of job containers; empty creates one network per job. "host" is
 # refused.
@@ -110,6 +111,15 @@ valid_volumes = []
 workdir_parent = "workspace"
 force_pull = false
 force_rebuild = false
+
+[build_cache]
+# Keep the caches of the tools (Cargo, npm, Go, pip, Gradle...) and build
+# folders such as Rust's target between the jobs of a repository. Whether a
+# repository uses it, for how long and how much is decided on the server.
+enabled = true
+# Room for the caches of all repositories on this machine, such as "50g".
+# Empty uses the limit set on the server, by default a quarter of the disk.
+max_size = ""
 
 [host]
 # Allow "name=host" labels. Jobs then run unisolated as the runner user.

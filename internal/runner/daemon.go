@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"os"
 	"runtime"
 	"slices"
 	"sort"
@@ -70,6 +71,7 @@ type Daemon struct {
 	// meanwhile and holds back the idle shutdown.
 	keeper    *imageKeeper
 	preparing atomic.Bool
+	caches    *jobCaches
 }
 
 // NewDaemon prepares a daemon from the configuration and the state saved
@@ -95,6 +97,13 @@ func NewDaemon(cfg *config.Config, st *State, version string, logger *slog.Logge
 	}
 	client := NewClient(server, st.Credential, version, cfg.Server.InsecureTLS)
 	configureLogrus(cfg.Log.Level)
+	if h := cfg.Container.Host(); h != "" {
+		// act and the runner both find Docker through the environment.
+		if err := os.Setenv("DOCKER_HOST", h); err != nil {
+			return nil, fmt.Errorf("container.docker_host: %w", err)
+		}
+	}
+	caches := newJobCaches(cfg, st.ID, labels, logger)
 	images, used := newLocalImages(), loadUsedImages(cfg.Runner.StateFile, logger)
 	d := &Daemon{
 		cfg:        cfg,
@@ -116,7 +125,9 @@ func NewDaemon(cfg *config.Config, st *State, version string, logger *slog.Logge
 			logger:  logger,
 			images:  images,
 			used:    used,
+			caches:  caches,
 		},
+		caches: caches,
 	}
 	d.keeper = &imageKeeper{images: images, used: used, extend: cfg.Container.ExtendImage, macos: cfg.Container.MacOS,
 		busy: &d.preparing, log: logger, idle: func() bool { return d.runningCount() == 0 && !d.draining.Load() }}
@@ -167,8 +178,10 @@ func (d *Daemon) Run(ctx context.Context) error {
 		d.heartbeatLoop(hbCtx)
 	}()
 
+	defer d.caches.close()
 	if !d.state.Ephemeral {
 		go d.keeper.run(ctx)
+		go d.caches.run(jobsCtx)
 	}
 	pollErr := d.pollLoop(ctx, jobsCtx)
 
@@ -210,12 +223,14 @@ func (d *Daemon) declare(ctx context.Context) error {
 			Capacity:   int32(d.cfg.Runner.Capacity), //nolint:gosec // capacity is at most 64
 			Metrics:    d.metrics.collect(ctx),
 			SelfUpdate: d.selfUpdate,
+			BuildCache: d.caches.declaration(d.state.Ephemeral),
 		}))
 		if err == nil {
 			if r := resp.Msg.GetRunner(); r != nil {
 				d.logger.Info("runner declared", "id", r.GetId(), "scope", r.GetScope(), "paused", r.GetPaused())
 			}
 			d.requestUpdate(resp.Msg.GetUpdate())
+			d.caches.setRules(resp.Msg.GetBuildCache())
 			return nil
 		}
 		if isAuthError(err) {
@@ -401,10 +416,13 @@ func (d *Daemon) heartbeatLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		case <-d.caches.changed:
+			// People may be looking at the page that shows it.
 		}
 		d.checkIdle()
 		metrics := d.metrics.collect(ctx)
 		failed := d.takeUpdateError()
+		cache := d.caches.pending()
 		hctx, cancel := context.WithTimeout(ctx, d.cfg.Runner.FetchTimeout.D())
 		resp, err := d.client.Heartbeat(hctx, connect.NewRequest(&runnerv1.HeartbeatRequest{
 			RunningTaskIds:     d.runningIDs(),
@@ -412,6 +430,7 @@ func (d *Daemon) heartbeatLoop(ctx context.Context) {
 			Metrics:            metrics,
 			UpdateErrorVersion: failed[0],
 			UpdateError:        failed[1],
+			BuildCache:         cache,
 		}))
 		cancel()
 		if err != nil {
@@ -422,6 +441,8 @@ func (d *Daemon) heartbeatLoop(ctx context.Context) {
 			continue
 		}
 		d.requestUpdate(resp.Msg.GetUpdate())
+		d.caches.accepted(cache)
+		d.caches.setRules(resp.Msg.GetBuildCache())
 		for _, id := range resp.Msg.GetCancelTaskIds() {
 			d.cancelTask(id)
 		}

@@ -40,6 +40,7 @@ type executor struct {
 	logger  *slog.Logger
 	images  *localImages
 	used    *usedImages
+	caches  *jobCaches
 }
 
 // infraError is a failure of the machine before the job could run: the
@@ -231,8 +232,19 @@ func (e *executor) execute(ctx context.Context, task *runnerv1.Task, rep *report
 		maxLifetime = time.Until(dl)
 	}
 
+	cache := e.caches.forJob(ctx, task, hostMode, rep.Logf, rep.BuildCache)
+	// Whatever way the job ends without its clean-up.
+	defer cache.drop()
+	hooks := &actrunner.Hooks{}
+	if cache != nil {
+		hooks = cache.hooks()
+	}
+	hooks.Cancelled = func() bool { return ctx.Err() != nil }
+
 	var workdir string
 	if hostMode {
+		// What the job starts carries it, also after it left its process group.
+		env["RUNNER_TRACKING_ID"] = "ervisio_" + task.GetId()
 		workdir = filepath.Join(e.cfg.Host.WorkdirParent, task.GetId(), filepath.FromSlash(repo))
 	} else {
 		workdir = path.Join("/", strings.Trim(e.cfg.Container.WorkdirParent, "/"), repo)
@@ -259,7 +271,7 @@ func (e *executor) execute(ctx context.Context, task *runnerv1.Task, rep *report
 		Vars:                  task.GetVars(),
 		Token:                 task.GetToken(),
 		Privileged:            false,
-		ContainerDaemonSocket: e.cfg.Container.DockerHost,
+		ContainerDaemonSocket: e.cfg.Container.Socket(),
 		ContainerOptions:      e.cfg.Container.DockerOptions(memoryBytes()),
 		ContainerNetworkMode:  container.NetworkMode(e.cfg.Container.Network),
 		GitHubInstance:        instance,
@@ -276,6 +288,7 @@ func (e *executor) execute(ctx context.Context, task *runnerv1.Task, rep *report
 		InsecureSkipTLS:       e.cfg.Server.InsecureTLS,
 		ToolCacheVolume:       toolCacheVolume(slot),
 		HostToolCache:         hostToolCache(e.cfg.Runner.CacheDir, slot),
+		Hooks:                 hooks,
 	}
 	if rc.DefaultActionInstance == "" {
 		rc.DefaultActionInstance = "https://github.com"
