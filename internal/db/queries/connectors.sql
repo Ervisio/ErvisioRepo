@@ -111,6 +111,15 @@ WHERE t.token_hash = $1;
 -- name: InsertRefreshToken :exec
 INSERT INTO oauth_refresh_tokens (token_hash, grant_id, family_id, expires_at) VALUES ($1, $2, $3, $4);
 
+-- name: LockConnectorGrantOfToken :exec
+-- Taken before the row of a refresh token: a rotation of the same family that
+-- is under way would otherwise add a token its revocation does not see.
+SELECT g.id
+FROM connector_grants g
+JOIN oauth_refresh_tokens r ON r.grant_id = g.id
+WHERE r.token_hash = $1
+FOR NO KEY UPDATE OF g;
+
 -- name: GetRefreshTokenForUpdate :one
 SELECT r.token_hash, r.grant_id, r.family_id, r.expires_at, r.used_at, g.user_id, g.app_id, a.client_id,
        u.suspended_at
@@ -146,8 +155,9 @@ LIMIT sqlc.arg(max_rows);
 
 -- name: GetConnectorUsage :one
 -- Tool calls of a connection since the audit id since_id (UUIDv7, so in
--- time order), and those after hour_ago.
-SELECT count(*) FILTER (WHERE a.at > sqlc.arg(hour_ago)::timestamptz)::bigint AS last_hour,
+-- time order), and those after hour_ago that the hourly limit let through.
+SELECT count(*) FILTER (WHERE a.at > sqlc.arg(hour_ago)::timestamptz
+                          AND a.data ->> 'outcome' <> 'rate_limited')::bigint AS last_hour,
        count(*)::bigint AS total,
        count(*) FILTER (WHERE a.data ->> 'outcome' <> 'ok')::bigint AS failed
 FROM audit_log a

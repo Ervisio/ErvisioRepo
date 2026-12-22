@@ -701,12 +701,12 @@ func (s *Service) refreshConnector(ctx context.Context, q *dbgen.Queries, app OA
 	if !validRefreshToken(req.RefreshToken) {
 		return ConnectorTokens{}, errInvalidGrant, nil
 	}
-	row, err := q.GetRefreshTokenForUpdate(ctx, auth.HashToken(req.RefreshToken))
+	row, err := lockRefreshToken(ctx, q, req.RefreshToken)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ConnectorTokens{}, errInvalidGrant, nil
 	}
 	if err != nil {
-		return ConnectorTokens{}, nil, fmt.Errorf("get refresh token: %w", err)
+		return ConnectorTokens{}, nil, err
 	}
 	if row.AppID != app.ID {
 		return ConnectorTokens{}, errInvalidGrant, nil
@@ -739,6 +739,21 @@ func (s *Service) refreshConnector(ctx context.Context, q *dbgen.Queries, app OA
 	}
 	out, err := s.issueConnectorTokens(ctx, q, app, family, ip, "refresh_token")
 	return out, nil, err
+}
+
+// lockRefreshToken returns the row of a refresh token. The rotations and
+// revocations of a connection run one at a time: the lock is on its grant,
+// taken first. pgx.ErrNoRows when the token is unknown.
+func lockRefreshToken(ctx context.Context, q *dbgen.Queries, token string) (dbgen.GetRefreshTokenForUpdateRow, error) {
+	hash := auth.HashToken(token)
+	if err := q.LockConnectorGrantOfToken(ctx, hash); err != nil {
+		return dbgen.GetRefreshTokenForUpdateRow{}, fmt.Errorf("lock connector grant: %w", err)
+	}
+	row, err := q.GetRefreshTokenForUpdate(ctx, hash)
+	if err != nil {
+		return row, fmt.Errorf("get refresh token: %w", err)
+	}
+	return row, nil
 }
 
 // tokenFamily is one sign-in of a client: the tokens that descend from the
@@ -834,12 +849,12 @@ func (s *Service) RevokeConnectorToken(ctx context.Context, clientID, token, ip 
 		}
 		switch {
 		case validRefreshToken(token):
-			row, err := q.GetRefreshTokenForUpdate(ctx, auth.HashToken(token))
+			row, err := lockRefreshToken(ctx, q, token)
 			if errors.Is(err, pgx.ErrNoRows) || err == nil && row.AppID != app.ID {
 				return nil
 			}
 			if err != nil {
-				return fmt.Errorf("get refresh token: %w", err)
+				return err
 			}
 			if err := revokeFamily(ctx, q, tokenFamily{userID: row.UserID, grantID: row.GrantID, id: row.FamilyID}); err != nil {
 				return err

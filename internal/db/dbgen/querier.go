@@ -414,7 +414,7 @@ type Querier interface {
 	// A connector access token with the client it was issued to.
 	GetConnectorTokenByHash(ctx context.Context, tokenHash []byte) (GetConnectorTokenByHashRow, error)
 	// Tool calls of a connection since the audit id since_id (UUIDv7, so in
-	// time order), and those after hour_ago.
+	// time order), and those after hour_ago that the hourly limit let through.
 	GetConnectorUsage(ctx context.Context, arg GetConnectorUsageParams) (GetConnectorUsageRow, error)
 	GetDeviceCodeByHashForUpdate(ctx context.Context, deviceCodeHash []byte) (OauthDeviceCode, error)
 	// Quotas per user and organization, and their usage counters (PLAN §8.2).
@@ -1112,6 +1112,9 @@ type Querier interface {
 	// each other at the same time.
 	LockAdminChanges(ctx context.Context) error
 	LockApp(ctx context.Context, id uuid.UUID) error
+	// Taken before the row of a refresh token: a rotation of the same family that
+	// is under way would otherwise add a token its revocation does not see.
+	LockConnectorGrantOfToken(ctx context.Context, tokenHash []byte) error
 	// Serializes secret changes of one app inside a transaction.
 	LockOAuthApp(ctx context.Context, appID uuid.UUID) error
 	// Serializes membership changes of one organization inside a transaction,

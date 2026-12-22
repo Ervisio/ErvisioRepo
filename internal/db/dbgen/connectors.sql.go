@@ -222,7 +222,8 @@ func (q *Queries) GetConnectorTokenByHash(ctx context.Context, tokenHash []byte)
 }
 
 const getConnectorUsage = `-- name: GetConnectorUsage :one
-SELECT count(*) FILTER (WHERE a.at > $1::timestamptz)::bigint AS last_hour,
+SELECT count(*) FILTER (WHERE a.at > $1::timestamptz
+                          AND a.data ->> 'outcome' <> 'rate_limited')::bigint AS last_hour,
        count(*)::bigint AS total,
        count(*) FILTER (WHERE a.data ->> 'outcome' <> 'ok')::bigint AS failed
 FROM audit_log a
@@ -243,7 +244,7 @@ type GetConnectorUsageRow struct {
 }
 
 // Tool calls of a connection since the audit id since_id (UUIDv7, so in
-// time order), and those after hour_ago.
+// time order), and those after hour_ago that the hourly limit let through.
 func (q *Queries) GetConnectorUsage(ctx context.Context, arg GetConnectorUsageParams) (GetConnectorUsageRow, error) {
 	row := q.db.QueryRow(ctx, getConnectorUsage, arg.HourAgo, arg.GrantID, arg.SinceID)
 	var i GetConnectorUsageRow
@@ -704,6 +705,21 @@ func (q *Queries) ListUserConnectorGrants(ctx context.Context, userID uuid.UUID)
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockConnectorGrantOfToken = `-- name: LockConnectorGrantOfToken :exec
+SELECT g.id
+FROM connector_grants g
+JOIN oauth_refresh_tokens r ON r.grant_id = g.id
+WHERE r.token_hash = $1
+FOR NO KEY UPDATE OF g
+`
+
+// Taken before the row of a refresh token: a rotation of the same family that
+// is under way would otherwise add a token its revocation does not see.
+func (q *Queries) LockConnectorGrantOfToken(ctx context.Context, tokenHash []byte) error {
+	_, err := q.db.Exec(ctx, lockConnectorGrantOfToken, tokenHash)
+	return err
 }
 
 const touchConnectorGrant = `-- name: TouchConnectorGrant :exec
