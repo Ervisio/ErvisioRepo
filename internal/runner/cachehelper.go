@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"gitea.com/gitea/runner/act/container"
@@ -52,8 +53,9 @@ const (
 
 // dockerCache is the build cache of the jobs in containers.
 type dockerCache struct {
-	runner string // id of the cache of this runner, in the names of Docker
-	log    *slog.Logger
+	runner    string // id of the cache of this runner, in the names of Docker
+	stateFile string
+	log       *slog.Logger
 
 	mu        sync.Mutex
 	container string // running helper
@@ -64,12 +66,10 @@ type dockerCache struct {
 	facts     map[string]imageFacts
 }
 
-func newDockerCache(stateFile string, log *slog.Logger) (*dockerCache, error) {
-	id, err := cacheID(stateFile)
-	if err != nil {
-		return nil, err
-	}
-	return &dockerCache{runner: id, log: log, facts: map[string]imageFacts{}}, nil
+func newDockerCache(stateFile string, log *slog.Logger) *dockerCache {
+	// Without an id, on a full disk for one, start tries again.
+	id, _ := cacheID(stateFile)
+	return &dockerCache{runner: id, stateFile: stateFile, log: log, facts: map[string]imageFacts{}}
 }
 
 // cacheIDFile holds the id of the cache, next to the state file: a runner
@@ -180,11 +180,38 @@ func (d *dockerCache) ensure(ctx context.Context, cli client.APIClient) (string,
 		return "", d.problem
 	}
 	id, err := d.start(ctx, cli)
+	if diskFull(err) && d.giveUp(ctx, cli) {
+		id, err = d.start(ctx, cli)
+	}
 	if err != nil && ctx.Err() != nil {
 		return "", err
 	}
 	d.container, d.problem, d.checked = id, err, time.Now()
 	return id, err
+}
+
+// giveUp deletes the whole cache, which takes no space, when the helper that
+// would make room cannot start on a full disk. Not under a running job.
+func (d *dockerCache) giveUp(ctx context.Context, cli client.APIClient) bool {
+	if d.runner == "" {
+		return false
+	}
+	if _, err := cli.VolumeInspect(ctx, d.volume(), client.VolumeInspectOptions{}); err != nil {
+		return false
+	}
+	jobs, err := cli.VolumeList(ctx, client.VolumeListOptions{Filters: make(client.Filters).Add("label", mountLabel+"="+d.runner)})
+	if err != nil || len(jobs.Items) > 0 || d.clear(ctx, cli) != nil {
+		return false
+	}
+	_, err = cli.VolumeRemove(ctx, d.volume(), client.VolumeRemoveOptions{Force: true})
+	d.log.Warn("the disk of docker is full: build cache deleted", "volume", d.volume(), "err", err)
+	return err == nil
+}
+
+// diskFull reports whether err comes from a full disk, also through Docker or
+// the helper.
+func diskFull(err error) bool {
+	return err != nil && (errors.Is(err, syscall.ENOSPC) || strings.Contains(err.Error(), "no space left on device"))
 }
 
 // unsupported is a reason why this machine cannot keep a build cache.
@@ -201,6 +228,11 @@ func (d *dockerCache) start(ctx context.Context, cli client.APIClient) (string, 
 	arch := map[string]string{"x86_64": "amd64", "aarch64": "arm64"}[info.Info.Architecture]
 	if info.Info.OSType != "linux" || (arch != "" && arch != runtime.GOARCH) {
 		return "", unsupported{fmt.Errorf("docker runs %s/%s containers, the runner is linux/%s", info.Info.OSType, info.Info.Architecture, runtime.GOARCH)}
+	}
+	if d.runner == "" {
+		if d.runner, err = cacheID(d.stateFile); err != nil {
+			return "", err
+		}
 	}
 	if err := d.clear(ctx, cli); err != nil {
 		return "", err
@@ -287,6 +319,10 @@ func (d *dockerCache) probe(ctx context.Context, cli client.APIClient, helper, i
 	select {
 	case res := <-wait.Result:
 		if res.StatusCode != 0 {
+			var room buildcache.Room
+			if err := d.exec(ctx, cli, helper, buildcache.OpRoom, buildcache.TaskIn{}, &room); err == nil && room.Bytes < 0 {
+				return fmt.Errorf("try the build cache: %w", syscall.ENOSPC)
+			}
 			return unsupported{errors.New("containers cannot write to a cache mounted here")}
 		}
 		return nil
@@ -472,7 +508,8 @@ func (d *dockerCache) mountCache(ctx context.Context, cli client.APIClient, task
 }
 
 // harvest copies a folder of the job container into the work folder of the
-// job. ok is false when the container has no such folder.
+// job, at most limit bytes (0: any) and what room is left on the disk. ok is
+// false when the container has no such folder.
 func (d *dockerCache) harvest(ctx context.Context, cli client.APIClient, job, dir, task, tool string, limit int64) (ok bool, err error) {
 	st, err := cli.ContainerStatPath(ctx, job, client.ContainerStatPathOptions{Path: dir})
 	if err != nil || !st.Stat.Mode.IsDir() {
@@ -487,12 +524,19 @@ func (d *dockerCache) harvest(ctx context.Context, cli client.APIClient, job, di
 	if err != nil {
 		return false, err
 	}
-	var content io.Reader = src.Content
-	if limit > 0 {
-		content = &limitReader{r: content, left: limit}
+	var room buildcache.Room
+	if err := d.call(ctx, buildcache.OpRoom, buildcache.TaskIn{}, &room); err != nil {
+		return false, err
+	}
+	content := &limitReader{r: src.Content, left: room.Bytes, err: errNoRoom}
+	if limit > 0 && limit < room.Bytes {
+		content.left, content.err = limit, errTooLarge
 	}
 	_, err = cli.CopyToContainer(ctx, id, client.CopyToContainerOptions{DestinationPath: path.Join(d.root(), "w", task, "h", tool),
 		Content: content, CopyUIDGID: true})
+	if content.left < 0 {
+		return false, content.err
+	}
 	if err != nil {
 		return false, fmt.Errorf("copy %s: %w", dir, err)
 	}
@@ -503,14 +547,18 @@ func (d *dockerCache) harvest(ctx context.Context, cli client.APIClient, job, di
 type limitReader struct {
 	r    io.Reader
 	left int64
+	err  error
 }
 
-var errTooLarge = errors.New("larger than the limit of the repository")
+var (
+	errTooLarge = errors.New("larger than the limit of the repository")
+	errNoRoom   = errors.New("the disk of the runner is almost full")
+)
 
 func (l *limitReader) Read(p []byte) (int, error) {
 	n, err := l.r.Read(p)
 	if l.left -= int64(n); l.left < 0 {
-		return 0, errTooLarge
+		return 0, l.err
 	}
 	return n, err
 }

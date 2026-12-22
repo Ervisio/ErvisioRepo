@@ -52,13 +52,31 @@ type cacheBackend interface {
 
 // hostCache is the build cache of the jobs that run on this machine without
 // a container: it belongs to the user of the runner.
-type hostCache struct{ store *buildcache.Store }
+type hostCache struct {
+	dir   string
+	mu    sync.Mutex
+	store *buildcache.Store // nil until it could be opened
+}
 
 func (h *hostCache) call(ctx context.Context, op string, in, out any) error {
-	if err := buildcache.Call(ctx, h.store, op, in, out); err != nil {
+	store, err := h.open()
+	if err == nil {
+		err = buildcache.Call(ctx, store, op, in, out)
+	}
+	if err != nil {
 		return fmt.Errorf("build cache: %w", err)
 	}
 	return nil
+}
+
+func (h *hostCache) open() (*buildcache.Store, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var err error
+	if h.store == nil {
+		h.store, err = buildcache.Open(h.dir)
+	}
+	return h.store, err //nolint:wrapcheck // by the caller
 }
 
 // jobCaches is the build cache of the runner.
@@ -85,30 +103,22 @@ type jobCaches struct {
 	sent     *runnerv1.BuildCacheReport
 	sentAt   time.Time
 	perStore map[cacheBackend]int64
+	problems map[cacheBackend]string
 }
 
 func newJobCaches(cfg *config.Config, labels config.Labels, log *slog.Logger) *jobCaches {
-	c := &jobCaches{cfg: cfg, log: log.With("component", "build-cache"), kick: make(chan struct{}, 1), changed: make(chan struct{}, 1), perStore: map[cacheBackend]int64{}}
+	c := &jobCaches{cfg: cfg, log: log.With("component", "build-cache"), kick: make(chan struct{}, 1), changed: make(chan struct{}, 1),
+		perStore: map[cacheBackend]int64{}, problems: map[cacheBackend]string{}}
 	if !cfg.BuildCache.Enabled {
 		c.off = "off"
 		c.report = &runnerv1.BuildCacheReport{Problem: c.off}
 		return c
 	}
 	if labels.HasDocker() {
-		docker, err := newDockerCache(cfg.Runner.StateFile, c.log)
-		if err != nil {
-			c.log.Warn("no build cache for the jobs in containers", "err", err)
-		} else {
-			c.docker = docker
-		}
+		c.docker = newDockerCache(cfg.Runner.StateFile, c.log)
 	}
 	if slices.ContainsFunc(labels, func(l config.Label) bool { return l.Scheme == config.SchemeHost }) {
-		store, err := buildcache.Open(filepath.Join(cfg.Runner.CacheDir, "build-cache"))
-		if err != nil {
-			c.log.Warn("no build cache for the jobs on this machine", "err", err)
-		} else {
-			c.host = &hostCache{store: store}
-		}
+		c.host = &hostCache{dir: filepath.Join(cfg.Runner.CacheDir, "build-cache")}
 	}
 	return c
 }
@@ -219,6 +229,19 @@ func (c *jobCaches) keep(b cacheBackend, rep *buildcache.Report) {
 	c.perStore[b] = rep.Bytes
 	for _, n := range c.perStore {
 		next.Bytes += n
+	}
+	delete(c.problems, b)
+	c.publish(next)
+}
+
+// publish makes next the report for the server, with the problems of the
+// stores. The caller holds mu.
+func (c *jobCaches) publish(next *runnerv1.BuildCacheReport) {
+	next.Problem = ""
+	for _, b := range c.backends() {
+		if next.Problem = c.problems[b]; next.Problem != "" {
+			break
+		}
 	}
 	if !proto.Equal(c.report, next) {
 		select {
@@ -333,30 +356,31 @@ func (c *jobCaches) purge(ctx context.Context) {
 	if _, err := os.Stat(id); err != nil {
 		return
 	}
-	d, err := newDockerCache(c.cfg.Runner.StateFile, c.log)
-	if err == nil {
-		err = d.remove(ctx)
-	}
-	if err != nil {
+	if err := newDockerCache(c.cfg.Runner.StateFile, c.log).remove(ctx); err != nil {
 		c.log.Warn("build cache volume not deleted", "err", err)
 		return
 	}
 	_ = os.Remove(id)
 }
 
+// problemOf is err for people who may not know this machine.
+func problemOf(err error) string {
+	if diskFull(err) {
+		return "the disk of the runner is full"
+	}
+	return err.Error()
+}
+
 // trouble reports that a store does not work.
 func (c *jobCaches) trouble(b cacheBackend, err error) {
-	if len(c.backends()) > 1 && b != c.backends()[0] {
-		return
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.problems[b] = problemOf(err)
 	next := &runnerv1.BuildCacheReport{}
 	if c.report != nil {
 		next = proto.CloneOf(c.report)
 	}
-	next.Problem = err.Error()
-	c.report = next
+	c.publish(next)
 }
 
 func (c *jobCaches) close() {
@@ -460,7 +484,7 @@ func (j *jobCache) starting(ctx context.Context, env *actrunner.JobEnvironment) 
 		if errors.As(err, &no) {
 			reason = "unsupported"
 		}
-		j.off(reason, err.Error())
+		j.off(reason, problemOf(err))
 		j.drop()
 		return
 	}
@@ -725,7 +749,7 @@ func (j *jobCache) end(ctx context.Context, failed bool) {
 		ok, err := j.c.docker.harvest(hctx, cli, j.env.Container, dir, j.task, t.Name, j.policy.Limits.MaxBytes)
 		if err != nil {
 			j.c.log.Warn("cache of a tool not kept", "task_id", j.task, "tool", t.Name, "err", err)
-			j.say("Build cache: %s not kept: %v", t.Name, err)
+			j.say("Build cache: %s not kept: %s", t.Name, problemOf(err))
 			continue
 		}
 		if ok {
@@ -771,7 +795,7 @@ func (j *jobCache) stopped(ctx context.Context) {
 		JobWorkspace: j.env.Workspace, Harvested: j.harvested}, &res)
 	if err != nil {
 		j.c.log.Warn("build cache not saved", "task_id", j.task, "err", err)
-		j.say("Build cache: not saved: %v", err)
+		j.say("Build cache: not saved: %s", problemOf(err))
 		j.drop()
 		return
 	}

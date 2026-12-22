@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -53,6 +54,15 @@ const (
 // minFree is the free space of a disk below which caches are given up: a
 // tenth of it, at most 10 GiB.
 func minFree(total int64) int64 { return min(total/10, 10<<30) }
+
+// room is the free space above minFree, any amount where it cannot be told.
+func (s *Store) room() int64 {
+	free, total := diskSpace(s.root)
+	if total == 0 {
+		return math.MaxInt64
+	}
+	return free - minFree(total)
+}
 
 // Reasons why a job started without a cache (Begun.Cold) or an entry was
 // removed.
@@ -577,7 +587,7 @@ func (s *Store) Begin(in BeginIn) (*Begun, error) {
 			l.Folders = append(l.Folders, leasedFolder{Path: name, Dir: part.Dirs[0], Cargo: part.Cargo})
 			out.Folders = append(out.Folders, Folder{Path: name, Bytes: n})
 		}
-		if free, total := diskSpace(s.root); total > 0 && free-need < minFree(total) {
+		if s.room() < need {
 			// No room for the copy the job works on.
 			l.Folders, out.Folders = nil, []Folder{}
 			out.Cold = ColdSpace
@@ -1354,6 +1364,16 @@ func (s *Store) Apply(in ApplyIn) (*Report, error) {
 			s.discard(s.work(w.Name()))
 		}
 	}
+	// The disk is measured with the trash gone; more goes while it is short.
+	// This comes first: on a full disk nothing else works, not even writing
+	// the index, which finds out by itself what is gone (load).
+	s.emptyTrash()
+	for range 1000 {
+		if s.room() >= 0 || !s.giveUpOldest() {
+			break
+		}
+		s.emptyTrash()
+	}
 	for _, id := range s.repos() {
 		if err := s.mergeLayers(id); err != nil {
 			return nil, err
@@ -1361,25 +1381,7 @@ func (s *Store) Apply(in ApplyIn) (*Report, error) {
 	}
 	rep, err := s.enforce(in)
 	s.emptyTrash()
-	if err != nil {
-		return nil, err
-	}
-	// The disk is measured with the trash gone; more goes while it is short.
-	for range 1000 {
-		free, total := diskSpace(s.root)
-		rep.Free, rep.Disk = free, total
-		if total == 0 || free >= minFree(total) || len(rep.Entries) == 0 {
-			break
-		}
-		if !s.giveUpOldest() {
-			break
-		}
-		s.emptyTrash()
-		if rep, err = s.enforce(in); err != nil {
-			return nil, err
-		}
-	}
-	return rep, nil
+	return rep, err
 }
 
 func (s *Store) repos() []string {
@@ -1425,7 +1427,7 @@ func (s *Store) enforce(in ApplyIn) (*Report, error) {
 		idx.evict(idx.Limits.MaxBytes, leasedEntries[id], now)
 		all[id] = idx
 	}
-	_, disk := diskSpace(s.root)
+	free, disk := diskSpace(s.root)
 	limit := in.Limit
 	if limit <= 0 {
 		limit = disk / 100 * in.LimitPercent
@@ -1434,7 +1436,7 @@ func (s *Store) enforce(in ApplyIn) (*Report, error) {
 		s.evictAll(all, max(limit-in.Elsewhere, 1), leasedEntries, now)
 	}
 
-	rep := &Report{Limit: limit, Disk: disk, Entries: []ReportEntry{}}
+	rep := &Report{Limit: limit, Free: free, Disk: disk, Entries: []ReportEntry{}}
 	for id, idx := range all {
 		s.sweep(id, idx, leasedDirs[id])
 		if _, busy := leasedEntries[id]; !busy && len(idx.Entries) == 0 && (idx.Off || len(idx.Removed)+len(idx.Plain) == 0) {
@@ -1505,7 +1507,8 @@ func (s *Store) giveUpOldest() bool {
 	}
 	all[repo].drop(id, ColdSpace, s.now())
 	s.sweep(repo, all[repo], leasedDirs[repo])
-	return s.save(repo, all[repo]) == nil
+	_ = s.save(repo, all[repo])
+	return true
 }
 
 // report lists the entries of a repository. A layer several entries share
