@@ -32,13 +32,16 @@ export function watchMain(el: HTMLElement | null) {
   el.parentElement?.style.setProperty("--scrollbar", `${el.offsetWidth - el.clientWidth}px`);
 }
 
-/** Width of an element, 0 until it is on screen. For what lays itself out in the room it gets: a diff beside a list. */
+/** Room inside an element, its padding apart; a guess until it is on screen. For what lays itself out in the room it gets: a diff beside a list. */
 export function useBoxWidth(ref: RefObject<HTMLElement | null>): number {
-  const [width, setWidth] = useState(0);
+  const [width, setWidth] = useState(mainWidth);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const measure = () => setWidth(el.clientWidth);
+    const measure = () => {
+      const s = getComputedStyle(el);
+      setWidth(el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight));
+    };
     measure();
     const box = new ResizeObserver(measure);
     box.observe(el);

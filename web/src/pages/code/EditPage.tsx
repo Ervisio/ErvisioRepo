@@ -60,9 +60,13 @@ function EditExisting({ repo, refName, path }: { repo: Repo; refName: string; pa
 function EditNew({ repo, refName, dir }: { repo: Repo; refName: string; dir: string }) {
   const t = useT("code");
   const tree = useTreeNames(repo.owner, repo.name, refName, dir);
-  // The default branch has no root folder: the repository is empty, and this is its first file.
-  const first = refName === repo.defaultBranch && dir === "" && canWrite(repo.permission);
-  const notFound = first ? <EditorForm repo={repo} branch={refName} dir="" /> : <EmptyState icon="folder" title={t("tree.notFound")} description={t("tree.notFoundHint", { ref: refName })} />;
+  // The default branch has no root folder: the repository is empty, and this is its first file. Once known it stays
+  // so: the column of files asks again, and the editor must not go away with the question.
+  const [first, setFirst] = useState(false);
+  const missing = tree.error instanceof ApiError && tree.error.status === 404;
+  if (missing && !first && refName === repo.defaultBranch && dir === "" && canWrite(repo.permission)) setFirst(true);
+  if (first) return <EditorForm repo={repo} branch={refName} dir="" />;
+  const notFound = <EmptyState icon="folder" title={t("tree.notFound")} description={t("tree.notFoundHint", { ref: refName })} />;
   return <Gate query={tree} notFound={notFound}>{(tr) => (writable(repo, tr.ref) ? <EditorForm repo={repo} branch={shortBranch(tr.ref.name)} dir={dir} /> : <NotAllowed />)}</Gate>;
 }
 
