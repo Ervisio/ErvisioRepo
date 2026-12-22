@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { useId, useLayoutEffect, useRef, useState, type ComponentType, type MouseEvent, type ReactNode } from "react";
+import { Children, useId, useRef, useState, type ComponentType, type MouseEvent, type ReactNode } from "react";
 import { ApiError, request } from "../../api/http.ts";
 import { useOrg, useSession, type User } from "../../api/identity.ts";
 import { useUnreadCount } from "../../api/notifications.ts";
@@ -16,6 +16,7 @@ import {
 import { GoToFileKey, type GoToFileDialog } from "./GoToFileKey.tsx";
 import { useQuickTodo } from "./QuickTodo.tsx";
 import { SearchTrigger } from "./SearchPalette.tsx";
+import { useTabRow } from "./useTabRow.ts";
 
 type DialogComponent = ComponentType<{ open: boolean; onOpenChange: (open: boolean) => void }>;
 /** Create dialogs for the New menu, injected by the app so the kit does not import pages. */
@@ -295,33 +296,14 @@ function Tabs() {
   );
 }
 
-/**
- * The row of tabs. Narrow screens scroll it sideways: the current tab is brought into view after each navigation, and
- * the edge that hides more tabs fades out.
- */
 function TabRow({ label, children }: { label: string; children: ReactNode }) {
   const row = useRef<HTMLElement>(null);
   const pathname = usePathname();
   const tab = (useSearch({ strict: false }) as { tab?: string }).tab;
-  const fade = () => {
-    const el = row.current;
-    if (!el) return;
-    el.toggleAttribute("data-before", el.scrollLeft > 4);
-    el.toggleAttribute("data-after", el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
-  };
-  useLayoutEffect(() => {
-    const el = row.current;
-    const current = el?.querySelector<HTMLElement>(':scope > [aria-current="page"]');
-    if (el && current && el.scrollWidth > el.clientWidth) {
-      const box = el.getBoundingClientRect();
-      const at = current.getBoundingClientRect();
-      // Centred, so that the neighbours can be reached too.
-      if (at.left < box.left + 24 || at.right > box.right - 24) el.scrollLeft += at.left + at.width / 2 - (box.left + box.width / 2);
-    }
-    fade();
-  }, [pathname, tab, children]);
+  // Children.count: tabs that appear once the repository is known (ToDo, Settings) move the others.
+  const onScroll = useTabRow(row, `${pathname} ${tab ?? ""} ${Children.toArray(children).length}`);
   return (
-    <nav ref={row} className="tb-tabs" aria-label={label} onScroll={fade}>
+    <nav ref={row} className="tb-tabs" aria-label={label} onScroll={onScroll}>
       {children}
     </nav>
   );

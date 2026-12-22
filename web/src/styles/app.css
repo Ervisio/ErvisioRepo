@@ -78,9 +78,9 @@ h1, h2, h3 { letter-spacing: -.01em; }
 .tb-skip:focus { transform: none; }
 .tb-main:focus { outline: none; }
 .tb-tabs { display: flex; gap: 4px; max-width: 1340px; margin: 0 auto; padding: 0 24px 10px; overflow-x: auto; scrollbar-width: none; }
-.tb-tabs[data-before] { mask-image: linear-gradient(to right, transparent, #000 32px); }
-.tb-tabs[data-after] { mask-image: linear-gradient(to left, transparent, #000 32px); }
-.tb-tabs[data-before][data-after] { mask-image: linear-gradient(to right, transparent, #000 32px calc(100% - 32px), transparent); }
+.tb-tabs[data-before], .wk-prt[data-before] { mask-image: linear-gradient(to right, transparent, #000 32px); }
+.tb-tabs[data-after], .wk-prt[data-after] { mask-image: linear-gradient(to left, transparent, #000 32px); }
+:is(.tb-tabs, .wk-prt)[data-before][data-after] { mask-image: linear-gradient(to right, transparent, #000 32px calc(100% - 32px), transparent); }
 .tb-tab { display: flex; align-items: center; gap: 8px; flex: none; height: 34px; padding: 0 12px; border-radius: var(--b-rc); color: var(--ink2); font-size: 14px; font-weight: 500; white-space: nowrap; }
 .tb-tab:hover { background: var(--surface); color: var(--ink); }
 .tb-tab[aria-current] { background: var(--raise); color: var(--ink); }

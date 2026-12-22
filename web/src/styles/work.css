@@ -145,7 +145,7 @@
 .wk-ev-ic.wk-state-merged { color: var(--h-svc); }
 .wk-ev-txt { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .wk-ev-txt b { color: var(--ink); font-weight: 600; }
-.wk-ev-txt a:not(.ui-person-n, [class*="person"]) { color: var(--accent); }
+.wk-ev-txt a:not([class*="person"]) { color: var(--accent); }
 .wk-ev-txt a:hover { text-decoration: underline; }
 .wk-reactions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .wk-react {

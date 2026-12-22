@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { canWrite, useBranches } from "../../api/code.ts";
 import { useSession } from "../../api/identity.ts";
 import { useCollaborators } from "../../api/issues.ts";
@@ -29,6 +29,7 @@ import {
 } from "../../api/pulls.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
+import { useTabRow } from "../../ui/shell/useTabRow.ts";
 import { Button, Dialog, DialogClose, EmptyState, Icon, Input, Menu, MenuItem, MenuLabel, Person, personKey, Select, shownUser, type IconName, type PersonAccount } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
 import { CommitRow } from "../code/HistoryPages.tsx";
@@ -413,8 +414,10 @@ function PullTabs({ repo, pr, tab }: { repo: Repo; pr: PullRequest; tab?: PullTa
     { id: "checks", icon: "check", label: t("tab.checks"), count: nChecks },
     { id: "files", icon: "file", label: t("tab.files"), count: files.data?.length },
   ];
+  const row = useRef<HTMLElement>(null);
+  const onScroll = useTabRow(row, `${tab ?? ""} ${tabs.map((x) => x.count).join()}`);
   return (
-    <nav className="wk-prt" aria-label={t("detail.tabs")}>
+    <nav ref={row} className="wk-prt" aria-label={t("detail.tabs")} onScroll={onScroll}>
       {tabs.map((x) => (
         <Link key={x.id ?? "conversation"} to="/$owner/$name/pulls/$number" params={params} search={x.id ? { tab: x.id } : {}} activeOptions={{ exact: true, includeSearch: true }} activeProps={{}} aria-current={tab === x.id ? "page" : undefined}>
           <Icon name={x.icon} />
