@@ -202,7 +202,7 @@ Dopo alcune password sbagliate il server fa aspettare i tentativi successivi, se
 - Gli errori si contano per account e indirizzo, quindi un estraneo che continua a provare il tuo nome non ti tiene fuori dal tuo indirizzo; per account da ovunque, con un limite molto più alto; e per indirizzo. Gli indirizzi IPv6 contano per rete /64.
 - Sito, Git via HTTPS (Git LFS compreso) e Git via SSH hanno conteggi separati. Un token, un token di job, una chiave SSH o una passkey validi non aspettano mai, qualunque cosa sia successa dallo stesso indirizzo. Lo stesso token morto riprovato da un programma conta una volta per finestra.
 - Gli errori svaniscono con il tempo e un accesso corretto abbassa il conteggio dell'indirizzo.
-- I codici a due fattori restano protetti anche con la protezione spenta.
+- I codici a due fattori hanno un limite a parte, qualunque sia la scelta, anche con la protezione spenta: al massimo 5 codici sbagliati, poi attese fino a 15 minuti.
 
 **In attesa adesso**, nella stessa pagina, elenca gli account e gli indirizzi oltre i tentativi liberi con l'ultimo errore (l'inizio di un token, l'impronta di una chiave SSH, il programma) e il pulsante **Sblocca**. Blocchi e sblocchi sono nel registro di audit. Un riavvio toglie tutti i blocchi.
 

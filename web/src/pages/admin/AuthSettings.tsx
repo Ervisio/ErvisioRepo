@@ -24,6 +24,9 @@ const presets: Record<Preset, Record<string, string>> = {
   strict: { [ACCOUNT]: "3", [EVERYWHERE]: "50", [ADDRESS]: "10", [FIRST]: "5s", [LONGEST]: "15m" },
 };
 
+/** Second factor codes keep at least these limits (mfaFreeFailures and mfaBackoffMax in internal/auth/limiter.go). */
+const CODES = { free: 5, longest: 15 * 60 };
+
 const comparable = (key: string, v: DraftValue | undefined) => (key === FIRST || key === LONGEST ? parseDuration(String(v)) : Number(v));
 
 function choiceOf(values: Values): Choice {
@@ -95,6 +98,7 @@ export function AuthSettings({ values, dirty, locked, field, onChange, saveBar }
               <li>{t("protect.preview.address", { free: Number(values[ADDRESS]) })}</li>
               <li>{t("protect.preview.everywhere", { free: Number(values[EVERYWHERE]) })}</li>
               <li>{t("protect.preview.fade", { time: formatSeconds(longest * 4, "long") })}</li>
+              <li>{t("protect.preview.codes", { free: Math.min(free, CODES.free), time: formatSeconds(Math.max(longest, CODES.longest), "long") })}</li>
               <li>{t("protect.preview.never")}</li>
             </ul>
           )

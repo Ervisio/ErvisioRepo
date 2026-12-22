@@ -447,8 +447,9 @@ func (s *Service) StartSession(ctx context.Context, userID uuid.UUID, oldToken s
 }
 
 // VerifyPassword checks the password of a signed-in account (re-auth
-// before a sensitive change). Failures count against the account from this
-// address, as at sign-in.
+// before a sensitive change). Failures count against the account as at
+// sign-in, from this address and from all of them: whoever took over a
+// session must not find the password by changing address.
 func (s *Service) VerifyPassword(ctx context.Context, userID uuid.UUID, password string, c Client) error {
 	u, err := s.q.GetUserByID(ctx, userID)
 	if err != nil {
@@ -458,7 +459,7 @@ func (s *Service) VerifyPassword(ctx context.Context, userID uuid.UUID, password
 	if err != nil {
 		return err
 	}
-	attempt, wait, err := s.limiter.Reserve(ctx, auth.AccountKeys(auth.ChannelWeb, userID.String(), c.IP)[0])
+	attempt, wait, err := s.limiter.Reserve(ctx, auth.AccountKeys(auth.ChannelWeb, userID.String(), c.IP)...)
 	if err != nil {
 		return err
 	}

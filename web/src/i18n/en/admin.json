@@ -710,6 +710,7 @@
   "protect.preview.address": "All the accounts tried from one address share {free} free attempts.",
   "protect.preview.everywhere": "An account slows down for everybody only after {free} wrong attempts from several addresses.",
   "protect.preview.fade": "Mistakes fade: each one counts half after {time}.",
+  "protect.preview.codes": "Two-factor codes have their own limit, always strict: {free} wrong codes, then waits up to {time}.",
   "protect.preview.never": "The website, Git over HTTPS and SSH are counted apart. Valid tokens, SSH keys and passkeys never wait.",
   "protect.numbers": "All the numbers",
   "locks.title": "Waiting now",

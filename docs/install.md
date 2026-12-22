@@ -202,7 +202,7 @@ After a few wrong passwords the server makes the next attempts wait, longer and 
 - Mistakes are counted per account and address, so a stranger who keeps trying your name does not keep you out from your address; per account from everywhere, with a much higher limit; and per address. IPv6 addresses count by /64 network.
 - The website, Git over HTTPS (Git LFS included) and Git over SSH have separate counts. A valid token, job token, SSH key or passkey never waits, whatever happened from the same address. The same dead token retried by a program counts once per window.
 - Mistakes fade with time, and signing in correctly lowers the count of the address.
-- Second factor codes stay protected also when the protection is off.
+- Second factor codes have their own limit, whatever you choose, also with the protection off: at most 5 wrong codes, then waits up to 15 minutes.
 
 **Waiting now**, on the same page, lists the accounts and addresses past their free attempts with what failed last (the start of a token, the fingerprint of an SSH key, the program), and an **Unlock** button. Locks and unlocks are in the audit log. A restart lifts every lock.
 

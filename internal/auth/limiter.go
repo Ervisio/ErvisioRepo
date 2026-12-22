@@ -118,12 +118,16 @@ type LimiterConfig struct {
 	ActionsPerHour int
 }
 
-// defaultFreeFailures protects the second factor codes, and the account
-// counters of a configuration that leaves them out.
+// defaultFreeFailuresAll is the threshold of a configuration without one.
+const defaultFreeFailuresAll = 100
+
+// Second factor codes have only a million values, so whoever knows the
+// password could go through them. Whatever the settings allow for passwords,
+// at most mfaFreeFailures codes are free and the longest wait is at least
+// mfaBackoffMax.
 const (
-	defaultFreeFailures    = 5
-	defaultFreeFailuresAll = 100
-	defaultBackoffMax      = 2 * time.Minute
+	mfaFreeFailures = 5
+	mfaBackoffMax   = 15 * time.Minute
 )
 
 func (c LimiterConfig) normalized() LimiterConfig {
@@ -138,12 +142,6 @@ func (c LimiterConfig) normalized() LimiterConfig {
 	}
 	return c
 }
-
-// halfLife is the time after which a failure counts half. It grows with the
-// longest wait, so that waiting out a lock is worth something but not
-// everything: a counter kept high by an endless retry comes down as soon as
-// the retries stop.
-func (c LimiterConfig) halfLife() time.Duration { return 4 * c.BackoffMax }
 
 // Prefixes of the plain string keys (Fail, LoginWait), used by the limiters
 // that do not need channels.
@@ -229,7 +227,7 @@ type entry struct {
 	// seen maps rejected credentials to when they were counted.
 	seen     map[[16]byte]time.Time
 	detail   Detail
-	credited time.Time // last time a success lowered the shared counters
+	credited time.Time // last time a success halved this shared counter
 	// reported counts the lock events sent (1 at the start, 2 at the
 	// maximum), reportedAt is when the last one was.
 	reported   uint8
@@ -272,8 +270,8 @@ func (l *Limiter) Configure(cfg LimiterConfig) {
 			l.clear(e)
 		case l.over(e, now) <= 0:
 			e.until = time.Time{}
-		case e.until.After(now.Add(l.cfg.BackoffMax)):
-			e.until = now.Add(l.cfg.BackoffMax)
+		case e.until.After(now.Add(l.longest(e.key))):
+			e.until = now.Add(l.longest(e.key))
 		}
 	}
 }
@@ -282,24 +280,39 @@ func (l *Limiter) Configure(cfg LimiterConfig) {
 func (l *Limiter) ignored(k Key) bool { return l.cfg.Off && k.Channel != ChannelMFA }
 
 func (l *Limiter) free(k Key) int {
-	switch k.Kind {
-	case LockAddress:
+	switch {
+	case k.Channel == ChannelMFA && (l.cfg.Off || l.cfg.FreeFailuresAccount <= 0):
+		return mfaFreeFailures
+	case k.Channel == ChannelMFA:
+		return min(l.cfg.FreeFailuresAccount, mfaFreeFailures)
+	case k.Kind == LockAddress:
 		return l.cfg.FreeFailuresIP
-	case LockAccountAll:
+	case k.Kind == LockAccountAll:
 		return l.cfg.FreeFailuresAccountAll
-	}
-	if k.Channel == ChannelMFA && (l.cfg.Off || l.cfg.FreeFailuresAccount <= 0) {
-		return defaultFreeFailures
 	}
 	return l.cfg.FreeFailuresAccount
 }
+
+// longest is the longest wait of the counter of k.
+func (l *Limiter) longest(k Key) time.Duration {
+	if k.Channel == ChannelMFA {
+		return max(l.cfg.BackoffMax, mfaBackoffMax)
+	}
+	return l.cfg.BackoffMax
+}
+
+// halfLife is the time after which a failure counts half. It grows with the
+// longest wait, so that waiting out a lock is worth something but not
+// everything: a counter kept high by an endless retry comes down as soon as
+// the retries stop.
+func (l *Limiter) halfLife(k Key) time.Duration { return 4 * l.longest(k) }
 
 func (l *Limiter) weight(e *entry, now time.Time) float64 {
 	age := now.Sub(e.last)
 	if e.weight == 0 || age <= 0 {
 		return e.weight
 	}
-	return e.weight * math.Exp2(-float64(age)/float64(l.cfg.halfLife()))
+	return e.weight * math.Exp2(-float64(age)/float64(l.halfLife(e.key)))
 }
 
 // over is how many failures e holds beyond the free ones.
@@ -307,11 +320,8 @@ func (l *Limiter) over(e *entry, now time.Time) int {
 	return int(math.Round(l.weight(e, now))) - l.free(e.key)
 }
 
-func (l *Limiter) backoff(over int) time.Duration {
-	limit := l.cfg.BackoffMax
-	if l.cfg.Off {
-		limit = defaultBackoffMax // only second factor codes get here
-	}
+func (l *Limiter) backoff(k Key, over int) time.Duration {
+	limit := l.longest(k)
 	d := min(l.cfg.BackoffBase, limit)
 	for i := 1; i < over && d < limit; i++ {
 		d *= 2
@@ -473,10 +483,10 @@ func (a *Attempt) Fail(d Detail) {
 }
 
 // Succeed ends an attempt with good credentials. The failures of the account
-// from this address are forgotten, here and in the shared counters. The
-// first success of an account from an address in a while also halves what is
-// left of the shared counters: people who mistype behind one address do not
-// add up, while a single known account does not wash away endless guesses.
+// from this address are forgotten, here and in the shared counters. Once per
+// window a success also halves what is left of a shared counter: people who
+// mistype behind one address do not add up, while someone guessing cannot wash
+// the counter with accounts of their own.
 func (a *Attempt) Succeed() {
 	a.settle(func(now time.Time, entries []*entry) []Lock {
 		l := a.l
@@ -486,14 +496,14 @@ func (a *Attempt) Succeed() {
 		}
 		pair := entries[i]
 		mine := l.weight(pair, now)
-		halve := pair.credited.IsZero() || now.Sub(pair.credited) >= l.cfg.halfLife()
 		for _, e := range entries {
 			if e == pair {
 				continue
 			}
 			w := max(0, l.weight(e, now)-mine)
-			if halve {
+			if w >= 1 && now.Sub(e.credited) >= l.halfLife(e.key) {
 				w /= 2
+				e.credited = now
 			}
 			e.weight, e.last = w, now
 			if l.over(e, now) <= 0 {
@@ -501,9 +511,6 @@ func (a *Attempt) Succeed() {
 			}
 		}
 		pair.weight, pair.last, pair.until, pair.reported = 0, now, time.Time{}, 0
-		if halve {
-			pair.credited = now
-		}
 		return nil
 	})
 }
@@ -524,7 +531,7 @@ func (l *Limiter) Reject(k Key, credential string, d Detail) time.Duration {
 	}
 	now := l.now()
 	e := l.entry(k.id(), k, now)
-	if credential != "" && !e.remember(l.fingerprint(credential), now, l.cfg.halfLife()) {
+	if credential != "" && !e.remember(l.fingerprint(credential), now, l.halfLife(k)) {
 		l.mu.Unlock()
 		return 0
 	}
@@ -570,7 +577,7 @@ func (e *entry) remember(fp [16]byte, now time.Time, window time.Duration) bool 
 
 // count adds a failure to e, starting or extending its wait.
 func (l *Limiter) count(e *entry, now time.Time, d Detail) []Lock {
-	if l.over(e, now) <= 0 && now.Sub(e.reportedAt) >= l.cfg.halfLife() {
+	if l.over(e, now) <= 0 && now.Sub(e.reportedAt) >= l.halfLife(e.key) {
 		e.reported = 0 // the previous lock is over: the next one is news
 	}
 	e.weight, e.last = l.weight(e, now)+1, now
@@ -582,10 +589,10 @@ func (l *Limiter) count(e *entry, now time.Time, d Detail) []Lock {
 	if over <= 0 {
 		return nil
 	}
-	wait := l.backoff(over)
+	wait := l.backoff(e.key, over)
 	e.until = now.Add(wait)
 	step := uint8(1)
-	if wait >= l.backoff(math.MaxInt32) {
+	if wait >= l.longest(e.key) {
 		step = 2
 	}
 	if e.reported >= step {
