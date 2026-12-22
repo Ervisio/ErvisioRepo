@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -89,11 +90,11 @@ func (c *call) pullPatch(p pulls.Pull) error {
 	return c.writeText(body)
 }
 
-// PatchText is commits as "git format-patch" prints them, merge commits
-// left out; ErrDiffTooLarge when a commit is over the diff limits.
+// PatchText is list, newest first like git log, as "git format-patch" prints
+// it: oldest first, so that git am can apply it, and merge commits left out; ErrDiffTooLarge when a commit is over the diff limits.
 func PatchText(ctx context.Context, browse *gitbrowse.Service, repo gitbrowse.Repo, list []gitbrowse.Commit) (string, error) {
 	var commits []gitbrowse.Commit
-	for _, cm := range list {
+	for _, cm := range slices.Backward(list) {
 		if len(cm.Parents) <= 1 {
 			commits = append(commits, cm)
 		}

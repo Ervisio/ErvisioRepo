@@ -5,9 +5,12 @@ import { useT } from "../i18n/useT.ts";
 const variants = [48, 96, 192];
 const stored = /\/avatars\/[0-9a-f]{64}\.png$/;
 
-/** URLs of an avatar shown at px CSS pixels: the copy that covers the screen density instead of the 460 px original. */
+/**
+ * URLs of an avatar shown at px CSS pixels: the copy that covers the screen density instead of the 460 px original.
+ * Only for images this server sends: a CDN may ignore the query, or keep one size for all.
+ */
 export function avatarSources(src: string, px: number): { src: string; srcSet?: string } {
-  if (!stored.test(src)) return { src };
+  if (!stored.test(src) || !(src.startsWith("/") || src.startsWith(`${window.location.origin}/`))) return { src };
   const at = (n: number) => {
     const v = variants.find((x) => x >= n);
     return v ? `${src}?s=${v}` : src;

@@ -2,12 +2,12 @@
 Purpose: React + Vite SPA served by the core. Kit in web/src/ui, pages in web/src/pages, typed API clients in web/src/api, copy in web/src/i18n.
 Entry points:
 - web/src/router.tsx: TanStack Router tree. Signed-out routes sit under "bare" (no shell); everything else under "shell", which wraps AppShell and passes the shell dialogs (NewRepo, NewOrg, NewTodo) so the kit never imports pages.
-- web/src/ui/shell/AppShell.tsx: picks the shell from the active layout (data-layout on <html>): console (default), foglio, corsie.
+- web/src/ui/shell/AppShell.tsx: providers around ConsoleShell, the only shell since 1.37 (data-layout="console" stays on <html>: the kit rules rely on its specificity).
 - web/src/ui/shell/ConsoleShell.tsx: the default shell (redesign 2026-11-17, round 015 B). header.tb-top: TopRow (SiteMenu popover = useNavItems, logo, Where = RepoSwitch / org / globalPageKey label, SearchTrigger pill .tb-find, New .tb-new, Bell .tb-dot, avatar) and Tabs (repo or org only; global pages have no second row). Repo tabs = repoTabs(): main (Code, Issues, PRs, Actions, Releases) + More + Settings. More and the site menu are `NavPopover`: native popover of links, no menu roles.
 - web/src/styles/app.css: console block uses tb-* classes; .tb-main is a 920 px centred column, widened to 1160 px when it holds .page-body-aside or .st. The window scrolls (virtual code rows rely on it).
 - web/src/styles/tokens.css: console tokens are scoped to :root[data-layout="console"] (and its light variant), remapping core surfaces; use --acc-fill + --on-accent for filled accent, never raw --accent behind text.
-- web/src/ui/shell/nav.tsx: single source of nav data for all three shells (global items, admin block, repo groups, org tabs, shell context). Add nav entries here, not in the shells.
-- web/src/ui/shell/layout.ts + useAppearance.ts: effective layout = user preference (/user/preferences) || /meta defaultLayout || console; theme from the same preference (data-theme). localStorage only caches for first paint. Appearance section in account settings.
+- web/src/ui/shell/nav.tsx: single source of nav data (global items, admin block, repo groups, org tabs, shell context). Add nav entries here, not in the shells.
+- web/src/ui/shell/theme.ts + useAppearance.ts: theme from the user preference (data-theme); localStorage only caches for first paint. The API still accepts the removed layouts (foglio, corsie) and stores console (internal/dashboard, migration 00680); ui.default_layout is accepted and ignored.
 - web/src/ui/SettingsLayout.tsx: shared settings frame for account, repo, org and instance settings.
 Flow:
 - Route guard: pages are wrapped by Protected (admin flag for /admin/*). Nav hiding is cosmetic; the guard is the real check.
@@ -15,18 +15,17 @@ Flow:
 - Home (/) is a dashboard. Admin routes: /admin (AdminOverview), /admin/users (+ /$login), /admin/invites, /admin/settings/$section (auth|registration|email|git|actions|webhooks|appearance|server; /admin/settings redirects to auth), /admin/storage, /admin/runners, /admin/audit. All sit under the pathless layout route id "admin" (guard + AdminFrame = SettingsLayout sub-nav, AdminPane for each pane); code in web/src/pages/admin/, hooks in api/admin.ts, key-to-section map in settingsCatalog.ts. Edits only send changed keys; 422 field errors come from ApiError.errors.
 - Org settings are one tab ("settings") with its own sub-navigation: hooks, secrets, variables, runners are reached through it. isOrgSettingsTab maps them back to "settings" for the active highlight.
 - Repo settings page (RepoSettings) and RepoAccess share the settings frame.
-- Repo pages (RepoFrame in pages/code/common.tsx): outside console they show their own tab bar; in console the top bar tabs come from repoTabs() in nav.tsx (Code, Issues, PRs, Actions + More) and RepoFrame shows only the repo name, a non-public badge and page actions. TreePage in console keeps History, Add file and Settings in RepoMore (⋯); Pin, Watch, Fork, Star and the Code drop-down live in pages/code/RepoHead.tsx.
+- Repo pages (RepoFrame in pages/code/common.tsx): tabs come from repoTabs() in nav.tsx; RepoFrame runs the repo query and shows RepoHead (Pin, Watch, Fork, Star) only with `head` (Code home). History, Add file and Settings sit in RepoMore (⋯), CloneMenu in RepoHead.tsx.
 - Repo settings "storage" section is instance-admin only (pin/unpin/evict via useTiering).
 Invariants:
 - Every UI string goes in web/src/i18n/{en,it}/<ns>.json with the same keys. `make check-i18n` (npm run check-i18n in web/) enforces it. Namespaces in use include shell, home, admin, account, org, repos, ui.
 - Colors, radii and fonts come from tokens only (web/src/styles/tokens.css, copied from design/tokens.css; kit styles in web/src/ui/ui.css). No new hex values in pages.
 - Section hue is set by a sec-* class (code, pr, issue, act, pkg). Status colors never use the hue.
-- Console rules: DESIGN.md decision "Console a barra unica (2026-11-10)" supersedes the acrylic one; Foglio/Corsie keep the core rules.
+- Console rules: DESIGN.md decision "Console a barra unica (2026-11-10)" supersedes the acrylic one; 
 - Icons in nav and rail need aria-label; the active item carries aria-current.
 - Verification for this area: npm run build (tsc + vite), npm run lint, npm run typecheck, check-i18n. No new tests.
 Gotchas:
 - design/DESIGN.md section "A Console: regole" describes the first Console (round 006); the top-bar decision (2026-11-10) supersedes it and 009a. Code follows the top bar.
-- Flat nav for Foglio and Corsie (useNavItems) uses adminItems.slice(1) to drop the Overview entry. Reordering adminItems changes what these layouts show.
 - NavLink uses exact matching only for "/" and "/admin"; other admin and repo links match by prefix, so a new route that shares a prefix will highlight two items.
 - Search params are JSON-decoded by the router: numbers arrive as numbers, so use str/num/bool helpers in router.tsx rather than raw values.
 - The /_ui component catalog is reachable by URL but is not in the nav.
@@ -87,8 +86,7 @@ Related:
 - Omitted for lack of API: run author filter and free-text run search, per-run ⋯ menu, Cache/Metrics/Usage entries, release/tag counts, release search, reactions, signed-tag info, "Generate notes", previous-tag picker, "Latest release" flag. Compare in the release panel only when the previous release is on the first page. Old `.rl-card`/`.rl-body` rules in ui/code/code.css are now unused.
 
 ## Code and history (2026-11-17, rounds 018 A / 020)
-- Repo pages other than the home pass `head={false}` to `RepoFrame` (no RepoHead in Console).
-- `CodeLayout` (pages/code/FileTree.tsx, `.cx-*` in code.css): tree sidebar for folder, blob and edit pages; folders via `useTreeNames` (tree without lastCommits), "Go to file" filters the loaded tree queries; closed state in localStorage `erepo.codeTree`.
+- `CodeLayout` (pages/code/FileTree.tsx, `.cx-*` in code.css): tree sidebar for folder, blob and edit pages; folders via `useTreeLevels` (one request down to the open path) then `useTreeNames`, "Go to file" filters useFiles (GET /files); closed state in localStorage `erepo.codeTree`.
 - `LastCommit` strip (TreePage.tsx) heads folder and file boxes (`.ui-box` + `.ui-in`); file toolbar `.cx-code`/`.cx-tb`.
 - Editor: `Editor` takes `options` (indent tab/2/4, wrap; cm.ts compartments); Save opens a dialog (`CommitFields` with description, `pull` option -> compare page); "Preview changes" = `lineDiff` (ui/code/linediff.ts, LCS) rendered by `DiffBody`.
 - `DiffView` (ui/code/DiffView.tsx) is the shared diff layout for commit, compare and PR files: props `diff`, `header`, `toolbar`, `fileActions`; full-height file column (`--dv-top` 105px in Console), split by default, word highlight. Pages wrap it in `.cd-page` to go full width.
@@ -122,7 +120,7 @@ Related:
 - Omitted: admin Organizations and Jobs and queue pages (no API), Documentation button, cache "Empty" action, org people list in settings (members live in the org page tabs), repo "Features" and merge-method sections (no API).
 
 ## ToDo (2026-12-04, round 033 B)
-- Routes: `/$owner/$name/todo` (TodoPage; search `view=board`, `tab=mine|late|done`, `cat`, `item`) and `/todo` (MyTodoPage, `tab=late|done`), both guarded. nav.tsx: `todoItem` in useNavItems/globalPages; repo item `sub: "todo"` only when `repoGroups(canAdmin, hasTodo)` gets hasTodo = `repo.openTodoCount !== undefined` (server sends it only to people who can open the list); it is a main Console tab with the count. RepoFrame (Foglio/Corsie) adds the tab the same way.
+- Routes: `/$owner/$name/todo` (TodoPage; search `view=board`, `tab=mine|late|done`, `cat`, `item`) and `/todo` (MyTodoPage, `tab=late|done`), both guarded. nav.tsx: `todoItem` in useNavItems/globalPages; repo item `sub: "todo"` only when `repoGroups(canAdmin, hasTodo)` gets hasTodo = `repo.openTodoCount !== undefined` (server sends it only to people who can open the list); it is a main Console tab with the count. 
 - api/todos.ts: `useTodo(scope, viewer)` = query + `save` (PUT whole board, optimistic, always sends status and every field via `writeBoard`), `update` (PATCH item, optimistic for plain fields), `create` (POST item), `preference`. `useMyTodos(state)`, `useTodoPeople(scope, enabled)`, `useTodoWrite()` for any list (quick add, My ToDo). Writes invalidate ["todo","mine"] and the repo query (tab count).
 - pages/todo/: `TodoList.tsx` (`useBoard`, `AddLine` with token parsing, `TodoGroups`, `TodoRow`, `RowMenu`, `useDrag` native DnD, `useBoardDialogs`, `DetailDialog`), `TodoDetail.tsx` (inline detail, every control PATCHes), `TodoKanban.tsx`, `bits.tsx`, `board.ts` (pure list operations, filters, counts), `parse.ts` (`@user`, `!high`, today/tomorrow, dates), `QuickAdd.tsx`, `SharedTodo.tsx` (org panel in OrgAside), `todo.css` (`td-*`; `.todo-panel` for the org aside).
 - ui/shell/QuickTodo.tsx: provider in AppShell owns the N shortcut (not in fields, not with a dialog/menu open, signed in only) and opens `dialogs.NewTodo`; `useClaimQuickTodo(fn)` lets the repo tab take N to focus its add line. ConsoleShell New menu has "New ToDo".
@@ -132,7 +130,7 @@ Related:
 - lib/markdown.tsx wraps every `<pre>` in `CodeBlock` (ui/code/CodeBlock.tsx, `.md-code`/`.md-copy` in code.css): copy button on the rendered text. Block margins go on `.md-code`, not on `pre`.
 
 ## ToDo dock (2026-12-08, round 002 A)
-- pages/todo/TodoDock.tsx (`.td-dock*` at the end of todo.css): floating pill + panel on the repository root Code view, Console only; signed in and `repo.openTodoCount !== undefined`. Rendered by TreePage beside `.rp-home`.
+- pages/todo/TodoDock.tsx (`.td-dock*` at the end of styles/todo.css): panel on the repository root Code view, opened by N, or by a pill shown only while the ToDo tab is out of sight (phones); signed in and `repo.openTodoCount !== undefined`. Rendered by TreePage beside `.rp-home`.
 - Uses `useBoard`, `AddLine` (new `placeholder` prop) and `agenda()` (board.ts: late / today / next, 6 rows). It claims N through `useClaimQuickTodo`. The panel is a region, not a dialog: QuickTodo ignores N while any `[role=dialog]` exists.
 - Open state in localStorage `erepo.todoDock` (ignored at load under 720px). The pill stays with nothing open, so the add line is reachable.
 - `--raise` is translucent in classic Console: floating surfaces layer it over `--surface`. Red text on `--err-s` is mixed 25% toward `--ink` for AA.
@@ -143,3 +141,15 @@ Related:
 - Card language only for organization repositories (useOrgLanguages never restores a cold repository; the per-repository languages endpoint would).
 - No global issue/PR/run lists: reviews and assigned open the notification views, the runs footer opens the failed runs of the latest failing repository, your pull requests have no "all" link.
 - Omitted (no data or route): storage split by category, commit count of mirrored pushes, activity filter, comment counts and "asked for logs" notes, ToDo priority in rows, documentation and workflow links of the first-steps page.
+
+## Loading, addresses and titles (2026-12-22, 1.37)
+- Each page is its own script: `lazyPage` (lib/lazyPage.tsx) in router.tsx, and the `scripts` table at its end preloads them before the route shows. New page = new `lazyPage` + table row + entry in `spaRoutes` (internal/httpapi/spapages.go), or it answers 404 and loads slowly. Never import a page module from main, router or shell files (types are fine): it goes back into the entry.
+- main.tsx loads the messages of one language (i18n/en.ts, it.ts) and `router.load()` before the first render. A chunk that is gone: RouteError (pages/RouteStates.tsx) reloads only if the server runs another release (`releaseChanged`); lazy dialogs use DialogBoundary and never reload by themselves.
+- CSS: all global sheets are imported by main.tsx, in cascade order; pages must not import them. Exception: code-hub.css (with /code).
+- internal/httpapi/spa.go serves assets (precompressed .br/.gz from vite.config.ts) and index.html; spapages.go adds modulepreload and `preload as=fetch` links with the exact URLs of the client (change a query URL in api/*.ts = change it there; Chrome warns "preloaded but not used"), only for what the visitor may read; spameta.go the title and Open Graph tags of public pages; weblinks.go the GitHub addresses of files (/raw, /archive, /releases/download, .diff).
+- GitHub addresses of pages are routes at the end of router.tsx (`$first/$` because a bare `$` also matches nothing) and pages/code/GitHubLinks.tsx; GET /refs/split tells the ref from the path.
+- Queries: defaults in api/queryClient.ts (30 s stale, no retry on 4xx, every mutation marks the cache as old). `codeQuery(..., sha)` keeps answers addressed by a full commit id. Issue and pull mutations take `apply` to write the answer into the cache.
+- TreePage: `useDirectory` = plain listing first, last commits when they arrive. RepoDocs (Readme.tsx) = document tabs, `.rp-doc*`.
+- Titles: RouteTitle (base from the address) + `usePageTitle` (ui/shell/title.ts). "t" = GoToFileKey in the shell, dialog in pages/code/GoToFile.tsx.
+- DiffView: split wraps and is never virtualized; over RENDER_ALL rows a file falls back to unified. FileBody is memoized, `.dv-file` uses content-visibility with a height from countRows.
+- Tab rows that scroll on phones: `useTabRow`.

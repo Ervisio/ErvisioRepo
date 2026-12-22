@@ -1,4 +1,4 @@
-import { useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { memo, useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { rawUrl, type Diff, type DiffLine, type FileDiff } from "../../api/code.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Icon } from "../Icon.tsx";
@@ -182,7 +182,8 @@ function Side({ line, x }: { line?: DiffLine; x?: Span }) {
   );
 }
 
-function FileBody({ file, mode: wanted }: { file: FileDiff; mode: DiffMode }) {
+/** Memoized: the page around it renders again for each answer that arrives (branches, checks, comments), the lines never change. */
+const FileBody = memo(function FileBody({ file, mode: wanted }: { file: FileDiff; mode: DiffMode }) {
   const t = useT("code");
   const mode = useMemo(() => effectiveMode(file, wanted), [file, wanted]);
   const rows = useMemo(() => (mode === "split" ? splitRows(file) : unifiedRows(file)), [file, mode]);
@@ -240,7 +241,7 @@ function FileBody({ file, mode: wanted }: { file: FileDiff; mode: DiffMode }) {
       {file.truncated && <p className="ui-note acc-pad">{t("diff.fileTruncated")}</p>}
     </div>
   );
-}
+});
 
 /** Body of one file's diff in the remembered layout (the editor's "Preview changes"). */
 export function DiffBody({ file }: { file: FileDiff }) {

@@ -27,7 +27,7 @@ Restano da fare: la Fase 6, la Fase 8 ridotta, e della Fase 10 la guida al DR e 
 - **Commit:** Conventional Commits su `main`, poi push. Mai `--no-verify`, mai force push. Le righe di attribuzione sono quelle indicate dalla sessione.
 - **Domande all'utente:** solo con AskUserQuestion; per il resto si va avanti.
 - **Dipendenze:** ogni modifica a go.mod o package.json va segnalata nel report.
-- **UI:** la direzione è decisa in `design/DESIGN.md`. Console è il default; Foglio e Corsie si attivano via `data-layout`. Le schermate nuove (per esempio i run delle Actions) passano da un round di galleria variant-studio (`--project design`) che parte da Console.
+- **UI:** la direzione è decisa in `design/DESIGN.md`. La Console è l'unico layout dalla 1.37 (Foglio e Corsie sono stati tolti). Le schermate nuove (per esempio i run delle Actions) passano da un round di galleria variant-studio (`--project design`) che parte da Console.
   - Per issue e notifiche è stata approvata la variante A, "righe dense"; B e C restano selezionabili. Il round è in `design/wip/002-issue-e-notifiche/DECISION.md`.
 
 ### Ambiente Windows

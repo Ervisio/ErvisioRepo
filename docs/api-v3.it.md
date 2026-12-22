@@ -263,6 +263,29 @@ Ricerca nei commit, gist, notifiche, eventi, package, project, deployment,
 webhook (usare `/api/v1/.../hooks`), gestione dei collaboratori, team,
 manifest delle App e marketplace.
 
+### Indirizzi web
+
+L'interfaccia web capisce anche gli indirizzi delle pagine di GitHub: i link
+nei README, negli script e nelle risposte degli assistenti AI continuano a
+funzionare cambiando solo l'host. Pagine:
+
+| Indirizzo | Apre |
+|---|---|
+| `/{owner}/{repo}/blob/{ref}/{path}`, `/tree/…`, `/blame/…`, `/edit/…`, `/commits/…` | il file, la cartella, il blame, l'editor o la cronologia; i nomi di branch e tag possono contenere barre, la riga in `#L10` resta |
+| `/{owner}/{repo}/pull/{n}`, `/pull/{n}/files`, `/commits`, `/checks` | la pull request e la sua scheda |
+| `/{owner}/{repo}/compare/{base}...{head}` | il confronto |
+| `/{owner}/{repo}/releases/latest`, `/actions/workflows/{file}`, `/labels/{name}` | l'ultima release, le esecuzioni di un workflow, le issue con un'etichetta |
+| `/{owner}` | il profilo, o l'organizzazione |
+
+File, con i permessi della sessione o del token di accesso che li chiede:
+
+| Indirizzo | Risponde |
+|---|---|
+| `/{owner}/{repo}/raw/{ref}/{path}` | redirect al file raw |
+| `/{owner}/{repo}/archive/{ref}.zip`, `.tar.gz` | redirect all'archivio del sorgente |
+| `/{owner}/{repo}/releases/download/{tag}/{file}`, `/releases/latest/download/{file}` | redirect al file della release |
+| `/{owner}/{repo}/pull/{n}.diff`, `.patch` | le modifiche come testo |
+
 ## GraphQL (`/api/graphql`)
 
 `POST /api/graphql` e `POST /api/v3/graphql` espongono il sottoinsieme della
