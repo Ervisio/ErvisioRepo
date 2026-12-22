@@ -83,7 +83,7 @@ func GitHubScopes(scopes []string) []string {
 // ParseGitHubScopes splits an OAuth scope parameter (space or comma
 // separated) into distinct, known GitHub scopes; unknown ones are dropped.
 func ParseGitHubScopes(param string) []string {
-	var out []string
+	out := []string{} // stored as an empty list, never as NULL
 	for _, f := range strings.FieldsFunc(param, func(r rune) bool { return r == ' ' || r == ',' }) {
 		if _, ok := fromGitHubScopes[f]; ok && !slices.Contains(out, f) {
 			out = append(out, f)
