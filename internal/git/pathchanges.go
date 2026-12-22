@@ -121,7 +121,7 @@ func mergeChanges(ctx context.Context, repoPath string, env []string, merges []b
 			if same[i] { // most merges: no side has changed anything there
 				continue
 			}
-			if checked++; checked > MaxCheckedMerges {
+			if checked += len(row) - 2; checked > MaxCheckedMerges { // one for each parent after the first
 				return list, ErrManyMerges
 			}
 			paths, err := mergePaths(ctx, repoPath, env, row[0], row[1:], dirs)
@@ -172,17 +172,29 @@ func sameDirs(ctx context.Context, repoPath string, env []string, rows [][]strin
 }
 
 // mergePaths lists what a merge commit has below dirs that the merge Git
-// makes of its parents does not. One of more than two parents counts for
-// what differs from the first.
+// makes of its parents does not. More than two are merged one after the other,
+// in their order: compared with the first alone, an old commit in its place
+// would bring back its files.
 func mergePaths(ctx context.Context, repoPath string, env []string, commit string, parents, dirs []string) ([]string, error) {
-	if len(parents) != 2 {
-		return strayPaths(ctx, repoPath, env, commit, parents[0], parents[0], parents[0], dirs)
+	ours, last := parents[0], len(parents)-1
+	for i, theirs := range parents[1:] {
+		res, err := mergeTree(ctx, repoPath, env, ours, theirs, "", "--allow-unrelated-histories")
+		if err != nil {
+			return nil, err
+		}
+		if i+1 == last {
+			return strayPaths(ctx, repoPath, env, commit, res.Tree, ours, theirs, dirs)
+		}
+		stray, err := CarriedPaths(ctx, repoPath, env, res.Tree, ours, theirs, dirs)
+		if err != nil || len(stray) > 0 {
+			return stray, err
+		}
+		if ours, err = CommitTree(ctx, repoPath, append([]string{"GIT_AUTHOR_NAME=check", "GIT_AUTHOR_EMAIL=check", "GIT_COMMITTER_NAME=check",
+			"GIT_COMMITTER_EMAIL=check"}, env...), res.Tree, []string{ours, theirs}, "check"); err != nil {
+			return nil, err
+		}
 	}
-	res, err := mergeTree(ctx, repoPath, env, parents[0], parents[1], "", "--allow-unrelated-histories")
-	if err != nil {
-		return nil, err
-	}
-	return strayPaths(ctx, repoPath, env, commit, res.Tree, parents[0], parents[1], dirs)
+	return nil, nil
 }
 
 // CarriedPaths lists the files below dirs that tree, the merge Git made of
