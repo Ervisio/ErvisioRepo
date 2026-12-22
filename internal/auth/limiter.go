@@ -104,6 +104,9 @@ type LimiterConfig struct {
 	// Off stops counting sign-in failures. Second factor codes stay
 	// protected: they are short enough to be guessed.
 	Off bool
+	// Proof lets the web sign-in replace a wait with a proof of work, see
+	// proof.go.
+	Proof bool
 	// FreeFailuresAccount, FreeFailuresAccountAll and FreeFailuresIP are the
 	// failures allowed before the backoff starts: on one account from one
 	// address, on one account from every address, and per client address.
@@ -196,6 +199,8 @@ type Lock struct {
 	LastFailure time.Time
 	Until       time.Time
 	Wait        time.Duration
+	// Proof reports whether the website asks for a proof instead of the wait.
+	Proof bool
 }
 
 // Limiter slows down repeated authentication failures with an exponential
@@ -210,7 +215,9 @@ type Limiter struct {
 	cfg     LimiterConfig
 	entries map[string]*entry
 	actions map[string]*bucket
-	onLock  func(Lock)
+	// spent holds the used proofs until they expire.
+	spent  map[[proofIDSize]byte]time.Time
+	onLock func(Lock)
 }
 
 type entry struct {
@@ -224,6 +231,10 @@ type entry struct {
 	// closed and replaced whenever one ends.
 	pending int
 	settled chan struct{}
+	// proofs is the decayed number of failures made with a proof, at the
+	// instant provedAt.
+	proofs   float64
+	provedAt time.Time
 	// seen maps rejected credentials to when they were counted.
 	seen     map[[16]byte]time.Time
 	detail   Detail
@@ -244,7 +255,8 @@ func NewLimiter(cfg LimiterConfig, now func() time.Time) *Limiter {
 	if now == nil {
 		now = time.Now
 	}
-	l := &Limiter{cfg: cfg.normalized(), now: now, entries: map[string]*entry{}, actions: map[string]*bucket{}}
+	l := &Limiter{cfg: cfg.normalized(), now: now, entries: map[string]*entry{}, actions: map[string]*bucket{},
+		spent: map[[proofIDSize]byte]time.Time{}}
 	_, _ = rand.Read(l.secret[:]) // crypto/rand.Read never fails (Go 1.24+)
 	return l
 }
@@ -350,7 +362,7 @@ func (e *entry) wake() {
 
 // clear forgets the failures of e, keeping the attempts under way.
 func (l *Limiter) clear(e *entry) {
-	e.weight, e.until, e.seen, e.reported = 0, time.Time{}, nil, 0
+	e.weight, e.until, e.seen, e.reported, e.proofs = 0, time.Time{}, nil, 0, 0
 	e.wake()
 }
 
@@ -379,7 +391,9 @@ func (l *Limiter) waitLocked(id string, now time.Time) time.Duration {
 type Attempt struct {
 	l    *Limiter
 	keys []Key
-	done bool
+	// proved holds the IDs of the counters whose wait a proof replaced.
+	proved []string
+	done   bool
 }
 
 // Reserve admits an attempt before its credentials are checked, or returns
@@ -388,8 +402,14 @@ type Attempt struct {
 // The others wait for a result, so that a burst can neither test more
 // passwords than allowed nor jump over the steps of the backoff.
 func (l *Limiter) Reserve(ctx context.Context, keys ...Key) (*Attempt, time.Duration, error) {
+	return l.ReserveWith(ctx, nil, keys...)
+}
+
+// ReserveWith is Reserve for a caller that may bring a proof (nil without
+// one), which is spent when it replaces a wait.
+func (l *Limiter) ReserveWith(ctx context.Context, proof *Solved, keys ...Key) (*Attempt, time.Duration, error) {
 	for {
-		attempt, wait, busy := l.tryReserve(keys)
+		attempt, wait, busy := l.tryReserve(proof, keys)
 		if busy == nil {
 			return attempt, wait, nil
 		}
@@ -401,22 +421,25 @@ func (l *Limiter) Reserve(ctx context.Context, keys ...Key) (*Attempt, time.Dura
 	}
 }
 
-func (l *Limiter) tryReserve(keys []Key) (*Attempt, time.Duration, <-chan struct{}) {
+func (l *Limiter) tryReserve(proof *Solved, keys []Key) (*Attempt, time.Duration, <-chan struct{}) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
 	active := make([]Key, 0, len(keys))
 	entries := make([]*entry, 0, len(keys))
-	var wait time.Duration
+	var proved []string
 	for _, k := range keys {
 		if l.ignored(k) {
 			continue
 		}
-		wait = max(wait, l.waitLocked(k.id(), now))
 		active = append(active, k)
+		if l.waitLocked(k.id(), now) > 0 {
+			proved = append(proved, k.id())
+		}
 	}
-	if wait > 0 {
-		return nil, wait, nil
+	need := l.demand(active, now)
+	if need.Wait > 0 && (proof == nil || need.Puzzles == 0) {
+		return nil, need.Wait, nil
 	}
 	for _, k := range active {
 		e := l.entry(k.id(), k, now)
@@ -425,10 +448,13 @@ func (l *Limiter) tryReserve(keys []Key) (*Attempt, time.Duration, <-chan struct
 		}
 		entries = append(entries, e)
 	}
+	if need.Wait > 0 && !l.spend(proof, need.Puzzles, now) {
+		return nil, need.Wait, nil
+	}
 	for _, e := range entries {
 		e.pending++
 	}
-	return &Attempt{l: l, keys: active}, 0, nil
+	return &Attempt{l: l, keys: active, proved: proved}, 0, nil
 }
 
 // settle ends the attempt and runs fn on its counters.
@@ -474,6 +500,9 @@ func (a *Attempt) Fail(d Detail) {
 				continue // one address alone cannot lock the account everywhere
 			}
 			locks = append(locks, l.count(e, now, d)...)
+			if slices.Contains(a.proved, e.id) {
+				e.proofs, e.provedAt = e.proofsAt(now)+1, now
+			}
 			if e.key.Kind == LockAccount {
 				pair = e.weight
 			}
@@ -495,11 +524,12 @@ func (a *Attempt) Succeed() {
 			return nil
 		}
 		pair := entries[i]
-		mine := l.weight(pair, now)
+		mine, proofs := l.weight(pair, now), pair.proofsAt(now)
 		for _, e := range entries {
 			if e == pair {
 				continue
 			}
+			e.proofs, e.provedAt = max(0, e.proofsAt(now)-proofs), now
 			w := max(0, l.weight(e, now)-mine)
 			if w >= 1 && now.Sub(e.credited) >= l.halfLife(e.key) {
 				w /= 2
@@ -510,7 +540,7 @@ func (a *Attempt) Succeed() {
 				e.until, e.reported = time.Time{}, 0
 			}
 		}
-		pair.weight, pair.last, pair.until, pair.reported = 0, now, time.Time{}, 0
+		pair.weight, pair.last, pair.until, pair.reported, pair.proofs = 0, now, time.Time{}, 0, 0
 		return nil
 	})
 }
@@ -605,7 +635,8 @@ func (l *Limiter) count(e *entry, now time.Time, d Detail) []Lock {
 func (l *Limiter) lock(e *entry, now time.Time) Lock {
 	id := l.fingerprint("lock|" + e.id)
 	return Lock{ID: hex.EncodeToString(id[:]), Key: e.key, Detail: e.detail,
-		Failures: int(math.Round(l.weight(e, now))), LastFailure: e.last, Until: e.until, Wait: e.until.Sub(now)}
+		Failures: int(math.Round(l.weight(e, now))), LastFailure: e.last, Until: e.until, Wait: e.until.Sub(now),
+		Proof: l.provable(e, now)}
 }
 
 func (l *Limiter) report(locks []Lock) {
@@ -786,7 +817,7 @@ func (l *Limiter) gc(now time.Time) {
 	}
 	const target = maxLimiterEntries * 9 / 10
 	drop := []func(*entry) bool{
-		func(e *entry) bool { return l.weight(e, now) < 0.5 },
+		func(e *entry) bool { return l.weight(e, now) < 0.5 && e.proofsAt(now) < 0.5 },
 		func(e *entry) bool { return !e.until.After(now) },
 		func(*entry) bool { return true },
 	}
