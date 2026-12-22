@@ -1,6 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { useAccessRequest, useDecideAccessRequest, type ConnectorAccessRequest } from "../../api/connectors.ts";
+import { ApiError } from "../../api/http.ts";
 import { isUnauthenticated, useSession } from "../../api/identity.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Badge, Button, EmptyState, Icon } from "../../ui/index.ts";
@@ -30,9 +31,11 @@ export function ConnectorAccess({ id }: { id: string }) {
   const settings = <Link to="/settings" search={{ section: "ai-connections" }}>{t("access.settings")}</Link>;
   const failed = query.error ?? (anonymous ? null : session.error);
   if (failed) {
+    // A link cut short is a bad request, one of another account is not found.
+    const notHere = failed instanceof ApiError && (failed.status === 400 || failed.status === 404);
     return (
       <AuthFrame title={t("access.title")} footer={settings}>
-        <div role="alert"><EmptyState icon="alert" title={t("access.missing")} description={problem(failed)} /></div>
+        <div role="alert"><EmptyState icon="alert" title={t("access.missing")} description={notHere ? t("access.missingHint") : problem(failed)} /></div>
       </AuthFrame>
     );
   }

@@ -96,7 +96,7 @@ function ConnectionItem({ connection: c }: { connection: Connection }) {
         {c.expired && c.expiresAt && !edit && (
           <div className="cn-renew">
             <p className="ui-note cn-note">{t("connections.expiredHint", { date: formatDate(c.expiresAt) })}</p>
-            <Renew pending={update.isPending} onRenew={(expiresIn) => update.mutate({ expiresIn }, { onSuccess: () => notify.ok(t("connections.renewed")), onError: notify.fail })} />
+            <Renew pending={update.isPending} onRenew={(expiresIn) => update.mutate({ expiresIn }, { onSuccess: () => { test.reset(); notify.ok(t("connections.renewed")); }, onError: notify.fail })} />
           </div>
         )}
         {c.reconnectNeeded && <p className="ui-note cn-note">{t("connections.reconnectHint", { app: c.client.name })}</p>}

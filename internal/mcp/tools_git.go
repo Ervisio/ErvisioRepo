@@ -66,8 +66,9 @@ func gitAccess(c *call, a args) (any, error) {
 		// secret in the URL, in .git/config or in the process list.
 		"setup": fmt.Sprintf("export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0='http.%s.extraHeader' "+
 			"GIT_CONFIG_VALUE_0='Authorization: Basic %s'", clone, basic),
-		"clone":  "git clone " + clone,
-		"notice": "run setup in each new shell, then git as usual; the credential opens only this repository"}
+		"clone": "git clone " + clone,
+		"notice": "run setup in each new shell, then git as usual; the credential opens only this repository. When git cannot " +
+			"read a user name, it has ended: call git_access again"}
 	var limits []string
 	if cred.Write {
 		if !c.p.AllowsDestructive() {
