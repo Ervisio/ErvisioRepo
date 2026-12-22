@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { ACCOUNT_AREAS, REPOSITORY_AREAS, useAccessRequests, useConnections, useRevokeConnection, useTestConnection, useUpdateConnection, type Connection, type Lifetime } from "../../api/connectors.ts";
+import { ACCOUNT_AREAS, REPOSITORY_AREAS, useAccessRequests, useConnections, useRevokeConnection, useTestConnection, useUpdateConnection, type Connection, type ConnectorAccessRequest, type Lifetime } from "../../api/connectors.ts";
 import { useSession } from "../../api/identity.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Badge, Button, ConfirmDialog, SettingsSection } from "../../ui/index.ts";
@@ -15,10 +15,11 @@ import { ConnectionTestResult } from "./ConnectionTest.tsx";
 export function AiConnections() {
   const t = useT("connectors");
   const list = useConnections();
+  const requests = useAccessRequests().data ?? [];
   return (
     <>
-      <PendingRequests />
-      <SettingsSection title={t("connections.title")} description={t("connections.hint")}>
+      <PendingRequests list={requests} />
+      <SettingsSection title={t("connections.title")} titled={requests.length > 0} description={t("connections.hint")}>
         <Async query={list} empty={t("connections.empty")}>
           {(rows) => <div className="st-list">{rows.map((c) => <ConnectionItem key={c.id} connection={c} />)}</div>}
         </Async>
@@ -28,10 +29,9 @@ export function AiConnections() {
 }
 
 /** What the apps asked for and nobody answered yet. */
-function PendingRequests() {
+function PendingRequests({ list }: { list: ConnectorAccessRequest[] }) {
   const t = useT("connectors");
   const nameOf = useConnectionName();
-  const list = useAccessRequests().data ?? [];
   if (list.length === 0) return null;
   return (
     <SettingsSection title={t("requests.title")} description={t("requests.hint")}>

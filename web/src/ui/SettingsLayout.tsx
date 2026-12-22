@@ -202,13 +202,16 @@ export function SettingsLayout({ label, groups, active, renderLink, header, wide
  * One settings section: a title on a rule (optional hint and actions) over its rows or cards. A section named like
  * the page does not repeat the title, which is in the header of the shell.
  */
-export function SettingsSection({ title, description, actions, children }: {
+export function SettingsSection({ title, titled: always = false, description, actions, children }: {
   title: string;
+  /** Shows the title even so: for a section that is not the first of its page. */
+  titled?: boolean;
   description?: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
 }) {
-  const titled = useTrail().now !== title;
+  const now = useTrail().now;
+  const titled = always || now !== title;
   return (
     <section className="st-sec" aria-label={titled ? undefined : title}>
       {(titled || description || actions) && (

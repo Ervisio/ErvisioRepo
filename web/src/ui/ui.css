@@ -142,7 +142,8 @@ img[data-zoom]:focus-visible { outline: 2px solid var(--hue); outline-offset: 2p
 .ui-tabpanel { margin-top: 12px; }
 
 /* Table */
-.ui-table-wrap { overflow-x: auto; border-radius: var(--r-card); background: var(--sunk); padding: 6px; }
+/* Positioned, or the hidden headings inside would make the page as wide as the table on phones. */
+.ui-table-wrap { position: relative; overflow-x: auto; border-radius: var(--r-card); background: var(--sunk); padding: 6px; }
 .ui-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13.5px; }
 .ui-table th { padding: 8px 12px; text-align: left; font-size: 12px; font-weight: 700; color: var(--ink2); white-space: nowrap; }
 .ui-table time { white-space: nowrap; }

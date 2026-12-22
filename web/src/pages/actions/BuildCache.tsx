@@ -146,7 +146,7 @@ export function RunnerCaches({ owner, name }: { owner: string; name: string }) {
                     <Th>{t("bc.col.runner")}</Th>
                     <Th className="ui-num">{t("caches.col.size")}</Th>
                     <Th>{t("caches.col.lastUsed")}</Th>
-                    <Th className="ax-rel"><span className="sr-only">{t("cfg.actions")}</span></Th>
+                    <Th><span className="sr-only">{t("cfg.actions")}</span></Th>
                   </Tr>
                 </TableHead>
                 <TableBody>

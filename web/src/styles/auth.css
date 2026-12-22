@@ -93,6 +93,8 @@
 .acc-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .acc-grow { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
 .acc-wrap { flex-wrap: wrap; }
+/* On phones what a row says takes the first line, its buttons the next. */
+@container main (max-width: 520px) { .acc-wrap > .acc-grow:first-child { flex-basis: 100%; } }
 .acc-title { font-weight: 700; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .acc-desc { margin: 0 0 12px; color: var(--ink2); }
 .acc-block { display: flex; flex-direction: column; gap: 10px; padding: 10px; margin: 6px; border-radius: var(--r-ctl); background: var(--raise); font-size: 13.5px; }

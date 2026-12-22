@@ -52,8 +52,9 @@ function CachesView({ repo }: { repo: Repo }) {
 /** Settings > Actions > Caches. */
 export function CachesSection({ owner, name }: { owner: string; name: string }) {
   const t = useT("actions");
+  const tr = useT("repos");
   return (
-    <SettingsSection title={t("caches.stored")} description={t("caches.hint")}>
+    <SettingsSection title={tr("settings.section.caches")} description={t("caches.hint")}>
       <Caches owner={owner} name={name} />
     </SettingsSection>
   );
@@ -170,7 +171,7 @@ function Caches({ owner, name }: { owner: string; name: string }) {
                       <Th>{t("caches.col.branch")}</Th>
                       <Th className="ui-num">{t("caches.col.size")}</Th>
                       <Th>{t("caches.col.lastUsed")}</Th>
-                      <Th className="ax-rel"><span className="sr-only">{t("cfg.actions")}</span></Th>
+                      <Th><span className="sr-only">{t("cfg.actions")}</span></Th>
                     </Tr>
                   </TableHead>
                   <TableBody>

@@ -79,8 +79,6 @@
 .ax-jobact p { margin: 0; }
 .ax-jobact a, .ax-bc a { color: var(--accent); }
 .ax-second { margin-top: 20px; }
-/* Holds the hidden heading of the buttons column: without it the page grows as wide as the table on phones. */
-.ax-rel { position: relative; }
 .ax-invalid { display: flex; gap: 12px; padding: 14px 16px; border-radius: var(--b-r); background: var(--err-s); color: var(--ink); font-size: 14px; }
 .ax-invalid .ui-icon { flex: none; margin-top: 2px; color: var(--err); }
 .ax-invalid p { margin: 4px 0 6px; font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
