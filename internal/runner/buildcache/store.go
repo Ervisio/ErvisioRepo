@@ -270,17 +270,6 @@ func (idx *index) drop(id, reason string, now time.Time) {
 	idx.Removed[id] = removal{Reason: reason, At: now}
 }
 
-// size is what an entry holds, layers shared with others included.
-func (idx *index) size(e *entry) int64 {
-	var n int64
-	for _, p := range e.Parts {
-		for _, d := range p.Dirs {
-			n += idx.Sizes[d].Bytes
-		}
-	}
-	return n
-}
-
 // total is what the entries of the repository hold together.
 func (idx *index) total() int64 {
 	var n int64
@@ -1274,6 +1263,9 @@ type ReportEntry struct {
 
 // Apply enforces the rules and reports what is left.
 func (s *Store) Apply(in ApplyIn) (*Report, error) {
+	// The daily clean-up of the installer deletes what lies in the cache folder
+	// of the runner untouched for two weeks.
+	_ = os.Chtimes(s.root, s.now(), s.now())
 	if in.Fresh {
 		for _, w := range readDirs(filepath.Join(s.root, "w")) {
 			s.discard(s.work(w.Name()))

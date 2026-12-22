@@ -79,6 +79,7 @@ Related:
 - Tab counts: Issues and Pull requests show `openIssuesCount` / `openPullsCount` (GET repo only; issue/PR mutations invalidate ["repos","one",owner,name]). No release count.
 
 ## Actions and releases redesign (2026-11-17, rounds 023 A and 024 B)
+- Build cache (pages/actions/BuildCache.tsx): BuildCacheSection (repo settings id `build-cache`), RunnerCaches (also on the caches page), BuildCacheLine (top of a job, `ActionsJob.buildCache`).
 - Runs (pages/actions/RunsPage.tsx, `.ax-*` in styles/actions.css): `.ax-nav` workflow column (+ "Management" → repo settings runners, admin only) and runs as `.ax-rr` rows inside `.ui-box` / `.ui-in`; event/status Selects sit in the box header, branch filter above.
 - Run (RunPage.tsx): `.ax-jn` job column; `?job=summary` shows RunSummary (also the view when there are no jobs). JobLog card = `.ui-box.ax-jc`, header search + timestamps apply to every step (`LogView`), steps auto-open on failure, running or search hit. Log `.ax-log` (dark inset, `##[group]` accent, `##[error]` err). `StatusIcon bare` shows `.ax-spin` while running.
 - Runners (Runners.tsx, `.rn-*`): one component for admin, org and repo; `.rn-sum` pills, `.rn-t` table in `.ui-box` (role=region, tabIndex), `Meter` (value + bar, >70 warn, >90 err), `Details` expanded row (`.rn-kv`, jobs with spinner). The admin left menu shell is not part of this.

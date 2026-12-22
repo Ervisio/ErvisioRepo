@@ -1,7 +1,6 @@
 package buildcache
 
 import (
-	"errors"
 	"io"
 	"io/fs"
 	"os"
@@ -539,6 +538,3 @@ func splitDeps(s string) []string {
 	}
 	return out
 }
-
-// errNothingKept marks a folder without anything worth keeping.
-var errNothingKept = errors.New("nothing to keep")

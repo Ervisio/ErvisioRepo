@@ -506,7 +506,8 @@ fi
 for d in "\$data_dir/cache" "\$data_dir/host"; do
   [ -d "\$d" ] || continue
   echo "removing entries of \$d untouched for 14 days"
-  find "\$d" -mindepth 1 -maxdepth 1 -mtime +14 -exec rm -rf {} +
+  # The runner looks after its build cache itself.
+  find "\$d" -mindepth 1 -maxdepth 1 ! -name build-cache -mtime +14 -exec rm -rf {} +
 done
 exit 0
 PRUNE

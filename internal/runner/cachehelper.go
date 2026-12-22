@@ -116,7 +116,7 @@ func (d *dockerCache) call(ctx context.Context, op string, in, out any) error {
 			return err
 		}
 		err = d.exec(ctx, cli, id, op, in, out)
-		if err == nil || attempt > 0 || !(errdefs.IsNotFound(err) || errdefs.IsConflict(err)) {
+		if gone := errdefs.IsNotFound(err) || errdefs.IsConflict(err); !gone || attempt > 0 {
 			return err
 		}
 		// Somebody removed the helper: another one takes its place.

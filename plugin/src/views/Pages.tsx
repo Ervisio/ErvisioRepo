@@ -101,7 +101,7 @@ export function ActionsPage({ srv }: { srv: Server }) {
     <SettingsPage id="actions">
       <Cards cards={[
         ['card.actions', ['actions.enabled', 'actions.default_actions_url', 'actions.max_job_timeout', 'actions.max_jobs_per_run', 'actions.runner_offline_after', 'actions.max_queue_time', 'actions.registration_token_ttl', 'actions.runner_auto_update']],
-        ['card.cache', ['actions.cache_max_repo_size', 'actions.cache_ttl', 'actions.artifact_retention', 'actions.unreleased_retention', 'actions.log_retention']],
+        ['card.cache', ['actions.cache_max_repo_size', 'actions.cache_ttl', 'actions.artifact_retention', 'actions.unreleased_retention', 'actions.log_retention', 'actions.build_cache', 'actions.build_cache_repo_size', 'actions.build_cache_runner_size']],
       ]} />
       <Runners on={!!srv.status?.actionsEnabled} />
     </SettingsPage>

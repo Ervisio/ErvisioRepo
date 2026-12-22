@@ -33,6 +33,12 @@ Each job slot (`runner.capacity`) has its own tool cache (`act-toolcache`,
 each GitHub runner has: `actions/setup-*` delete and rewrite a tool while
 caching it, which broke parallel jobs using the same version.
 
+The caches of Cargo, npm, Go, pip, Gradle and others are mounted from the build
+cache of the repository at the folders the image and the job use (`$CARGO_HOME`,
+`~/.npm`...), only for jobs that run as root and only once there is something to
+mount: what an image brings in these folders is copied with the first job. See
+"Build cache on the runners" in `docs/install.md`.
+
 ## macOS jobs
 
 With `container.macos = true` (the default) every Linux runner with Docker also

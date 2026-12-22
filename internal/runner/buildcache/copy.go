@@ -80,7 +80,7 @@ func copyTree(ctx context.Context, src, dst string) (Size, error) {
 			if err != nil {
 				return err
 			}
-			if err := os.Symlink(target, to); err != nil {
+			if err := os.Symlink(target, to); err != nil { //nolint:gosec // links are copied, never followed, into a folder only the runner sees
 				return err
 			}
 			chown(to, info)

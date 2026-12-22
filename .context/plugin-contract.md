@@ -45,7 +45,7 @@ Whitelist:
 - ssh: enabled, max_connections, login_grace_time
 - actions: enabled, default_actions_url, max_job_timeout, runner_offline_after, registration_token_ttl,
   max_jobs_per_run, cache_max_repo_size, cache_ttl, artifact_retention, unreleased_retention,
-  log_retention, runner_auto_update
+  log_retention, runner_auto_update, build_cache, build_cache_repo_size, build_cache_runner_size
 - updates: check
 - webhooks: allow_private, allowed_cidrs (list), timeout, max_attempts
 
