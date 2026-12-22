@@ -15,12 +15,14 @@ the job's `runs-on` label. The mapping lives in `runner.labels` of
 
 The `act-*` images carry Node.js, git and the common CLI tools that JavaScript
 actions expect, but not many libraries GitHub's hosted images have. With
-`container.extend_image = true` (the default) the runner adds them: before the
-first job of a label image it builds, once per machine, a local image
+`container.extend_image = true` (the default) the runner adds them: when it
+starts it builds in the background, once per machine and label image, a local image
 `ervisio-runner/ext:<hash>` from it with about 200 packages of GitHub's images
 (OpenGL/EGL, X11 and XCB, GTK, Xvfb, fonts, libfuse2 for AppImage, cmake,
 ninja, clang, the common `-dev` libraries). It takes 2-3 minutes and about 1 GB
-of disk, is rebuilt when the base image changes and survives the daily prune.
+of disk and survives the daily prune. Once a day, while no job runs, the runner
+looks for a newer base image and rebuilds; jobs use the previous build until the
+new one is ready, and only the first job of a new machine may have to wait.
 If the build fails the job runs in the base image and its log says why; the
 runner retries an hour later. Only apt-based images are extended. The `full-*`
 variants are close to GitHub's hosted runners but weigh about 20 GB; pre-pull
@@ -108,8 +110,9 @@ grandi serve `memory` da 8g in su) la macchina si divide fra i job in parallelo.
 Con `container.extend_image = true` (predefinito) il runner costruisce una
 volta per macchina un'immagine locale `ervisio-runner/ext:<hash>` con circa
 200 pacchetti delle immagini di GitHub (OpenGL, X11, GTK, Xvfb, font, libfuse2,
-cmake, clang...): 2-3 minuti e circa 1 GB; se la build fallisce il job usa
-l'immagine di base. Ogni slot di `runner.capacity` ha la sua tool cache.
+cmake, clang...): 2-3 minuti e circa 1 GB, in background all'avvio e poi una
+volta al giorno a macchina libera, mentre i job usano quella che c'è; se la
+build fallisce il job usa l'immagine di base. Ogni slot di `runner.capacity` ha la sua tool cache.
 Hanno un limite di 65536 file aperti (`nofile`, come sui runner ospitati da
 GitHub) e `/dev/kvm` quando la macchina lo ha (`kvm`, per gli emulatori
 Android). Le etichette `name=host` richiedono `[host] enabled = true`.

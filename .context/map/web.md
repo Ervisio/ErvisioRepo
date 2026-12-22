@@ -143,3 +143,7 @@ Related:
 - Card language only for organization repositories (useOrgLanguages never restores a cold repository; the per-repository languages endpoint would).
 - No global issue/PR/run lists: reviews and assigned open the notification views, the runs footer opens the failed runs of the latest failing repository, your pull requests have no "all" link.
 - Omitted (no data or route): storage split by category, commit count of mirrored pushes, activity filter, comment counts and "asked for logs" notes, ToDo priority in rows, documentation and workflow links of the first-steps page.
+
+## Actions run page (2026-12-22)
+- JobLog.tsx builds blocks from step row ranges: "Set up job", the steps, "Complete job" (blocksOf). useLogRows.ts loads rows by range (≤ 1000 per call) and follows running jobs over SSE; BlockBody opens a failed step at its end (500 rows) and grows on demand. logtext.ts (pure) reads `::cmd::` / `##[cmd]` markers, folds groups and splits ANSI colours; LogRows.tsx renders. Lines link through `#L<n>` (1-based, whole job log). Search is server-side (`logs?q=`).
+- RunPage search: `job` (id or "summary") and `attempt` (earlier attempts only). RunOutputs.tsx = artifacts + step summaries; WaitText.tsx = why a job waits. `/actions/runs/$runId/jobs/$jobId` redirects to `?job=`.

@@ -151,7 +151,7 @@ type Actions struct {
 	// timeout of jobs that set none.
 	MaxJobTimeout Duration `toml:"max_job_timeout"`
 	// RunnerOfflineAfter marks a runner offline when it has not polled for
-	// this long; its running jobs fail after twice as long.
+	// this long; a running job nobody reports for twice as long is lost.
 	RunnerOfflineAfter Duration `toml:"runner_offline_after"`
 	// MaxQueueTime fails a job that waited this long for a runner; 0
 	// disables the limit.

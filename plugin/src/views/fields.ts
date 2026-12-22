@@ -81,6 +81,8 @@ export const FIELDS: Record<string, Field & { page: PageId }> = {
   'actions.cache_ttl': { page: 'actions', kind: 'dur', min: H },
   'actions.artifact_retention': { page: 'actions', kind: 'dur', min: D, max: 400 * D },
   'actions.unreleased_retention': { page: 'actions', kind: 'dur', min: 0, max: 400 * D },
+  'actions.log_retention': { page: 'actions', kind: 'dur', min: 0, max: 3650 * D },
+  'actions.runner_auto_update': { page: 'actions', kind: 'bool' },
 
   'log.level': { page: 'logs', kind: 'enum', options: ['debug', 'info', 'warn', 'error'] },
   'log.format': { page: 'logs', kind: 'enum', options: ['json', 'text'] },
