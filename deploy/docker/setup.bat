@@ -101,6 +101,8 @@ if not exist config\config.toml (
     echo listen = "0.0.0.0:3400"
     echo ssh_listen = "0.0.0.0:2222"
     echo plugin_socket = "!SOCK!"
+    echo # Reverse proxies whose X-Forwarded-For is trusted. Safe while BIND_ADDRESS in .env is 127.0.0.1.
+    echo trusted_proxies = ["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"]
     echo.
     echo [security]
     echo master_key_file = "/etc/ervisio-repo/master.key"

@@ -204,7 +204,7 @@ func NewRouter(d Deps) http.Handler {
 		d.Auth = &auth.Middleware{Cookies: auth.CookiesFor(d.Meta.PublicURL)}
 	}
 	if d.Auth.Problem == nil {
-		d.Auth.Problem = writeProblem
+		d.Auth.Problem, d.Auth.ProblemCode = writeProblem, writeProblemCode
 	}
 	if d.Auth.Log == nil {
 		d.Auth.Log = d.Log
@@ -416,7 +416,7 @@ func mountV1(r chi.Router, d Deps) {
 	if srv.db != nil {
 		srv.shares = codeshare.New(srv.db)
 	}
-	srv.sessions = d.Auth.Sessions
+	srv.sessions, srv.proxies = d.Auth.Sessions, d.Auth.Proxies
 	srv.monitor, srv.mailHost = d.Monitor, d.MailHost
 	if d.Jobs != nil {
 		srv.jobs = d.Jobs

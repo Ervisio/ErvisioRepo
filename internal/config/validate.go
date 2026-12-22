@@ -351,6 +351,10 @@ func (v *validator) auth(a *Auth) {
 		v.add("auth.session_idle_timeout", "must not exceed auth.session_max_age")
 	}
 	v.intRange("auth.login_free_failures_account", a.LoginFreeFailuresAccount, 1, 1000)
+	v.intRange("auth.login_free_failures_account_all", a.LoginFreeFailuresAccountAll, 1, 100000)
+	if a.LoginFreeFailuresAccountAll < a.LoginFreeFailuresAccount {
+		v.add("auth.login_free_failures_account_all", "must be at least auth.login_free_failures_account")
+	}
 	v.intRange("auth.login_free_failures_ip", a.LoginFreeFailuresIP, 1, 100000)
 	v.positive("auth.login_backoff_base", a.LoginBackoffBase)
 	if a.LoginBackoffMax < a.LoginBackoffBase {

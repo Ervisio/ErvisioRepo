@@ -47,8 +47,11 @@ type Options struct {
 	Sessions       *auth.Sessions
 	Cookies        auth.Cookies
 	TrustedProxies []netip.Prefix
-	// Failures slows down invalid credentials per client IP; it is the
-	// login limiter, so git and the sign-in form share the budget.
+	// Proxies records the untrusted proxies in front of the server; may be nil.
+	Proxies *auth.ProxyWatch
+	// Failures slows down invalid credentials per client address, on the
+	// git channel: apart from the sign-in form and from SSH. Valid
+	// credentials never wait.
 	Failures *auth.Limiter
 	// Requests is the hourly request budget per client IP (anonymous),
 	// per token or per account; nil disables it.
@@ -157,13 +160,17 @@ func allowed(suffix string) string {
 
 func (h *Handler) serve(w http.ResponseWriter, r *http.Request, req request) {
 	ctx := r.Context()
+	h.o.Proxies.See(r, h.o.TrustedProxies)
 	ip := auth.ClientIP(r, h.o.TrustedProxies)
-	who, status, msg := h.authenticate(ctx, r, ip)
-	if status != 0 {
-		if status == http.StatusUnauthorized {
+	who, refused := h.authenticate(ctx, r, ip)
+	if refused != nil {
+		if refused.status == http.StatusUnauthorized {
 			w.Header().Set("WWW-Authenticate", realm)
 		}
-		textError(w, status, msg)
+		if refused.wait > 0 {
+			retryAfter(w, refused.wait)
+		}
+		textError(w, refused.status, refused.msg)
 		return
 	}
 	if ok, wait := h.allowRequest(who, ip); !ok {
@@ -197,37 +204,82 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, req request) {
 	h.run(w, r, req, repo, who, ip)
 }
 
-// authenticate returns the caller, or the status and message of a refusal.
-func (h *Handler) authenticate(ctx context.Context, r *http.Request, ip string) (auth.Principal, int, string) {
-	token, hasAuth, ok := credentials(r)
-	if !hasAuth {
-		return h.sessionCaller(ctx, r), 0, ""
-	}
-	if h.o.Failures != nil {
-		if wait := h.o.Failures.LoginWait(auth.IPKey(ip)); wait > 0 {
-			return auth.Principal{}, http.StatusTooManyRequests, "too many failed authentications; retry in " + wait.Round(time.Second).String()
-		}
-	}
-	if !ok || h.o.Tokens == nil {
-		h.fail(ip)
-		return auth.Principal{}, http.StatusUnauthorized, "use a personal access token as password"
-	}
-	p, err := h.o.Tokens.Lookup(ctx, token)
-	switch {
-	case errors.Is(err, auth.ErrNoToken):
-		h.fail(ip)
-		return auth.Principal{}, http.StatusUnauthorized, "invalid or expired access token"
-	case err != nil:
-		h.o.Log.ErrorContext(ctx, "git http: look up access token", "error", err)
-		return auth.Principal{}, http.StatusServiceUnavailable, "authentication unavailable"
-	}
-	return p, 0, ""
+// refusal is why a caller is not let in.
+type refusal struct {
+	status int
+	msg    string
+	wait   time.Duration // sent as Retry-After when positive
 }
 
-func (h *Handler) fail(ip string) {
-	if h.o.Failures != nil {
-		h.o.Failures.Fail(auth.IPKey(ip))
+// authenticate returns the caller, or why it is refused. The credential is
+// looked up first: a valid one is never refused because of the failures of
+// its address (a runner shares it with every job and every dead client).
+func (h *Handler) authenticate(ctx context.Context, r *http.Request, ip string) (auth.Principal, *refusal) {
+	token, hasAuth, ok := credentials(r)
+	if !hasAuth {
+		return h.sessionCaller(ctx, r), nil
 	}
+	if !ok || h.o.Tokens == nil {
+		return auth.Principal{}, h.reject(r, ip, r.Header.Get("Authorization"),
+			auth.Detail{Name: basicUser(r), Reason: auth.ReasonNotToken}, "use a personal access token as password")
+	}
+	p, err := h.o.Tokens.LookupDetail(ctx, token)
+	switch {
+	case errors.Is(err, auth.ErrTokenExpired):
+		return auth.Principal{}, &refusal{status: http.StatusUnauthorized,
+			msg: "the access token has expired; create a new one in Settings > Tokens"}
+	case errors.Is(err, auth.ErrTokenAudience):
+		return auth.Principal{}, &refusal{status: http.StatusUnauthorized,
+			msg: "this token was issued for something else and is not valid for git; use a personal access token"}
+	case auth.IsKnownToken(err):
+		return auth.Principal{}, &refusal{status: http.StatusUnauthorized, msg: "invalid or expired access token"}
+	case errors.Is(err, auth.ErrNoToken):
+		return auth.Principal{}, h.reject(r, ip, token, tokenDetail(token), "invalid or expired access token")
+	case err != nil:
+		h.o.Log.ErrorContext(ctx, "git http: look up access token", "error", err)
+		return auth.Principal{}, &refusal{status: http.StatusServiceUnavailable, msg: "authentication unavailable"}
+	}
+	return p, nil
+}
+
+// reject counts a credential that matches nothing and returns the answer:
+// 401 with msg, or 429 once the address has failed too often.
+func (h *Handler) reject(r *http.Request, ip, credential string, d auth.Detail, msg string) *refusal {
+	if h.o.Failures != nil {
+		d.Agent = r.UserAgent()
+		if wait := h.o.Failures.Reject(auth.AddressKey(auth.ChannelGit, ip), credential, d); wait > 0 {
+			return &refusal{status: http.StatusTooManyRequests, wait: wait,
+				msg: "too many invalid credentials from this address; retry in " + max(wait, time.Second).Round(time.Second).String() +
+					" (valid tokens are still accepted)"}
+		}
+	}
+	return &refusal{status: http.StatusUnauthorized, msg: msg}
+}
+
+// tokenDetail names a rejected token by its kind and, for a personal access
+// token, by the first characters its owner sees in the token list.
+func tokenDetail(token string) auth.Detail {
+	switch {
+	case strings.HasPrefix(token, auth.JobTokenPrefix):
+		return auth.Detail{Name: auth.JobTokenPrefix + "…", Reason: auth.ReasonJobToken}
+	case strings.HasPrefix(token, auth.InstallationTokenPrefix):
+		return auth.Detail{Name: auth.InstallationTokenPrefix + "…", Reason: auth.ReasonAppToken}
+	}
+	return auth.Detail{Name: auth.TokenHint(token) + "…", Reason: auth.ReasonToken}
+}
+
+// basicUser is the user name sent next to something that is not a token,
+// when it is short enough not to be a secret itself.
+func basicUser(r *http.Request) string {
+	const shortestSecret = 8
+	user, _, ok := r.BasicAuth()
+	switch {
+	case !ok || user == "":
+		return ""
+	case len(user) < shortestSecret || user == "x-access-token":
+		return strings.ToValidUTF8(user, "")
+	}
+	return strings.ToValidUTF8(user[:2], "") + "…"
 }
 
 // credentials extracts an access token from the Authorization header. ok is

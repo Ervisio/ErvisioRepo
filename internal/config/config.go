@@ -197,12 +197,19 @@ type Auth struct {
 	// only applies when [mail] is enabled.
 	RequireVerifiedEmail bool `toml:"require_verified_email"`
 
-	// Brute-force protection: after the free failures each further failure
-	// doubles the wait, from LoginBackoffBase up to LoginBackoffMax.
-	LoginFreeFailuresAccount int      `toml:"login_free_failures_account"`
-	LoginFreeFailuresIP      int      `toml:"login_free_failures_ip"`
-	LoginBackoffBase         Duration `toml:"login_backoff_base"`
-	LoginBackoffMax          Duration `toml:"login_backoff_max"`
+	// LoginProtection slows down repeated sign-in failures. Off, only the
+	// second factor codes stay protected.
+	LoginProtection bool `toml:"login_protection"`
+	// After the free failures each further failure doubles the wait, from
+	// LoginBackoffBase up to LoginBackoffMax. Failures are counted per
+	// account and client address, per account from every address (much
+	// higher, so that a stranger cannot keep the owner out) and per client
+	// address, separately for the web, git over HTTPS and git over SSH.
+	LoginFreeFailuresAccount    int      `toml:"login_free_failures_account"`
+	LoginFreeFailuresAccountAll int      `toml:"login_free_failures_account_all"`
+	LoginFreeFailuresIP         int      `toml:"login_free_failures_ip"`
+	LoginBackoffBase            Duration `toml:"login_backoff_base"`
+	LoginBackoffMax             Duration `toml:"login_backoff_max"`
 	// ActionsPerIPPerHour limits registrations and mail-sending requests.
 	ActionsPerIPPerHour int `toml:"actions_per_ip_per_hour"`
 
@@ -384,24 +391,26 @@ func Default() Config {
 			ArtifactRetention: Duration(90 * 24 * time.Hour), UnreleasedRetention: Duration(24 * time.Hour)},
 		Log: Log{Level: "info", Format: "json"},
 		Auth: Auth{
-			Argon2Memory:             64 << 20,
-			Argon2Iterations:         3,
-			Argon2Parallelism:        2,
-			Argon2MaxConcurrent:      4,
-			PasswordMinLength:        10,
-			SessionIdleTimeout:       Duration(14 * 24 * time.Hour),
-			SessionMaxAge:            Duration(30 * 24 * time.Hour),
-			RequireVerifiedEmail:     true,
-			LoginFreeFailuresAccount: 5,
-			LoginFreeFailuresIP:      20,
-			LoginBackoffBase:         Duration(time.Second),
-			LoginBackoffMax:          Duration(15 * time.Minute),
-			ActionsPerIPPerHour:      20,
-			VerifyTokenTTL:           Duration(48 * time.Hour),
-			ResetTokenTTL:            Duration(time.Hour),
-			InviteTTL:                Duration(7 * 24 * time.Hour),
-			Require2FA:               Require2FAOff,
-			TokenMaxTTL:              Duration(366 * 24 * time.Hour),
+			Argon2Memory:                64 << 20,
+			Argon2Iterations:            3,
+			Argon2Parallelism:           2,
+			Argon2MaxConcurrent:         4,
+			PasswordMinLength:           10,
+			SessionIdleTimeout:          Duration(14 * 24 * time.Hour),
+			SessionMaxAge:               Duration(30 * 24 * time.Hour),
+			RequireVerifiedEmail:        true,
+			LoginProtection:             true,
+			LoginFreeFailuresAccount:    5,
+			LoginFreeFailuresAccountAll: 100,
+			LoginFreeFailuresIP:         20,
+			LoginBackoffBase:            Duration(time.Second),
+			LoginBackoffMax:             Duration(2 * time.Minute),
+			ActionsPerIPPerHour:         20,
+			VerifyTokenTTL:              Duration(48 * time.Hour),
+			ResetTokenTTL:               Duration(time.Hour),
+			InviteTTL:                   Duration(7 * 24 * time.Hour),
+			Require2FA:                  Require2FAOff,
+			TokenMaxTTL:                 Duration(366 * 24 * time.Hour),
 		},
 		Mail:     Mail{Port: 587, TLS: "starttls", Timeout: Duration(30 * time.Second)},
 		Git:      defaultGit(),
@@ -443,6 +452,14 @@ func Parse(data []byte, lookupEnv func(string) (string, bool)) (*Config, error) 
 	if lookupEnv != nil {
 		errs = append(errs, applyEnv(&cfg, lookupEnv)...)
 	}
+	if !md.IsDefined("auth", "login_backoff_max") && !envSet(lookupEnv, "auth.login_backoff_max") {
+		// The default used to be higher: a file that only sets the first
+		// wait must stay valid.
+		cfg.Auth.LoginBackoffMax = max(cfg.Auth.LoginBackoffMax, cfg.Auth.LoginBackoffBase)
+	}
+	if !md.IsDefined("auth", "login_free_failures_account_all") && !envSet(lookupEnv, "auth.login_free_failures_account_all") {
+		cfg.Auth.LoginFreeFailuresAccountAll = max(cfg.Auth.LoginFreeFailuresAccountAll, cfg.Auth.LoginFreeFailuresAccount)
+	}
 	applyStorageDefaults(&cfg.Storage)
 	applyOIDCDefaults(cfg.Auth.OIDC)
 	errs = append(errs, cfg.validate()...)
@@ -450,6 +467,14 @@ func Parse(data []byte, lookupEnv func(string) (string, bool)) (*Config, error) 
 		return nil, errors.Join(errs...)
 	}
 	return &cfg, nil
+}
+
+func envSet(lookupEnv func(string) (string, bool), path string) bool {
+	if lookupEnv == nil {
+		return false
+	}
+	_, ok := lookupEnv(EnvName(path))
+	return ok
 }
 
 // Validate checks the whole configuration, as Parse does after decoding.

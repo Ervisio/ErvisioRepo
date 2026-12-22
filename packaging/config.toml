@@ -6,6 +6,9 @@
 public_url = "http://localhost:3400"
 listen = "127.0.0.1:3400"
 ssh_listen = "0.0.0.0:2222"
+# Reverse proxies whose X-Forwarded-For is trusted: the Caddy on this machine.
+# Without it every visitor looks like one address and shares the sign-in limits.
+trusted_proxies = ["127.0.0.1/32", "::1/128"]
 # Admin socket for the Caddy plugin. Empty disables it.
 plugin_socket = "/run/ervisio-repo/api.sock"
 

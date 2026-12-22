@@ -1,5 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { request, uploadBlob } from "./http.ts";
+import { keepsData } from "./keepsData.ts";
 import type { components } from "./schema";
 
 // Repositories. Types come from the generated schema (api/openapi.yaml).
@@ -28,8 +29,11 @@ export const useOwnerRepos = (owner: string, kind: "user" | "org") =>
     queryFn: () => request<Repo[]>("GET", `/${kind === "org" ? "orgs" : "users"}/${enc(owner)}/repos?limit=100`),
   });
 
-export const useRepo = (owner: string, name: string) =>
-  useQuery({ queryKey: ["repos", "one", owner, name], retry: false, queryFn: () => request<Repo>("GET", repoPath(owner, name)) });
+/** One repository. Every page about it hangs from this query, so a failed refresh counts as no news (keepsData). */
+export function useRepo(owner: string, name: string): UseQueryResult<Repo> {
+  const q = useQuery({ queryKey: ["repos", "one", owner, name], retry: false, queryFn: () => request<Repo>("GET", repoPath(owner, name)) });
+  return q.isError && keepsData(q) ? ({ ...q, status: "success", isSuccess: true, isError: false, isRefetchError: false, error: null } as UseQueryResult<Repo>) : q;
+}
 
 function useRepoMutation<V, R>(fn: (v: V) => Promise<R>) {
   const qc = useQueryClient();

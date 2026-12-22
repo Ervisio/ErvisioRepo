@@ -180,9 +180,50 @@ ervisio-repo caddy remove
 
 - `--dry-run`: mostra la modifica senza scrivere.
 - `--instance system|<container>`: sceglie quando girano più istanze Caddy.
+- `--config` (predefinito `/etc/ervisio-repo/config.toml`): la configurazione del server, dove il comando aggiunge Caddy a `server.trusted_proxies` (vedi sotto). Se il file non c'è, stampa la riga da aggiungere.
 - `--upstream` (predefinito `127.0.0.1:3400`), `--container-upstream` (predefinito `ervisiorepo-app:3400`), `--network` (predefinito `ervisiorepo_edge`): come Caddy raggiunge il server. Un Caddy in container viene collegato da solo alla rete edge.
 
 Se non trova un Caddy utilizzabile, il comando stampa lo snippet da incollare a mano. Poi imposta `server.public_url` sul nuovo indirizzo `https://` e riavvia il servizio.
+
+### Proxy fidati
+
+Dietro un reverse proxy il server vede l'indirizzo del proxy e non quello del visitatore, a meno che non se ne fidi: `server.trusted_proxies` elenca le reti di cui vale l'header `X-Forwarded-For`. Senza, tutti i visitatori condividono un solo indirizzo e quindi i limiti di accesso: gli errori di una persona rallentano tutti.
+
+- `setup.sh` lo scrive per lo stack Docker finché `BIND_ADDRESS` è un indirizzo di loopback (il valore predefinito). Un `config.toml` esistente senza questa impostazione la riceve quando esegui di nuovo `./setup.sh`.
+- Le nuove installazioni deb e rpm si fidano di un proxy sulla stessa macchina; nelle altre `ervisio-repo caddy setup` aggiunge Caddy.
+- Se `BIND_ADDRESS` è un altro indirizzo, elenca solo quello del tuo proxy: un client in una rete fidata può farsi passare per qualcun altro.
+
+Se un proxy su un indirizzo privato inoltra i visitatori e non è fidato, ogni pagina di amministrazione mostra un avviso con un pulsante che lo aggiunge. Poi riavvia il server.
+
+## Protezione dell'accesso
+
+Dopo alcune password sbagliate il server fa aspettare i tentativi successivi, sempre di più fino a un massimo. **Admin > Autenticazione** ha scelte pronte (Morbida, Equilibrata, Severa, Personalizzata, Spenta), spiega a parole cosa fanno e le applica, come ogni impostazione di quella pagina, appena salvi. Quella predefinita, Equilibrata, permette 5 errori, poi fa aspettare 1 secondo e raddoppia fino a 2 minuti.
+
+- Gli errori si contano per account e indirizzo, quindi un estraneo che continua a provare il tuo nome non ti tiene fuori dal tuo indirizzo; per account da ovunque, con un limite molto più alto; e per indirizzo. Gli indirizzi IPv6 contano per rete /64.
+- Sito, Git via HTTPS (Git LFS compreso) e Git via SSH hanno conteggi separati. Un token, un token di job, una chiave SSH o una passkey validi non aspettano mai, qualunque cosa sia successa dallo stesso indirizzo. Lo stesso token morto riprovato da un programma conta una volta per finestra.
+- Gli errori svaniscono con il tempo e un accesso corretto abbassa il conteggio dell'indirizzo.
+- I codici a due fattori hanno un limite a parte, qualunque sia la scelta, anche con la protezione spenta: al massimo 5 codici sbagliati, poi attese fino a 15 minuti.
+
+**In attesa adesso**, nella stessa pagina, elenca gli account e gli indirizzi oltre i tentativi liberi con l'ultimo errore (l'inizio di un token, l'impronta di una chiave SSH, il programma) e il pulsante **Sblocca**. Blocchi e sblocchi sono nel registro di audit. Un riavvio toglie tutti i blocchi.
+
+In `config.toml`, sotto `[auth]`: `login_protection`, `login_free_failures_account`, `login_free_failures_account_all`, `login_free_failures_ip`, `login_backoff_base`, `login_backoff_max`.
+
+## Recuperare un account
+
+Senza email nessuno riceve i link di reset. Un amministratore può aprire l'utente in **Admin > Utenti** e creare un **link per reimpostare la password** da consegnare come preferisce (funziona una volta, per il tempo impostato in `auth.reset_token_ttl`), oppure segnare l'indirizzo email come verificato.
+
+Se nessun amministratore riesce ad accedere, usa la riga di comando sul server, con un utente che può leggere la configurazione:
+
+```sh
+ervisio-repo user reset-password <login>                    # stampa un link monouso
+ervisio-repo user reset-password <login> --password-stdin   # imposta la password letta dallo standard input
+ervisio-repo user unlock <login>                            # oppure --address <ip>, o --all
+ervisio-repo user reset-2fa <login>                         # toglie app di autenticazione, passkey e codici di recupero
+ervisio-repo user make-admin <login>
+ervisio-repo user verify-email <login> [--email <indirizzo>]
+```
+
+Installazione nativa: `sudo runuser -u ervisio-repo -- ervisio-repo user ...`. Docker: `docker compose exec app ervisio-repo user ...`. Un server in esecuzione applica la modifica subito; ognuna è nel registro di audit.
 
 ## Storage esterno dall'admin web
 

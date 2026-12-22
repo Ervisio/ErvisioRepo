@@ -36,20 +36,22 @@ var errMFAUnavailable = problemResponse{status: http.StatusServiceUnavailable, d
 
 // mfaProblem maps the errors of the MFA service, then the identity ones.
 func mfaProblem(err error) (problemResponse, bool) {
-	switch {
-	case errors.Is(err, mfa.ErrInvalidCode), errors.Is(err, mfa.ErrChallenge), errors.Is(err, mfa.ErrInvalidPasskey):
-		return problemResponse{status: http.StatusUnauthorized, detail: err.Error()}, true
-	case errors.Is(err, mfa.ErrReauth):
-		return problemResponse{status: http.StatusForbidden, detail: err.Error()}, true
-	case errors.Is(err, mfa.ErrTOTPEnabled), errors.Is(err, mfa.ErrNoTOTPSetup), errors.Is(err, mfa.ErrNotEnabled),
-		errors.Is(err, mfa.ErrFactorRequired), errors.Is(err, mfa.ErrNoFactor):
-		return problemResponse{status: http.StatusConflict, detail: err.Error()}, true
-	case errors.Is(err, mfa.ErrInvalidName):
-		return problemResponse{status: http.StatusBadRequest, detail: err.Error()}, true
-	case errors.Is(err, mfa.ErrNotFound):
-		return problemResponse{status: http.StatusNotFound, detail: err.Error()}, true
-	case errors.Is(err, mfa.ErrWebAuthnOff):
-		return problemResponse{status: http.StatusServiceUnavailable, detail: err.Error()}, true
+	p, ok := coded(err, []codedError{
+		{mfa.ErrInvalidCode, http.StatusUnauthorized, codeOTPInvalid},
+		{mfa.ErrChallenge, http.StatusUnauthorized, codeChallengeExpired},
+		{mfa.ErrInvalidPasskey, http.StatusUnauthorized, codePasskeyInvalid},
+		{mfa.ErrReauth, http.StatusForbidden, codeReauthFailed},
+		{mfa.ErrTOTPEnabled, http.StatusConflict, code2FAExists},
+		{mfa.ErrNoTOTPSetup, http.StatusConflict, code2FANoSetup},
+		{mfa.ErrNotEnabled, http.StatusConflict, code2FANotSetUp},
+		{mfa.ErrFactorRequired, http.StatusConflict, code2FARequired},
+		{mfa.ErrNoFactor, http.StatusConflict, code2FAMissing},
+		{mfa.ErrInvalidName, http.StatusBadRequest, codePasskeyName},
+		{mfa.ErrNotFound, http.StatusNotFound, ""},
+		{mfa.ErrWebAuthnOff, http.StatusServiceUnavailable, codePasskeysOff},
+	})
+	if ok {
+		return p, true
 	}
 	return identityProblem(err)
 }
@@ -409,7 +411,7 @@ func (s *v1Server) ConfirmTotp(ctx context.Context, req v1gen.ConfirmTotpRequest
 	codes, err := s.mfa.ConfirmTOTP(ctx, p, req.Body.Code, clientOf(ctx))
 	if errors.Is(err, mfa.ErrInvalidCode) {
 		// The session is valid: a wrong code is a bad request, not a 401.
-		return badRequest(err.Error()), nil
+		return problemResponse{status: http.StatusBadRequest, code: codeOTPInvalid, detail: err.Error()}, nil
 	}
 	if pr, ok := mfaProblem(err); ok {
 		return pr, nil
@@ -497,10 +499,10 @@ func (s *v1Server) RegisterPasskey(ctx context.Context, req v1gen.RegisterPasske
 		return badRequest("invalid credential"), nil
 	}
 	k, err := s.mfa.FinishPasskeyRegistration(ctx, p, req.Body.Challenge, req.Body.Name, cred, clientOf(ctx))
-	if errors.Is(err, mfa.ErrInvalidPasskey) || errors.Is(err, mfa.ErrChallenge) {
-		return badRequest(err.Error()), nil
-	}
 	if pr, ok := mfaProblem(err); ok {
+		if errors.Is(err, mfa.ErrInvalidPasskey) || errors.Is(err, mfa.ErrChallenge) {
+			pr.status = http.StatusBadRequest // the session is valid
+		}
 		return pr, nil
 	}
 	if err != nil {

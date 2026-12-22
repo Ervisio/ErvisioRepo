@@ -14,6 +14,7 @@ const enums: Record<string, readonly string[]> = {
   "security.registration": ["open", "invite", "closed"],
   "security.user_directory": ["shared", "instance"],
   "security.app_registration": ["everyone", "org_owners", "admins"],
+  "auth.require_2fa": ["off", "admins", "all"],
   "log.level": ["debug", "info", "warn", "error"],
   "log.format": ["json", "text"],
   "mail.tls": ["starttls", "tls", "none"],
@@ -37,6 +38,9 @@ export function sectionOf(key: string): SettingSection {
     default: return "server";
   }
 }
+
+/** i18n key of an option: the same word can mean different things in two settings. */
+export const enumLabel = (key: string, option: string): string => (key === "auth.require_2fa" ? `enum.2fa.${option}` : `enum.${option}`);
 
 export const enumValues = (key: string): readonly string[] | undefined => enums[key];
 

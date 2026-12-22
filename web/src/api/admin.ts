@@ -73,6 +73,35 @@ export function useResetUser2fa(login: string) {
   });
 }
 
+/** One-time link to choose a new password, shown once (POST /admin/users/{login}/reset-link). */
+export const useCreateResetLink = (login: string) =>
+  useMutation({ mutationFn: () => request<S["AdminResetLink"]>("POST", `/admin/users/${enc(login)}/reset-link`) });
+
+/** Marks the primary address as verified, for instances that send no mail. */
+export function useVerifyUserEmail(login: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => request<AdminUser>("POST", `/admin/users/${enc(login)}/verify-email`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "users"] }),
+  });
+}
+
+export type SignInLock = S["SignInLock"];
+export type UntrustedProxy = S["UntrustedProxy"];
+const signInKey = ["admin", "sign-in"];
+
+/** Sign-in delays in force and the untrusted proxy, if any. `live` refreshes the list while it is on screen. */
+export const useAdminSignIn = (live = false) =>
+  useQuery({ queryKey: signInKey, refetchInterval: live ? 5_000 : 60_000, queryFn: () => request<S["AdminSignIn"]>("GET", "/admin/sign-in") });
+
+export function useUnlockSignIn() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => request("DELETE", `/admin/sign-in/locks/${enc(id)}`),
+    onSettled: () => qc.invalidateQueries({ queryKey: signInKey }),
+  });
+}
+
 export function useAdminInvites(page: number) {
   const q = new URLSearchParams({ limit: String(ADMIN_PAGE_SIZE), offset: String((page - 1) * ADMIN_PAGE_SIZE) });
   return useQuery({
@@ -105,6 +134,11 @@ export function useUpdateInstanceSettings() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (values: Record<string, unknown>) => request<InstanceSettings>("PUT", "/admin/settings", { values }),
-    onSuccess: (data) => qc.setQueryData(["admin", "settings"], data),
+    onSuccess: (data) => {
+      qc.setQueryData(["admin", "settings"], data);
+      // The sign-in policy applies at once: locks, password rules and what the sign-in pages show.
+      void qc.invalidateQueries({ queryKey: signInKey });
+      void qc.invalidateQueries({ queryKey: ["meta"] });
+    },
   });
 }

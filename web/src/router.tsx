@@ -1,6 +1,7 @@
 import { createRootRoute, createRoute, createRouter, Outlet, redirect } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { Protected } from "./auth/Protected.tsx";
+import { SessionExpired } from "./auth/SessionExpired.tsx";
 import { AdminAudit } from "./pages/AdminAudit.tsx";
 import { AdminRunners } from "./pages/AdminRunners.tsx";
 import { AdminConnectors } from "./pages/admin/AdminConnectors.tsx";
@@ -72,7 +73,14 @@ const bool = (v: unknown) => (v === true || v === "true" ? true : v === false ||
 const nextSearch = (s: Record<string, unknown>): { next?: string } => ({ next: str(s.next) });
 const tokenSearch = (s: Record<string, unknown>): { token?: string } => ({ token: str(s.token) });
 
-const rootRoute = createRootRoute({ component: Outlet });
+const rootRoute = createRootRoute({
+  component: () => (
+    <>
+      <Outlet />
+      <SessionExpired />
+    </>
+  ),
+});
 
 // Signed-out pages: no navigation shell.
 const bareRoute = createRoute({
@@ -88,10 +96,10 @@ const oidcSearch = (s: Record<string, unknown>): { oidc_error?: string } => ({ o
 const loginRoute = createRoute({
   getParentRoute: () => bareRoute,
   path: "/login",
-  validateSearch: (s: Record<string, unknown>) => ({ ...nextSearch(s), ...oidcSearch(s) }),
+  validateSearch: (s: Record<string, unknown>): { next?: string; oidc_error?: string; expired?: boolean } => ({ ...nextSearch(s), ...oidcSearch(s), expired: bool(s.expired) }),
   component: function LoginPage() {
     const s = loginRoute.useSearch();
-    return <Login next={s.next} oidcError={s.oidc_error} />;
+    return <Login next={s.next} oidcError={s.oidc_error} expired={s.expired} />;
   },
 });
 const twoFactorRoute = createRoute({ getParentRoute: () => bareRoute, path: "/login/2fa", validateSearch: nextSearch, component: () => <TwoFactor next={twoFactorRoute.useSearch().next} /> });
@@ -119,9 +127,9 @@ const runnerApproveRoute = createRoute({
 const oauthAuthorizeRoute = createRoute({ getParentRoute: () => bareRoute, path: "/login/oauth/authorize", component: OAuthAuthorize });
 // AI connector (MCP) consent, where /oauth/authorize sends the browser; the page signs anonymous visitors in itself.
 const connectorConsentRoute = createRoute({ getParentRoute: () => bareRoute, path: "/oauth/consent", component: ConnectorConsent });
-const registerRoute = createRoute({ getParentRoute: () => bareRoute, path: "/register", validateSearch: (s: Record<string, unknown>): { invite?: string } => ({ invite: str(s.invite) }), component: () => <Register invite={registerRoute.useSearch().invite} /> });
-const verifyRoute = createRoute({ getParentRoute: () => bareRoute, path: "/verify-email", validateSearch: tokenSearch, component: () => <VerifyEmail token={verifyRoute.useSearch().token} /> });
-const forgotRoute = createRoute({ getParentRoute: () => bareRoute, path: "/forgot-password", component: ForgotPassword });
+const registerRoute = createRoute({ getParentRoute: () => bareRoute, path: "/register", validateSearch: (s: Record<string, unknown>): { invite?: string; next?: string } => ({ invite: str(s.invite), ...nextSearch(s) }), component: () => <Register {...registerRoute.useSearch()} /> });
+const verifyRoute = createRoute({ getParentRoute: () => bareRoute, path: "/verify-email", validateSearch: (s: Record<string, unknown>) => ({ ...tokenSearch(s), ...nextSearch(s) }), component: () => <VerifyEmail {...verifyRoute.useSearch()} /> });
+const forgotRoute = createRoute({ getParentRoute: () => bareRoute, path: "/forgot-password", validateSearch: nextSearch, component: () => <ForgotPassword next={forgotRoute.useSearch().next} /> });
 const resetRoute = createRoute({ getParentRoute: () => bareRoute, path: "/reset-password", validateSearch: tokenSearch, component: () => <ResetPassword token={resetRoute.useSearch().token} /> });
 
 const shellDialogs: ShellDialogs = { NewRepo: CreateRepoDialog, NewOrg: CreateOrgDialog, NewTodo: QuickAddTodo };

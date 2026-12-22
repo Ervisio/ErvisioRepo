@@ -15,6 +15,9 @@ const (
 	CSRFCookie    = "erepo_csrf"
 	// CSRFHeader carries the CSRF token on unsafe requests.
 	CSRFHeader = "X-CSRF-Token"
+	// SessionHeader says on every answer to a caller without an access token
+	// whether it was signed in ("active") or not ("none").
+	SessionHeader = "X-Session"
 )
 
 // Cookies sets and reads the authentication cookies.

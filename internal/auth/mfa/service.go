@@ -72,7 +72,7 @@ var (
 type Identity interface {
 	Authenticate(ctx context.Context, login, password string, c identity.Client) (auth.Principal, error)
 	StartSession(ctx context.Context, userID uuid.UUID, oldToken string, c identity.Client, method string) (identity.LoginResult, error)
-	VerifyPassword(ctx context.Context, userID uuid.UUID, password string) error
+	VerifyPassword(ctx context.Context, userID uuid.UUID, password string, c identity.Client) error
 	User(ctx context.Context, id uuid.UUID) (identity.User, error)
 }
 
@@ -84,10 +84,11 @@ type Service struct {
 	limiter *auth.Limiter
 	sealer  *Sealer
 	wa      *webAuthn
-	policy  string
-	issuer  string
-	log     *slog.Logger
-	now     func() time.Time
+	// policy is the [auth] section in force; read it at each use.
+	policy *config.AuthPolicy
+	issuer string
+	log    *slog.Logger
+	now    func() time.Time
 }
 
 // Options configures a Service.
@@ -98,8 +99,10 @@ type Options struct {
 	// MasterKey seals the TOTP secrets; nil stores them in clear.
 	MasterKey []byte
 	Config    *config.Config
-	Log       *slog.Logger
-	Now       func() time.Time // defaults to time.Now
+	// Policy is the [auth] section in force; nil keeps the one of Config.
+	Policy *config.AuthPolicy
+	Log    *slog.Logger
+	Now    func() time.Time // defaults to time.Now
 }
 
 // New builds the service. WebAuthn is disabled (with a warning) when the
@@ -123,9 +126,13 @@ func New(o Options) (*Service, error) {
 		o.Log.Warn("security keys and passkeys disabled", "error", err)
 		wa = nil
 	}
+	policy := o.Policy
+	if policy == nil {
+		policy = config.NewAuthPolicy(o.Config.Auth)
+	}
 	return &Service{
 		pool: o.Pool, q: dbgen.New(o.Pool), ids: o.Identity, limiter: o.Limiter, sealer: sealer, wa: wa,
-		policy: o.Config.Auth.Require2FA, issuer: "Ervisio Repo", log: o.Log, now: o.Now,
+		policy: policy, issuer: "Ervisio Repo", log: o.Log, now: o.Now,
 	}, nil
 }
 
@@ -250,51 +257,76 @@ func (s *Service) PendingInfo(ctx context.Context, token string) (Pending, error
 
 // VerifyTOTP completes a pending login with a TOTP code.
 func (s *Service) VerifyTOTP(ctx context.Context, token, code, oldToken string, c identity.Client) (identity.LoginResult, error) {
-	ch, err := s.secondFactor(ctx, token)
+	ch, attempt, err := s.secondFactor(ctx, token)
 	if err != nil {
 		return identity.LoginResult{}, err
 	}
+	defer attempt.Cancel()
 	ok, err := s.useTOTP(ctx, ch.UserID.UUID, code)
 	if err != nil {
 		return identity.LoginResult{}, err
 	}
 	if !ok {
-		return identity.LoginResult{}, s.fail(ctx, ch, MethodTOTP, c)
+		return identity.LoginResult{}, s.fail(ctx, ch, attempt, MethodTOTP, c)
 	}
-	return s.finish(ctx, ch, oldToken, c, MethodTOTP)
+	return s.finish(ctx, ch, attempt, oldToken, c, MethodTOTP)
 }
 
 // VerifyRecovery completes a pending login with a recovery code, which is
 // used up.
 func (s *Service) VerifyRecovery(ctx context.Context, token, code, oldToken string, c identity.Client) (identity.LoginResult, error) {
-	ch, err := s.secondFactor(ctx, token)
+	ch, attempt, err := s.secondFactor(ctx, token)
 	if err != nil {
 		return identity.LoginResult{}, err
 	}
+	defer attempt.Cancel()
 	ok, err := s.useRecovery(ctx, ch.UserID.UUID, code, c)
 	if err != nil {
 		return identity.LoginResult{}, err
 	}
 	if !ok {
-		return identity.LoginResult{}, s.fail(ctx, ch, MethodRecovery, c)
+		return identity.LoginResult{}, s.fail(ctx, ch, attempt, MethodRecovery, c)
 	}
-	return s.finish(ctx, ch, oldToken, c, MethodRecovery)
+	return s.finish(ctx, ch, attempt, oldToken, c, MethodRecovery)
 }
 
 // secondFactor loads a pending login that expects a second factor and
-// checks the account backoff.
-func (s *Service) secondFactor(ctx context.Context, token string) (dbgen.GetMFAChallengeRow, error) {
+// reserves an attempt on its account; the caller settles it.
+func (s *Service) secondFactor(ctx context.Context, token string) (dbgen.GetMFAChallengeRow, *auth.Attempt, error) {
 	ch, err := s.challenge(ctx, token, kindLogin)
 	if err != nil {
-		return ch, err
+		return ch, nil, err
 	}
 	if ch.Enroll {
-		return ch, ErrChallenge
+		return ch, nil, ErrChallenge
 	}
-	if wait := s.limiter.LoginWait(mfaKey(ch.UserID.UUID)); wait > 0 {
-		return ch, &identity.RateLimitError{RetryAfter: wait}
+	attempt, err := s.reserve(ctx, ch.UserID.UUID)
+	if err != nil {
+		return ch, nil, err
 	}
-	return ch, nil
+	// Read again: the attempts it waited for may have used up the challenge.
+	if ch, err = s.challenge(ctx, token, kindLogin); err != nil {
+		attempt.Cancel()
+		return ch, nil, err
+	}
+	return ch, attempt, nil
+}
+
+// reserve admits an attempt with a second factor code of an account, before
+// the code is checked.
+func (s *Service) reserve(ctx context.Context, userID uuid.UUID) (*auth.Attempt, error) {
+	attempt, wait, err := s.limiter.Reserve(ctx, auth.MFAKey(userID.String()))
+	if err != nil {
+		return nil, err
+	}
+	if wait > 0 {
+		return nil, &identity.RateLimitError{RetryAfter: wait}
+	}
+	return attempt, nil
+}
+
+func codeFailure(c identity.Client) auth.Detail {
+	return auth.Detail{Reason: auth.ReasonCode, Agent: c.UserAgent}
 }
 
 // BeginEnrollTOTP starts the authenticator app setup of a pending login
@@ -320,23 +352,25 @@ func (s *Service) ConfirmEnrollTOTP(ctx context.Context, token, code, oldToken s
 	if !ch.Enroll {
 		return identity.LoginResult{}, nil, ErrChallenge
 	}
-	if wait := s.limiter.LoginWait(mfaKey(ch.UserID.UUID)); wait > 0 {
-		return identity.LoginResult{}, nil, &identity.RateLimitError{RetryAfter: wait}
+	attempt, err := s.reserve(ctx, ch.UserID.UUID)
+	if err != nil {
+		return identity.LoginResult{}, nil, err
 	}
+	defer attempt.Cancel()
 	codes, err := s.confirmTOTP(ctx, ch.UserID.UUID, code, c)
 	if errors.Is(err, ErrInvalidCode) {
-		return identity.LoginResult{}, nil, s.fail(ctx, ch, MethodTOTP, c)
+		return identity.LoginResult{}, nil, s.fail(ctx, ch, attempt, MethodTOTP, c)
 	}
 	if err != nil {
 		return identity.LoginResult{}, nil, err
 	}
-	res, err := s.finish(ctx, ch, oldToken, c, MethodTOTP)
+	res, err := s.finish(ctx, ch, attempt, oldToken, c, MethodTOTP)
 	return res, codes, err
 }
 
 // finish consumes the pending login (once: a concurrent or later reuse
 // fails) and starts the session.
-func (s *Service) finish(ctx context.Context, ch dbgen.GetMFAChallengeRow, oldToken string, c identity.Client, method string) (identity.LoginResult, error) {
+func (s *Service) finish(ctx context.Context, ch dbgen.GetMFAChallengeRow, attempt *auth.Attempt, oldToken string, c identity.Client, method string) (identity.LoginResult, error) {
 	n, err := s.q.ConsumeMFAChallenge(ctx, ch.ID)
 	if err != nil {
 		return identity.LoginResult{}, fmt.Errorf("consume challenge: %w", err)
@@ -344,25 +378,26 @@ func (s *Service) finish(ctx context.Context, ch dbgen.GetMFAChallengeRow, oldTo
 	if n != 1 {
 		return identity.LoginResult{}, ErrChallenge
 	}
-	s.limiter.Reset(mfaKey(ch.UserID.UUID))
+	attempt.Succeed()
 	return s.ids.StartSession(ctx, ch.UserID.UUID, oldToken, c, method)
 }
 
 // fail counts a wrong second factor: against the account backoff and the
 // pending login, which is dropped after MaxAttempts.
-func (s *Service) fail(ctx context.Context, ch dbgen.GetMFAChallengeRow, method string, c identity.Client) error {
-	s.limiter.Fail(mfaKey(ch.UserID.UUID))
+func (s *Service) fail(ctx context.Context, ch dbgen.GetMFAChallengeRow, attempt *auth.Attempt, method string, c identity.Client) error {
+	attempt.Fail(codeFailure(c))
 	n, err := s.q.FailMFAChallenge(ctx, ch.ID)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("count attempt: %w", err)
 	}
+	s.record(ctx, audit.Event{Actor: ch.UserID.UUID, Action: ActionFailed, TargetType: "user",
+		TargetID: ch.UserID.UUID.String(), IP: c.IP, Data: map[string]any{"method": method}})
 	if n >= MaxAttempts {
 		if err := s.q.DeleteMFAChallenge(ctx, ch.ID); err != nil {
 			return fmt.Errorf("drop challenge: %w", err)
 		}
+		return ErrChallenge // the password is asked again
 	}
-	s.record(ctx, audit.Event{Actor: ch.UserID.UUID, Action: ActionFailed, TargetType: "user",
-		TargetID: ch.UserID.UUID.String(), IP: c.IP, Data: map[string]any{"method": method}})
 	return ErrInvalidCode
 }
 
@@ -412,12 +447,14 @@ func (s *Service) SetupTOTP(ctx context.Context, p auth.Principal, r Reauth, c i
 // ConfirmTOTP enables the authenticator app with a first code. It returns
 // new recovery codes when the account had none.
 func (s *Service) ConfirmTOTP(ctx context.Context, p auth.Principal, code string, c identity.Client) ([]string, error) {
-	if wait := s.limiter.LoginWait(mfaKey(p.UserID)); wait > 0 {
-		return nil, &identity.RateLimitError{RetryAfter: wait}
+	attempt, err := s.reserve(ctx, p.UserID)
+	if err != nil {
+		return nil, err
 	}
+	defer attempt.Cancel()
 	codes, err := s.confirmTOTP(ctx, p.UserID, code, c)
 	if errors.Is(err, ErrInvalidCode) {
-		s.limiter.Fail(mfaKey(p.UserID))
+		attempt.Fail(codeFailure(c))
 	}
 	return codes, err
 }
@@ -626,16 +663,17 @@ func replaceRecoveryCodes(ctx context.Context, q *dbgen.Queries, userID uuid.UUI
 func (s *Service) reauth(ctx context.Context, p auth.Principal, r Reauth, c identity.Client) error {
 	switch {
 	case r.Password != "":
-		err := s.ids.VerifyPassword(ctx, p.UserID, r.Password)
+		err := s.ids.VerifyPassword(ctx, p.UserID, r.Password, c)
 		if errors.Is(err, identity.ErrInvalidCredentials) {
 			return ErrReauth
 		}
 		return err
 	case r.Code != "":
-		key := mfaKey(p.UserID)
-		if wait := s.limiter.LoginWait(key); wait > 0 {
-			return &identity.RateLimitError{RetryAfter: wait}
+		attempt, err := s.reserve(ctx, p.UserID)
+		if err != nil {
+			return err
 		}
+		defer attempt.Cancel()
 		ok, err := s.useTOTP(ctx, p.UserID, r.Code)
 		if err == nil && !ok {
 			ok, err = s.useRecovery(ctx, p.UserID, r.Code, c)
@@ -644,10 +682,10 @@ func (s *Service) reauth(ctx context.Context, p auth.Principal, r Reauth, c iden
 			return err
 		}
 		if !ok {
-			s.limiter.Fail(key)
+			attempt.Fail(codeFailure(c))
 			return ErrReauth
 		}
-		s.limiter.Reset(key)
+		attempt.Succeed()
 		return nil
 	}
 	return ErrReauth
@@ -673,7 +711,7 @@ func (s *Service) Required(ctx context.Context, p auth.Principal) (bool, error) 
 }
 
 func (s *Service) required(ctx context.Context, userID uuid.UUID, role string) (bool, error) {
-	switch s.policy {
+	switch s.policy.Get().Require2FA {
 	case config.Require2FAAll:
 		return true, nil
 	case config.Require2FAAdmins:
@@ -775,8 +813,6 @@ func (s *Service) record(ctx context.Context, e audit.Event) {
 		s.log.ErrorContext(ctx, "audit", "action", e.Action, "error", err)
 	}
 }
-
-func mfaKey(id uuid.UUID) string { return auth.AccountKey("mfa:" + id.String()) }
 
 func timestamptz(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
 

@@ -1,6 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
 import { ApiError } from "../api/http.ts";
+import { keepsData } from "../api/keepsData.ts";
 import {
   useCancelInvite,
   useCreateTeam,
@@ -686,7 +687,7 @@ export function OrgPage({ name, tab, app, installation, onTab }: { name: string;
       </Page>
     );
   }
-  if (org.isError) {
+  if (org.isError && !keepsData(org)) {
     return (
       <Page section="pr" title={name}>
         <div role="alert">

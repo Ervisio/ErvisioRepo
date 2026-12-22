@@ -8,6 +8,7 @@
 //	ervisio-repo recovery-kit export|import ...
 //	ervisio-repo caddy setup|status|remove ...
 //	ervisio-repo actions runner-token|runner-setup ...
+//	ervisio-repo user unlock|reset-password|make-admin|verify-email|reset-2fa ...
 //	ervisio-repo version
 package main
 
@@ -50,7 +51,7 @@ const usage = `Usage:
                                            restore the database, reconcile repositories
   ervisio-repo recovery-kit export --out <file> [--config <path>] [--passphrase-file <f>]
   ervisio-repo recovery-kit import --in <file> [--root <dir>] [--force] [--passphrase-file <f>]
-  ervisio-repo caddy setup --host <host> [--upstream <addr>] [--instance <name>] [--dry-run]
+  ervisio-repo caddy setup --host <host> [--upstream <addr>] [--instance <name>] [--config <path>] [--dry-run]
   ervisio-repo caddy status|remove [--instance <name>] [--dry-run]
                                            publish the server behind Caddy with TLS
   ervisio-repo actions runner-token [--scope instance|org/<o>|repo/<o>/<n>] [--config <path>]
@@ -58,6 +59,15 @@ const usage = `Usage:
   ervisio-repo actions runner-setup [--name <n>] [--labels <l,...>] [--capacity <n>] [--url <url>]
                                     [--runner-config <path>] [--no-start]
                                            register the built-in runner (native install, as root)
+  ervisio-repo user unlock <login> | --address <ip> | --all [--config <path>]
+                                           lift the delays after failed sign-ins
+  ervisio-repo user reset-password <login> [--password-stdin] [--config <path>]
+                                           print a one-time link to choose a new password,
+                                           or set the one read from standard input
+  ervisio-repo user make-admin <login> [--config <path>]
+  ervisio-repo user verify-email <login> [--email <address>] [--config <path>]
+  ervisio-repo user reset-2fa <login> [--config <path>]
+                                           recover accounts from the server
   ervisio-repo version
   ervisio-repo hook <name> [args]          internal: run by the managed git hooks
   (with ERVISIO_SSH_REMOTE=1)              internal: run by git as GIT_SSH for SSH remotes
@@ -140,6 +150,8 @@ func dispatch(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		return caddyCmd(ctx, args, stdout, stderr)
 	case "actions":
 		return actionsCmd(ctx, args, stdout, stderr)
+	case "user":
+		return userCmd(ctx, args, os.Stdin, stdout, stderr)
 	case "help", "-h", "--help":
 		fmt.Fprint(stdout, usage)
 		return nil

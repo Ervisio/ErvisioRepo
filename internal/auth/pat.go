@@ -48,6 +48,20 @@ func ValidScope(s string) bool { return slices.Contains(AllScopes, s) }
 // suspended user.
 var ErrNoToken = errors.New("invalid access token")
 
+// Refusals of a token that does exist, as told by LookupDetail. They wrap
+// ErrNoToken, but nobody is guessing: IsKnownToken tells them apart so that
+// they do not count as sign-in failures.
+var (
+	ErrTokenExpired  = fmt.Errorf("%w: expired", ErrNoToken)
+	ErrTokenAudience = fmt.Errorf("%w: issued for something else", ErrNoToken)
+	errTokenOwner    = fmt.Errorf("%w: its account is suspended", ErrNoToken)
+)
+
+// IsKnownToken reports whether err refuses a token that exists.
+func IsKnownToken(err error) bool {
+	return errors.Is(err, ErrTokenExpired) || errors.Is(err, ErrTokenAudience) || errors.Is(err, errTokenOwner)
+}
+
 // NewAccessToken returns a new personal access token and its stored hash.
 func NewAccessToken() (token string, hash []byte) {
 	t, _ := NewToken()
@@ -148,8 +162,18 @@ const (
 	lookupConnector                     // connector tokens only
 )
 
-// Lookup returns the caller authenticated by token.
+// Lookup returns the caller authenticated by token, or ErrNoToken.
 func (t *Tokens) Lookup(ctx context.Context, token string) (Principal, error) {
+	p, err := t.lookup(ctx, token, lookupDefault)
+	if IsKnownToken(err) {
+		err = ErrNoToken
+	}
+	return p, err
+}
+
+// LookupDetail is Lookup, but a token that exists and cannot be used here
+// gives one of the errors of IsKnownToken.
+func (t *Tokens) LookupDetail(ctx context.Context, token string) (Principal, error) {
 	return t.lookup(ctx, token, lookupDefault)
 }
 
@@ -183,15 +207,18 @@ func (t *Tokens) lookup(ctx context.Context, token string, mode lookupMode) (Pri
 	if t.Now != nil {
 		now = t.Now()
 	}
-	if row.SuspendedAt.Valid || (row.ExpiresAt.Valid && !row.ExpiresAt.Time.After(now)) {
-		return Principal{}, ErrNoToken
+	if row.SuspendedAt.Valid {
+		return Principal{}, errTokenOwner
+	}
+	if row.ExpiresAt.Valid && !row.ExpiresAt.Time.After(now) {
+		return Principal{}, ErrTokenExpired
 	}
 	if row.ConnectorGrantID.Valid != (mode == lookupConnector) {
 		// A connector token is valid for its audience (/mcp) only.
-		return Principal{}, ErrNoToken
+		return Principal{}, ErrTokenAudience
 	}
 	if row.IsErvisiocodeDevice && (mode != lookupErvisioCode || !slices.Equal(row.Scopes, []string{ScopeErvisioCodeDevice})) {
-		return Principal{}, ErrNoToken
+		return Principal{}, ErrTokenAudience
 	}
 	if err := t.Store.TouchToken(ctx, row.ID); err != nil {
 		return Principal{}, fmt.Errorf("touch token: %w", err)

@@ -178,3 +178,13 @@
 .rn-scope { display: grid; gap: 8px; border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 10px 12px; margin: 0; }
 .rn-scope legend { padding: 0 4px; color: var(--ink2); font-size: 13px; }
 .rn-scope .acc-check { font-family: var(--font); font-size: 13.5px; }
+
+/* ---------- Session expired: sign-in over the page, and the reminder left when it is closed ---------- */
+.auth-notice { margin: 0; padding: 10px 12px; border-radius: var(--r-ctl); background: var(--warn-s); color: var(--ink); font-size: 13px; }
+.auth-dialog { max-width: 440px; }
+.auth-dialog .auth-in { padding: 0; background: transparent; }
+.auth-dialog .ui-note { margin: 0; text-align: center; }
+:root:root .auth-dialog .auth-alt .ui-btn { background: var(--bg); }
+.auth-step { margin: 0; font-size: 15px; font-weight: 600; }
+.auth-expired { position: fixed; left: 50%; bottom: 16px; z-index: 40; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 32px); padding: 8px 8px 8px 14px; border-radius: var(--b-r); background: var(--surface); box-shadow: 0 10px 30px rgba(1, 4, 9, .35), inset 0 0 0 1px var(--line); font-size: 13.5px; }
+.auth-expired > .ui-icon { flex: none; color: var(--warn); }

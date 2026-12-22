@@ -1076,6 +1076,7 @@ type Querier interface {
 	ListUserTeamRepoPermissions(ctx context.Context, arg ListUserTeamRepoPermissionsParams) ([]string, error)
 	ListUserTokens(ctx context.Context, userID uuid.UUID) ([]ListUserTokensRow, error)
 	ListUserVerifiedEmails(ctx context.Context, userID uuid.UUID) ([]string, error)
+	ListUsernamesByIDs(ctx context.Context, ids []uuid.UUID) ([]ListUsernamesByIDsRow, error)
 	// Active users owning one of the verified addresses (lower case), to link
 	// commit authors to accounts. Only the username and avatar leave the server.
 	ListUsersByVerifiedEmails(ctx context.Context, emails []string) ([]ListUsersByVerifiedEmailsRow, error)
@@ -1095,6 +1096,7 @@ type Querier interface {
 	ListenPresence(ctx context.Context) error
 	// The refs event streams of every instance wait on this channel.
 	ListenRefs(ctx context.Context) error
+	ListenSignInUnlock(ctx context.Context) error
 	// Serializes the concurrency decisions of one group (or one repository's
 	// schedules) for the rest of the transaction.
 	LockActionsGroup(ctx context.Context, key string) error
@@ -1165,6 +1167,10 @@ type Querier interface {
 	NotifyRefs(ctx context.Context, payload string) error
 	NotifyRepoLevels(ctx context.Context, arg NotifyRepoLevelsParams) ([]NotifyRepoLevelsRow, error)
 	NotifyRepoWatchers(ctx context.Context, repoID uuid.UUID) ([]uuid.UUID, error)
+	// Sign-in locks live in the memory of the server; these queries let the
+	// recovery commands of the CLI lift them and give the admins names.
+	// Tells the running server to forget the sign-in failures named by payload.
+	NotifySignInUnlock(ctx context.Context, payload string) error
 	NotifySubjectSubscriptions(ctx context.Context, subjectKey string) ([]NotifySubjectSubscriptionsRow, error)
 	NotifyUserName(ctx context.Context, id uuid.UUID) (string, error)
 	// Active recipients with their preferences and primary verified address.

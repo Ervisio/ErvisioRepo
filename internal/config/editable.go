@@ -9,7 +9,8 @@ var Editable = []string{
 	"log.level", "log.format",
 	"security.registration", "security.user_directory", "security.app_registration",
 	"auth.password_min_length", "auth.session_idle_timeout", "auth.session_max_age",
-	"auth.require_verified_email", "auth.login_free_failures_account", "auth.login_free_failures_ip",
+	"auth.require_verified_email", "auth.login_protection", "auth.login_free_failures_account",
+	"auth.login_free_failures_account_all", "auth.login_free_failures_ip",
 	"auth.login_backoff_base", "auth.login_backoff_max", "auth.actions_per_ip_per_hour", "auth.require_2fa",
 	"auth.token_max_ttl", "auth.invite_ttl", "auth.verify_token_ttl", "auth.reset_token_ttl",
 	"mail.enabled", "mail.host", "mail.port", "mail.tls", "mail.username", "mail.password_file",
@@ -25,6 +26,10 @@ var Editable = []string{
 	"updates.check",
 	"mcp.enabled", "mcp.dynamic_registration",
 }
+
+// Live reports whether a change to the "section.key" setting applies at once,
+// without a restart: the whole sign-in policy does.
+func Live(path string) bool { return strings.HasPrefix(path, "auth.") }
 
 // EnvName returns the environment variable that overrides the "section.key"
 // setting, e.g. EREPO_AUTH_REQUIRE_2FA.

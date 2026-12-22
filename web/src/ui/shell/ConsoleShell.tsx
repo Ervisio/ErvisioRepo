@@ -5,6 +5,7 @@ import { request } from "../../api/http.ts";
 import { useOrg, useSession, type User } from "../../api/identity.ts";
 import { useUnreadCount } from "../../api/notifications.ts";
 import { useOwnerRepos, useRepo, type Repo } from "../../api/repos.ts";
+import { useNextHere } from "../../auth/next.ts";
 import { useT } from "../../i18n/useT.ts";
 import { BrandMark } from "../BrandMark.tsx";
 import { Icon } from "../Icon.tsx";
@@ -92,6 +93,7 @@ function NavPopover({ label, button, buttonClass, current, children }: {
 
 function TopRow({ onCreate }: { onCreate?: Create }) {
   const t = useT("shell");
+  const nextHere = useNextHere();
   const user = useSession().data;
   return (
     <div className="tb-row">
@@ -112,7 +114,7 @@ function TopRow({ onCreate }: { onCreate?: Create }) {
             <UserMenu user={user} trigger={<button type="button" className="tb-me" title={t("user.menu")} aria-label={t("user.menu")}><Avatar user={user} size="md" /></button>} />
           </>
         ) : (
-          <Link to="/login" className="tb-signin">{t("nav.signIn")}</Link>
+          <Link to="/login" search={nextHere} className="tb-signin">{t("nav.signIn")}</Link>
         )}
       </div>
     </div>

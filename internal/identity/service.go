@@ -34,6 +34,7 @@ var (
 	ErrSuspended          = errors.New("this account is suspended")
 	ErrInvalidToken       = errors.New("the link is invalid or expired")
 	ErrNotFound           = errors.New("not found")
+	ErrMailDisabled       = errors.New("this instance does not send email; ask an administrator")
 )
 
 // RateLimitError means the caller must wait RetryAfter before trying again.
@@ -61,11 +62,13 @@ type Service struct {
 	limiter  *auth.Limiter
 	jobs     Enqueuer
 	log      *slog.Logger
-	cfg      config.Auth
-	policy   string
-	userDir  string
-	mailOn   bool
-	now      func() time.Time
+	// policy is the [auth] section in force; read it at each use.
+	policy       *config.AuthPolicy
+	registration string
+	publicURL    string
+	userDir      string
+	mailOn       bool
+	now          func() time.Time
 }
 
 // Options configures a Service.
@@ -77,7 +80,9 @@ type Options struct {
 	Jobs     Enqueuer // nil drops mail jobs (tests)
 	Log      *slog.Logger
 	Config   *config.Config
-	Now      func() time.Time // defaults to time.Now
+	// Policy is the [auth] section in force; nil keeps the one of Config.
+	Policy *config.AuthPolicy
+	Now    func() time.Time // defaults to time.Now
 }
 
 // New returns a Service.
@@ -90,17 +95,30 @@ func New(o Options) *Service {
 	if now == nil {
 		now = time.Now
 	}
+	policy := o.Policy
+	if policy == nil {
+		policy = config.NewAuthPolicy(o.Config.Auth)
+	}
 	return &Service{
 		pool: o.Pool, q: dbgen.New(o.Pool), hasher: o.Hasher, sessions: o.Sessions, limiter: o.Limiter,
-		jobs: o.Jobs, log: log, cfg: o.Config.Auth, policy: o.Config.Security.Registration,
-		userDir: o.Config.Security.UserDirectory,
-		mailOn:  o.Config.Mail.Enabled, now: now,
+		jobs: o.Jobs, log: log, policy: policy, registration: o.Config.Security.Registration,
+		publicURL: o.Config.Server.PublicURL, userDir: o.Config.Security.UserDirectory,
+		mailOn: o.Config.Mail.Enabled, now: now,
 	}
 }
 
+// MailEnabled reports whether the instance sends email.
+func (s *Service) MailEnabled() bool { return s.mailOn }
+
+// PasswordMinLength is the shortest password accepted, in characters.
+func (s *Service) PasswordMinLength() int { return s.policy.Get().PasswordMinLength }
+
+// LoginProtection reports whether repeated sign-in failures are slowed down.
+func (s *Service) LoginProtection() bool { return s.policy.Get().LoginProtection }
+
 // VerificationRequired reports whether new accounts must verify their email
 // before signing in.
-func (s *Service) VerificationRequired() bool { return s.mailOn && s.cfg.RequireVerifiedEmail }
+func (s *Service) VerificationRequired() bool { return s.mailOn && s.policy.Get().RequireVerifiedEmail }
 
 // User is the public view of an account.
 type User struct {
@@ -137,7 +155,7 @@ type RegisterResult struct {
 }
 
 func (s *Service) checkPassword(pw string) error {
-	if utf8.RuneCountInString(pw) < s.cfg.PasswordMinLength || len(pw) > auth.MaxPasswordBytes {
+	if utf8.RuneCountInString(pw) < s.PasswordMinLength() || len(pw) > auth.MaxPasswordBytes {
 		return ErrWeakPassword
 	}
 	return nil
@@ -197,7 +215,7 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, c Client) (Reg
 		first = n == 0
 		var inviteHash []byte
 		if !first {
-			switch s.policy {
+			switch s.registration {
 			case config.RegistrationClosed:
 				return ErrRegistrationClosed
 			case config.RegistrationInvite:
@@ -269,7 +287,7 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, c Client) (Reg
 			}
 		}
 		if err := audit.Record(ctx, q, audit.Event{Actor: userID, Action: audit.ActionRegister, TargetType: "user",
-			TargetID: userID.String(), IP: c.IP, Data: map[string]any{"username": in.Username, "policy": s.policy}}); err != nil {
+			TargetID: userID.String(), IP: c.IP, Data: map[string]any{"username": in.Username, "policy": s.registration}}); err != nil {
 			return err
 		}
 		if first {
@@ -321,8 +339,8 @@ func (s *Service) Authenticate(ctx context.Context, login, password string, c Cl
 	if login == "" || len(login) > MaxEmailLength || password == "" || len(password) > auth.MaxPasswordBytes {
 		return auth.Principal{}, ErrInvalidCredentials
 	}
-	ipKey, loginKey := auth.IPKey(c.IP), auth.AccountKey(strings.ToLower(login))
-	if wait := s.limiter.LoginWait(ipKey, loginKey); wait > 0 {
+	addrKey := auth.AddressKey(auth.ChannelWeb, c.IP)
+	if wait := s.limiter.Wait(addrKey); wait > 0 {
 		return auth.Principal{}, &RateLimitError{RetryAfter: wait}
 	}
 
@@ -330,14 +348,20 @@ func (s *Service) Authenticate(ctx context.Context, login, password string, c Cl
 	if err != nil {
 		return auth.Principal{}, err
 	}
-	keys := []string{ipKey, loginKey}
+	account, shown := auth.UnknownAccount(login), shownLogin(login)
 	if found {
-		userKey := auth.AccountKey(acct.ID.String())
-		keys = append(keys, userKey)
-		if wait := s.limiter.LoginWait(userKey); wait > 0 {
-			return auth.Principal{}, &RateLimitError{RetryAfter: wait}
-		}
+		account, shown = acct.ID.String(), acct.Username
 	}
+	// Reserved before the password is checked: parallel attempts can neither
+	// skip the backoff nor beat the limits.
+	attempt, wait, err := s.limiter.Reserve(ctx, append([]auth.Key{addrKey}, auth.AccountKeys(auth.ChannelWeb, account, c.IP)...)...)
+	if err != nil {
+		return auth.Principal{}, err
+	}
+	if wait > 0 {
+		return auth.Principal{}, &RateLimitError{RetryAfter: wait}
+	}
+	defer attempt.Cancel()
 
 	ok, rehash := false, false
 	if found && acct.PasswordHash.Valid {
@@ -349,7 +373,7 @@ func (s *Service) Authenticate(ctx context.Context, login, password string, c Cl
 		s.hasher.VerifyDummy(ctx, password)
 	}
 	if !ok {
-		s.limiter.Fail(keys...)
+		attempt.Fail(auth.Detail{Name: shown, Reason: auth.ReasonPassword, Agent: c.UserAgent})
 		ev := audit.Event{Action: audit.ActionLoginFailed, IP: c.IP, TargetType: "user"}
 		if found {
 			ev.TargetID = acct.ID.String()
@@ -357,6 +381,7 @@ func (s *Service) Authenticate(ctx context.Context, login, password string, c Cl
 		s.record(ctx, ev)
 		return auth.Principal{}, ErrInvalidCredentials
 	}
+	attempt.Succeed()
 
 	if acct.SuspendedAt.Valid {
 		return auth.Principal{}, ErrSuspended
@@ -367,9 +392,6 @@ func (s *Service) Authenticate(ctx context.Context, login, password string, c Cl
 		}
 		return auth.Principal{}, ErrEmailNotVerified
 	}
-	s.limiter.Reset(loginKey)
-	s.limiter.Reset(auth.AccountKey(acct.ID.String()))
-
 	if rehash {
 		if h, err := s.hasher.Hash(ctx, password); err == nil {
 			if err := s.q.UpsertPassword(ctx, dbgen.UpsertPasswordParams{UserID: acct.ID, Hash: h}); err != nil {
@@ -425,12 +447,10 @@ func (s *Service) StartSession(ctx context.Context, userID uuid.UUID, oldToken s
 }
 
 // VerifyPassword checks the password of a signed-in account (re-auth
-// before a sensitive change). Failures count against the account.
-func (s *Service) VerifyPassword(ctx context.Context, userID uuid.UUID, password string) error {
-	key := auth.AccountKey(userID.String())
-	if wait := s.limiter.LoginWait(key); wait > 0 {
-		return &RateLimitError{RetryAfter: wait}
-	}
+// before a sensitive change). Failures count against the account as at
+// sign-in, from this address and from all of them: whoever took over a
+// session must not find the password by changing address.
+func (s *Service) VerifyPassword(ctx context.Context, userID uuid.UUID, password string, c Client) error {
 	u, err := s.q.GetUserByID(ctx, userID)
 	if err != nil {
 		return fmt.Errorf("get user: %w", err)
@@ -439,6 +459,14 @@ func (s *Service) VerifyPassword(ctx context.Context, userID uuid.UUID, password
 	if err != nil {
 		return err
 	}
+	attempt, wait, err := s.limiter.Reserve(ctx, auth.AccountKeys(auth.ChannelWeb, userID.String(), c.IP)...)
+	if err != nil {
+		return err
+	}
+	if wait > 0 {
+		return &RateLimitError{RetryAfter: wait}
+	}
+	defer attempt.Cancel()
 	ok := false
 	if found && acct.ID == userID && acct.PasswordHash.Valid && password != "" && len(password) <= auth.MaxPasswordBytes {
 		ok, _, err = s.hasher.Verify(ctx, acct.PasswordHash.String, password)
@@ -449,9 +477,10 @@ func (s *Service) VerifyPassword(ctx context.Context, userID uuid.UUID, password
 		s.hasher.VerifyDummy(ctx, password)
 	}
 	if !ok {
-		s.limiter.Fail(key)
+		attempt.Fail(auth.Detail{Name: u.Username, Reason: auth.ReasonPassword, Agent: c.UserAgent})
 		return ErrInvalidCredentials
 	}
+	attempt.Succeed()
 	return nil
 }
 
@@ -555,6 +584,9 @@ func (s *Service) ResendVerification(ctx context.Context, address string, c Clie
 	if err != nil {
 		return err
 	}
+	if !s.mailOn {
+		return ErrMailDisabled
+	}
 	if err := s.allowAction(c); err != nil {
 		return err
 	}
@@ -568,6 +600,9 @@ func (s *Service) RequestPasswordReset(ctx context.Context, address string, c Cl
 	addr, err := NormalizeEmail(address)
 	if err != nil {
 		return err
+	}
+	if !s.mailOn {
+		return ErrMailDisabled
 	}
 	if err := s.allowAction(c); err != nil {
 		return err
@@ -618,7 +653,7 @@ func (s *Service) ResetPassword(ctx context.Context, token, password string, c C
 	if err != nil {
 		return err
 	}
-	s.limiter.Reset(auth.AccountKey(userID.String()))
+	s.limiter.ClearAccount(userID.String())
 	return nil
 }
 
@@ -646,7 +681,7 @@ func (s *Service) CreateInvite(ctx context.Context, actor auth.Principal, email 
 		return Invite{}, fmt.Errorf("invite id: %w", err)
 	}
 	token, hash := auth.NewToken()
-	expires := s.now().Add(time.Duration(s.cfg.InviteTTL))
+	expires := s.now().Add(time.Duration(s.policy.Get().InviteTTL))
 	err = s.tx(ctx, func(q *dbgen.Queries) error {
 		if err := q.InsertInvite(ctx, dbgen.InsertInviteParams{ID: id, TokenHash: hash, Email: addr,
 			CreatedBy: uuid.NullUUID{UUID: actor.UserID, Valid: actor.UserID != uuid.Nil},
