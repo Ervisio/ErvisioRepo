@@ -199,7 +199,7 @@ func repoTools() []*tool {
 				var changes []map[string]any
 				for _, p := range paths {
 					if ps, _ := p.(string); ps != "" {
-						changes = append(changes, map[string]any{"op": "delete", "path": ps})
+						changes = append(changes, map[string]any{"op": "delete", "path": strings.TrimPrefix(ps, "/")})
 					}
 				}
 				return c.commit(a, changes)

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -408,7 +409,11 @@ func (s *v1Server) WaitActionsRun(ctx context.Context, req v1gen.WaitActionsRunR
 	}
 	run, jobs, err := s.actions.WaitRun(ctx, principal(ctx), req.Owner, req.Name, req.RunId, deref(req.Params.Failed), d)
 	if err != nil {
-		resp, err := actionsFail(err, http.MethodGet, runPath(req.RunId)+"/wait")
+		q := url.Values{"timeout": {strconv.Itoa(int(d / time.Second))}}
+		for _, id := range deref(req.Params.Failed) {
+			q.Add("failed", id.String())
+		}
+		resp, err := actionsFail(err, http.MethodGet, withQuery(runPath(req.RunId)+"/wait", q))
 		if err != nil {
 			return nil, err
 		}

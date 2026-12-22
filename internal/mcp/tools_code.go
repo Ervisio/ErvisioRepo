@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"net/http"
 	"net/url"
 	pathpkg "path"
@@ -28,13 +29,13 @@ func codeTools() []*tool {
 	patchProps := map[string]any{
 		"paths":     pStrs("Only these files or directories"),
 		"stat_only": pBool("List the files with line counts only"),
-		"cursor":    pStr("next_cursor of the previous page"),
+		"cursor":    pStr("next_cursor of the previous page (same other arguments)"),
 	}
 	return []*tool{
 		{name: "list_tree", title: "List files", method: http.MethodGet, route: "/repos/{owner}/{name}/tree",
 			desc: "Files of a directory; with recursive, glob or depth, every matching file below it as a list of paths.",
 			props: props(repoProps, map[string]any{"ref": propRef, "path": pStr("Directory (default: the root)"),
-				"recursive": pBool("All levels"), "glob": pStr(`e.g. "*.go", "src/**/*.ts,!*.test.ts" (implies recursive)`),
+				"recursive": pBool("All levels"), "glob": pStr(`e.g. "*.{ts,tsx}", "src/**/*.go,!vendor" (implies recursive)`),
 				"depth": pInt("Levels to list; deeper directories show their file count"), "page": propPage}),
 			required: []string{"repo"}, run: listTree},
 		{name: "read_file", title: "Read a file", method: http.MethodGet, route: "/repos/{owner}/{name}/blob",
@@ -99,13 +100,34 @@ func fixLineLimit(a args) {
 	a["end_line"] = json.Number(strconv.FormatInt(first+n-1, 10))
 }
 
+// treePath is a path as people and models write it ("/src/", "./src", "."),
+// in the form of the API: "" is the root.
+func treePath(p string) string {
+	p = strings.Trim(strings.TrimSpace(p), "/")
+	for strings.HasPrefix(p, "./") {
+		p = strings.TrimLeft(p[2:], "/")
+	}
+	if p == "." {
+		return ""
+	}
+	return p
+}
+
+// setPath copies the path argument into a query.
+func setPath(q url.Values, a args) {
+	if p := treePath(a.str("path")); p != "" {
+		q.Set("path", p)
+	}
+}
+
 func listTree(c *call, a args) (any, error) {
 	owner, name, err := a.repo()
 	if err != nil {
 		return nil, err
 	}
 	q := url.Values{}
-	setq(q, a, "ref", "path")
+	setq(q, a, "ref")
+	setPath(q, a)
 	if a.str("recursive") == "true" || a.str("glob") != "" || a.has("depth") {
 		setq(q, a, "glob", "depth")
 		return c.fileList(a, owner, name, q)
@@ -271,7 +293,7 @@ func readFile(c *call, a args) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	p = strings.TrimPrefix(p, "/")
+	p = treePath(p)
 	from, err := a.int("start_line", 0)
 	if err != nil {
 		return nil, err
@@ -320,7 +342,10 @@ func lineRange(from, to int64) string {
 	return s
 }
 
-// imageType is the MIME type of the images models can look at.
+// imageTypes are the images models can look at.
+var imageTypes = []string{"image/png", "image/jpeg", "image/gif", "image/webp"}
+
+// imageType is the one the name of a file suggests, "" for the others.
 func imageType(p string) string {
 	switch strings.ToLower(pathpkg.Ext(p)) {
 	case ".png":
@@ -357,6 +382,15 @@ func (c *call) readImage(o *output, h *header, f *blobPart, mime, owner, name, c
 	if err != nil {
 		return nil, err
 	}
+	// The name says nothing sure about the content, and an image that its
+	// type does not describe makes some clients refuse the whole
+	// conversation.
+	mime, _, _ = strings.Cut(http.DetectContentType(r.body), ";")
+	if len(r.body) > maxImageBytes || !slices.Contains(imageTypes, mime) {
+		h.line("size: %d (binary, not a PNG, JPEG, GIF or WebP image; content not shown)", len(r.body))
+		o.text(h.String())
+		return o, nil
+	}
 	h.line("size: %d (%s)", len(r.body), mime)
 	o.text(h.String())
 	o.image(r.body, mime)
@@ -378,7 +412,7 @@ func readFiles(c *call, a args) (any, error) {
 	paths, lines := make([]string, len(list)), make([]string, len(list))
 	for i, v := range list {
 		p, _ := v.(string)
-		p = strings.TrimPrefix(strings.TrimSpace(p), "/")
+		p = treePath(p)
 		if p == "" {
 			return nil, fmt.Errorf("paths[%d] is empty", i)
 		}
@@ -449,7 +483,8 @@ func searchCode(c *call, a args) (any, error) {
 	}
 	q := url.Values{"q": {a.raw("query")}, "limit": {strconv.FormatInt(limit, 10)}, "offset": {strconv.FormatInt(offset, 10)},
 		"context": {strconv.FormatInt(min(max(around, 0), 10), 10)}}
-	setq(q, a, "ref", "path", "glob", "regexp", "ignore_case=ignoreCase")
+	setq(q, a, "ref", "glob", "regexp", "ignore_case=ignoreCase")
+	setPath(q, a)
 	var res struct {
 		Ref struct {
 			Commit string `json:"commit"`
@@ -533,7 +568,8 @@ func listCommits(c *call, a args) (any, error) {
 		return nil, err
 	}
 	q := pg.offsetQuery(nil)
-	setq(q, a, "ref", "path")
+	setq(q, a, "ref")
+	setPath(q, a)
 	r, err := c.do(http.MethodGet, path("repos", owner, name, "commits"), q, nil)
 	if err != nil {
 		return nil, err
@@ -577,24 +613,43 @@ func commitSummaries(list []any) []any {
 }
 
 // patchCursor is where a page of a patch starts. It names the commits, so
-// that a branch that moves between two pages does not mix two patches.
+// that a branch that moves between two pages does not mix two patches, and
+// what was selected (see patchSelection): an offset means nothing in another
+// selection.
 type patchCursor struct {
 	offset     int64
 	base, head string
+	selection  string
 }
 
 func (p patchCursor) String() string {
-	return strconv.FormatInt(p.offset, 10) + "@" + p.base + ".." + p.head
+	s := strconv.FormatInt(p.offset, 10) + "@" + p.base + ".." + p.head
+	if p.selection != "" {
+		s += "#" + p.selection
+	}
+	return s
 }
 
 func parseCursor(s string) (patchCursor, error) {
+	s, selection, _ := strings.Cut(s, "#")
 	n, refs, ok := strings.Cut(s, "@")
 	offset, err := strconv.ParseInt(n, 10, 64)
 	base, head, ranged := strings.Cut(refs, "..")
 	if !ok || !ranged || err != nil || offset < 0 || head == "" {
 		return patchCursor{}, errors.New("cursor must be the next_cursor of the previous page")
 	}
-	return patchCursor{offset: offset, base: base, head: head}, nil
+	return patchCursor{offset: offset, base: base, head: head, selection: selection}, nil
+}
+
+// patchSelection is a short form of the arguments that select a part of a
+// patch: "" for the whole one.
+func patchSelection(paths []string, stat bool) string {
+	if len(paths) == 0 && !stat {
+		return ""
+	}
+	sum := fnv.New32a()
+	_, _ = fmt.Fprintf(sum, "%t %q", stat, paths)
+	return strconv.FormatUint(uint64(sum.Sum32()), 36)
 }
 
 // patchPage is the answer of the patch endpoints.
@@ -640,12 +695,16 @@ func (c *call) patch(o *output, h *header, a args, p string, q url.Values, cur p
 	if q == nil {
 		q = url.Values{}
 	}
-	if paths, _ := a["paths"].([]any); len(paths) > 0 {
-		for _, v := range paths {
-			if s, _ := v.(string); s != "" {
-				q.Add("path", strings.TrimPrefix(s, "/"))
-			}
+	list, _ := a["paths"].([]any)
+	for _, v := range list {
+		if s, _ := v.(string); treePath(s) != "" {
+			q.Add("path", treePath(s))
 		}
+	}
+	stat := a.str("stat_only") == "true"
+	selection := patchSelection(q["path"], stat)
+	if cur.head != "" && cur.selection != selection {
+		return nil, errors.New("cursor belongs to a page with other paths or stat_only: repeat the arguments of the previous call")
 	}
 	get := func(stat bool) (*patchPage, error) {
 		q.Set("statOnly", strconv.FormatBool(stat))
@@ -657,7 +716,6 @@ func (c *call) patch(o *output, h *header, a args, p string, q url.Values, cur p
 		var page patchPage
 		return &page, c.get(p, q, &page)
 	}
-	stat := a.str("stat_only") == "true"
 	page, err := get(stat)
 	if err != nil {
 		return nil, err
@@ -681,7 +739,7 @@ func (c *call) patch(o *output, h *header, a args, p string, q url.Values, cur p
 		}
 	}
 	if page.Next > 0 {
-		h.add("next_cursor", patchCursor{offset: page.Next, base: page.Base, head: page.Head}.String())
+		h.add("next_cursor", patchCursor{offset: page.Next, base: page.Base, head: page.Head, selection: selection}.String())
 	}
 	o.text(h.String())
 	o.text(files)

@@ -56,7 +56,7 @@ func pullTools() []*tool {
 			desc:  "The unified patch of a pull request, in pages.",
 			props: props(numberProps, map[string]any{"paths": pStrs("Only these files or directories"),
 				"stat_only": pBool("List the files with line counts only"),
-				"cursor":    pStr("next_cursor of the previous page")}),
+				"cursor":    pStr("next_cursor of the previous page (same other arguments)")}),
 			required: []string{"repo", "number"}, run: pullDiff},
 		{name: "create_pull", title: "Create a pull request", method: http.MethodPost,
 			route: "/repos/{owner}/{name}/pulls",

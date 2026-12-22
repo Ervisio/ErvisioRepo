@@ -40,6 +40,9 @@ type call struct {
 	denied bool
 	// covered caches the coverage of repositories by "owner/name".
 	covered map[string]bool
+	// movedFrom and movedTo are the paths of a repository that answered
+	// with its new name.
+	movedFrom, movedTo string
 }
 
 // response is the answer of an in-process request.
@@ -154,6 +157,10 @@ func (c *call) send(method, p string, q url.Values, body any) (*response, error)
 				return r, nil
 			}
 			target = loc
+			if u.RawQuery != "" && !strings.Contains(loc, "?") {
+				target += "?" + u.RawQuery // not every endpoint repeats it
+			}
+			c.movedFrom, c.movedTo = repoRoot(u.EscapedPath()), repoRoot(loc)
 			continue
 		}
 		return r, nil
@@ -161,10 +168,25 @@ func (c *call) send(method, p string, q url.Values, body any) (*response, error)
 	return nil, errors.New("too many redirects")
 }
 
+// repoRoot is the "/api/v1/repos/{owner}/{name}" a path starts with, "" for
+// the others.
+func repoRoot(p string) string {
+	p, _, _ = strings.Cut(p, "?")
+	seg := strings.Split(p, "/")
+	if len(seg) < 6 || seg[3] != "repos" {
+		return ""
+	}
+	return strings.Join(seg[:6], "/")
+}
+
 // scan serves a GET whose answer is text and gives it to fn as it comes.
 // An error answer is returned like do does.
 func (c *call) scan(p string, fn func(io.Reader) error) error {
-	u, err := url.Parse(apiPrefix + p)
+	p = apiPrefix + p
+	if rest, ok := strings.CutPrefix(p, c.movedFrom+"/"); ok && c.movedFrom != "" {
+		p = c.movedTo + "/" + rest // the streamed routes do not redirect
+	}
+	u, err := url.Parse(p)
 	if err != nil {
 		return errors.New("invalid API path")
 	}

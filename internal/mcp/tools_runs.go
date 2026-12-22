@@ -157,7 +157,11 @@ func (c *call) failures(owner, name string, jobs []runJob) []any {
 func lastErrors(rows []string) string {
 	var errs []string
 	for _, r := range rows {
-		if text, ok := strings.CutPrefix(r, "##[error]"); ok && strings.TrimSpace(text) != "" {
+		text, ok := strings.CutPrefix(r, "##[error]")
+		if !ok && !strings.HasPrefix(r, "::error") {
+			continue
+		}
+		if text = strings.TrimSpace(text); text != "" {
 			errs = append(errs, text)
 		}
 	}
@@ -251,6 +255,9 @@ func waitRun(c *call, a args) (any, error) {
 	out["done"] = done
 	if !done {
 		out["notice"] = "still running: call wait_run again"
+		if out["status"] == "waiting" {
+			out["notice"] = "the run needs the approval of a maintainer: tell the user instead of waiting"
+		}
 		failed := []any{}
 		for _, j := range typed.Jobs {
 			if j.failed() {
