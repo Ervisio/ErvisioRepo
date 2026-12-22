@@ -525,9 +525,6 @@ type StepSummary struct {
 	Content  string
 }
 
-// maxSummaries bounds the bytes of the summaries returned for one run.
-const maxSummaries = 8 << 20
-
 // ListSummaries returns the step summaries of a run attempt (0: the
 // latest), in job order; truncated is set when some were left out.
 func (s *Service) ListSummaries(ctx context.Context, who auth.Principal, owner, name string, runID uuid.UUID,
@@ -548,25 +545,21 @@ func (s *Service) ListSummaries(ctx context.Context, who auth.Principal, owner, 
 		return nil, false, fmt.Errorf("list jobs: %w", err)
 	}
 	ids := make([]uuid.UUID, len(jobs))
+	byLog := map[uuid.UUID]dbgen.ActionsJob{}
 	for i, j := range jobs {
 		ids[i] = logOwner(j)
+		byLog[ids[i]] = j
 	}
-	rows, err := s.q.ListActionsStepSummaries(ctx, ids)
+	rows, err := s.q.ListActionsStepSummaries(ctx, dbgen.ListActionsStepSummariesParams{JobIds: ids, MaxBytes: maxSummaries})
 	if err != nil {
 		return nil, false, fmt.Errorf("list step summaries: %w", err)
 	}
-	byJob := map[uuid.UUID][]dbgen.ListActionsStepSummariesRow{}
 	for _, r := range rows {
-		byJob[r.JobID] = append(byJob[r.JobID], r)
-	}
-	size := 0
-	for i, j := range jobs {
-		for _, r := range byJob[ids[i]] {
-			if size += len(r.Content); size > maxSummaries {
-				return list, true, nil
-			}
-			list = append(list, StepSummary{JobID: j.ID, JobName: j.Name, Index: r.Idx, StepName: r.StepName, Content: r.Content})
+		if !r.Fits {
+			return list, true, nil
 		}
+		j := byLog[r.JobID]
+		list = append(list, StepSummary{JobID: j.ID, JobName: j.Name, Index: r.Idx, StepName: r.StepName, Content: r.Content})
 	}
 	return list, false, nil
 }

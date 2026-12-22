@@ -481,6 +481,9 @@ const (
 	maxOutputs = 256
 	// maxStepSummary bounds the summary of one step, as on GitHub.
 	maxStepSummary = 1 << 20
+	// maxSummaries bounds the summaries kept for one job, and the ones
+	// returned for a run.
+	maxSummaries = 8 << 20
 )
 
 // saveSummaries stores the step summaries of an update, secrets masked.
@@ -498,7 +501,7 @@ func (r *RunnerService) saveSummaries(ctx context.Context, job dbgen.ActionsJob,
 			text = mask.Replace(text)
 		}
 		if err := r.s.q.UpsertActionsStepSummary(ctx, dbgen.UpsertActionsStepSummaryParams{JobID: job.ID, Idx: sm.GetStepIndex(),
-			Content: truncate(printable(text), maxStepSummary)}); err != nil {
+			Content: truncate(printable(text), maxStepSummary), MaxBytes: maxSummaries}); err != nil {
 			return internalErr(r.s, "store step summary", err)
 		}
 	}
@@ -527,7 +530,7 @@ func (r *RunnerService) UpdateTask(ctx context.Context, req *connect.Request[run
 		if step.GetIndex() < 0 {
 			continue
 		}
-		p := dbgen.UpsertActionsStepParams{JobID: job.ID, Idx: step.GetIndex(), Name: truncate(step.GetName(), 1024),
+		p := dbgen.UpsertActionsStepParams{JobID: job.ID, Idx: step.GetIndex(), Name: truncate(printable(step.GetName()), 1024),
 			Status: "queued", LogIndex: max(step.GetLogIndex(), 0), LogLength: max(step.GetLogLength(), 0),
 			StartedAt: ts(pbTime(step.GetStartedAt())), CompletedAt: ts(pbTime(step.GetStoppedAt()))}
 		if c := conclusionOf(step.GetResult()); c != "" {
@@ -549,7 +552,7 @@ func (r *RunnerService) UpdateTask(ctx context.Context, req *connect.Request[run
 			if k == "" || len(k) > 255 {
 				continue
 			}
-			clean[k] = truncate(v, 1<<20)
+			clean[printable(k)] = truncate(printable(v), 1<<20)
 		}
 		b, _ := json.Marshal(clean)
 		if stored, err = s.q.MergeActionsJobOutputs(ctx, dbgen.MergeActionsJobOutputsParams{Outputs: b, ID: job.ID}); err != nil {

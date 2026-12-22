@@ -806,7 +806,9 @@ type Querier interface {
 	ListActionsSecretNames(ctx context.Context, arg ListActionsSecretNamesParams) ([]ListActionsSecretNamesRow, error)
 	// Every secret visible to a job; the caller resolves the precedence.
 	ListActionsSecretsForJob(ctx context.Context, arg ListActionsSecretsForJobParams) ([]ActionsSecret, error)
-	ListActionsStepSummaries(ctx context.Context, jobIds []uuid.UUID) ([]ListActionsStepSummariesRow, error)
+	// The summaries of the jobs, in the order of job_ids. Past max_bytes in all
+	// they come without their content (fits is false).
+	ListActionsStepSummaries(ctx context.Context, arg ListActionsStepSummariesParams) ([]ListActionsStepSummariesRow, error)
 	ListActionsSteps(ctx context.Context, jobID uuid.UUID) ([]ActionsStep, error)
 	ListActionsUploadParts(ctx context.Context, owner string) ([]ActionsUploadPart, error)
 	ListActionsVariables(ctx context.Context, arg ListActionsVariablesParams) ([]ActionsVariable, error)
@@ -865,8 +867,8 @@ type Querier interface {
 	ListExternalAccounts(ctx context.Context, ids []uuid.UUID) ([]ExternalAccount, error)
 	// Locks on one ref held by users other than sqlc.arg(user_id) (push check).
 	ListForeignRefLocks(ctx context.Context, arg ListForeignRefLocksParams) ([]ListForeignRefLocksRow, error)
-	// Jobs a runner took before the cutoff and does not list as running: their
-	// assignment or their result was lost.
+	// Jobs a runner took before the cutoff, does not list as running and has not
+	// reported since: their assignment or their result was lost.
 	ListForgottenActionsJobs(ctx context.Context, arg ListForgottenActionsJobsParams) ([]uuid.UUID, error)
 	ListGitHubAPIIDs(ctx context.Context, uuids []uuid.UUID) ([]GhapiID, error)
 	// Fork flag and direct fork count of repositories, for the repository
@@ -1507,6 +1509,8 @@ type Querier interface {
 	UpsertActionsSecret(ctx context.Context, arg UpsertActionsSecretParams) (UpsertActionsSecretRow, error)
 	// ---- steps ----
 	UpsertActionsStep(ctx context.Context, arg UpsertActionsStepParams) error
+	// Stores the summary of a step unless the job has more than max_bytes of
+	// them already.
 	UpsertActionsStepSummary(ctx context.Context, arg UpsertActionsStepSummaryParams) error
 	// ---- upload parts ----
 	UpsertActionsUploadPart(ctx context.Context, arg UpsertActionsUploadPartParams) error

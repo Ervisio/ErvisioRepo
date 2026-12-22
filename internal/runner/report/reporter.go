@@ -295,7 +295,7 @@ func (r *Reporter) addSummary(step int, text string) {
 	if have := r.summaries[step]; have != "" && !strings.HasSuffix(have, "\n") {
 		text = "\n" + text
 	}
-	text = r.summaries[step] + r.logReplacer.Replace(text)
+	text = r.summaries[step] + r.clean(text)
 	if len(text) > maxSummary {
 		text = strings.ToValidUTF8(text[:maxSummary], "")
 	}
@@ -308,7 +308,14 @@ func (r *Reporter) addSummary(step int, text string) {
 func (r *Reporter) InfrastructureFailure(why string) {
 	r.stateMu.Lock()
 	defer r.stateMu.Unlock()
-	r.infraFailure = r.logReplacer.Replace(why)
+	r.infraFailure = r.clean(why)
+}
+
+// clean masks the secrets in s and makes it valid UTF-8. The protocol cannot
+// carry any other byte: one of them would block every later report and the
+// job would lose its result.
+func (r *Reporter) clean(s string) string {
+	return strings.ToValidUTF8(r.logReplacer.Replace(s), "?")
 }
 
 // Alert writes an error row of the runner itself (a timeout) to the log of
@@ -316,7 +323,7 @@ func (r *Reporter) InfrastructureFailure(why string) {
 // step is running.
 func (r *Reporter) Alert(msg string) {
 	r.stateMu.Lock()
-	row := &runnerv1.LogRow{Time: timestamppb.Now(), Content: r.logReplacer.Replace("##[error]" + msg)}
+	row := &runnerv1.LogRow{Time: timestamppb.Now(), Content: r.clean("##[error]" + msg)}
 	if step := r.runningStep(); step != nil {
 		if step.LogLength == 0 {
 			step.LogIndex = int64(r.logOffset + len(r.logRows))
@@ -421,7 +428,7 @@ func (r *Reporter) logf(format string, a ...any) {
 	if !r.duringSteps() {
 		r.logRows = append(r.logRows, &runnerv1.LogRow{
 			Time:    timestamppb.Now(),
-			Content: r.logReplacer.Replace(fmt.Sprintf(format, a...)),
+			Content: r.clean(fmt.Sprintf(format, a...)),
 		})
 	}
 }
@@ -442,7 +449,7 @@ func (r *Reporter) SetOutputs(outputs map[string]string) {
 		if _, ok := r.outputs.Load(k); ok {
 			continue
 		}
-		r.outputs.Store(k, v)
+		r.outputs.Store(strings.ToValidUTF8(k, "?"), strings.ToValidUTF8(v, "?"))
 	}
 }
 
@@ -470,7 +477,7 @@ func (r *Reporter) Close(lastWords string) error {
 	if lastWords != "" {
 		r.logRows = append(r.logRows, &runnerv1.LogRow{
 			Time:    timestamppb.Now(),
-			Content: r.logReplacer.Replace(lastWords),
+			Content: r.clean(lastWords),
 		})
 	}
 	r.stateMu.Unlock()

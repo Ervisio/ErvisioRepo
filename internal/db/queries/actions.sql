@@ -296,7 +296,7 @@ WHERE id = @id;
 -- its concurrency group like a new run.
 UPDATE actions_runs
 SET attempt = @attempt, status = CASE WHEN concurrency_group = '' THEN 'queued' ELSE 'pending' END, conclusion = '', started_at = NULL, completed_at = NULL,
-    trigger_actor_id = @trigger_actor_id, updated_at = now()
+    error = '', error_line = 0, trigger_actor_id = @trigger_actor_id, updated_at = now()
 WHERE id = @id;
 
 -- name: ApproveActionsRun :exec
@@ -470,10 +470,11 @@ WHERE o.status = 'queued' AND (o.created_at, o.id) < (@created_at::timestamptz, 
              OR (rn.scope = 'repo' AND o.repo_id = rn.repo_id)));
 
 -- name: ListForgottenActionsJobs :many
--- Jobs a runner took before the cutoff and does not list as running: their
--- assignment or their result was lost.
+-- Jobs a runner took before the cutoff, does not list as running and has not
+-- reported since: their assignment or their result was lost.
 SELECT id FROM actions_jobs
 WHERE runner_id = @runner_id::uuid AND status = 'in_progress' AND started_at < @before
+  AND (last_update_at IS NULL OR last_update_at < @before)
   AND NOT (id = ANY(@running::uuid[]));
 
 -- name: RetryActionsJob :one
@@ -547,15 +548,29 @@ WHERE j.status = 'completed' AND j.log_key = '' AND j.completed_at < @before
 LIMIT 100;
 
 -- name: UpsertActionsStepSummary :exec
-INSERT INTO actions_step_summaries (job_id, idx, content) VALUES (@job_id, @idx, @content)
+-- Stores the summary of a step unless the job has more than max_bytes of
+-- them already.
+INSERT INTO actions_step_summaries (job_id, idx, content)
+SELECT @job_id::uuid, @idx::int, @content::text
+WHERE octet_length(@content::text) + (
+    SELECT COALESCE(sum(octet_length(o.content)), 0) FROM actions_step_summaries o
+    WHERE o.job_id = @job_id::uuid AND o.idx <> @idx::int) <= @max_bytes::bigint
 ON CONFLICT (job_id, idx) DO UPDATE SET content = EXCLUDED.content, updated_at = now();
 
 -- name: ListActionsStepSummaries :many
-SELECT s.job_id, s.idx, s.content, COALESCE(st.name, '')::text AS step_name
-FROM actions_step_summaries s
-LEFT JOIN actions_steps st ON st.job_id = s.job_id AND st.idx = s.idx
-WHERE s.job_id = ANY(@job_ids::uuid[])
-ORDER BY s.job_id, s.idx;
+-- The summaries of the jobs, in the order of job_ids. Past max_bytes in all
+-- they come without their content (fits is false).
+SELECT t.job_id, t.idx, t.fits, (CASE WHEN t.fits THEN t.content ELSE '' END)::text AS content,
+       COALESCE(st.name, '')::text AS step_name
+FROM (
+    SELECT s.job_id, s.idx, s.content, array_position(@job_ids::uuid[], s.job_id) AS pos,
+           (sum(octet_length(s.content)) OVER (ORDER BY array_position(@job_ids::uuid[], s.job_id), s.idx)
+               <= @max_bytes::bigint)::boolean AS fits
+    FROM actions_step_summaries s
+    WHERE s.job_id = ANY(@job_ids::uuid[])
+) t
+LEFT JOIN actions_steps st ON st.job_id = t.job_id AND st.idx = t.idx
+ORDER BY t.pos, t.idx;
 
 -- name: DeleteActionsStepSummaries :exec
 DELETE FROM actions_step_summaries WHERE job_id = @job_id;

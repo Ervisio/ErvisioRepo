@@ -3211,22 +3211,36 @@ func (q *Queries) ListActionsSecretsForJob(ctx context.Context, arg ListActionsS
 }
 
 const listActionsStepSummaries = `-- name: ListActionsStepSummaries :many
-SELECT s.job_id, s.idx, s.content, COALESCE(st.name, '')::text AS step_name
-FROM actions_step_summaries s
-LEFT JOIN actions_steps st ON st.job_id = s.job_id AND st.idx = s.idx
-WHERE s.job_id = ANY($1::uuid[])
-ORDER BY s.job_id, s.idx
+SELECT t.job_id, t.idx, t.fits, (CASE WHEN t.fits THEN t.content ELSE '' END)::text AS content,
+       COALESCE(st.name, '')::text AS step_name
+FROM (
+    SELECT s.job_id, s.idx, s.content, array_position($1::uuid[], s.job_id) AS pos,
+           (sum(octet_length(s.content)) OVER (ORDER BY array_position($1::uuid[], s.job_id), s.idx)
+               <= $2::bigint)::boolean AS fits
+    FROM actions_step_summaries s
+    WHERE s.job_id = ANY($1::uuid[])
+) t
+LEFT JOIN actions_steps st ON st.job_id = t.job_id AND st.idx = t.idx
+ORDER BY t.pos, t.idx
 `
+
+type ListActionsStepSummariesParams struct {
+	JobIds   []uuid.UUID
+	MaxBytes int64
+}
 
 type ListActionsStepSummariesRow struct {
 	JobID    uuid.UUID
 	Idx      int32
+	Fits     bool
 	Content  string
 	StepName string
 }
 
-func (q *Queries) ListActionsStepSummaries(ctx context.Context, jobIds []uuid.UUID) ([]ListActionsStepSummariesRow, error) {
-	rows, err := q.db.Query(ctx, listActionsStepSummaries, jobIds)
+// The summaries of the jobs, in the order of job_ids. Past max_bytes in all
+// they come without their content (fits is false).
+func (q *Queries) ListActionsStepSummaries(ctx context.Context, arg ListActionsStepSummariesParams) ([]ListActionsStepSummariesRow, error) {
+	rows, err := q.db.Query(ctx, listActionsStepSummaries, arg.JobIds, arg.MaxBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -3237,6 +3251,7 @@ func (q *Queries) ListActionsStepSummaries(ctx context.Context, jobIds []uuid.UU
 		if err := rows.Scan(
 			&i.JobID,
 			&i.Idx,
+			&i.Fits,
 			&i.Content,
 			&i.StepName,
 		); err != nil {
@@ -3558,6 +3573,7 @@ func (q *Queries) ListActiveActionsRunsInGroup(ctx context.Context, arg ListActi
 const listForgottenActionsJobs = `-- name: ListForgottenActionsJobs :many
 SELECT id FROM actions_jobs
 WHERE runner_id = $1::uuid AND status = 'in_progress' AND started_at < $2
+  AND (last_update_at IS NULL OR last_update_at < $2)
   AND NOT (id = ANY($3::uuid[]))
 `
 
@@ -3567,8 +3583,8 @@ type ListForgottenActionsJobsParams struct {
 	Running  []uuid.UUID
 }
 
-// Jobs a runner took before the cutoff and does not list as running: their
-// assignment or their result was lost.
+// Jobs a runner took before the cutoff, does not list as running and has not
+// reported since: their assignment or their result was lost.
 func (q *Queries) ListForgottenActionsJobs(ctx context.Context, arg ListForgottenActionsJobsParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listForgottenActionsJobs, arg.RunnerID, arg.Before, arg.Running)
 	if err != nil {
@@ -4864,7 +4880,7 @@ func (q *Queries) SetActionsScheduleNext(ctx context.Context, arg SetActionsSche
 const startActionsRunAttempt = `-- name: StartActionsRunAttempt :exec
 UPDATE actions_runs
 SET attempt = $1, status = CASE WHEN concurrency_group = '' THEN 'queued' ELSE 'pending' END, conclusion = '', started_at = NULL, completed_at = NULL,
-    trigger_actor_id = $2, updated_at = now()
+    error = '', error_line = 0, trigger_actor_id = $2, updated_at = now()
 WHERE id = $3
 `
 
@@ -5217,18 +5233,30 @@ func (q *Queries) UpsertActionsStep(ctx context.Context, arg UpsertActionsStepPa
 }
 
 const upsertActionsStepSummary = `-- name: UpsertActionsStepSummary :exec
-INSERT INTO actions_step_summaries (job_id, idx, content) VALUES ($1, $2, $3)
+INSERT INTO actions_step_summaries (job_id, idx, content)
+SELECT $1::uuid, $2::int, $3::text
+WHERE octet_length($3::text) + (
+    SELECT COALESCE(sum(octet_length(o.content)), 0) FROM actions_step_summaries o
+    WHERE o.job_id = $1::uuid AND o.idx <> $2::int) <= $4::bigint
 ON CONFLICT (job_id, idx) DO UPDATE SET content = EXCLUDED.content, updated_at = now()
 `
 
 type UpsertActionsStepSummaryParams struct {
-	JobID   uuid.UUID
-	Idx     int32
-	Content string
+	JobID    uuid.UUID
+	Idx      int32
+	Content  string
+	MaxBytes int64
 }
 
+// Stores the summary of a step unless the job has more than max_bytes of
+// them already.
 func (q *Queries) UpsertActionsStepSummary(ctx context.Context, arg UpsertActionsStepSummaryParams) error {
-	_, err := q.db.Exec(ctx, upsertActionsStepSummary, arg.JobID, arg.Idx, arg.Content)
+	_, err := q.db.Exec(ctx, upsertActionsStepSummary,
+		arg.JobID,
+		arg.Idx,
+		arg.Content,
+		arg.MaxBytes,
+	)
 	return err
 }
 

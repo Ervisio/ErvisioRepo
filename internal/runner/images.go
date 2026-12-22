@@ -209,23 +209,26 @@ func pullImage(ctx context.Context, image string, force bool) error {
 }
 
 // removeReplaced deletes the builds a refresh replaced: they lost their tag
-// but still carry the label that spares them from the prune. Docker refuses
-// to delete the ones a container uses; the next refresh tries again.
+// but still carry the label that spares them from the prune. Images the owner
+// labelled to be kept are not touched. Docker refuses to delete the ones a
+// container uses; the next refresh tries again.
 func removeReplaced(ctx context.Context) (int, error) {
 	cli, err := container.GetDockerClient(ctx)
 	if err != nil {
 		return 0, err
 	}
 	defer func() { _ = cli.Close() }()
-	list, err := cli.ImageList(ctx, client.ImageListOptions{
-		Filters: make(client.Filters).Add("dangling", "true").Add("label", keepLabel+"=true")})
-	if err != nil {
-		return 0, fmt.Errorf("list images: %w", err)
-	}
 	n := 0
-	for _, img := range list.Items {
-		if _, err := cli.ImageRemove(ctx, img.ID, client.ImageRemoveOptions{PruneChildren: true}); err == nil {
-			n++
+	for _, label := range []string{extImage.label, macImage("x86_64").label} {
+		list, err := cli.ImageList(ctx, client.ImageListOptions{
+			Filters: make(client.Filters).Add("dangling", "true").Add("label", label)})
+		if err != nil {
+			return n, fmt.Errorf("list images: %w", err)
+		}
+		for _, img := range list.Items {
+			if _, err := cli.ImageRemove(ctx, img.ID, client.ImageRemoveOptions{PruneChildren: true}); err == nil {
+				n++
+			}
 		}
 	}
 	return n, nil
