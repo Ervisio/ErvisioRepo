@@ -2,6 +2,7 @@ package protection
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -24,7 +25,8 @@ import (
 //   - without "Workflow files": no commit that changes a file of WorkflowDirs.
 //     What others wrote may be merged, tagged or pushed to another branch;
 //     what the connection itself wrote, while it had the permission, may not
-//     be merged by it any more.
+//     be merged by it any more. A merge may only have there what Git makes
+//     of its parents.
 
 // WorkflowDirs are the directories of the workflow files.
 var WorkflowDirs = []string{".github/workflows", ".ervisio/workflows"}
@@ -32,6 +34,10 @@ var WorkflowDirs = []string{".github/workflows", ".ervisio/workflows"}
 // ProtocolUpdateBranch is the hook session protocol of the base branch
 // merged into the head of a pull request: the server writes the commit.
 const ProtocolUpdateBranch = "update-branch"
+
+// ProtocolFork is the hook session protocol of the first content of a fork:
+// the server copies the branches and tags of the parent.
+const ProtocolFork = "fork"
 
 // AskHint ends the refusal of a push with what the agent can do.
 const AskHint = "\nThe request_access tool asks the user for it."
@@ -66,10 +72,13 @@ func (h *Hooks) connector(ctx context.Context, s *githooks.Session, updates []gi
 			return "error: the connection was changed, revoked or expired during the push", nil
 		}
 	}
-	if len(updates) > maxConnectorRefs {
-		return fmt.Sprintf("error: a connection may change at most %d branches and tags in one push", maxConnectorRefs), nil
+	if s.Protocol == ProtocolFork {
+		return "", nil
 	}
 	if push {
+		if len(updates) > maxConnectorRefs {
+			return fmt.Sprintf("error: a connection may change at most %d branches and tags in one push", maxConnectorRefs), nil
+		}
 		for _, u := range updates {
 			if refKind(u.Ref) == KindOther {
 				return fmt.Sprintf("error: %s: a connection may push branches and tags only", u.Ref), nil
@@ -88,7 +97,7 @@ func (h *Hooks) connector(ctx context.Context, s *githooks.Session, updates []gi
 		}
 	}
 	if s.Protocol == ProtocolMerge || s.Protocol == ProtocolUpdateBranch {
-		return "", nil // see CheckConnectorMerge
+		return "", nil // see CheckConnectorMerge and CheckMergedWorkflows
 	}
 	var tips []string
 	for _, u := range updates {
@@ -97,16 +106,20 @@ func (h *Hooks) connector(ctx context.Context, s *githooks.Session, updates []gi
 		}
 	}
 	changes, err := git.NewPathChanges(ctx, s.RepoPath, env, tips, WorkflowDirs, maxWorkflowCommits)
-	if err != nil {
+	many := errors.Is(err, git.ErrManyMerges)
+	if err != nil && !many {
 		return "", fmt.Errorf("list workflow changes: %w", err)
 	}
-	if len(changes) == 0 {
+	if !MayChangeWorkflows(s.Caller) {
+		if len(changes) > 0 {
+			return workflowRefusal(changes, push) + hint, nil
+		}
+		if many {
+			return fmt.Sprintf("error: more than %d merges here bring in workflow files: push them in smaller parts", git.MaxCheckedMerges), nil
+		}
 		return "", nil
 	}
-	if !g.Allows(authz.AppWorkflows, authz.AppWrite) {
-		return workflowRefusal(changes, push) + hint, nil
-	}
-	if h.Engine == nil {
+	if len(changes) == 0 || h.Engine == nil {
 		return "", nil
 	}
 	return "", h.Engine.wroteWorkflows(ctx, g.ID, changes)
@@ -188,27 +201,25 @@ func (e *Engine) wroteWorkflows(ctx context.Context, grant uuid.UUID, changes []
 	return nil
 }
 
+// MayChangeWorkflows reports whether who may change workflow files, as far
+// as an AI connection bounds it.
+func MayChangeWorkflows(who auth.Principal) bool {
+	return who.Connector == nil || who.Connector.Allows(authz.AppWorkflows, authz.AppWrite)
+}
+
 // CheckConnectorMerge refuses a merge of base..head asked by a connection
 // without "Workflow files" when it wrote workflow changes among them itself.
 // path is a leased path of the repository. The refusal is an
 // *auth.ConnectorDenied.
 func (e *Engine) CheckConnectorMerge(ctx context.Context, who auth.Principal, path, base, head string) error {
-	g := who.Connector
-	if g == nil || g.Allows(authz.AppWorkflows, authz.AppWrite) {
+	if MayChangeWorkflows(who) {
 		return nil
 	}
-	changes, err := git.RangePathChanges(ctx, path, nil, base, head, WorkflowDirs, maxWorkflowCommits)
+	commits, _, err := git.RevList(ctx, path, nil, base, head, 0)
 	if err != nil {
-		return fmt.Errorf("list workflow changes: %w", err)
+		return fmt.Errorf("list commits: %w", err)
 	}
-	if len(changes) == 0 {
-		return nil
-	}
-	commits := make([]string, len(changes))
-	for i, c := range changes {
-		commits[i] = c.Commit
-	}
-	wrote, err := e.q.ConnectorWroteCommit(ctx, dbgen.ConnectorWroteCommitParams{GrantID: g.ID, Commits: commits})
+	wrote, err := e.q.ConnectorWroteCommit(ctx, dbgen.ConnectorWroteCommitParams{GrantID: who.Connector.ID, Commits: commits})
 	if err != nil {
 		return fmt.Errorf("get workflow commits: %w", err)
 	}
@@ -218,14 +229,28 @@ func (e *Engine) CheckConnectorMerge(ctx context.Context, who auth.Principal, pa
 	return nil
 }
 
+// CheckMergedWorkflows refuses tree, the merge of the commits ours and
+// theirs, to who may not change workflow files when a rename carries there
+// what a side changed elsewhere: no check has seen that as such a change.
+func CheckMergedWorkflows(ctx context.Context, path, tree, ours, theirs string) error {
+	carried, err := git.CarriedPaths(ctx, path, nil, tree, ours, theirs, WorkflowDirs)
+	if err != nil {
+		return fmt.Errorf("list merged workflows: %w", err)
+	}
+	if len(carried) > 0 {
+		return auth.DeniedPermission(authz.AppWorkflows, authz.AppWrite, "through a rename, this merge changes "+carried[0])
+	}
+	return nil
+}
+
 // CheckConnectorTag refuses a tag that a connection without "Workflow files"
 // puts on a commit with workflow changes that no branch or tag has yet.
 func CheckConnectorTag(ctx context.Context, who auth.Principal, path, commit string) error {
-	if who.Connector == nil || who.Connector.Allows(authz.AppWorkflows, authz.AppWrite) {
+	if MayChangeWorkflows(who) {
 		return nil
 	}
 	changes, err := git.NewPathChanges(ctx, path, nil, []string{commit}, WorkflowDirs, 1)
-	if err != nil {
+	if err != nil && len(changes) == 0 {
 		return fmt.Errorf("list workflow changes: %w", err)
 	}
 	if len(changes) > 0 {
