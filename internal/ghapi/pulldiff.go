@@ -21,7 +21,7 @@ const MaxPatchCommits = 250
 var errTooLarge = errf(http.StatusNotAcceptable, "Sorry, the diff exceeded the maximum number of files or lines")
 
 // ErrDiffTooLarge is returned by PatchText.
-var ErrDiffTooLarge error = errTooLarge
+var ErrDiffTooLarge = error(errTooLarge)
 
 // pullMedia returns "diff" or "patch" when the Accept header asks for the
 // pull request in that format, "" for JSON.

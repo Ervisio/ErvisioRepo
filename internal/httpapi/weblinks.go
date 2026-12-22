@@ -156,7 +156,7 @@ func pullTextLink(w http.ResponseWriter, req *http.Request, d Deps, _ string) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	_, _ = w.Write([]byte(body))
+	_, _ = w.Write([]byte(body)) //nolint:gosec // text/plain with nosniff (securityHeaders)
 }
 
 func pullText(req *http.Request, d Deps, p auth.Principal, repo repos.Repo, n int64) (string, error) {

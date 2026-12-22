@@ -11,6 +11,8 @@ import (
 	"path"
 	"strconv"
 	"strings"
+
+	"github.com/Ervisio/ErvisioRepo/internal/git"
 )
 
 // cspNoncePlaceholder is written into index.html by Vite (html.cspNonce in
@@ -88,9 +90,8 @@ func spaHandler(d Deps) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		if repo, ok := strings.CutSuffix(name, ".git"); ok && strings.Count(repo, "/") == 1 {
-			// A clone URL opened in a browser.
-			http.Redirect(w, r, "/"+repo, http.StatusFound)
+		if page, ok := cloneURLPage(name); ok {
+			http.Redirect(w, r, page, http.StatusFound) //nolint:gosec // two validated names on this host
 			return
 		}
 		if indexErr != nil {
@@ -180,8 +181,23 @@ func serveIndex(w http.ResponseWriter, r *http.Request, index []byte, view spaVi
 	}
 	w.WriteHeader(status)
 	if r.Method != http.MethodHead {
-		_, _ = w.Write(body)
+		_, _ = w.Write(body) //nolint:gosec // view escapes what it adds
 	}
+}
+
+// cloneURLPage returns the page of a repository whose clone URL
+// (<owner>/<name>.git) was opened in a browser. Both names are validated, so
+// that the redirect cannot leave this host ("/\\host/x").
+func cloneURLPage(path string) (string, bool) {
+	repo, ok := strings.CutSuffix(path, ".git")
+	if !ok {
+		return "", false
+	}
+	owner, name, ok := strings.Cut(repo, "/")
+	if !ok || git.ValidateRepoName(owner) != nil || git.ValidateRepoName(name) != nil {
+		return "", false
+	}
+	return "/" + owner + "/" + name, true
 }
 
 // containsDotDot reports whether p has a ".." segment (as net/http does).
