@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Ervisio/ErvisioRepo/internal/auth"
 	"github.com/Ervisio/ErvisioRepo/internal/authz"
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
 	"github.com/Ervisio/ErvisioRepo/internal/ghsync"
@@ -610,6 +611,12 @@ func (s *v1Server) GetRepoUpstream(ctx context.Context, req v1gen.GetRepoUpstrea
 func (s *v1Server) PutRepoUpstream(ctx context.Context, req v1gen.PutRepoUpstreamRequestObject) (v1gen.PutRepoUpstreamResponseObject, error) {
 	if s.imports == nil {
 		return errImportsUnavailable, nil
+	}
+	if !principal(ctx).ConnectorAllows(authz.AppWorkflows, authz.AppWrite) {
+		// The sync brings in what the upstream has later on, when no
+		// connection is asking for it any more.
+		return importsFail(auth.DeniedPermission(authz.AppWorkflows, authz.AppWrite, "an upstream can change the workflow files"),
+			http.MethodPut, "/upstream")
 	}
 	b := req.Body
 	u, err := s.imports.PutUpstream(ctx, principal(ctx), req.Owner, req.Name, imports.UpstreamInput{URL: b.Url,

@@ -19,6 +19,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/gitbrowse"
 	"github.com/Ervisio/ErvisioRepo/internal/httpapi/v1gen"
 	"github.com/Ervisio/ErvisioRepo/internal/imports"
+	"github.com/Ervisio/ErvisioRepo/internal/mcp"
 	"github.com/Ervisio/ErvisioRepo/internal/monitor"
 	"github.com/Ervisio/ErvisioRepo/internal/notify"
 	"github.com/Ervisio/ErvisioRepo/internal/remotes"
@@ -94,6 +95,8 @@ type v1Server struct {
 	mailHost string
 	// proxies remembers the untrusted proxies in front of the server.
 	proxies *auth.ProxyWatch
+	// testConnection tries what an AI connection can do; nil answers 503.
+	testConnection func(ctx context.Context, who auth.Principal) mcp.TestResult
 }
 
 var _ v1gen.StrictServerInterface = (*v1Server)(nil)

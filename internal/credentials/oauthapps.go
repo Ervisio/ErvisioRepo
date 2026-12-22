@@ -60,7 +60,11 @@ const (
 var ErrForbidden = errors.New("not allowed")
 
 // AppInputError is an invalid field of an OAuth app; the message is shown.
-type AppInputError struct{ Msg string }
+type AppInputError struct {
+	Msg string
+	// Code is a stable reason for the web interface, "" for most.
+	Code string
+}
 
 func (e *AppInputError) Error() string { return e.Msg }
 

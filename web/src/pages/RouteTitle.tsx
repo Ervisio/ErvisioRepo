@@ -53,6 +53,7 @@ function repoTitle(repo: string, rest: string[], path: string | undefined, t: Tr
 function baseTitle(pathname: string, path: string | undefined, org: string | undefined, t: Translate): string {
   const clean = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   if (signedOut[clean]) return t(signedOut[clean]);
+  if (clean.startsWith("/oauth/access/")) return t("title.authorize");
   if (org) return org;
   if (clean === "/admin") return t("group.admin");
   const admin = adminItems.find((it) => it.to !== "/admin" && (clean === it.to || clean.startsWith(`${it.to}/`)));

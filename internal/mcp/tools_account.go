@@ -3,6 +3,7 @@ package mcp
 import (
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -179,8 +180,25 @@ func whoami(c *call, _ args) (any, error) {
 	if !g.AllRepos {
 		repos = "selected repositories and organizations only"
 	}
-	out["connection"] = map[string]any{"permissions": g.Permissions, "repositories": repos,
-		"destructive_actions": g.Destructive}
+	conn := map[string]any{"permissions": g.Permissions, "repositories": repos,
+		"destructive_actions": g.Destructive, "git_access": g.GitAccess}
+	if g.Name != "" {
+		conn["name"] = g.Name
+	}
+	if !g.ExpiresAt.IsZero() {
+		conn["expires_at"] = g.ExpiresAt.UTC().Format(time.RFC3339)
+	}
+	// What request_access can ask for.
+	var missing []string
+	for _, n := range slices.Concat(authz.ConnectorRepoAreas, authz.ConnectorAccountAreas) {
+		if !g.Permissions.Has(n, authz.AppWrite) && (n != authz.ConnectorAdmin || c.p.IsAdmin()) {
+			missing = append(missing, n+":"+authz.AppWrite)
+		}
+	}
+	if missing != nil {
+		conn["not_granted"] = missing
+	}
+	out["connection"] = conn
 	return out, nil
 }
 

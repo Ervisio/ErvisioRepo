@@ -5,7 +5,8 @@ import { Badge, Button, type BadgeTone } from "../../ui/index.ts";
 import { When } from "../code/common.tsx";
 
 const outcomeTone: Record<string, BadgeTone> = { ok: "ok", error: "err", denied: "warn", rate_limited: "warn" };
-const grantEvents = ["connector.grant_created", "connector.grant_updated", "connector.refresh_reuse"];
+const grantEvents = ["connector.grant_created", "connector.grant_updated", "connector.refresh_reuse",
+  "connector.access_requested", "connector.access_approved", "connector.access_denied"];
 
 /** What an AI connection did lately: usage of the hourly limit and, on demand, its calls. */
 export function ConnectionActivity({ id }: { id: string }) {
@@ -45,13 +46,28 @@ export function ConnectionActivity({ id }: { id: string }) {
 
 function EventRow({ event: e }: { event: ConnectionEvent }) {
   const t = useT("connectors");
+  const badge = outcomeTone[e.outcome] ? <Badge tone={outcomeTone[e.outcome]}>{t(`outcome.${e.outcome}`)}</Badge> : <Badge>{e.outcome}</Badge>;
+  if (e.action === "connector.git_credential" || e.action === "connector.git_push") {
+    const refs = e.refs ?? [];
+    const more = (e.refCount ?? 0) - refs.length;
+    return (
+      <li>
+        <span>{e.action === "connector.git_push" ? t("event.git_push") : t(e.write ? "event.git_credential.write" : "event.git_credential.read")}</span>
+        <span className="cn-log-repo">{e.repo}</span>
+        {badge}
+        <When iso={e.at} />
+        {refs.length > 0 && <span className="cn-log-more auth-mono">{refs.join(", ")}{more > 0 && ` ${t("event.git_push.more", { count: more })}`}</span>}
+        {e.reason && <span className="cn-log-more">{e.reason.replace(/^error: /, "")}</span>}
+      </li>
+    );
+  }
   return (
     <li>
       {e.tool ? (
         <>
           <span className="auth-mono">{e.tool}</span>
           <span className="cn-log-repo">{e.repo}</span>
-          {outcomeTone[e.outcome] ? <Badge tone={outcomeTone[e.outcome]}>{t(`outcome.${e.outcome}`)}</Badge> : <Badge>{e.outcome}</Badge>}
+          {badge}
         </>
       ) : (
         <span className="cn-log-ev">{grantEvents.includes(e.action) ? t(`event.${e.action.slice("connector.".length)}`) : e.action}</span>

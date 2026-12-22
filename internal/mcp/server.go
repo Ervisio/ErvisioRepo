@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -58,6 +59,9 @@ type Options struct {
 	CallsPerHour int
 	// PublicURL is the base of the web links in the results.
 	PublicURL string
+	// Access records the requests for more access and issues Git
+	// credentials; nil offers neither.
+	Access Access
 }
 
 // Server builds the /mcp handler.
@@ -125,6 +129,12 @@ func (s *Server) Handler(api http.Handler) http.Handler {
 // server returns the MCP server with the tools the grant of p allows. It is
 // built once for each set of tools.
 func (s *Server) server(p auth.Principal) *sdk.Server {
+	if p.Connector.Expired() {
+		// The tools stay in the list, and each call says how to renew.
+		g := *p.Connector
+		g.ExpiresAt = time.Time{}
+		p.Connector = &g
+	}
 	destructive := p.AllowsDestructive()
 	allowed := make([]*tool, 0, len(s.tools))
 	sig := make([]byte, 0, len(s.tools)+1)
@@ -147,15 +157,26 @@ func (s *Server) server(p auth.Principal) *sdk.Server {
 	srv := sdk.NewServer(&sdk.Implementation{Name: "ervisiorepo", Title: "ErvisioRepo", Version: s.o.Version},
 		&sdk.ServerOptions{Instructions: instructions, Logger: s.o.Log,
 			// Each request stands alone: nothing can be pushed to the client.
-			Capabilities: &sdk.ServerCapabilities{Tools: &sdk.ToolCapabilities{}},
-			SetCacheable: func(_ context.Context, _ sdk.Request, c *sdk.Cacheable) {
-				c.TTLMs, c.CacheScope = int(catalogTTL.Milliseconds()), "private"
+			Capabilities: &sdk.ServerCapabilities{Tools: &sdk.ToolCapabilities{}, Prompts: &sdk.PromptCapabilities{},
+				Resources: &sdk.ResourceCapabilities{}},
+			SetCacheable: func(_ context.Context, req sdk.Request, c *sdk.Cacheable) {
+				c.CacheScope = "private"
+				if _, ok := req.(*sdk.ReadResourceRequest); !ok {
+					c.TTLMs = int(catalogTTL.Milliseconds())
+				}
 			}})
+	names := map[string]bool{}
 	for _, t := range allowed {
+		names[t.name] = true
 		srv.AddTool(t.sdkTool(destructive), func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 			return s.call(ctx, t, req)
 		})
 	}
+	s.addPrompts(srv, names)
+	if names["read_file"] {
+		s.addResources(srv)
+	}
+	srv.AddReceivingMiddleware(s.explainUnlisted(names))
 	if len(s.servers) >= maxServers {
 		clear(s.servers)
 	}
@@ -163,44 +184,79 @@ func (s *Server) server(p auth.Principal) *sdk.Server {
 	return srv
 }
 
+// explainUnlisted answers the calls of tools that exist but that the
+// connection does not have with what is missing, instead of "unknown tool".
+func (s *Server) explainUnlisted(listed map[string]bool) sdk.Middleware {
+	return func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+			r, ok := req.(*sdk.CallToolRequest)
+			if !ok || r.Params == nil || listed[r.Params.Name] {
+				return next(ctx, method, req)
+			}
+			i := slices.IndexFunc(s.tools, func(t *tool) bool { return t.name == r.Params.Name })
+			cl, ok := ctx.Value(callerKey{}).(caller)
+			if i < 0 || !ok {
+				return next(ctx, method, req)
+			}
+			return s.refuse(ctx, cl, s.tools[i], r), nil
+		}
+	}
+}
+
+// newCall is one call made by cl, named tool in the activity.
+func (s *Server) newCall(ctx context.Context, cl caller, tool string) *call {
+	return &call{ctx: ctx, api: cl.api, p: cl.p, client: cl.client, store: s.o.Store, access: s.o.Access, tool: tool,
+		web: strings.TrimRight(s.o.PublicURL, "/")}
+}
+
+// overLimit counts a call against the hourly limit of the connection and
+// returns the answer when there is no room for it.
+func (s *Server) overLimit(cl caller) error {
+	ok, wait := s.limiter.AllowAction("connector:" + cl.p.Connector.ID.String())
+	if ok {
+		return nil
+	}
+	return fmt.Errorf("this connection reached its limit of %d calls per hour; retry in %d minutes",
+		s.o.CallsPerHour, int((wait+time.Minute-1)/time.Minute))
+}
+
+func rawArgs(req *sdk.CallToolRequest) []byte {
+	if req.Params == nil {
+		return nil
+	}
+	return req.Params.Arguments
+}
+
 // call runs one tool call: rate limit, arguments, the tool itself and the
 // audit event.
 func (s *Server) call(ctx context.Context, t *tool, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 	cl, ok := ctx.Value(callerKey{}).(caller)
-	if !ok || !t.allowed(cl.p) {
+	if !ok {
 		return nil, errors.New("the request has no connection")
 	}
-	c := &call{ctx: ctx, api: cl.api, p: cl.p, client: cl.client, store: s.o.Store, tool: t.name,
-		web: strings.TrimRight(s.o.PublicURL, "/")}
-	var raw []byte
-	if req.Params != nil {
-		raw = req.Params.Arguments
+	if !t.allowed(cl.p) || cl.p.Connector.Expired() {
+		return s.refuse(ctx, cl, t, req), nil
 	}
-	a, err := t.parseArgs(raw)
-	outcome := "ok"
-	var res *sdk.CallToolResult
-	if ok, wait := s.limiter.AllowAction("connector:" + cl.p.Connector.ID.String()); !ok {
-		outcome = "rate_limited"
-		res = errorResult(fmt.Sprintf("this connection reached its limit of %d calls per hour; retry in %d minutes",
-			s.o.CallsPerHour, int((wait+time.Minute-1)/time.Minute)))
-	} else {
-		var out any
-		if err == nil {
-			out, err = t.run(c, a)
-		}
-		switch {
-		case err != nil:
-			outcome = "error"
-			if c.denied {
-				outcome = "denied"
-			}
-			res = errorResult(err.Error())
-		default:
-			res = toolResult(out)
-		}
+	c := s.newCall(ctx, cl, t.name)
+	a, err := t.parseArgs(rawArgs(req))
+	if limit := s.overLimit(cl); limit != nil {
+		s.audit(ctx, c, a, "rate_limited")
+		return errorResult(limit.Error()), nil
 	}
-	s.audit(ctx, c, a, outcome)
-	return res, nil
+	var out any
+	if err == nil {
+		out, err = t.run(c, a)
+	}
+	if err != nil {
+		outcome := "error"
+		if c.denied {
+			outcome = "denied"
+		}
+		s.audit(ctx, c, a, outcome)
+		return errorResult(c.explain(err.Error())), nil
+	}
+	s.audit(ctx, c, a, "ok")
+	return toolResult(out), nil
 }
 
 // audit records the tool call: tool, repository and outcome, never the
@@ -241,14 +297,16 @@ func clientOf(r *http.Request) clientInfo {
 var instructions = strings.TrimSpace(`
 ErvisioRepo is a self-hosted Git forge (repositories, code, issues, pull requests, Actions, releases).
 - repo is "owner/name". ref is a branch, tag or commit SHA.
-- Start with repo_overview. Read code with list_tree (recursive, glob), search_code (context lines) and read_files
-  (up to 20 paths or line ranges in one call): one call with many paths is much faster than many calls.
+- Start with repo_overview. Read code with list_tree (recursive, glob), search_code (context lines; every repository when
+  repo is omitted) and read_files (up to 20 paths or line ranges in one call): one call with many paths is much faster
+  than many calls.
 - Long answers come in pages: the header or a next_* field gives the exact argument of the next page.
 - Change files with edit_files (old_text/new_text), or write_files for new ones; both commit all files at once and
-  return the new sha of each file.
-- After a push or dispatch_workflow, wait_run waits for the run and reports the failed steps with their last lines.
-- Only the tools and repositories this connection allows are available. If a call is refused for that, the user must
-  widen the connection in Settings > AI connections; do not retry it.
+  return the new sha of each file. ship_change commits on a new branch and opens the pull request in one call.
+- After a push or dispatch_workflow, wait_run waits for the run and reports the failed steps with their last lines;
+  explain_run adds the workflow lines, what changed since the last green run and similar failures.
+- Only the tools and repositories this connection allows are available. A refused call gives a link where the user adds
+  what is missing: pass it on and do not retry before. request_access asks in advance, also for git clone and push.
 - Deletions, transfers, visibility changes, history rewrites and weaker protection rules need the "destructive
   actions" switch of the connection. Confirm them with the user first.
 - api_request reaches the rest of the REST API (/api/v1) with the same limits.`)

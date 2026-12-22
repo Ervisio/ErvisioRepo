@@ -69,6 +69,7 @@ var spaRoutes = map[string]spaPage{
 	"/login/oauth/authorize":          {scripts: []string{"auth/OAuthAuthorize.tsx"}},
 	"/runner/approve":                 {scripts: []string{"auth/RunnerApprove.tsx"}},
 	"/oauth/consent":                  {scripts: []string{"oauth/ConnectorConsent.tsx"}},
+	"/oauth/access/{id}":              {scripts: []string{"oauth/ConnectorAccess.tsx"}},
 	"/register":                       {scripts: []string{"auth/Register.tsx"}},
 	"/verify-email":                   {scripts: []string{"auth/VerifyEmail.tsx"}},
 	"/forgot-password":                {scripts: []string{"auth/PasswordReset.tsx"}},

@@ -129,10 +129,11 @@ type batchResponse struct {
 
 // authHeader returns the header that authenticates the server hrefs of a
 // batch response and its lifetime (0 when unknown): the caller's LFS token
-// when it used one, otherwise a fresh short-lived token. Anonymous callers
-// get none.
+// when it used one, or its temporary Git credential, which a fresh token
+// would outlive; otherwise a fresh short-lived token. Anonymous callers get
+// none.
 func (s *Server) authHeader(r *http.Request, req githttp.LFSRequest, upload bool) (map[string]string, int64, error) {
-	if req.Token != nil {
+	if req.Token != nil || req.Caller.GitCredential != nil {
 		return map[string]string{"Authorization": r.Header.Get("Authorization")}, 0, nil
 	}
 	if req.Caller.UserID == uuid.Nil {

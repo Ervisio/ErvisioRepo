@@ -332,57 +332,72 @@ func (c *call) repoResult(r *response) (any, error) {
 }
 
 func writeFiles(c *call, a args) (any, error) {
-	files, _ := a["files"].([]any)
-	changes := make([]map[string]any, 0, len(files))
-	for i, f := range files {
-		fa := args(asMap(f))
-		if fa.str("path") == "" {
-			return nil, fmt.Errorf("files[%d].path is required", i)
-		}
-		ch := map[string]any{"op": "write", "path": strings.TrimPrefix(fa.str("path"), "/"), "content": fa.raw("content")}
-		if e := fa.str("encoding"); e != "" {
-			ch["encoding"] = e
-		}
-		if sha := fa.str("sha"); sha != "" {
-			ch["sha"] = sha
-		}
-		changes = append(changes, ch)
+	changes, err := eachFile(a, writeChange)
+	if err != nil {
+		return nil, err
 	}
 	return c.commit(a, changes)
 }
 
 func editFiles(c *call, a args) (any, error) {
+	changes, err := eachFile(a, editChange)
+	if err != nil {
+		return nil, err
+	}
+	return c.commit(a, changes)
+}
+
+// eachFile turns the files argument into changes for the commit endpoint.
+func eachFile(a args, change func(f args, p string) (map[string]any, error)) ([]map[string]any, error) {
 	files, _ := a["files"].([]any)
-	changes := make([]map[string]any, 0, len(files))
+	out := make([]map[string]any, 0, len(files))
 	for i, f := range files {
 		fa := args(asMap(f))
 		p := strings.TrimPrefix(fa.str("path"), "/")
 		if p == "" {
 			return nil, fmt.Errorf("files[%d].path is required", i)
 		}
-		ch := map[string]any{"op": "edit", "path": p}
-		if to := strings.TrimPrefix(fa.str("move_to"), "/"); to != "" {
-			ch = map[string]any{"op": "move", "path": to, "from": p}
-		}
-		list, _ := fa["edits"].([]any)
-		if len(list) == 0 && ch["op"] == "edit" {
-			return nil, fmt.Errorf("files[%d] needs edits or move_to", i)
-		}
-		var edits []map[string]any
-		for _, e := range list {
-			ea := args(asMap(e))
-			edits = append(edits, map[string]any{"oldText": ea.raw("old_text"), "newText": ea.raw("new_text"),
-				"replaceAll": ea.str("replace_all") == "true"})
-		}
-		if edits != nil {
-			ch["edits"] = edits
+		ch, err := change(fa, p)
+		if err != nil {
+			return nil, fmt.Errorf("files[%d] %w", i, err)
 		}
 		if sha := fa.str("sha"); sha != "" {
 			ch["sha"] = sha
 		}
-		changes = append(changes, ch)
+		out = append(out, ch)
 	}
-	return c.commit(a, changes)
+	return out, nil
+}
+
+// writeChange creates or replaces a whole file.
+func writeChange(f args, p string) (map[string]any, error) {
+	ch := map[string]any{"op": "write", "path": p, "content": f.raw("content")}
+	if e := f.str("encoding"); e != "" {
+		ch["encoding"] = e
+	}
+	return ch, nil
+}
+
+// editChange replaces pieces of a file, or moves it.
+func editChange(f args, p string) (map[string]any, error) {
+	ch := map[string]any{"op": "edit", "path": p}
+	if to := strings.TrimPrefix(f.str("move_to"), "/"); to != "" {
+		ch = map[string]any{"op": "move", "path": to, "from": p}
+	}
+	list, _ := f["edits"].([]any)
+	if len(list) == 0 && ch["op"] == "edit" {
+		return nil, errors.New("needs edits or move_to")
+	}
+	var edits []map[string]any
+	for _, e := range list {
+		ea := args(asMap(e))
+		edits = append(edits, map[string]any{"oldText": ea.raw("old_text"), "newText": ea.raw("new_text"),
+			"replaceAll": ea.str("replace_all") == "true"})
+	}
+	if edits != nil {
+		ch["edits"] = edits
+	}
+	return ch, nil
 }
 
 // commit posts a multi-file change set for write_files and delete_files.

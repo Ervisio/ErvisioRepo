@@ -10,6 +10,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/git"
 	"github.com/Ervisio/ErvisioRepo/internal/gitstore"
 	"github.com/Ervisio/ErvisioRepo/internal/issues"
+	"github.com/Ervisio/ErvisioRepo/internal/protection"
 	"github.com/Ervisio/ErvisioRepo/internal/repos"
 )
 
@@ -127,17 +128,20 @@ func (s *Service) UpdateBranch(ctx context.Context, who auth.Principal, owner, n
 		if !res.Clean {
 			return "", fmt.Errorf("%w: the branches conflict in %s", ErrConflict, strings.Join(res.Conflicts, ", "))
 		}
+		if err := checkMerged(ctx, who, false, hl.Path, res.Tree, headSHA, baseSHA); err != nil {
+			return "", err
+		}
 		msg := "Merge branch '" + p.BaseRef + "' into " + p.HeadRef
 		if commit, err = git.CommitTree(ctx, hl.Path, ident, res.Tree, []string{headSHA, baseSHA}, msg); err != nil {
 			return "", fmt.Errorf("write merge commit: %w", err)
 		}
 	case MethodRebase:
-		if commit, _, err = s.rebase(ctx, hl, ident, baseSHA, headSHA); err != nil {
+		if commit, _, err = s.rebase(ctx, who, false, hl, ident, baseSHA, headSHA); err != nil {
 			return "", err
 		}
 	}
 
-	sess, env, done, err := s.session(ctx, hl, who.Actor(), "web")
+	sess, env, done, err := s.session(ctx, hl, who.Actor(), protection.ProtocolUpdateBranch)
 	if err != nil {
 		return "", err
 	}

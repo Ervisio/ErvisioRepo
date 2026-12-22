@@ -63,6 +63,10 @@ type Principal struct {
 	// bounded by the grant's permissions and limited to the repositories
 	// it covers. Every other route refuses such tokens.
 	Connector *ConnectorGrant
+	// GitCredential is set for a temporary Git credential of a connection,
+	// next to its Connector: it opens one repository to the git transport
+	// and LFS, and nothing else.
+	GitCredential *GitCredential
 }
 
 // AppIdentity is an App authenticated with its JWT.

@@ -48,6 +48,28 @@
 .cn-item .st-item-m { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .cn-acts { display: flex; gap: 6px; flex: none; }
 .cn-note { margin: 0; }
+.cn-title { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cn-err { color: var(--err); }
+.auth-note.cn-err { color: var(--err); }
+.cn-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.cn-renew { display: flex; flex-direction: column; gap: 8px; }
+.cn-renew .cn-acts { flex-wrap: wrap; }
+
+/* A request for more access: the words of the app stand apart from ours. */
+.cn-quote { margin: 0; padding: 10px 12px; border-radius: 12px; border: 1px dashed var(--line); font-size: 13px; }
+.cn-quote figcaption { margin-bottom: 4px; color: var(--ink3); font-size: 12px; }
+.cn-quote blockquote { margin: 0; color: var(--ink2); overflow-wrap: anywhere; }
+.cn-summary .cn-warn .ui-icon { color: var(--warn); }
+
+.cn-test { padding: 10px 12px; border-radius: 12px; background: var(--surface); font-size: 13px; }
+.cn-test p { margin: 2px 0 0; }
+.cn-test ul { display: grid; gap: 4px; margin: 8px 0 0; padding: 0; list-style: none; }
+.cn-test li { display: grid; grid-template-columns: 18px minmax(0, 11em) minmax(0, 1fr); gap: 8px; align-items: start; }
+.cn-test li > span { min-width: 0; overflow-wrap: anywhere; }
+.cn-test li > span:last-child { color: var(--ink2); }
+.cn-test .ui-icon { margin-top: 2px; color: var(--ink3); }
+.cn-test .cn-test-ok .ui-icon { color: var(--ok); }
+.cn-test .cn-test-failed .ui-icon { color: var(--err); }
 
 .cn-log > summary { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; padding: 4px 0; font-size: 13px; font-weight: 600; cursor: pointer; }
 .cn-log > summary::before { content: "▸"; color: var(--ink3); }
@@ -59,9 +81,12 @@
 .cn-log li + li { border-top: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
 .cn-log li > * { min-width: 0; overflow-wrap: anywhere; }
 .cn-log li > .rp-when { justify-self: end; text-align: right; }
+.cn-log-more { grid-column: 1 / -1; margin-top: -4px; color: var(--ink2); font-size: 12px; white-space: pre-line; }
 .cn-log-repo { color: var(--ink2); }
 .cn-log-ev { grid-column: 1 / 4; color: var(--ink2); }
 @media (max-width: 640px) {
+  .cn-item { flex-wrap: wrap; }
+  .cn-item > .cn-acts { width: 100%; flex-wrap: wrap; }
   .cn-log li { grid-template-columns: minmax(0, 1fr) auto; }
   .cn-log li > .rp-when { justify-self: start; text-align: left; }
   .cn-log-ev { grid-column: 1 / -1; }

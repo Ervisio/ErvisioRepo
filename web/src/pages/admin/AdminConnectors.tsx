@@ -36,6 +36,7 @@ export function AdminConnectors() {
                 <Th>{t("admin.col.created")}</Th>
                 <Th>{t("admin.col.lastUsed")}</Th>
                 <Th>{t("admin.col.users")}</Th>
+                <Th>{t("admin.col.connections")}</Th>
                 <Th><span className="sr-only">{t("admin.delete")}</span></Th>
               </Tr>
             </TableHead>
@@ -49,6 +50,7 @@ export function AdminConnectors() {
                   <Td>{formatDate(c.createdAt)}</Td>
                   <Td>{c.lastUsedAt ? formatDate(c.lastUsedAt) : t("admin.never")}</Td>
                   <Td>{c.users ?? 0}</Td>
+                  <Td>{c.connections ?? 0}</Td>
                   <Td>
                     <ConfirmDialog
                       trigger={<Button size="sm" variant="danger">{t("admin.delete")}</Button>}

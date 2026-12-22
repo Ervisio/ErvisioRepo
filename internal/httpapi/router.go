@@ -33,6 +33,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/httpapi/v1gen"
 	"github.com/Ervisio/ErvisioRepo/internal/imports"
 	"github.com/Ervisio/ErvisioRepo/internal/lfs"
+	"github.com/Ervisio/ErvisioRepo/internal/mcp"
 	"github.com/Ervisio/ErvisioRepo/internal/monitor"
 	"github.com/Ervisio/ErvisioRepo/internal/notify"
 	"github.com/Ervisio/ErvisioRepo/internal/refevents"
@@ -186,6 +187,12 @@ type Deps struct {
 	// root router, which its tools call in-process; nil leaves /mcp
 	// unmounted.
 	MCP func(api http.Handler) http.Handler
+	// MCPTest tries what an AI connection can do, through the root router
+	// too (mcp.Server.Test); nil answers 503.
+	MCPTest func(ctx context.Context, api http.Handler, who auth.Principal) mcp.TestResult
+
+	// root is the router NewRouter builds.
+	root http.Handler
 }
 
 // NewRouter builds the root handler.
@@ -210,6 +217,7 @@ func NewRouter(d Deps) http.Handler {
 
 	r := chi.NewRouter()
 	root := r
+	d.root = root
 	r.Use(middleware.RequestID, accessLog(d.Log), recoverer(d.Log), securityHeaders, metrics.middleware, jobAPIAlias(d.ActionsLegacyJobAPI))
 	if d.Monitor != nil {
 		r.Use(countRequests(d.Monitor))
@@ -420,6 +428,9 @@ func mountV1(r chi.Router, d Deps) {
 	srv.monitor, srv.mailHost = d.Monitor, d.MailHost
 	if d.Jobs != nil {
 		srv.jobs = d.Jobs
+	}
+	if d.MCPTest != nil {
+		srv.testConnection = func(ctx context.Context, who auth.Principal) mcp.TestResult { return d.MCPTest(ctx, d.root, who) }
 	}
 	strict := v1gen.NewStrictHandlerWithOptions(srv, []v1gen.StrictMiddlewareFunc{interactiveBrowse, srv.requireConfirmation}, v1gen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {

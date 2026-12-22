@@ -2471,12 +2471,15 @@ export interface paths {
         put?: never;
         /**
          * Authorize or deny an MCP connector
-         * @description Session only. Approving creates or replaces the connection of the
+         * @description Session only. Approving creates or updates a connection of the
          *     account with the client (permissions, repositories, destructive
          *     flag) and returns the client's redirect_uri with a single-use code
-         *     (10 minutes); denying returns it with error=access_denied. The admin
-         *     area needs an instance admin. Without permissions, those preset by
-         *     the requested scopes apply.
+         *     (10 minutes); denying returns it with error=access_denied. An
+         *     account may have several connections with a client, each with a name:
+         *     `connectionId` updates one, `name` without it makes a new one, and
+         *     without both the connection used last is updated, or made when there
+         *     is none. The admin area needs an instance admin. Without
+         *     permissions, those preset by the requested scopes apply.
          */
         post: operations["decideConnectorConsent"];
         delete?: never;
@@ -2526,8 +2529,9 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Change the permissions, repositories or destructive flag of an AI connection
-         * @description Session only. Its tokens use the new grant from their next request.
+         * Change the name, permissions, repositories, switches or expiry of an AI connection
+         * @description Session only. Its tokens use the new grant from their next request;
+         *     a change of what it may do revokes its temporary Git credentials.
          */
         patch: operations["updateConnection"];
         trace?: never;
@@ -2550,6 +2554,76 @@ export interface paths {
         get: operations["listConnectionActivity"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/user/connections/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Try what an AI connection can do
+         * @description Session only. Runs a read of each area the connection covers, as the
+         *     connection would, and reports what works. Changes nothing.
+         */
+        post: operations["testConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/user/connector-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pending requests of the AI connections for more access
+         * @description Session only. Newest first; requests expire after a day.
+         */
+        get: operations["listConnectorAccessRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/user/connector-requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * A request of an AI connection for more access
+         * @description Session only. Decided and expired requests stay readable for a week.
+         */
+        get: operations["getConnectorAccessRequest"];
+        put?: never;
+        /**
+         * Approve or deny a request for more access
+         * @description Session only. Approving adds exactly what the request asks for to the
+         *     connection. 409 when it was decided already or has expired.
+         */
+        post: operations["decideConnectorAccessRequest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6927,7 +7001,8 @@ export interface paths {
          * Follow an external repository as the upstream
          * @description Repository admins. A local fork or a mirror cannot have one. The
          *     first sync is scheduled at once; with autoSync the upstream is
-         *     synced every intervalMinutes.
+         *     synced every intervalMinutes. An AI connection also needs the
+         *     workflows permission: a sync can change workflow files.
          */
         put: operations["putRepoUpstream"];
         post?: never;
@@ -8183,6 +8258,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/repos/{owner}/{name}/actions/artifacts/{artifactId}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                artifactId: components["parameters"]["ActionsArtifactId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Files inside an artifact
+         * @description The entries of the zip, by path, at most 5000. 422 when the artifact is not a zip.
+         */
+        get: operations["listActionsArtifactFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/actions/artifacts/{artifactId}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                artifactId: components["parameters"]["ActionsArtifactId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Text of a file inside an artifact
+         * @description The first MiB of the file. Binary files come without content.
+         */
+        get: operations["getActionsArtifactFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/repos/{owner}/{name}/actions/jobs/{jobId}": {
         parameters: {
             query?: never;
@@ -8542,7 +8667,11 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Create or update an environment */
+        /**
+         * Create or update an environment
+         * @description An AI connection needs its destructive switch to drop the approval or
+         *     to let more people approve.
+         */
         put: operations["putActionsEnvironment"];
         post?: never;
         /** Delete an environment */
@@ -9834,6 +9963,26 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             expiresAt: string;
+        };
+        ActionsArtifactFiles: {
+            files: components["schemas"]["ActionsArtifactEntry"][];
+            /** @description Files in the artifact */
+            total: number;
+        };
+        ActionsArtifactEntry: {
+            path: string;
+            /** Format: int64 */
+            size: number;
+        };
+        ActionsArtifactFile: {
+            path: string;
+            /** Format: int64 */
+            size: number;
+            binary: boolean;
+            /** @description Text; missing for a binary file */
+            content?: string;
+            /** @description The file is longer than the content */
+            truncated: boolean;
         };
         ActionsSummaryList: {
             summaries: components["schemas"]["ActionsStepSummary"][];
@@ -11778,8 +11927,10 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             lastUsedAt?: string;
-            /** @description Connections of the client (admin listing only) */
+            /** @description Users with a connection of the client (admin listing only) */
             users?: number;
+            /** @description Connections of the client (admin listing only) */
+            connections?: number;
         };
         ConnectionRepo: {
             /** Format: uuid */
@@ -11797,6 +11948,11 @@ export interface components {
         Connection: {
             /** Format: uuid */
             id: string;
+            /**
+             * @description Tells the connections of the same app apart; empty for the ones
+             *     made before connections had a name
+             */
+            name: string;
             client: components["schemas"]["ConnectorClient"];
             permissions: components["schemas"]["ConnectorPermissions"];
             /** @enum {string} */
@@ -11811,16 +11967,89 @@ export interface components {
              */
             destructive: boolean;
             /**
+             * @description The app may ask for temporary credentials for Git over HTTPS, for
+             *     one repository at a time and within the permissions
+             */
+            gitAccess: boolean;
+            /**
              * @description No sign-in of the app is valid any more: it has to connect again,
              *     the permissions are kept
              */
             reconnectNeeded: boolean;
+            /**
+             * Format: date-time
+             * @description The connection stops working then; missing when it does not expire
+             */
+            expiresAt?: string;
+            /** @description expiresAt has passed; a new expiry makes the connection work again */
+            expired: boolean;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
             /** Format: date-time */
             lastUsedAt?: string;
+        };
+        /**
+         * @description How long a connection works from now on
+         * @enum {string}
+         */
+        ConnectorLifetime: "1h" | "1d" | "30d" | "none";
+        ConnectorPreset: {
+            /** @description read, code or full */
+            id: string;
+            permissions: components["schemas"]["ConnectorPermissions"];
+        };
+        ConnectionTest: {
+            /** @description Every check passed */
+            ok: boolean;
+            /** @description Tools the connection offers to the app */
+            tools: number;
+            checks: components["schemas"]["ConnectionCheck"][];
+        };
+        ConnectionCheck: {
+            /** @description signin, repositories, git or the permission or area tried (contents, issues...) */
+            id: string;
+            /**
+             * @description off for what the connection does not allow
+             * @enum {string}
+             */
+            state: "ok" | "failed" | "off";
+            /** @description read or write */
+            level?: string;
+            /** @description What was found, or the error */
+            detail?: string;
+        };
+        ConnectorAccessRequest: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            connectionId: string;
+            connectionName: string;
+            client: components["schemas"]["ConnectorClient"];
+            permissions: components["schemas"]["ConnectorPermissions"];
+            repos: components["schemas"]["ConnectorAccessRepo"][];
+            destructive: boolean;
+            gitAccess: boolean;
+            /** @description Written by the app; show it as plain text that nobody verified */
+            reason: string;
+            /** @description Tool that was refused */
+            tool?: string;
+            /** @enum {string} */
+            state: "pending" | "approved" | "denied" | "expired";
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        ConnectorAccessRepo: {
+            /** @description owner/name as the app wrote it */
+            name: string;
+            /** @description The account can read a repository with this name */
+            found: boolean;
+        };
+        ConnectorAccessDecision: {
+            approve: boolean;
         };
         ConnectionActivity: {
             items: components["schemas"]["ConnectionEvent"][];
@@ -11832,7 +12061,12 @@ export interface components {
             id: string;
             /** Format: date-time */
             at: string;
-            /** @description connector.tool for a tool call, or connector.grant_created, .grant_updated, .refresh_reuse */
+            /**
+             * @description connector.tool for a tool call, connector.git_credential and
+             *     connector.git_push for Git, or connector.grant_created,
+             *     .grant_updated, .refresh_reuse, .access_requested,
+             *     .access_approved, .access_denied
+             */
             action: string;
             /** @description Tool called; empty for the other actions */
             tool: string;
@@ -11840,6 +12074,14 @@ export interface components {
             repo: string;
             /** @description ok, error, denied or rate_limited; empty for the other actions */
             outcome: string;
+            /** @description Branches and tags of a Git push, the first 20 */
+            refs?: string[];
+            /** @description Branches and tags of a Git push */
+            refCount?: number;
+            /** @description The Git credential may push */
+            write?: boolean;
+            /** @description Why a Git push was refused */
+            reason?: string;
         };
         /** @description Tool calls of the connection */
         ConnectionUsage: {
@@ -11856,6 +12098,9 @@ export interface components {
             hourlyLimit: number;
         };
         ConnectionUpdate: {
+            name?: string;
+            gitAccess?: boolean;
+            expiresIn?: components["schemas"]["ConnectorLifetime"];
             permissions?: components["schemas"]["ConnectorPermissions"];
             /** @enum {string} */
             repoSelection?: "all" | "selected";
@@ -11877,6 +12122,11 @@ export interface components {
             accountAreas: string[];
             adminAvailable: boolean;
             existing?: components["schemas"]["Connection"];
+            /** @description Connections of the account with this app, last used first */
+            profiles?: components["schemas"]["Connection"][];
+            /** @description Ready-made choices of permissions */
+            presets?: components["schemas"]["ConnectorPreset"][];
+            lastChoice?: components["schemas"]["Connection"];
         };
         ConnectorConsentDecision: {
             clientId: string;
@@ -11888,6 +12138,15 @@ export interface components {
             codeChallengeMethod?: string;
             resource?: string;
             approve: boolean;
+            /**
+             * Format: uuid
+             * @description Connection to update
+             */
+            connectionId?: string;
+            /** @description Name of the connection; without connectionId it makes a new one */
+            name?: string;
+            gitAccess?: boolean;
+            expiresIn?: components["schemas"]["ConnectorLifetime"];
             permissions?: components["schemas"]["ConnectorPermissions"];
             /** @enum {string} */
             repoSelection?: "all" | "selected";
@@ -19078,6 +19337,110 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    testConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The checks */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionTest"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listConnectorAccessRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Requests */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorAccessRequest"][];
+                };
+            };
+            401: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getConnectorAccessRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorAccessRequest"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    decideConnectorAccessRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectorAccessDecision"];
+            };
+        };
+        responses: {
+            /** @description The request */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorAccessRequest"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -28931,6 +29294,68 @@ export interface operations {
             };
             307: components["responses"]["Moved"];
             404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listActionsArtifactFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                artifactId: components["parameters"]["ActionsArtifactId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Files */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionsArtifactFiles"];
+                };
+            };
+            307: components["responses"]["Moved"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getActionsArtifactFile: {
+        parameters: {
+            query: {
+                path: string;
+            };
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                artifactId: components["parameters"]["ActionsArtifactId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionsArtifactFile"];
+                };
+            };
+            307: components["responses"]["Moved"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };

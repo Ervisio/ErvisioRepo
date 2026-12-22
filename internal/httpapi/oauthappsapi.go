@@ -50,7 +50,7 @@ func oauthProblem(err error) (problemResponse, bool) {
 	case err == nil:
 		return problemResponse{}, false
 	case errors.As(err, &ie):
-		return problemResponse{status: http.StatusUnprocessableEntity, detail: ie.Msg}, true
+		return problemResponse{status: http.StatusUnprocessableEntity, code: ie.Code, detail: ie.Msg}, true
 	case errors.As(err, &ae):
 		if ae.NotFound {
 			return problemResponse{status: http.StatusNotFound, detail: ae.Msg}, true

@@ -137,6 +137,9 @@ func (s *Service) merge(ctx context.Context, who auth.Principal, r repos.Repo, n
 	}
 	p.BaseSha = baseSHA
 	if s.o.Protection != nil {
+		if err := s.o.Protection.CheckConnectorMerge(ctx, who, l.Path, baseSHA, p.HeadSha); err != nil {
+			return "", err
+		}
 		st, err := s.o.Protection.PullRequestStatus(ctx, s.prInput(l, i, p))
 		if err != nil {
 			return "", fmt.Errorf("protection status: %w", err)
@@ -170,6 +173,9 @@ func (s *Service) merge(ctx context.Context, who auth.Principal, r repos.Repo, n
 		if !res.Clean {
 			return "", fmt.Errorf("%w: the branches conflict in %s", ErrConflict, strings.Join(res.Conflicts, ", "))
 		}
+		if err := checkMerged(ctx, who, !allowBypass, l.Path, res.Tree, baseSHA, p.HeadSha); err != nil {
+			return "", err
+		}
 		title, body := in.Title, in.Message
 		env := merger
 		parents := []string{baseSHA, p.HeadSha}
@@ -201,7 +207,7 @@ func (s *Service) merge(ctx context.Context, who auth.Principal, r repos.Repo, n
 			return "", fmt.Errorf("write merge commit: %w", err)
 		}
 	case MethodRebase:
-		commit, message, err = s.rebase(ctx, l, merger, baseSHA, p.HeadSha)
+		commit, message, err = s.rebase(ctx, who, !allowBypass, l, merger, baseSHA, p.HeadSha)
 		if err != nil {
 			return "", err
 		}
@@ -293,10 +299,26 @@ func (s *Service) squashEnv(ctx context.Context, i dbgen.Issue, merger []string)
 	return append(author, mCommitter...), nil
 }
 
+// checkMerged refuses tree, the merge of the commits ours and theirs, when a
+// rename carries changes into the workflow files that who, an AI connection,
+// may not make. auto is an auto-merge: it runs as the user, whoever asked for
+// it, so nobody but a person merges such a change.
+func checkMerged(ctx context.Context, who auth.Principal, auto bool, path, tree, ours, theirs string) error {
+	if !auto && protection.MayChangeWorkflows(who) {
+		return nil
+	}
+	err := protection.CheckMergedWorkflows(ctx, path, tree, ours, theirs)
+	var denied *auth.ConnectorDenied
+	if auto && errors.As(err, &denied) {
+		return notMergeable("through a rename, this merge changes a workflow file: it has to be merged by hand")
+	}
+	return err
+}
+
 // rebase replays the commits of base..head onto base, keeping their
 // authors and committing them as the merger. It returns the new tip and
 // the concatenated messages.
-func (s *Service) rebase(ctx context.Context, l *gitstore.Lease, merger []string, base, head string) (string, string, error) {
+func (s *Service) rebase(ctx context.Context, who auth.Principal, auto bool, l *gitstore.Lease, merger []string, base, head string) (string, string, error) {
 	ids, more, err := git.RevList(ctx, l.Path, nil, base, head, MaxRebaseCommits)
 	if err != nil {
 		return "", "", fmt.Errorf("list commits: %w", err)
@@ -321,6 +343,9 @@ func (s *Service) rebase(ctx context.Context, l *gitstore.Lease, merger []string
 		}
 		if !res.Clean {
 			return "", "", fmt.Errorf("%w: commit %s does not apply cleanly (%s)", ErrConflict, id, strings.Join(res.Conflicts, ", "))
+		}
+		if err := checkMerged(ctx, who, auto, l.Path, res.Tree, cur, id); err != nil {
+			return "", "", err
 		}
 		env := append([]string{"GIT_AUTHOR_NAME=" + meta.AuthorName, "GIT_AUTHOR_EMAIL=" + meta.AuthorEmail,
 			"GIT_AUTHOR_DATE=" + meta.AuthorDate}, committer...)
@@ -405,6 +430,9 @@ func (s *Service) EnableAutoMerge(ctx context.Context, who auth.Principal, owner
 	if p.MergedAt.Valid || i.State != issues.StateOpen {
 		return Pull{}, fmt.Errorf("%w: the pull request is not open", ErrConflict)
 	}
+	if err := s.checkConnectorAutoMerge(ctx, who, r, p); err != nil {
+		return Pull{}, err
+	}
 	err = s.tx(ctx, func(q *dbgen.Queries) error {
 		np, err := q.SetPullAutoMerge(ctx, dbgen.SetPullAutoMergeParams{AutoMergeMethod: method, AutoMergeBy: nullID(who.Actor()),
 			AutoMergeTitle: in.Title, AutoMergeMessage: in.Message, AutoMergeDelete: in.DeleteBranch, IssueID: p.IssueID})
@@ -426,6 +454,27 @@ func (s *Service) EnableAutoMerge(ctx context.Context, who auth.Principal, owner
 		return Pull{}, err
 	}
 	return s.one(ctx, who.Actor(), r, i, p)
+}
+
+// checkConnectorAutoMerge checks an auto-merge like the merge it leads to:
+// that one runs later, as the user.
+func (s *Service) checkConnectorAutoMerge(ctx context.Context, who auth.Principal, r repos.Repo, p dbgen.PullRequest) error {
+	if who.Connector == nil || s.o.Protection == nil {
+		return nil
+	}
+	l, err := s.acquire(ctx, r.ID, gitstore.Read)
+	if err != nil {
+		return err
+	}
+	defer l.Release()
+	base, err := git.ResolveRef(ctx, l.Path, nil, "refs/heads/"+p.BaseRef)
+	if err != nil {
+		return fmt.Errorf("resolve base: %w", err)
+	}
+	if base == "" {
+		return notMergeable(fmt.Sprintf("the base branch %s does not exist", p.BaseRef))
+	}
+	return s.o.Protection.CheckConnectorMerge(ctx, who, l.Path, base, p.HeadSha)
 }
 
 // DisableAutoMerge cancels a pending auto-merge.

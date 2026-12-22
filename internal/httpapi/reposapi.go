@@ -78,13 +78,16 @@ func reposFail(err error, method, suffix string) (repoResponse, error) {
 			url.PathEscape(mv.Name) + suffix}, nil
 	}
 	var ve *repos.ValidationError
+	var denied *auth.ConnectorDenied
 	switch {
 	case errors.As(err, &ve):
 		return badRequest(err.Error()), nil
+	case errors.As(err, &denied):
+		return problemResponse{status: denied.Status, detail: denied.Msg}, nil
 	case errors.Is(err, repos.ErrNotFound):
 		return problemResponse{status: http.StatusNotFound, detail: err.Error()}, nil
 	case errors.Is(err, repos.ErrForbidden):
-		return problemResponse{status: http.StatusForbidden, detail: err.Error()}, nil
+		return problemResponse{status: http.StatusForbidden, detail: refusedDetail(err)}, nil
 	case errors.Is(err, repos.ErrNameTaken), quota.IsExceeded(err):
 		return problemResponse{status: http.StatusConflict, detail: err.Error()}, nil
 	case errors.Is(err, gitstore.ErrBusy), errors.Is(err, gitstore.ErrCold):

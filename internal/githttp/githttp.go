@@ -3,7 +3,8 @@
 // git-receive-pack. Callers authenticate with HTTP Basic and a personal
 // access token as password (or a Bearer token), or with the session cookie;
 // public repositories can be read anonymously. Account passwords are never
-// accepted.
+// accepted. A temporary Git credential of an AI connection opens the one
+// repository it was issued for, and no other, not even a public one.
 package githttp
 
 import (
@@ -178,6 +179,10 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, req request) {
 		textError(w, http.StatusTooManyRequests, "too many git requests; try again later")
 		return
 	}
+	if c := who.GitCredential; c != nil && req.service.IsWrite() && !c.Write {
+		textError(w, http.StatusForbidden, "this temporary Git credential is read-only")
+		return
+	}
 	if who.Method == auth.MethodToken && !who.HasScope(req.service.Scope()) {
 		textError(w, http.StatusForbidden, "the access token lacks the "+req.service.Scope()+" scope")
 		return
@@ -197,12 +202,19 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, req request) {
 		textError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
+	if !who.GitCredential.For(repo.ID) {
+		textError(w, http.StatusForbidden, msgOtherRepo)
+		return
+	}
 	if !authz.Allowed(repo.Permission, req.service.Action()) {
 		h.denied(w, who, http.StatusForbidden, "you do not have permission to push to this repository")
 		return
 	}
 	h.run(w, r, req, repo, who, ip)
 }
+
+// msgOtherRepo refuses a temporary Git credential on another repository.
+const msgOtherRepo = "this temporary Git credential was issued for another repository"
 
 // refusal is why a caller is not let in.
 type refusal struct {
@@ -223,8 +235,13 @@ func (h *Handler) authenticate(ctx context.Context, r *http.Request, ip string) 
 		return auth.Principal{}, h.reject(r, ip, r.Header.Get("Authorization"),
 			auth.Detail{Name: basicUser(r), Reason: auth.ReasonNotToken}, "use a personal access token as password")
 	}
-	p, err := h.o.Tokens.LookupDetail(ctx, token)
+	p, err := h.o.Tokens.LookupGit(ctx, token)
+	temporary := strings.HasPrefix(token, auth.GitCredentialPrefix)
 	switch {
+	case temporary && auth.IsKnownToken(err):
+		return auth.Principal{}, &refusal{status: http.StatusUnauthorized, msg: msgCredentialEnded}
+	case temporary && errors.Is(err, auth.ErrNoToken):
+		return auth.Principal{}, h.reject(r, ip, token, tokenDetail(token), msgCredentialEnded)
 	case errors.Is(err, auth.ErrTokenExpired):
 		return auth.Principal{}, &refusal{status: http.StatusUnauthorized,
 			msg: "the access token has expired; create a new one in Settings > Tokens"}
@@ -241,6 +258,10 @@ func (h *Handler) authenticate(ctx context.Context, r *http.Request, ip string) 
 	}
 	return p, nil
 }
+
+// msgCredentialEnded tells an agent how to go on.
+const msgCredentialEnded = "this temporary Git credential has expired or was revoked with a change of its connection; " +
+	"ask for a new one with the git_access tool"
 
 // reject counts a credential that matches nothing and returns the answer:
 // 401 with msg, or 429 once the address has failed too often.
@@ -336,6 +357,8 @@ func (h *Handler) allowRequest(who auth.Principal, ip string) (bool, time.Durati
 	}
 	key := "git:ip:" + ip
 	switch {
+	case who.GitCredential != nil:
+		key = "git:connection:" + who.Connector.ID.String()
 	case who.Installation != nil:
 		key = "git:installation:" + who.Installation.ID.String()
 	case who.Method == auth.MethodToken:

@@ -6,10 +6,14 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Ervisio/ErvisioRepo/internal/audit"
+	"github.com/Ervisio/ErvisioRepo/internal/auth"
 	"github.com/Ervisio/ErvisioRepo/internal/config"
+	"github.com/Ervisio/ErvisioRepo/internal/credentials"
 	"github.com/Ervisio/ErvisioRepo/internal/defaultbranch"
 	"github.com/Ervisio/ErvisioRepo/internal/events"
 	"github.com/Ervisio/ErvisioRepo/internal/ghsync"
@@ -121,24 +125,38 @@ func (g *gitJournal) Close() {
 
 // TransportHooks adapts the hook server to gittransport.Hooks, or returns
 // nil (no hooks) without a git tier.
-func (g *gitJournal) TransportHooks(t *gitstore.Tier) gittransport.Hooks {
+func (g *gitJournal) TransportHooks(t *gitstore.Tier, q audit.Inserter, log *slog.Logger) gittransport.Hooks {
 	if g == nil {
 		return nil
 	}
-	return transportHooks{srv: g.Hooks, tier: t}
+	return transportHooks{srv: g.Hooks, tier: t, audit: q, log: log}
 }
 
 type transportHooks struct {
-	srv  *githooks.Server
-	tier *gitstore.Tier
+	srv   *githooks.Server
+	tier  *gitstore.Tier
+	audit audit.Inserter
+	log   *slog.Logger
 }
 
 // HookEnv implements gittransport.Hooks. The transport holds the Write
 // lease of the repository while git runs.
 func (h transportHooks) HookEnv(ctx context.Context, p gittransport.Push) ([]string, func(), error) {
-	sess, err := h.srv.BeginPath(ctx, p.Repo.ID, h.tier.HotPath(p.Repo.ID), p.Pusher.Actor(), p.Transport)
+	// The hooks find the caller, with the limits of an AI connection, in the
+	// context.
+	sess, err := h.srv.BeginPath(auth.WithPrincipal(ctx, p.Pusher), p.Repo.ID, h.tier.HotPath(p.Repo.ID), p.Pusher.Actor(), p.Transport)
 	if err != nil {
 		return nil, nil, err
 	}
-	return sess.Env(), sess.Close, nil
+	if p.Pusher.GitCredential == nil {
+		return sess.Env(), sess.Close, nil
+	}
+	return sess.Env(), func() {
+		sess.Close()
+		ctx := context.WithoutCancel(ctx)
+		if err := credentials.RecordGitPush(ctx, h.audit, p.Pusher, credentials.GitPush{Repo: p.Repo.FullName(), IP: p.RemoteIP,
+			Refs: sess.Updated(), Refused: strings.TrimSuffix(sess.Rejected(), protection.AskHint)}); err != nil {
+			h.log.ErrorContext(ctx, "record push of a connection", "repo", p.Repo.ID, "error", err)
+		}
+	}, nil
 }

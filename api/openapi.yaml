@@ -3596,12 +3596,15 @@ paths:
       tags: [oauth]
       summary: Authorize or deny an MCP connector
       description: |
-        Session only. Approving creates or replaces the connection of the
+        Session only. Approving creates or updates a connection of the
         account with the client (permissions, repositories, destructive
         flag) and returns the client's redirect_uri with a single-use code
-        (10 minutes); denying returns it with error=access_denied. The admin
-        area needs an instance admin. Without permissions, those preset by
-        the requested scopes apply.
+        (10 minutes); denying returns it with error=access_denied. An
+        account may have several connections with a client, each with a name:
+        `connectionId` updates one, `name` without it makes a new one, and
+        without both the connection used last is updated, or made when there
+        is none. The admin area needs an instance admin. Without
+        permissions, those preset by the requested scopes apply.
       requestBody:
         required: true
         content:
@@ -3663,8 +3666,10 @@ paths:
     patch:
       operationId: updateConnection
       tags: [oauth]
-      summary: Change the permissions, repositories or destructive flag of an AI connection
-      description: Session only. Its tokens use the new grant from their next request.
+      summary: Change the name, permissions, repositories, switches or expiry of an AI connection
+      description: |
+        Session only. Its tokens use the new grant from their next request;
+        a change of what it may do revokes its temporary Git credentials.
       requestBody:
         required: true
         content:
@@ -3732,6 +3737,96 @@ paths:
         "401":
           $ref: "#/components/responses/Problem"
         "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /user/connections/{id}/test:
+    parameters:
+      - $ref: "#/components/parameters/CredentialID"
+    post:
+      operationId: testConnection
+      tags: [oauth]
+      summary: Try what an AI connection can do
+      description: |
+        Session only. Runs a read of each area the connection covers, as the
+        connection would, and reports what works. Changes nothing.
+      responses:
+        "200":
+          description: The checks
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConnectionTest"}
+        "401":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /user/connector-requests:
+    get:
+      operationId: listConnectorAccessRequests
+      tags: [oauth]
+      summary: Pending requests of the AI connections for more access
+      description: Session only. Newest first; requests expire after a day.
+      responses:
+        "200":
+          description: Requests
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/ConnectorAccessRequest"}
+        "401":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /user/connector-requests/{id}:
+    parameters:
+      - $ref: "#/components/parameters/CredentialID"
+    get:
+      operationId: getConnectorAccessRequest
+      tags: [oauth]
+      summary: A request of an AI connection for more access
+      description: Session only. Decided and expired requests stay readable for a week.
+      responses:
+        "200":
+          description: The request
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConnectorAccessRequest"}
+        "401":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: decideConnectorAccessRequest
+      tags: [oauth]
+      summary: Approve or deny a request for more access
+      description: |
+        Session only. Approving adds exactly what the request asks for to the
+        connection. 409 when it was decided already or has expired.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ConnectorAccessDecision"}
+      responses:
+        "200":
+          description: The request
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConnectorAccessRequest"}
+        "401":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
@@ -11546,7 +11641,8 @@ paths:
       description: |
         Repository admins. A local fork or a mirror cannot have one. The
         first sync is scheduled at once; with autoSync the upstream is
-        synced every intervalMinutes.
+        synced every intervalMinutes. An AI connection also needs the
+        workflows permission: a sync can change workflow files.
       security:
         - session: []
         - token: [repo:write]
@@ -13734,6 +13830,69 @@ paths:
           $ref: "#/components/responses/Unavailable"
         default:
           $ref: "#/components/responses/Problem"
+  /repos/{owner}/{name}/actions/artifacts/{artifactId}/files:
+    parameters:
+      - $ref: "#/components/parameters/RepoOwner"
+      - $ref: "#/components/parameters/RepoName"
+      - $ref: "#/components/parameters/ActionsArtifactId"
+    get:
+      operationId: listActionsArtifactFiles
+      tags: [actions]
+      summary: Files inside an artifact
+      description: The entries of the zip, by path, at most 5000. 422 when the artifact is not a zip.
+      security:
+        - session: [anonymous]
+        - token: [repo:read]
+      responses:
+        "200":
+          description: Files
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ActionsArtifactFiles"}
+        "307":
+          $ref: "#/components/responses/Moved"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
+  /repos/{owner}/{name}/actions/artifacts/{artifactId}/file:
+    parameters:
+      - $ref: "#/components/parameters/RepoOwner"
+      - $ref: "#/components/parameters/RepoName"
+      - $ref: "#/components/parameters/ActionsArtifactId"
+    get:
+      operationId: getActionsArtifactFile
+      tags: [actions]
+      summary: Text of a file inside an artifact
+      description: The first MiB of the file. Binary files come without content.
+      security:
+        - session: [anonymous]
+        - token: [repo:read]
+      parameters:
+        - name: path
+          in: query
+          required: true
+          schema: {type: string, minLength: 1, maxLength: 4096}
+      responses:
+        "200":
+          description: The file
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ActionsArtifactFile"}
+        "307":
+          $ref: "#/components/responses/Moved"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
   /repos/{owner}/{name}/actions/jobs/{jobId}:
     parameters:
       - $ref: "#/components/parameters/RepoOwner"
@@ -14254,6 +14413,9 @@ paths:
       operationId: putActionsEnvironment
       tags: [actions]
       summary: Create or update an environment
+      description: |
+        An AI connection needs its destructive switch to drop the approval or
+        to let more people approve.
       security:
         - session: []
         - token: [actions:write]
@@ -16628,6 +16790,29 @@ components:
         expired: {type: boolean}
         createdAt: {type: string, format: date-time}
         expiresAt: {type: string, format: date-time}
+    ActionsArtifactFiles:
+      type: object
+      required: [files, total]
+      properties:
+        files:
+          type: array
+          items: {$ref: "#/components/schemas/ActionsArtifactEntry"}
+        total: {type: integer, description: Files in the artifact}
+    ActionsArtifactEntry:
+      type: object
+      required: [path, size]
+      properties:
+        path: {type: string}
+        size: {type: integer, format: int64}
+    ActionsArtifactFile:
+      type: object
+      required: [path, size, binary, truncated]
+      properties:
+        path: {type: string}
+        size: {type: integer, format: int64}
+        binary: {type: boolean}
+        content: {type: string, description: Text; missing for a binary file}
+        truncated: {type: boolean, description: The file is longer than the content}
     ActionsSummaryList:
       type: object
       required: [summaries, truncated]
@@ -18765,6 +18950,9 @@ components:
           format: date-time
         users:
           type: integer
+          description: Users with a connection of the client (admin listing only)
+        connections:
+          type: integer
           description: Connections of the client (admin listing only)
     ConnectionRepo:
       type: object
@@ -18782,11 +18970,16 @@ components:
         kind: {type: string, description: user or org}
     Connection:
       type: object
-      required: [id, client, permissions, repoSelection, repos, owners, destructive, reconnectNeeded, createdAt, updatedAt]
+      required: [id, name, client, permissions, repoSelection, repos, owners, destructive, gitAccess, reconnectNeeded, expired, createdAt, updatedAt]
       properties:
         id:
           type: string
           format: uuid
+        name:
+          type: string
+          description: |
+            Tells the connections of the same app apart; empty for the ones
+            made before connections had a name
         client: {$ref: "#/components/schemas/ConnectorClient"}
         permissions: {$ref: "#/components/schemas/ConnectorPermissions"}
         repoSelection:
@@ -18805,11 +18998,23 @@ components:
           description: |
             Deletions, transfers, visibility changes, history rewrites and
             weaker protection rules are allowed
+        gitAccess:
+          type: boolean
+          description: |
+            The app may ask for temporary credentials for Git over HTTPS, for
+            one repository at a time and within the permissions
         reconnectNeeded:
           type: boolean
           description: |
             No sign-in of the app is valid any more: it has to connect again,
             the permissions are kept
+        expiresAt:
+          type: string
+          format: date-time
+          description: The connection stops working then; missing when it does not expire
+        expired:
+          type: boolean
+          description: expiresAt has passed; a new expiry makes the connection work again
         createdAt:
           type: string
           format: date-time
@@ -18819,6 +19024,77 @@ components:
         lastUsedAt:
           type: string
           format: date-time
+    ConnectorLifetime:
+      type: string
+      description: How long a connection works from now on
+      enum: [1h, 1d, 30d, none]
+      x-enum-varnames: [ConnectorLifetimeHour, ConnectorLifetimeDay, ConnectorLifetimeMonth, ConnectorLifetimeNone]
+    ConnectorPreset:
+      type: object
+      required: [id, permissions]
+      properties:
+        id:
+          type: string
+          description: read, code or full
+        permissions: {$ref: "#/components/schemas/ConnectorPermissions"}
+    ConnectionTest:
+      type: object
+      required: [ok, tools, checks]
+      properties:
+        ok: {type: boolean, description: Every check passed}
+        tools: {type: integer, description: Tools the connection offers to the app}
+        checks:
+          type: array
+          items: {$ref: "#/components/schemas/ConnectionCheck"}
+    ConnectionCheck:
+      type: object
+      required: [id, state]
+      properties:
+        id:
+          type: string
+          description: signin, repositories, git or the permission or area tried (contents, issues...)
+        state:
+          type: string
+          enum: [ok, failed, off]
+          x-enum-varnames: [ConnectionCheckOk, ConnectionCheckFailed, ConnectionCheckOff]
+          description: off for what the connection does not allow
+        level: {type: string, description: read or write}
+        detail: {type: string, description: "What was found, or the error"}
+    ConnectorAccessRequest:
+      type: object
+      required: [id, connectionId, connectionName, client, permissions, repos, destructive, gitAccess, reason, state, createdAt, expiresAt]
+      properties:
+        id: {type: string, format: uuid}
+        connectionId: {type: string, format: uuid}
+        connectionName: {type: string}
+        client: {$ref: "#/components/schemas/ConnectorClient"}
+        permissions: {$ref: "#/components/schemas/ConnectorPermissions"}
+        repos:
+          type: array
+          items: {$ref: "#/components/schemas/ConnectorAccessRepo"}
+        destructive: {type: boolean}
+        gitAccess: {type: boolean}
+        reason:
+          type: string
+          description: Written by the app; show it as plain text that nobody verified
+        tool: {type: string, description: Tool that was refused}
+        state:
+          type: string
+          enum: [pending, approved, denied, expired]
+          x-enum-varnames: [ConnectorAccessPending, ConnectorAccessApproved, ConnectorAccessDenied, ConnectorAccessExpired]
+        createdAt: {type: string, format: date-time}
+        expiresAt: {type: string, format: date-time}
+    ConnectorAccessRepo:
+      type: object
+      required: [name, found]
+      properties:
+        name: {type: string, description: owner/name as the app wrote it}
+        found: {type: boolean, description: The account can read a repository with this name}
+    ConnectorAccessDecision:
+      type: object
+      required: [approve]
+      properties:
+        approve: {type: boolean}
     ConnectionActivity:
       type: object
       required: [items, hasMore, usage]
@@ -18836,10 +19112,21 @@ components:
         at: {type: string, format: date-time}
         action:
           type: string
-          description: connector.tool for a tool call, or connector.grant_created, .grant_updated, .refresh_reuse
+          description: |
+            connector.tool for a tool call, connector.git_credential and
+            connector.git_push for Git, or connector.grant_created,
+            .grant_updated, .refresh_reuse, .access_requested,
+            .access_approved, .access_denied
         tool: {type: string, description: Tool called; empty for the other actions}
         repo: {type: string, description: "Repository given to the tool as owner/name; empty when none"}
         outcome: {type: string, description: "ok, error, denied or rate_limited; empty for the other actions"}
+        refs:
+          type: array
+          description: Branches and tags of a Git push, the first 20
+          items: {type: string}
+        refCount: {type: integer, description: Branches and tags of a Git push}
+        write: {type: boolean, description: The Git credential may push}
+        reason: {type: string, description: Why a Git push was refused}
     ConnectionUsage:
       type: object
       description: Tool calls of the connection
@@ -18852,6 +19139,9 @@ components:
     ConnectionUpdate:
       type: object
       properties:
+        name: {type: string, minLength: 1, maxLength: 60}
+        gitAccess: {type: boolean}
+        expiresIn: {$ref: "#/components/schemas/ConnectorLifetime"}
         permissions: {$ref: "#/components/schemas/ConnectorPermissions"}
         repoSelection:
           type: string
@@ -18894,6 +19184,16 @@ components:
           type: boolean
         existing:
           $ref: "#/components/schemas/Connection"
+        profiles:
+          type: array
+          description: Connections of the account with this app, last used first
+          items: {$ref: "#/components/schemas/Connection"}
+        presets:
+          type: array
+          description: Ready-made choices of permissions
+          items: {$ref: "#/components/schemas/ConnectorPreset"}
+        lastChoice:
+          $ref: "#/components/schemas/Connection"
     ConnectorConsentDecision:
       type: object
       required: [clientId, approve]
@@ -18907,6 +19207,10 @@ components:
         codeChallengeMethod: {type: string, maxLength: 20}
         resource: {type: string, maxLength: 2000}
         approve: {type: boolean}
+        connectionId: {type: string, format: uuid, description: Connection to update}
+        name: {type: string, minLength: 1, maxLength: 60, description: "Name of the connection; without connectionId it makes a new one"}
+        gitAccess: {type: boolean}
+        expiresIn: {$ref: "#/components/schemas/ConnectorLifetime"}
         permissions: {$ref: "#/components/schemas/ConnectorPermissions"}
         repoSelection:
           type: string

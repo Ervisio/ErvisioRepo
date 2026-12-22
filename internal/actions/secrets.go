@@ -408,6 +408,9 @@ func (s *Service) PutEnvironment(ctx context.Context, who auth.Principal, owner,
 			reviewers = append(reviewers, row.ID)
 		}
 	}
+	if err := s.checkWeaker(ctx, who, repo.ID, env, in.RequireApproval, reviewers); err != nil {
+		return Environment{}, err
+	}
 	id, _ := uuid.NewV7()
 	e, err := s.q.UpsertActionsEnvironment(ctx, dbgen.UpsertActionsEnvironmentParams{ID: id, RepoID: repo.ID, Name: env,
 		RequireApproval: in.RequireApproval, Reviewers: reviewers})
@@ -415,6 +418,32 @@ func (s *Service) PutEnvironment(ctx context.Context, who auth.Principal, owner,
 		return Environment{}, fmt.Errorf("store environment: %w", err)
 	}
 	return environmentFrom(e), nil
+}
+
+// checkWeaker refuses an AI connection without the destructive switch that
+// would relax the protection of environment env: no approval any more, or
+// more people who may give it. Deleting one is refused before it gets here.
+func (s *Service) checkWeaker(ctx context.Context, who auth.Principal, repo uuid.UUID, env string, approval bool, reviewers []uuid.UUID) error {
+	if who.AllowsDestructive() {
+		return nil
+	}
+	cur, err := s.q.GetActionsEnvironment(ctx, dbgen.GetActionsEnvironmentParams{RepoID: repo, Name: env})
+	if isNoRows(err) || err == nil && !cur.RequireApproval {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("get environment: %w", err)
+	}
+	if !approval {
+		return auth.DeniedDestructive("this drops the approval of environment " + env)
+	}
+	// Without a list the maintainers approve: a list may name others, and
+	// dropping it lets them all.
+	added := slices.ContainsFunc(reviewers, func(id uuid.UUID) bool { return !slices.Contains(cur.Reviewers, id) })
+	if added || len(reviewers) == 0 && len(cur.Reviewers) > 0 {
+		return auth.DeniedDestructive("this lets more people approve deployments to environment " + env)
+	}
+	return nil
 }
 
 // DeleteEnvironment removes an environment (its secrets and variables

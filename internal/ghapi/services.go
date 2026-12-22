@@ -184,6 +184,8 @@ type Artifacts interface {
 	ListRun(ctx context.Context, repoID, runID uuid.UUID, attempt int32) ([]artifacts.Artifact, error)
 	Get(ctx context.Context, repoID uuid.UUID, id int64) (artifacts.Artifact, error)
 	DownloadURL(ctx context.Context, repoID uuid.UUID, id int64) (string, error)
+	Files(ctx context.Context, repoID uuid.UUID, id int64) ([]artifacts.File, int, error)
+	File(ctx context.Context, repoID uuid.UUID, id int64, path string) (artifacts.FileContent, error)
 	Delete(ctx context.Context, repoID uuid.UUID, id int64) error
 }
 

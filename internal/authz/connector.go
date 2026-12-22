@@ -79,11 +79,49 @@ func ConnectorDefaults(scopes []string, admin bool) AppPermissions {
 	return out
 }
 
+// Ready-made choices of the consent page.
+const (
+	ConnectorPresetRead = "read"
+	ConnectorPresetCode = "code"
+	ConnectorPresetFull = "full"
+)
+
+// ConnectorPresets lists the ready-made choices, in display order.
+var ConnectorPresets = []string{ConnectorPresetRead, ConnectorPresetCode, ConnectorPresetFull}
+
+// ConnectorPresetPermissions are the permissions of a ready-made choice for
+// a user (admin: an instance admin). The switches for destructive actions
+// and Git access are apart and never part of one.
+func ConnectorPresetPermissions(name string, admin bool) AppPermissions {
+	switch name {
+	case ConnectorPresetRead:
+		p := ConnectorDefaults([]string{ConnectorScopeRepoRead, ConnectorScopeUserRead}, admin)
+		p[AppDeployments] = AppRead
+		return p
+	case ConnectorPresetCode:
+		p := ConnectorDefaults([]string{ConnectorScopeRepoWrite, ConnectorScopeUserRead}, admin)
+		p[AppChecks], p[AppStatuses], p[AppDeployments] = AppRead, AppRead, AppRead
+		return p
+	case ConnectorPresetFull:
+		p := AppPermissions{AppMetadata: AppRead}
+		for _, n := range slices.Concat(ConnectorRepoAreas, ConnectorAccountAreas) {
+			if n != ConnectorAdmin || admin {
+				p[n] = AppWrite
+			}
+		}
+		return p
+	}
+	return nil
+}
+
 // KnownConnectorPermission reports whether name is a permission a
 // connector grant can hold.
 func KnownConnectorPermission(name string) bool {
 	return name == AppMetadata || slices.Contains(ConnectorRepoAreas, name) || slices.Contains(ConnectorAccountAreas, name)
 }
+
+// ConnectorWriteOnly reports whether permission name has no read level.
+func ConnectorWriteOnly(name string) bool { return slices.Contains(appWriteOnly, name) }
 
 // NormalizeConnectorPermissions validates p: known names, levels read or
 // write ("none" or "" drops the entry) and metadata always readable. The
