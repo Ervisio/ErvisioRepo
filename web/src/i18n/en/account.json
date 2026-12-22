@@ -248,5 +248,8 @@
   "orgs.newTitle": "Create an organization",
   "orgs.newHint": "Group repositories and people under one name.",
   "tab.credentials": "Git credentials",
-  "tab.ai-connections": "AI connections"
+  "tab.ai-connections": "AI connections",
+  "appearance.lists": "Runs and commits",
+  "appearance.splitView": "List and detail side by side",
+  "appearance.splitViewHint": "On windows at least 1000 pixels wide. The V key does the same."
 }

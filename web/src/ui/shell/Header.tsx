@@ -87,7 +87,7 @@ function Where() {
 }
 
 function Crumbs({ trail, label }: { trail: Trail; label: string }) {
-  const cls = trail.mono ? "sh-mono" : undefined;
+  const cls = trail.mono === "all" ? "sh-mono" : undefined;
   return (
     <>
       {trail.crumbs.length > 0 && (
@@ -100,7 +100,7 @@ function Crumbs({ trail, label }: { trail: Trail; label: string }) {
           ))}
         </nav>
       )}
-      {trail.top ? trail.now && <h1>{trail.now}</h1> : <span className={cls ? `sh-now ${cls}` : "sh-now"}>{trail.now}</span>}
+      {trail.top ? trail.now && <h1>{trail.now}</h1> : <span className={trail.mono ? "sh-now sh-mono" : "sh-now"}>{trail.now}</span>}
     </>
   );
 }

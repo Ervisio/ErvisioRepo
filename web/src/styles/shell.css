@@ -18,7 +18,7 @@
 .sh-pg { box-sizing: border-box; max-width: calc(var(--pagew) + 2 * var(--gut)); min-height: 100%; margin: 0 auto; padding: 24px var(--gut) 72px; }
 [data-reading] :is(.sh-pg, .sh-hdr-in) { max-width: none; }
 /* Pages that lay out the whole room themselves: the inbox, and the diffs with their column of files at the edge. */
-.sh-pg:has(> .nt, .cd-page, .wk-pfiles) { max-width: none; padding: 0; }
+.sh-pg:has(> .nt, .cd-page, .wk-pfiles, .cx, .ui-sp) { max-width: none; padding: 0; }
 .sh-note { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 16px; padding: 8px 8px 8px 14px; border-radius: 12px; background: var(--surface); }
 .sh-note span { flex: 1 1 200px; }
 .sh-note .ui-btn { background: var(--raise); }
@@ -222,7 +222,7 @@
   .sh-main { scrollbar-gutter: auto; }
   .sh-pg { padding-top: 0; padding-bottom: 24px; }
   .sh-pg > :is(.page:first-child, .sr-only + .page):not(.nt) { padding-top: 16px; }
-  .sh-pg:has(> .nt, .cd-page, .wk-pfiles) > .sh-first { padding: 0 16px; }
+  .sh-pg:has(> .nt, .cd-page, .wk-pfiles, .cx) > :is(.sh-first, .sh-note) { padding: 0 16px; }
   .sh-hdr-in { gap: 2px; height: 54px; padding: 0 12px; }
   .sh-new { justify-content: center; width: var(--ctl); padding: 0; background: none; }
   .sh-new span, .sh-hdr .ui-btn-ghost { display: none; }

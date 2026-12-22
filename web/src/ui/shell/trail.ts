@@ -15,8 +15,8 @@ export type Trail = {
   now: string;
   /** A top-level page: `now` is its title, and the only h1. Other pages have a title of their own. */
   top: boolean;
-  /** Paths and commit ids. */
-  mono?: boolean;
+  /** Written in the font of the code: the whole way to a file, or the last item (a commit id). */
+  mono?: "all" | "now";
   /** The address says nothing: the title of the page names it. */
   unnamed?: boolean;
 };
@@ -69,10 +69,10 @@ function repoTrail(ctx: ShellContext & { kind: "repo" }, rest: string[], path: s
     crumbs: parts.slice(0, -1).map((label, i) => ({ label, link: { to: "/$owner/$name", params, search: { ref, path: parts.slice(0, i + 1).join("/") } } })),
     now: parts.at(-1) ?? "",
     top: false,
-    mono: true,
+    mono: "all",
   });
   const parts = path?.split("/").filter(Boolean) ?? [];
-  const nested = (parent: string, to: TrailLink["to"], now: string, mono?: boolean): Trail => ({ crumbs: [{ label: t(parent), link: link(to) }], now, top: false, mono });
+  const nested = (parent: string, to: TrailLink["to"], now: string, mono?: boolean): Trail => ({ crumbs: [{ label: t(parent), link: link(to) }], now, top: false, mono: mono ? "now" : undefined });
   switch (sub) {
     case "":
       return parts.length ? files(parts) : top(t("repo.code"));

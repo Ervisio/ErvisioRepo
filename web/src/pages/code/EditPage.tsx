@@ -190,7 +190,7 @@ function EditorForm({ repo, branch, dir, existing, refetch }: {
         </>
       }
     >
-      <div className="ui-box">
+      <div>
         <div className="cx-code">
           <div className="cx-tb">
             <div className="ui-seg" role="group" aria-label={t("edit.viewLabel")}>

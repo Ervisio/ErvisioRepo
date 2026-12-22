@@ -7,32 +7,44 @@ import { useShortcut } from "./shortcuts.tsx";
 // addresses it showed, in order, and the page finds itself there.
 
 let list: readonly string[] = [];
+/** The item a list shows beside itself, while the address is the one of the list. */
+let shown: string | undefined;
 const listeners = new Set<() => void>();
+const subscribe = (fn: () => void) => {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+};
 const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
-/** Called by a list with the addresses of its items, as the links write them (path only). */
-export function useStepList(paths: readonly string[] | undefined) {
+const tell = () => listeners.forEach((fn) => fn());
+
+/** Called by a list with the addresses of its items, as the links write them (path only); `open`: the one it shows beside itself. */
+export function useStepList(paths: readonly string[] | undefined, open?: string) {
   const key = paths?.join("\n");
   useEffect(() => {
     if (!key) return;
     const next = key.split("\n");
     if (same(list, next)) return;
     list = next;
-    listeners.forEach((fn) => fn());
+    tell();
   }, [key]);
+  useEffect(() => {
+    if (!open) return;
+    shown = open;
+    tell();
+    return () => {
+      shown = undefined;
+      tell();
+    };
+  }, [open]);
 }
 
 /** The neighbours of the open page in the list it was opened from; undefined when there was none. */
 export function useSteps(): { prev?: string; next?: string } | undefined {
   const pathname = usePathname();
-  const all = useSyncExternalStore(
-    (fn) => {
-      listeners.add(fn);
-      return () => listeners.delete(fn);
-    },
-    () => list,
-  );
-  const at = all.indexOf(pathname);
+  const all = useSyncExternalStore(subscribe, () => list);
+  const beside = useSyncExternalStore(subscribe, () => shown);
+  const at = all.indexOf(beside ?? pathname);
   if (at < 0 || all.length < 2) return undefined;
   return { prev: all[at - 1], next: all[at + 1] };
 }

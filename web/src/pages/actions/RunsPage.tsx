@@ -1,20 +1,29 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useState, type FormEvent } from "react";
+import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { RUNS_PER_PAGE, useDispatch, useRuns, useWorkflows, type ActionsRun, type ActionsWorkflow, type RunFilter } from "../../api/actions.ts";
 import { canMaintain, canWrite } from "../../api/code.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
-import { BotMark, Button, Dialog, DialogClose, EmptyState, Icon, Input, Select } from "../../ui/index.ts";
+import { lazyPage } from "../../lib/lazyPage.tsx";
+import { BotMark, Button, Dialog, DialogClose, EmptyState, Icon, Input, Menu, MenuItem, MenuLabel, MenuSeparator, Select } from "../../ui/index.ts";
+import { useLive } from "../../ui/shell/live.ts";
+import { SplitButton, SplitView, useSplit } from "../../ui/shell/SplitView.tsx";
+import { repoPath, useStepList } from "../../ui/shell/steps.ts";
 import { useNotify } from "../account/common.tsx";
 import { Gate, Pager, RepoFrame, shortSha, When } from "../code/common.tsx";
-import { branchOf, duration, StatusIcon } from "./common.tsx";
-import { repoPath, useStepList } from "../../ui/shell/steps.ts";
+import { branchOf, duration, eventName, keepRunFilter, StatusIcon } from "./common.tsx";
+import type { RunSearch } from "./RunPage.tsx";
+
+// Only the side by side view needs the run beside its list.
+const RunDetail = lazyPage(() => import("./RunPage.tsx"), "RunDetail");
 
 /** `start` opens the dialog that starts a workflow (New > Run a workflow). */
 export type RunsSearch = RunFilter & { start?: boolean };
 
 const events = ["push", "pull_request", "workflow_dispatch", "schedule", "release"];
-const statuses = ["queued", "in_progress", "completed", "success", "failure", "cancelled"];
+/** The states with a button of their own; the others are in the menu of the filters. */
+const mainStates = [undefined, "in_progress", "failure", "success"] as const;
+const otherStates = ["queued", "completed", "cancelled"];
 
 export function RunsPage({ owner, name, search }: { owner: string; name: string; search: RunsSearch }) {
   return (
@@ -25,136 +34,187 @@ export function RunsPage({ owner, name, search }: { owner: string; name: string;
 }
 
 /**
- * Workflow sidebar (round 023 A): all workflows, one entry per workflow, then the management links
- * (caches for maintainers, runners for admins). page names the management page being shown.
+ * The runs of a repository: the list, or the list with a run beside it (V). `open` is the run of the address; on the
+ * address of the list it is the first one.
  */
-export function WorkflowNav({ repo, search, go, page }: { repo: Repo; search: RunsSearch; go: (patch: Partial<RunsSearch>) => void; page?: "caches" }) {
-  const t = useT("actions");
-  const workflows = useWorkflows(repo.owner, repo.name);
-  return (
-    <nav className="ax-nav" aria-label={t("workflows.label")}>
-      <button type="button" className="ax-ni" aria-current={!page && !search.workflow ? "page" : undefined} onClick={() => go({ workflow: undefined })}>
-        {t("workflows.all")}
-      </button>
-      {workflows.data?.map((w) => (
-        <button key={w.path} type="button" className="ax-ni" aria-current={!page && w.path === search.workflow ? "page" : undefined} title={w.path} onClick={() => go({ workflow: w.path })}>
-          <span className="ax-ell">{w.name || w.path}</span>
-        </button>
-      ))}
-      {workflows.isSuccess && workflows.data.length === 0 && <p className="ui-note ax-nnote">{t("workflows.none")}</p>}
-      {canMaintain(repo.permission) && (
-        <>
-          <h3>{t("nav.manage")}</h3>
-          <Link className="ax-ni" to="/$owner/$name/actions/caches" params={{ owner: repo.owner, name: repo.name }} aria-current={page === "caches" ? "page" : undefined}>
-            <Icon name="db" />
-            {t("caches.title")}
-          </Link>
-          {repo.permission === "admin" && (
-            <Link className="ax-ni" to="/$owner/$name/settings" params={{ owner: repo.owner, name: repo.name }} search={{ section: "runners" }}>
-              <Icon name="cpu" />
-              {t("runners.title")}
-            </Link>
-          )}
-        </>
-      )}
-    </nav>
-  );
-}
-
-function Runs({ repo, search }: { repo: Repo; search: RunsSearch }) {
+export function Runs({ repo, search, open }: { repo: Repo; search: RunsSearch; open?: { id: string; search: RunSearch } }) {
   const t = useT("actions");
   const { owner, name } = repo;
   const navigate = useNavigate();
-  const workflows = useWorkflows(owner, name);
+  const split = useSplit();
   const { start, ...filter } = search;
-  const runs = useRuns(owner, name, filter);
-  useStepList(runs.data?.runs.filter((r) => !r.external).map((r) => repoPath(owner, name, "actions", "runs", r.id)));
-  const go = (patch: Partial<RunsSearch>) =>
-    void navigate({ to: "/$owner/$name/actions", params: { owner, name }, search: { ...filter, page: undefined, ...patch } });
-  const current = workflows.data?.find((w) => w.path === search.workflow);
-  const startable = workflows.data?.filter((w) => w.onDefaultBranch !== false) ?? [];
+  const runs = useRuns(owner, name, filter, useLive() ? false : undefined);
+  useEffect(() => {
+    keepRunFilter(repo.id, filter);
+  });
+  const list = runs.data?.runs ?? [];
+  const local = list.filter((r) => !r.external);
+  const path = (id: string) => repoPath(owner, name, "actions", "runs", id);
+  const shown = split ? open?.id ?? local[0]?.id : undefined;
+  useStepList(runs.data && local.map((r) => path(r.id)), shown && !open ? path(shown) : undefined);
+  const go = (patch: Partial<RunsSearch>, replace = false) =>
+    void navigate({ to: "/$owner/$name/actions", params: { owner, name }, search: { ...filter, page: undefined, ...patch }, replace });
 
+  const tools = <RunsTools repo={repo} filter={filter} total={runs.data?.totalCount} go={go} start={start === true} onStart={(o) => void navigate({ to: "/$owner/$name/actions", params: { owner, name }, search: { ...filter, start: o || undefined }, replace: true })} />;
+  const rows = (
+    <Gate query={runs}>
+      {() =>
+        list.length === 0 ? (
+          <NoRuns filtered={Object.values(filter).some((v) => v !== undefined)} onClear={() => go({ workflow: undefined, event: undefined, status: undefined, branch: undefined, q: undefined })} />
+        ) : (
+          <>
+            <ul className="ui-rows" data-list=".ui-rw-n" aria-label={t("runs.title")}>
+              {list.map((r) => <RunRow key={r.id} repo={repo} run={r} selected={r.id === shown} />)}
+            </ul>
+            <Pager page={search.page ?? 1} hasMore={(search.page ?? 1) * RUNS_PER_PAGE < (runs.data?.totalCount ?? 0)} onPage={(n) => go({ page: n > 1 ? n : undefined })} />
+          </>
+        )
+      }
+    </Gate>
+  );
+  if (!split) {
+    return (
+      <>
+        {tools}
+        {rows}
+      </>
+    );
+  }
   return (
-    <div className="ax-layout">
-      <WorkflowNav repo={repo} search={search} go={go} />
-      <div className="ax-main">
-        <div className="ax-lh">
-          <h2 className="ax-h2">{current ? current.name || current.path : t("workflows.all")}</h2>
-          {canWrite(repo.permission) && startable.length > 0 && (
-            <DispatchDialog key={current?.path} repo={repo} workflows={startable} first={current} open={start === true} onOpenChange={(o) => void navigate({ to: "/$owner/$name/actions", params: { owner, name }, search: { ...search, start: o || undefined }, replace: true })} />
-          )}
-        </div>
-        <form
-          className="ax-find"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const v = new FormData(e.currentTarget).get("branch");
-            go({ branch: typeof v === "string" && v.trim() ? v.trim() : undefined });
-          }}
-        >
-          <Input label={t("filter.branch")} hideLabel name="branch" mono placeholder={t("filter.branchPlaceholder")} defaultValue={search.branch ?? ""} key={search.branch ?? ""} />
-          <Button type="submit" icon="search">{t("filter.apply")}</Button>
-        </form>
-        <section className="ui-box" aria-label={t("runs.title")}>
-          <div className="ax-bxh">
-            <b>{runs.data ? t("runs.count", { count: runs.data.totalCount }) : t("runs.title")}</b>
-            <Select label={t("filter.event")} hideLabel className="ax-flt" value={search.event ?? "_"} onValueChange={(v) => go({ event: v === "_" ? undefined : v })} options={[{ value: "_", label: t("filter.event") }, ...events.map((e) => ({ value: e, label: e }))]} />
-            <Select label={t("filter.status")} hideLabel className="ax-flt" value={search.status ?? "_"} onValueChange={(v) => go({ status: v === "_" ? undefined : v })} options={[{ value: "_", label: t("filter.status") }, ...statuses.map((s) => ({ value: s, label: t(`filterStatus.${s}`) }))]} />
-          </div>
-          <Gate query={runs}>
-            {(list) =>
-              list.runs.length === 0 ? (
-                <div className="ui-in">
-                  <EmptyState icon="play" title={t("runs.empty")} description={t("runs.emptyHint")} />
-                </div>
-              ) : (
-                <ul className="ui-in ax-rows" data-list=".ax-rr-t">
-                  {list.runs.map((r) => (
-                    <RunRow key={r.id} repo={repo} run={r} />
-                  ))}
-                </ul>
-              )
-            }
-          </Gate>
-        </section>
-        {runs.data && runs.data.runs.length > 0 && (
-          <Pager page={search.page ?? 1} hasMore={(search.page ?? 1) * RUNS_PER_PAGE < runs.data.totalCount} onPage={(n) => go({ page: n > 1 ? n : undefined })} />
-        )}
+    <SplitView name={`runs ${repo.id}`} label={t("runs.title")} selected={shown} tools={tools} list={rows}>
+      {shown && (
+        <Suspense fallback={null}>
+          <RunDetail key={shown} repo={repo} runId={shown} search={open?.search ?? {}} />
+        </Suspense>
+      )}
+    </SplitView>
+  );
+}
+
+function NoRuns({ filtered, onClear }: { filtered: boolean; onClear: () => void }) {
+  const t = useT("actions");
+  if (filtered) return <EmptyState icon="play" title={t("runs.empty")} action={<Button onClick={onClear}>{t("filter.clear")}</Button>} />;
+  return <EmptyState icon="play" title={t("runs.none")} description={t("runs.emptyHint")} />;
+}
+
+/** The toolbar: search, state, the other filters, the pages around the runs, side by side, start. */
+function RunsTools({ repo, filter, total, go, start, onStart }: { repo: Repo; filter: RunFilter; total?: number; go: (patch: Partial<RunFilter>, replace?: boolean) => void; start: boolean; onStart: (open: boolean) => void }) {
+  const t = useT("actions");
+  const { owner, name } = repo;
+  const workflows = useWorkflows(owner, name).data ?? [];
+  const current = workflows.find((w) => w.path === filter.workflow);
+  const startable = workflows.filter((w) => w.onDefaultBranch !== false);
+  const file = current ?? (workflows.length === 1 ? workflows[0] : undefined);
+  const chips: [keyof RunFilter, string][] = [
+    ...(filter.workflow ? [["workflow", current?.name || filter.workflow] as [keyof RunFilter, string]] : []),
+    ...(filter.event ? [["event", eventName(t, filter.event)] as [keyof RunFilter, string]] : []),
+    ...(filter.status && otherStates.includes(filter.status) ? [["status", t(`filterStatus.${filter.status}`)] as [keyof RunFilter, string]] : []),
+    ...(filter.branch ? [["branch", filter.branch] as [keyof RunFilter, string]] : []),
+  ];
+  const pick = (key: "workflow" | "event" | "status", value: string, label: string) => (
+    <MenuItem key={value} icon={filter[key] === value ? "check" : undefined} onSelect={() => go({ [key]: filter[key] === value ? undefined : value })}>{label}</MenuItem>
+  );
+  return (
+    <div className="ui-tools">
+      <SearchField value={filter.q ?? ""} label={t("filter.search")} onChange={(q) => go({ q: q || undefined }, true)} />
+      <div className="ui-seg" role="group" aria-label={t("filter.status")}>
+        {mainStates.map((s) => (
+          <button key={s ?? ""} type="button" className="ui-segi" aria-pressed={filter.status === s} onClick={() => go({ status: s })}>
+            {t(s ? `filterStatus.${s}` : "filterStatus.all")}
+            {filter.status === s && total !== undefined && <span className="ui-n">{total}</span>}
+          </button>
+        ))}
       </div>
+      <Menu
+        label={t("filter.more")}
+        trigger={<Button variant="ghost" icon="filter" aria-label={t("filter.more")} title={t("filter.more")}><span className="cx-lbl">{t("filter.more")}</span></Button>}
+      >
+        <MenuLabel>{t("workflows.label")}</MenuLabel>
+        {workflows.map((w) => pick("workflow", w.path, w.name || w.path))}
+        {workflows.length === 0 && <MenuLabel>{t("workflows.none")}</MenuLabel>}
+        <MenuSeparator />
+        <MenuLabel>{t("filter.event")}</MenuLabel>
+        {events.map((e) => pick("event", e, eventName(t, e)))}
+        <MenuSeparator />
+        <MenuLabel>{t("filter.status")}</MenuLabel>
+        {otherStates.map((s) => pick("status", s, t(`filterStatus.${s}`)))}
+      </Menu>
+      {chips.map(([key, label]) => (
+        <button key={key} type="button" className="ui-tag" aria-label={t("filter.remove", { name: label })} title={t("filter.remove", { name: label })} onClick={() => go({ [key]: undefined })}>
+          <span>{label}</span>
+          <Icon name="x" />
+        </button>
+      ))}
+      <span className="ui-grow" />
+      <span className="ui-lnks">
+        {canMaintain(repo.permission) && <Link to="/$owner/$name/actions/caches" params={{ owner, name }}>{t("caches.title")}</Link>}
+        {repo.permission === "admin" && <Link to="/$owner/$name/settings" params={{ owner, name }} search={{ section: "runners" }}>{t("runners.title")}</Link>}
+        {file && file.onDefaultBranch !== false && <Link to="/$owner/$name/blob" params={{ owner, name }} search={{ path: file.path }}>{t("run.workflowFile")}</Link>}
+      </span>
+      <SplitButton />
+      {canWrite(repo.permission) && startable.length > 0 && <DispatchDialog key={current?.path} repo={repo} workflows={startable} first={current && startable.includes(current) ? current : undefined} open={start} onOpenChange={onStart} />}
     </div>
   );
 }
 
-function RunRow({ repo, run: r }: { repo: Repo; run: ActionsRun }) {
+/** Text that filters while one types; the address changes when the typing stops. */
+function SearchField({ value, label, onChange }: { value: string; label: string; onChange: (value: string) => void }) {
+  const [text, setText] = useState(value);
+  const [seen, setSeen] = useState(value);
+  if (seen !== value) {
+    // Changed from outside (back, "clear the filters").
+    setSeen(value);
+    if (text.trim() !== value) setText(value);
+  }
+  const send = useRef(onChange);
+  useEffect(() => {
+    send.current = onChange;
+  });
+  useEffect(() => {
+    if (text.trim() === value) return;
+    const timer = window.setTimeout(() => send.current(text.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [text, value]);
+  return (
+    <label className="ui-find">
+      <Icon name="search" />
+      <input type="search" value={text} placeholder={label} aria-label={label} maxLength={200} autoComplete="off" spellCheck={false} onChange={(e) => setText(e.target.value)} />
+    </label>
+  );
+}
+
+function RunRow({ repo, run: r, selected }: { repo: Repo; run: ActionsRun; selected?: boolean }) {
   const t = useT("actions");
   const { owner, name } = repo;
   const actor = r.triggerActor || r.actor;
   const title = r.title || r.workflowName;
+  const when = <When iso={r.createdAt} />;
   return (
-    <li className="ax-rr">
+    <li className="ui-rw" aria-current={selected ? "true" : undefined}>
       <StatusIcon status={r.status} conclusion={r.conclusion} bare />
-      <span className="ax-rr-m">
+      <span className="ui-rw-t">
         {r.external ? (
-          <a href={r.htmlUrl} target="_blank" rel="noreferrer" className="ax-rr-t" title={t("run.onGitHub")}>{title}</a>
+          <a href={r.htmlUrl} target="_blank" rel="noreferrer" className="ui-rw-n ui-rw-n2" title={t("run.onGitHub")}>{title}</a>
         ) : (
-          <Link to="/$owner/$name/actions/runs/$runId" params={{ owner, name, runId: r.id }} className="ax-rr-t">{title}</Link>
+          <Link to="/$owner/$name/actions/runs/$runId" params={{ owner, name, runId: r.id }} className="ui-rw-n ui-rw-n2">{title}</Link>
         )}
-        <span className="ax-rr-s">
-          <b>{r.workflowName || r.workflowPath}</b> #{r.runNumber}: {t("run.byLine", { event: r.event, actor })} <BotMark login={actor} />
-          {r.attempt > 1 && <> · {t("run.attempt", { n: r.attempt })}</>}
-          {r.error && <> · <span className="ax-rr-err">{r.error}</span></>}
-          {r.needsApproval && <> <span className="ui-chip ui-chip-warn">{t("run.needsApproval")}</span></>}
-          {r.fork && <> <span className="ui-chip">{t("run.fork")}</span></>}
-          {r.external && <> <span className="ui-chip ui-chip-acc">{t("run.github")}</span></>}
+        <span className="ui-rw-s">
+          <span className="ax-ell">{r.workflowName || r.workflowPath} #{r.runNumber}</span>
+          <code className="ui-ref">{branchOf(r.ref)}</code>
+          {r.sha && <Link to="/$owner/$name/commit/$sha" params={{ owner, name, sha: r.sha }} className="ax-sha ui-rw-x ui-wide">{shortSha(r.sha)}</Link>}
+          <span className="ui-wide">{t("run.byLine", { event: eventName(t, r.event), actor })} <BotMark login={actor} /></span>
+          {r.attempt > 1 && <span>{t("run.attempt", { n: r.attempt })}</span>}
+          {r.error && <span className="ax-rr-err ax-ell">{r.error}</span>}
+          {r.needsApproval && <span className="ui-chip ui-chip-warn">{t("run.needsApproval")}</span>}
+          {r.fork && <span className="ui-chip">{t("run.fork")}</span>}
+          {r.external && <span className="ui-chip ui-chip-acc">{t("run.github")}</span>}
+          <span className="ui-late">{when}</span>
         </span>
       </span>
-      <span className="ax-rr-ref">
-        <code className="ax-ref">{branchOf(r.ref)}</code>
-        {r.sha && <Link to="/$owner/$name/commit/$sha" params={{ owner, name, sha: r.sha }} className="ax-sha">{shortSha(r.sha)}</Link>}
-      </span>
-      <span className="ax-rr-tm">
-        <span className="ui-tm"><When iso={r.createdAt} /></span>
-        <span className="ui-tm">{duration(r.startedAt, r.completedAt)}</span>
+      <span className="ui-rw-e ui-wide">
+        {duration(r.startedAt, r.completedAt)}
+        <br />
+        {when}
       </span>
     </li>
   );
@@ -184,7 +244,7 @@ function DispatchDialog({ repo, workflows, first, open, onOpenChange: setOpen }:
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen} title={t("dispatch.title", { name: workflow?.name || path })} description={t("dispatch.hint")} trigger={<Button variant="primary" icon="play">{t("dispatch.button")}</Button>}>
+    <Dialog open={open} onOpenChange={setOpen} title={t("dispatch.title", { name: workflow?.name || path })} description={t("dispatch.hint")} trigger={<Button icon="play">{t("dispatch.button")}</Button>}>
       <form className="acc-form" onSubmit={submit}>
         {workflows.length > 1 && (
           <Select label={t("dispatch.workflow")} value={path} onValueChange={setPath} options={workflows.map((w) => ({ value: w.path, label: w.name || w.path }))} />

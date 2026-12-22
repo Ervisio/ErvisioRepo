@@ -632,7 +632,7 @@ const updatesRoute = createRoute({ getParentRoute: () => adminLayoutRoute, path:
 const actionsRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: "/$owner/$name/actions",
-  validateSearch: (s: Record<string, unknown>): RunsSearch => ({ workflow: str(s.workflow), event: str(s.event), status: str(s.status), branch: str(s.branch), page: num(s.page), start: bool(s.start) }),
+  validateSearch: (s: Record<string, unknown>): RunsSearch => ({ workflow: str(s.workflow), event: str(s.event), status: str(s.status), branch: str(s.branch), q: str(s.q), page: num(s.page), start: bool(s.start) }),
   component: function Actions() {
     const p = actionsRoute.useParams();
     return <RunsPage owner={p.owner} name={p.name} search={actionsRoute.useSearch()} />;

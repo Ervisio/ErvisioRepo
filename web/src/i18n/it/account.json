@@ -248,5 +248,8 @@
   "orgs.newTitle": "Crea un’organizzazione",
   "orgs.newHint": "Raggruppa repository e persone sotto un unico nome.",
   "tab.credentials": "Credenziali Git",
-  "tab.ai-connections": "Connessioni AI"
+  "tab.ai-connections": "Connessioni AI",
+  "appearance.lists": "Run e commit",
+  "appearance.splitView": "Elenco e dettaglio affiancati",
+  "appearance.splitViewHint": "Nelle finestre larghe almeno 1000 pixel. Il tasto V fa lo stesso."
 }

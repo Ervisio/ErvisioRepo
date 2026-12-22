@@ -5,19 +5,20 @@ import { useReleases } from "../../api/releases.ts";
 import type { Repo } from "../../api/repos.ts";
 import { currentLocale } from "../../i18n/locale.ts";
 import { useT } from "../../i18n/useT.ts";
-import { Badge, Icon, Person, type IconName } from "../../ui/index.ts";
+import { Icon, Person, type IconName } from "../../ui/index.ts";
 import { useRepoSize, When } from "./common.tsx";
 import { RepoImage } from "../../ui/AvatarImg.tsx";
 import { ForkLine } from "../imports/RepoBits.tsx";
 
-const SHOWN_CONTRIBUTORS = 12;
-const visibilityIcon: Record<Repo["visibility"], IconName> = { private: "lock", internal: "shield", public: "users" };
+const SHOWN_CONTRIBUTORS = 6;
+const visibilityIcon: Record<Repo["visibility"], IconName> = { private: "lock", internal: "users", public: "globe" };
 
 /** Right column of the repository home: About, Releases, Contributors and Languages. */
-export function RepoSidebar({ repo, refName, hasReadme }: { repo: Repo; refName: string; hasReadme: boolean }) {
+export function RepoSidebar({ repo, refName }: { repo: Repo; refName: string }) {
+  const t = useT("code");
   return (
-    <aside className="rp-side">
-      <About repo={repo} hasReadme={hasReadme} />
+    <aside className="rp-side" aria-label={t("side.label")}>
+      <About repo={repo} />
       <Releases repo={repo} />
       <Contributors repo={repo} refName={refName} />
       <Languages repo={repo} refName={refName} />
@@ -37,7 +38,7 @@ function Group({ title, count, to, children }: { title: string; count?: string; 
   );
 }
 
-function About({ repo, hasReadme }: { repo: Repo; hasReadme: boolean }) {
+function About({ repo }: { repo: Repo }) {
   const t = useT("code");
   const tr = useT("repos");
   const size = useRepoSize(repo);
@@ -47,12 +48,6 @@ function About({ repo, hasReadme }: { repo: Repo; hasReadme: boolean }) {
       {repo.avatarUrl && <RepoImage src={repo.avatarUrl} size={40} zoom />}
       {repo.description ? <p className="rp-sd">{repo.description}</p> : <p className="rp-sd rp-none">{t("side.noDescription")}</p>}
       <ul className="rp-sf">
-        {hasReadme && (
-          <li>
-            <Icon name="book" />
-            <a href="#readme">{t("side.readme")}</a>
-          </li>
-        )}
         <li>
           <Icon name={visibilityIcon[repo.visibility]} />
           <span>{tr(`visibility.${repo.visibility}`)}</span>
@@ -60,7 +55,7 @@ function About({ repo, hasReadme }: { repo: Repo; hasReadme: boolean }) {
         <li>
           <Icon name="branch" />
           <span>
-            {t("side.defaultBranch")} <b>{repo.defaultBranch}</b>
+            {t("side.defaultBranch")} <code>{repo.defaultBranch}</code>
           </span>
         </li>
         <li title={size.hint}>
@@ -79,12 +74,6 @@ function About({ repo, hasReadme }: { repo: Repo; hasReadme: boolean }) {
             )}
           </li>
         )}
-        <li>
-          <Icon name="star" />
-          <span>
-            <b>{repo.starsCount}</b> {t(repo.starsCount === 1 ? "side.stars.one" : "side.stars.other")}
-          </span>
-        </li>
       </ul>
     </Group>
   );
@@ -101,7 +90,6 @@ function Releases({ repo }: { repo: Repo }) {
   // The list is paged without a total: a full page means "at least this many".
   const capped = (list.data?.length ?? 0) === PAGE_SIZE;
   const total = rows ? `${rows.length}${capped ? "+" : ""}` : undefined;
-  const more = (rows?.length ?? 0) - 1;
   const all = (
     <Link to="/$owner/$name/releases" params={{ owner, name }}>
       {t("side.releases")}
@@ -115,19 +103,9 @@ function Releases({ repo }: { repo: Repo }) {
           <>
             <Link className="rp-rel" to="/$owner/$name/releases/tag/$tag" params={{ owner, name, tag: latest.tag }}>
               <Icon name="tag" />
-              <span className="rp-rel-t">
-                <span className="rp-rel-n">
-                  <b>{latest.name || latest.tag}</b>
-                  {latest.latest && <Badge tone="ok">{tl("badge.latest")}</Badge>}
-                </span>
-                <When iso={latest.publishedAt ?? latest.createdAt} />
-              </span>
+              <b title={latest.latest ? tl("badge.latest") : undefined}>{latest.name || latest.tag}</b>
+              <When iso={latest.publishedAt ?? latest.createdAt} />
             </Link>
-            {more > 0 && (
-              <Link className="rp-more" to="/$owner/$name/releases" params={{ owner, name }}>
-                {t(more === 1 ? "side.moreReleases.one" : "side.moreReleases.other", { count: capped ? `${more}+` : more })}
-              </Link>
-            )}
           </>
         ) : (
           <>
@@ -148,19 +126,15 @@ function Contributors({ repo, refName }: { repo: Repo; refName: string }) {
   const q = useContributors(repo.owner, repo.name, refName, SHOWN_CONTRIBUTORS);
   if (!q.data || q.data.items.length === 0) return null;
   const { total, items } = q.data;
+  const nf = new Intl.NumberFormat(currentLocale());
   const rest = total - items.length;
   return (
     <Group title={t("side.contributors")} count={String(total)}>
-      <ul className="rp-avs">
+      <ul className="rp-ppl">
         {items.map((c, i) => (
           <li key={i}>
-            <Person
-              show="avatar"
-              standalone
-              size={32}
-              name={c.name}
-              user={c.username ? { username: c.username, avatarUrl: c.avatarUrl, source: c.source, profileUrl: c.profileUrl } : undefined}
-            />
+            <Person size={20} name={c.name} user={c.username ? { username: c.username, avatarUrl: c.avatarUrl, source: c.source, profileUrl: c.profileUrl } : undefined} />
+            <span>{t(c.commits === 1 ? "side.commits.one" : "side.commits.other", { count: nf.format(c.commits) })}</span>
           </li>
         ))}
       </ul>

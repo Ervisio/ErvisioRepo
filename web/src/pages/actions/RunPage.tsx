@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+import { Suspense, useEffect, useRef } from "react";
 import {
   useCancelJob,
   useRerunJob,
@@ -14,13 +14,19 @@ import {
 import { canWrite } from "../../api/code.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
+import { lazyPage } from "../../lib/lazyPage.tsx";
 import { BotMark, Button, EmptyState, Icon, InitialsAvatar, Select } from "../../ui/index.ts";
+import { useSplit, useSplitKey } from "../../ui/shell/SplitView.tsx";
+import { useTrailName } from "../../ui/shell/trail.ts";
 import { useNotify } from "../account/common.tsx";
 import { Gate, RepoFrame, shortSha, When } from "../code/common.tsx";
-import { branchOf, duration, isActive, runState, StatusIcon, StatusPill, waited } from "./common.tsx";
+import { branchOf, duration, isActive, lastRunFilter, runState, StatusIcon, StatusPill, waited } from "./common.tsx";
 import { JobLog } from "./JobLog.tsx";
 import { RunArtifacts, RunSummaries } from "./RunOutputs.tsx";
 import { HolderLink, WaitText } from "./WaitText.tsx";
+
+// Only the side by side view needs the list.
+const Runs = lazyPage(() => import("./RunsPage.tsx"), "Runs");
 
 /** What the address of a run selects: a job (or "summary") and an earlier attempt. */
 export type RunSearch = { job?: string; attempt?: number };
@@ -28,8 +34,21 @@ export type RunSearch = { job?: string; attempt?: number };
 export function RunPage({ owner, name, runId, search }: { owner: string; name: string; runId: string; search: RunSearch }) {
   return (
     <RepoFrame owner={owner} name={name} tab="actions" section="act">
-      {(repo) => <RunDetail repo={repo} runId={runId} search={search} />}
+      {(repo) => <RunBody repo={repo} runId={runId} search={search} />}
     </RepoFrame>
+  );
+}
+
+/** The run alone, or beside the list it was opened from (V). */
+function RunBody({ repo, runId, search }: { repo: Repo; runId: string; search: RunSearch }) {
+  useSplitKey();
+  const run = useRun(repo.owner, repo.name, runId).data;
+  useTrailName(run && `${run.workflowName || run.workflowPath} #${run.runNumber}`);
+  if (!useSplit()) return <RunDetail repo={repo} runId={runId} search={search} />;
+  return (
+    <Suspense fallback={null}>
+      <Runs repo={repo} search={lastRunFilter(repo.id)} open={{ id: runId, search }} />
+    </Suspense>
   );
 }
 
@@ -43,7 +62,7 @@ function pick(jobs: ActionsJob[], id?: string): ActionsJob | undefined {
   );
 }
 
-function RunDetail({ repo, runId, search }: { repo: Repo; runId: string; search: RunSearch }) {
+export function RunDetail({ repo, runId, search }: { repo: Repo; runId: string; search: RunSearch }) {
   const t = useT("actions");
   const { owner, name } = repo;
   const { job } = search;

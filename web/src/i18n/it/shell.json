@@ -162,5 +162,8 @@
   "title.release": "Release",
   "title.editRelease": "Modifica la release",
   "section.openOne": "{name}, 1 aperta",
-  "bell.unreadOne": "Notifiche, 1 non letta"
+  "bell.unreadOne": "Notifiche, 1 non letta",
+  "split.on": "Mostra elenco e dettaglio affiancati (V)",
+  "split.off": "Torna all'elenco intero (V)",
+  "keys.split": "Run e commit: elenco e dettaglio affiancati"
 }

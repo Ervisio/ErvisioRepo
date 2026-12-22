@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
+import { useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { canWrite, isHydrating, useFiles, useTreeLevels, useTreeNames, type Tree, type TreeEntry } from "../../api/code.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
@@ -28,10 +28,10 @@ function ancestors(path: string): string[] {
 }
 
 /**
- * Code pages with the file tree on the left (round 018 A): a sticky surface with close,
- * Add file, the branch picker, "Go to file" (t) and the folders: the ones that lead to the open
- * path come in one request, the others when they are opened. Below
- * 900 px the tree opens from a button in the top row. `top` is that row's content.
+ * Code pages with the file tree on the left, at the edge of the page and as tall as it: the branch picker, close,
+ * "Go to file" (T) and the folders. The ones that lead to the open path come in one request, the others when they are
+ * opened. Below 900 px the tree opens from a button in the top row. `top` is that row's content: the name of the
+ * folder or of the file (the way to it is in the header of the shell) and its actions.
  */
 export function CodeLayout({ repo, refName, path, isDir, onPickRef, minimal, top, children }: {
   repo: Repo;
@@ -77,7 +77,7 @@ export function CodeLayout({ repo, refName, path, isDir, onPickRef, minimal, top
       <div className="cx-main">
         <div className="cx-top">
           {!shown && (
-            <Button icon="layers" className="rp-ib" aria-label={t("tree.open")} title={t("tree.open")} aria-expanded={false} onClick={() => toggle(true)} />
+            <Button icon="sidebar" variant="ghost" className="rp-ib" aria-label={t("tree.open")} title={t("tree.open")} aria-expanded={false} onClick={() => toggle(true)} />
           )}
           {top}
         </div>
@@ -106,38 +106,41 @@ function FileTree({ repo, refName, path, isDir, onPickRef, minimal, onClose }: {
   const isOpen = (dir: string) => toggled.get(dir) ?? openByDefault.has(dir);
   const flip = (dir: string) => setToggled((m) => new Map(m).set(dir, !isOpen(dir)));
   const writable = canWrite(repo.permission) && root.data?.ref.kind === "branch";
+  // The open file is on screen in a long tree too: every level above it is already there.
+  const box = useRef<HTMLElement>(null);
+  const loaded = levels && root.isSuccess;
+  useLayoutEffect(() => {
+    const el = box.current?.querySelector<HTMLElement>("[aria-current]");
+    if (!loaded || !box.current || !el) return;
+    const top = el.getBoundingClientRect().top - box.current.getBoundingClientRect().top;
+    if (top < 0 || top > box.current.clientHeight - 40) box.current.scrollTop += top - box.current.clientHeight / 2;
+  }, [path, loaded]);
 
   return (
-    <aside className="cx-tree" aria-label={t("tree.files")}>
+    <aside className="cx-tree" ref={box} aria-label={t("tree.files")}>
       <div className="cx-th">
-        <Button icon="layers" variant="ghost" className="rp-ib" aria-label={t("tree.close")} title={t("tree.close")} aria-expanded onClick={onClose} />
-        <b>{t("tree.files")}</b>
-        {!minimal && writable && (
+        {onPickRef && !minimal ? <RefSwitcher owner={owner} name={name} current={refName} onPick={onPickRef} /> : <b>{t("tree.files")}</b>}
+        <span className="ui-grow" />
+        {!minimal && !isDir && writable && (
           <Link
             to="/$owner/$name/new"
             params={{ owner, name }}
-            search={{ ref: refName, path: (isDir ? path : path.split("/").slice(0, -1).join("/")) || undefined }}
-            className="ui-btn ui-btn-secondary rp-ib"
+            search={{ ref: refName, path: path.split("/").slice(0, -1).join("/") || undefined }}
+            className="ui-btn ui-btn-ghost rp-ib"
             aria-label={t("tree.addFile")}
             title={t("tree.addFile")}
           >
             <Icon name="plus" />
           </Link>
         )}
+        <Button icon="sidebar" variant="ghost" className="rp-ib" aria-label={t("tree.close")} title={t("tree.close")} aria-expanded onClick={onClose} />
       </div>
       {!minimal && (
-        <>
-          {onPickRef && (
-            <div className="cx-ref">
-              <RefSwitcher owner={owner} name={name} current={refName} onPick={onPickRef} />
-            </div>
-          )}
-          <label className="cx-find">
-            <Icon name="search" />
-            <input data-goto-file="" type="search" value={filter} placeholder={t("tree.goToFile")} aria-label={t("tree.goToFile")} onChange={(e) => setFilter(e.target.value)} />
-            <kbd aria-hidden="true">t</kbd>
-          </label>
-        </>
+        <label className="cx-find">
+          <Icon name="search" />
+          <input data-goto-file="" type="search" value={filter} placeholder={t("tree.goToFile")} aria-label={t("tree.goToFile")} onChange={(e) => setFilter(e.target.value)} />
+          <kbd aria-hidden="true">T</kbd>
+        </label>
       )}
       {filter.trim() ? (
         <Filtered repo={repo} refName={refName} filter={filter} current={path} />

@@ -1,4 +1,3 @@
-import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { CACHES_PER_PAGE, useCaches, useDeleteCache, useDeleteCaches, type ActionsCache, type CacheSort } from "../../api/actions.ts";
 import { canMaintain } from "../../api/code.ts";
@@ -8,11 +7,10 @@ import { Button, ConfirmDialog, EmptyState, Input, Select, SettingsSection, Tabl
 import { useNotify } from "../account/common.tsx";
 import { formatBytes, Gate, Pager, RepoFrame, When } from "../code/common.tsx";
 import { branchOf } from "./common.tsx";
-import { WorkflowNav, type RunsSearch } from "./RunsPage.tsx";
 
 const sorts: CacheSort[] = ["lastUsed", "created", "size"];
 
-/** Actions > Caches (GitHub style): the workflow sidebar and the cache list of the repository. */
+/** Actions > Caches, from the toolbar of the runs. */
 export function CachesPage({ owner, name }: { owner: string; name: string }) {
   return (
     <RepoFrame owner={owner} name={name} tab="actions" section="act">
@@ -23,22 +21,10 @@ export function CachesPage({ owner, name }: { owner: string; name: string }) {
 
 function CachesView({ repo }: { repo: Repo }) {
   const t = useT("actions");
-  const navigate = useNavigate();
-  const go = (patch: Partial<RunsSearch>) => void navigate({ to: "/$owner/$name/actions", params: { owner: repo.owner, name: repo.name }, search: patch });
   return (
-    <div className="ax-layout">
-      <WorkflowNav repo={repo} search={{}} go={go} page="caches" />
-      <div className="ax-main">
-        <div className="ax-lh">
-          <h2 className="ax-h2">{t("caches.title")}</h2>
-        </div>
-        <p className="ui-note">{t("caches.hint")}</p>
-        {canMaintain(repo.permission) ? (
-          <Caches owner={repo.owner} name={repo.name} />
-        ) : (
-          <EmptyState icon="lock" title={t("caches.forbidden")} />
-        )}
-      </div>
+    <div className="ax-main">
+      <p className="ui-note">{t("caches.hint")}</p>
+      {canMaintain(repo.permission) ? <Caches owner={repo.owner} name={repo.name} /> : <EmptyState icon="lock" title={t("caches.forbidden")} />}
     </div>
   );
 }

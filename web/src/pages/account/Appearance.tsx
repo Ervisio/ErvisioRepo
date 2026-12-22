@@ -78,6 +78,13 @@ export function Appearance() {
           </SettingRow>
         </SettingsCard>
       </SettingsSection>
+      <SettingsSection title={t("appearance.lists")}>
+        <SettingsCard>
+          <SettingRow label={t("appearance.splitView")} description={t("appearance.splitViewHint")}>
+            <Toggle label={t("appearance.splitView")} checked={prefs.splitView} onChange={(splitView) => change({ splitView })} />
+          </SettingRow>
+        </SettingsCard>
+      </SettingsSection>
       <SettingsSection title={t("appearance.keyboard")}>
         <SettingsCard>
           <SettingRow label={t("appearance.singleKeys")} description={t("appearance.singleKeysHint")}>

@@ -33,6 +33,8 @@ const paths = {
   palette: <><path d="M12 3a9 9 0 1 0 0 18c1.500 0 2-1 2-2s-.7-1.500-.7-2.400c0-1 .8-1.600 1.800-1.600H17a4 4 0 0 0 4-4c0-4.500-4-8-9-8z" /><path d="M7.500 11.500h.01M10.500 7.500h.01M15 8h.01" strokeWidth="2.4" /></>,
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   sidebar: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /></>,
+  split: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M10 4v16M5.500 8.500h2M5.500 12h2" /></>,
+  filter: <path d="M4 6h16M7 12h10M10 18h4" />,
   monitor: <><rect x="3" y="4" width="18" height="13" rx="2" /><path d="M12 17v4m-4 0h8" /></>,
   send: <><path d="M12 19V5" /><path d="m5 12 7-7 7 7" /></>,
   stop: <rect x="7" y="7" width="10" height="10" rx="1" fill="currentColor" />,

@@ -21,7 +21,6 @@
   "filter.event": "Event",
   "filter.status": "Status",
   "filter.branch": "Branch",
-  "filter.any": "Any",
   "filter.apply": "Apply",
   "filterStatus.queued": "Queued",
   "filterStatus.in_progress": "Running",
@@ -481,5 +480,14 @@
   "codebuild.st.stopped": "Stopped",
   "codebuild.console": "AWS console",
   "codebuild.took": "took {duration}",
-  "dispatch.workflow": "Workflow"
+  "dispatch.workflow": "Workflow",
+  "runs.none": "No runs yet",
+  "filter.search": "Title, branch or sha",
+  "filter.more": "Filters",
+  "filter.clear": "Clear the filters",
+  "filter.remove": "Remove the filter {name}",
+  "filterStatus.all": "All",
+  "event.workflow_dispatch": "manual start",
+  "event.schedule": "schedule",
+  "event.pull_request": "pull request"
 }

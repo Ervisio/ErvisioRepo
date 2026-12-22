@@ -21,51 +21,35 @@
 
 .ax-ell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ax-push { margin-left: auto; }
-.ax-ref { padding: 1px 7px; border-radius: 6px; background: var(--sel); color: var(--accent); font: 12px var(--mono); white-space: nowrap; }
-.ax-search { display: flex; align-items: center; gap: 8px; width: 220px; min-width: 0; height: 30px; padding: 0 10px; box-sizing: border-box; border-radius: var(--b-rc); background: var(--bg); }
+.ax-ref { padding: 0 7px; border-radius: 6px; background: var(--raise); color: var(--ink2); font: 500 12px/20px var(--mono); white-space: nowrap; }
+.ax-search { display: flex; align-items: center; gap: 8px; width: 220px; min-width: 0; height: 30px; padding: 0 10px; box-sizing: border-box; border-radius: var(--b-rc); background: var(--surface); }
 .ax-search svg { color: var(--ink3); flex: none; }
 .ax-search:focus-within { outline: 2px solid var(--accent); outline-offset: 0; }
 .ax-search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; color: var(--ink); font: 13px var(--font); }
 .ax-search input::placeholder { color: var(--ink2); opacity: 1; }
 
-/* Side columns: workflows (runs page) and jobs (run page). */
-.ax-layout, .ax-grid { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 28px; align-items: start; }
-.ax-nav, .ax-jn { display: flex; flex-direction: column; gap: 2px; position: sticky; top: 16px; min-width: 0; }
-.ax-nav h2 { margin: 0 0 12px; font-size: 18px; font-weight: 600; }
-:is(.ax-nav, .ax-jn) h3 { margin: 18px 10px 6px; font-size: 12px; font-weight: 600; color: var(--ink3); }
+/* Column of the jobs of a run. */
+.ax-grid { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 32px; align-items: start; }
+.ax-jn { display: flex; flex-direction: column; gap: 2px; position: sticky; top: calc(var(--spt, 0px) + 16px); min-width: 0; }
+.ax-jn h3 { margin: 18px 10px 6px; font-size: 12.5px; font-weight: 600; color: var(--ink2); }
 .ax-ni { display: flex; align-items: center; gap: 10px; width: 100%; min-height: var(--ctl); padding: 0 10px; box-sizing: border-box; border: 0; border-radius: 9px; background: none; color: var(--ink2); font: inherit; font-size: 14px; text-align: left; text-decoration: none; cursor: pointer; }
 .ax-ni:hover { background: var(--surface); color: var(--ink); }
 .ax-ni[aria-current] { background: var(--raise); color: var(--ink); font-weight: 500; }
 .ax-ni:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .ax-ni .ui-icon { color: var(--ink3); flex: none; }
 .ax-ni .ui-tm { margin-left: auto; }
-.ax-jn .ax-ni { min-height: 36px; }
 .ax-nnote { padding: 0 10px; }
 
-/* Runs page */
+/* Lists of runs and of caches */
 .ax-main { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
-.ax-lh { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.ax-h2 { margin: 0 auto 0 0; font-size: 22px; font-weight: 600; letter-spacing: -.02em; color: var(--ink); overflow-wrap: anywhere; }
 .ax-find { display: flex; gap: 8px; }
 .ax-find .ui-field { flex: 1; min-width: 0; }
-.ax-bxh { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 4px 8px 10px; font-size: 13.5px; }
+.ax-bxh { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 0 0 8px; border-bottom: 1px solid var(--thin); font-size: 13.5px; }
 .ax-bxh b { margin-right: auto; font-weight: 600; }
 .ax-flt .ui-select { height: 30px; min-width: 0; background: transparent; color: var(--ink2); }
-:root:root .ax-bxh .ax-flt .ui-select { background: transparent; }
-:root:root .ax-bxh .ax-flt .ui-select:hover { background: var(--raise); }
-.ax-rows { list-style: none; margin: 0; }
-.ax-rr { display: grid; grid-template-columns: 18px minmax(0, 1fr) 150px 130px; gap: 12px; align-items: center; padding: var(--row-pad) 12px; border-radius: 8px; }
-.ax-rr:hover { background: var(--surface); }
-.ax-rr-m { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.ax-rr-t { color: var(--ink); font-weight: 600; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ax-rr-t:hover { color: var(--accent); }
-.ax-rr-s { font-size: 12.5px; color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ax-rr-s b { color: var(--ink); font-weight: 600; }
-.ax-rr-ref { min-width: 0; overflow: hidden; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
-.ax-rr-ref .ax-ref { max-width: 100%; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
+:root:root:root .ax-flt .ui-select { background: transparent; }
+:root:root:root .ax-flt .ui-select:hover { background: var(--surface); }
 .ax-rr-err { color: var(--err); }
-.ax-rr-tm { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
-.ax-rr-tm .rp-when { color: inherit; font-size: inherit; }
 
 /* Run page: header, job column, job card */
 .ax-head { display: flex; flex-direction: column; gap: 6px; }
@@ -83,10 +67,10 @@
 .ax-forknote { margin: 0; padding: 8px 12px; border-radius: var(--b-rc); background: var(--warn-s); color: var(--ink); font-size: 13.5px; }
 
 .ax-jc { min-width: 0; }
-.ax-jh { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 10px 12px; }
+.ax-jh { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; min-height: var(--ctl); padding: 0 0 10px; border-bottom: 1px solid var(--thin); }
 .ax-jt { margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
 .ax-jr { margin-left: auto; display: flex; align-items: center; gap: 6px; }
-:root:root .ax-jr .ui-btn { background: var(--bg); }
+
 :root:root .ax-jr .ui-btn[aria-pressed="true"] { background: var(--sel); }
 :root:root .ax-jr .ui-btn[aria-pressed="true"] .ui-icon { color: var(--accent); }
 .ax-jobact { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 4px 8px; padding: 8px 12px; border-radius: var(--b-rc); background: var(--warn-s); color: var(--ink); font-size: 13.5px; }
@@ -166,14 +150,12 @@
 .ax-logmore { display: flex; justify-content: center; padding: 10px; }
 
 @container main (max-width: 900px) {
-  .ax-layout, .ax-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  .ax-nav, .ax-jn { position: static; flex-direction: row; overflow-x: auto; scrollbar-width: none; }
-  :is(.ax-nav, .ax-jn) :is(h2, h3) { display: none; }
+  .ax-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .ax-jn { position: static; flex-direction: row; overflow-x: auto; scrollbar-width: none; }
+  .ax-jn h3 { display: none; }
   .ax-ni { flex: none; width: auto; white-space: nowrap; }
 }
 @container main (max-width: 760px) {
-  .ax-rr { grid-template-columns: 18px minmax(0, 1fr) 80px; }
-  .ax-rr-ref { display: none; }
   .ax-tr { flex-direction: column; gap: 10px; }
   .ax-jr { margin-left: 0; width: 100%; flex-wrap: wrap; }
   .ax-search { flex: 1 1 100%; width: auto; height: 36px; }

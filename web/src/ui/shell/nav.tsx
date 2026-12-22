@@ -128,14 +128,16 @@ export function repoSub(pathname: string): string {
 
 /**
  * Pages that need the width: a folder, a file, a commit, a comparison, a run, the changes of a pull request. They
- * have a sidebar preference of their own and ignore the centred column.
+ * have a sidebar preference of their own and ignore the centred column. `split`: the lists of runs and commits show
+ * the open item beside them.
  */
-export function readingPage(ctx: ShellContext, pathname: string, search: { path?: unknown; tab?: unknown }): boolean {
+export function readingPage(ctx: ShellContext, pathname: string, search: { path?: unknown; tab?: unknown }, split: boolean): boolean {
   if (ctx.kind !== "repo") return false;
   const [, , sub = "", kind = ""] = segments(pathname);
   if (sub === "") return !!search.path;
   if (["blob", "edit", "new", "commit", "compare", "tree", "blame"].includes(sub)) return true;
-  if (sub === "actions") return kind === "runs";
+  if (sub === "actions") return kind === "runs" || (split && !kind);
+  if (sub === "commits") return split;
   return sub === "pulls" && !!kind && search.tab === "files";
 }
 

@@ -1,13 +1,15 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
+import { ApiError } from "../../api/http.ts";
 import { canWrite, useTree, useTreeLevels, useTreeNames, type CommitUser, type Tree, type TreeEntry } from "../../api/code.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
-import { Button, EmptyState, Icon, Menu, MenuItem, MenuSeparator } from "../../ui/index.ts";
+import { Button, EmptyState, Icon } from "../../ui/index.ts";
+import { useShell } from "../../ui/shell/context.ts";
 import { usePageTitle } from "../../ui/shell/title.ts";
 import { EmptyRepoCard } from "../repos/RepoPage.tsx";
 import { RepoImportBanner } from "../imports/RepoBits.tsx";
-import { AuthorAvatar, AuthorName, Crumb, dirOf, Gate, RefSwitcher, RepoFrame, shortSha, When } from "./common.tsx";
+import { AuthorAvatar, AuthorName, dirOf, Gate, RefSwitcher, RepoFrame, shortSha, When } from "./common.tsx";
 import { CodeLayout } from "./FileTree.tsx";
 import { Readme, RepoDocs } from "./Readme.tsx";
 import { CloneMenu } from "./CloneMenu.tsx";
@@ -47,23 +49,52 @@ function HomeBody({ repo, refName }: { repo: Repo; refName: string }) {
   const { query, tree, commits } = useDirectory(repo, refName, "");
   const notFound =
     refName === repo.defaultBranch ? <EmptyRepoCard repo={repo} /> : <EmptyState icon="folder" title={t("tree.notFound")} description={t("tree.notFoundHint", { ref: refName })} />;
+  const { goToFile } = useShell();
+  const empty = refName === repo.defaultBranch && query.error instanceof ApiError && query.error.status === 404;
   return (
-      <div className="rp-home">
-        <div className="rp-main">
-          <RepoImportBanner repo={repo} />
-          <div className="rp-bar">
+    <div className="rp-home">
+      <div className="rp-main">
+        <RepoImportBanner repo={repo} />
+        {!empty && (
+          <div className="ui-tools rp-tools">
             <RefSwitcher owner={owner} name={name} current={refName} onPick={(ref) => void navigate({ to: "/$owner/$name", params: { owner, name }, search: { ref } })} />
-            <span className="acc-grow" />
+            <Button variant="ghost" icon="search" aria-label={t("tree.goToFile")} aria-keyshortcuts="T" title={`${t("tree.goToFile")} (T)`} onClick={goToFile}>
+              <span className="cx-lbl">{t("tree.goToFile")}</span>
+            </Button>
+            <span className="ui-grow" />
+            <HistoryLink repo={repo} refName={refName} path="" />
+            <AddFileLink repo={repo} tree={tree} refName={refName} path="" />
             <CloneMenu repo={repo} refName={refName} />
-            <RepoMore repo={repo} refName={refName} path="" />
           </div>
-          <Gate query={query} notFound={notFound}>
-            {(data) => <FileBox key={refName} repo={repo} tree={data} commits={commits} refName={refName} path="" rows={HOME_ROWS} />}
-          </Gate>
-          {!query.isError && <RepoDocs key={refName} repo={repo} refName={refName} tree={tree} />}
-        </div>
-        <RepoSidebar repo={repo} refName={refName} hasReadme={!!tree?.readme} />
+        )}
+        <Gate query={query} notFound={notFound}>
+          {(data) => <FileList key={refName} repo={repo} tree={data} commits={commits} refName={refName} path="" rows={HOME_ROWS} />}
+        </Gate>
+        {!query.isError && <RepoDocs key={refName} repo={repo} refName={refName} tree={tree} />}
       </div>
+      <RepoSidebar repo={repo} refName={refName} />
+    </div>
+  );
+}
+
+function HistoryLink({ repo, refName, path }: { repo: Repo; refName: string; path: string }) {
+  const t = useT("code");
+  return (
+    <Link className="ui-btn ui-btn-ghost" to="/$owner/$name/commits" params={{ owner: repo.owner, name: repo.name }} search={{ ref: refName, path: path || undefined }} aria-label={t("tree.history")} title={t("tree.history")}>
+      <Icon name="clock" />
+      <span className="cx-lbl">{t("tree.history")}</span>
+    </Link>
+  );
+}
+
+/** Only on a branch, for the people who can write. */
+function AddFileLink({ repo, tree, refName, path }: { repo: Repo; tree: Tree | undefined; refName: string; path: string }) {
+  const t = useT("code");
+  if (!canWrite(repo.permission) || tree?.ref.kind !== "branch") return null;
+  return (
+    <Link className="ui-btn ui-btn-ghost rp-ib" to="/$owner/$name/new" params={{ owner: repo.owner, name: repo.name }} search={{ ref: refName, path: path || undefined }} aria-label={t("tree.addFile")} title={t("tree.addFile")}>
+      <Icon name="plus" />
+    </Link>
   );
 }
 
@@ -85,22 +116,18 @@ function FolderBody({ repo, refName, path }: { repo: Repo; refName: string; path
       onPickRef={(ref) => void navigate({ to: "/$owner/$name", params: { owner, name }, search: { ref, path } })}
       top={
         <>
-          <Crumb owner={owner} name={name} refName={refName} path={path} trailing />
-          <span className="acc-grow" />
-          {canWrite(repo.permission) && tree?.ref.kind === "branch" && (
-            <Link to="/$owner/$name/new" params={{ owner, name }} search={{ ref: refName, path }} className="ui-btn ui-btn-secondary">
-              <Icon name="plus" />
-              <span className="cx-lbl">{t("tree.addFile")}</span>
-            </Link>
-          )}
-          <RepoMore repo={repo} refName={refName} path={path} />
+          <h2 className="cx-name">{path.split("/").pop()}</h2>
+          {tree && <span className="cx-meta">{t(tree.entries.length === 1 ? "tree.count.one" : "tree.count.other", { count: tree.entries.length })}</span>}
+          <span className="ui-grow" />
+          <HistoryLink repo={repo} refName={refName} path={path} />
+          <AddFileLink repo={repo} tree={tree} refName={refName} path={path} />
         </>
       }
     >
       <Gate query={query} notFound={<EmptyState icon="folder" title={t("tree.notFound")} description={t("tree.notFoundHint", { ref: refName })} />}>
         {(data) => (
           <>
-            <FileBox repo={repo} tree={data} commits={commits} refName={refName} path={path} />
+            <FileList repo={repo} tree={data} commits={commits} refName={refName} path={path} />
             {data.readme && <Readme owner={owner} name={name} refName={refName} path={data.readme} />}
           </>
         )}
@@ -115,63 +142,39 @@ function latest(entries: TreeEntry[]) {
   return best;
 }
 
-/** Actions on the code behind one menu: history, add file, settings. */
-function RepoMore({ repo, refName, path }: { repo: Repo; refName: string; path: string }) {
-  const t = useT("code");
-  const tr = useT("repos");
-  const { owner, name } = repo;
-  const writable = canWrite(repo.permission);
-  return (
-    <Menu
-      align="end"
-      label={t("more.actions")}
-      trigger={<Button icon="dots" className="rp-ib" aria-label={t("more.actions")} title={t("more.actions")} />}
-    >
-      <MenuItem asChild>
-        <Link to="/$owner/$name/commits" params={{ owner, name }} search={{ ref: refName, path: path || undefined }}>
-          <Icon name="clock" />
-          {t("tree.history")}
-        </Link>
-      </MenuItem>
-      {writable && (
-        <MenuItem asChild>
-          <Link to="/$owner/$name/new" params={{ owner, name }} search={{ ref: refName, path: path || undefined }}>
-            <Icon name="plus" />
-            {t("tree.addFile")}
-          </Link>
-        </MenuItem>
-      )}
-      {repo.permission === "admin" && (
-        <>
-          <MenuSeparator />
-          <MenuItem asChild>
-            <Link to="/$owner/$name/settings" params={{ owner, name }}>
-              <Icon name="gear" />
-              {tr("settings.link")}
-            </Link>
-          </MenuItem>
-        </>
-      )}
-    </Menu>
-  );
+/** Files people look for first, in this order; the other entries wait behind "show all". */
+const KEY_FILES = ["readme.md", "readme.it.md", "changelog.md", "license", "license.md", "claude.md", "agents.md", "package.json", "go.mod", "cargo.toml", "makefile", "contributing.md"];
+
+/** The rows of a cut list, in the order of the folder: folders without a dot, then the files people look for. */
+function firstRows(entries: TreeEntry[], rows: number): TreeEntry[] {
+  const key = (e: TreeEntry) => KEY_FILES.indexOf(e.name.toLowerCase());
+  const plain = (e: TreeEntry) => !e.name.startsWith(".");
+  const chosen = new Set([
+    ...entries.filter((e) => e.type === "tree" && plain(e)),
+    ...entries.filter((e) => key(e) >= 0).sort((a, b) => key(a) - key(b)),
+    ...entries.filter(plain),
+    ...entries,
+  ].filter((e, i, all) => all.indexOf(e) === i).slice(0, rows));
+  return entries.filter((e) => chosen.has(e));
 }
 
 /**
- * File list (rounds 015 B / 018 A): a surface with the latest commit as a strip over the rows on --bg. `commits`:
- * see useDirectory; its strip keeps its place while it loads. `rows` limits the list, with a button for the rest.
+ * File list, flat on the page: the latest commit on a line over the rows. `commits`: see useDirectory; its strip
+ * keeps its place while it loads. `rows` limits the list, with a button for the rest.
  */
-function FileBox({ repo, tree, commits, refName, path, rows }: { repo: Repo; tree: Tree; commits: TreeEntry["lastCommit"] | null; refName: string; path: string; rows?: number }) {
+function FileList({ repo, tree, commits, refName, path, rows }: { repo: Repo; tree: Tree; commits: TreeEntry["lastCommit"] | null; refName: string; path: string; rows?: number }) {
   const t = useT("code");
   const { owner, name } = repo;
   const [all, setAll] = useState(false);
   const total = tree.entries.length;
   // Two rows more than the limit are shown anyway: a button to reveal them would take the same space.
   const cut = rows !== undefined && !all && total > rows + 2;
-  const entries = cut ? tree.entries.slice(0, rows) : tree.entries;
+  const entries = cut ? firstRows(tree.entries, rows) : tree.entries;
+  const hidden = cut ? tree.entries.filter((e) => !entries.includes(e)) : [];
   return (
-    <div className="ui-box rp-files">
-      {commits ? <LastCommit repo={repo} commit={commits} refName={refName} path={path} /> : commits === undefined && total > 0 && <div className="ui-box-h rp-lc rp-lc-wait" aria-hidden="true"><i /></div>}
-      <div className="ui-in">
+    <div className="rp-files">
+      {commits ? <LastCommit repo={repo} commit={commits} /> : commits === undefined && total > 0 && <LastCommitWait />}
+      <div>
         <table className="rp-tbl">
           <caption className="sr-only">{t("tree.files")}</caption>
           <colgroup>
@@ -216,45 +219,38 @@ function FileBox({ repo, tree, commits, refName, path, rows }: { repo: Repo; tre
             ))}
           </tbody>
         </table>
-        {total === 0 && <p className="ui-note acc-pad">{t("tree.empty")}</p>}
+        {total === 0 && <p className="ui-note rp-pad">{t("tree.empty")}</p>}
         {rows !== undefined && total > rows + 2 && (
           <button type="button" className="rp-all" aria-expanded={!cut} onClick={() => setAll(cut)}>
-            <Icon name="down" className={cut ? "ui-icon" : "ui-icon rp-all-up"} />
-            {cut ? t("tree.showAll", { count: total }) : t("tree.showLess")}
+            <Icon name={cut ? "down" : "up"} />
+            <b>{cut ? t("tree.showAll", { count: total }) : t("tree.showLess")}</b>
+            {cut && <span>{t("tree.others", { count: hidden.length, names: hidden.slice(0, 3).map((e) => e.name).join(", ") })}</span>}
           </button>
         )}
-        {tree.truncated && !cut && <p className="ui-note acc-pad">{t("tree.truncated")}</p>}
+        {tree.truncated && !cut && <p className="ui-note rp-pad">{t("tree.truncated")}</p>}
       </div>
     </div>
   );
 }
 
-/** Strip with the latest commit of a folder or file: author, message, sha, time, History. */
-export function LastCommit({ repo, commit: c, refName, path }: { repo: Repo; commit: { sha: string; summary: string; author: string; authorUser?: CommitUser; date: string }; refName: string; path: string }) {
-  const t = useT("code");
-  const { owner, name } = repo;
+/** The latest commit of a folder or of a file, on one line: author, message, sha, time. */
+export function LastCommit({ repo, commit: c }: { repo: Repo; commit: { sha: string; summary: string; author: string; authorUser?: CommitUser; date: string } }) {
+  const to = { to: "/$owner/$name/commit/$sha", params: { owner: repo.owner, name: repo.name, sha: c.sha } } as const;
   return (
-    <div className="ui-box-h rp-lc">
-      <AuthorAvatar name={c.author} user={c.authorUser} size={22} />
+    <div className="rp-lc">
+      <AuthorAvatar name={c.author} user={c.authorUser} size={20} />
       <span className="rp-lcm">
         <AuthorName name={c.author} user={c.authorUser} />
-        <Link to="/$owner/$name/commit/$sha" params={{ owner, name, sha: c.sha }}>
-          {c.summary}
-        </Link>
+        <Link {...to}>{c.summary}</Link>
       </span>
-      <Link className="rp-hash" to="/$owner/$name/commit/$sha" params={{ owner, name, sha: c.sha }}>
-        {shortSha(c.sha)}
-      </Link>
-      <span className="ui-tm rp-lct">
-        <When iso={c.date} />
-      </span>
-      <Link className="ui-btn ui-btn-ghost rp-hist" aria-label={t("tree.history")} to="/$owner/$name/commits" params={{ owner, name }} search={{ ref: refName, path: path || undefined }}>
-        <Icon name="clock" />
-        <span className="cx-lbl">{t("tree.history")}</span>
-      </Link>
+      <Link className="rp-hash" {...to}>{shortSha(c.sha)}</Link>
+      <When iso={c.date} />
     </div>
   );
 }
+
+/** Its place while it is being looked up. */
+export const LastCommitWait = () => <div className="rp-lc rp-lc-wait" aria-hidden="true"><i /></div>;
 
 function EntryLink({ owner, name, refName, entry: e, lead }: { owner: string; name: string; refName: string; entry: TreeEntry; lead?: ReactNode }) {
   const t = useT("code");

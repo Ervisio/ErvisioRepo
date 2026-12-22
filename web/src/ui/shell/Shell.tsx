@@ -11,7 +11,7 @@ import { useReturnFocus } from "../useReturnFocus.ts";
 import { BottomStrip } from "./BottomStrip.tsx";
 import { SettingsSlotContext, ShellApiContext, type ShellApi, type ShellDialogs, type SidebarMode } from "./context.ts";
 import { useKeepSnapshot, useRememberRepo, useViewer } from "./data.ts";
-import { GoToFileKey } from "./GoToFileKey.tsx";
+import { focusFileField, GoToFileLayer } from "./GoToFileKey.tsx";
 import { Header, PhoneRow } from "./Header.tsx";
 import { KeysDialog } from "./KeysDialog.tsx";
 import { useLiveChanges } from "./live.ts";
@@ -26,7 +26,7 @@ import { Sidebar } from "./Sidebar.tsx";
 import { layerOpen, typing, useShortcut, useShortcutKeys } from "./shortcuts.tsx";
 import { useListKeys } from "./steps.ts";
 import { useSetPrefs } from "./useAppearance.ts";
-import { PHONE, useAppWidth, watchMain } from "./width.ts";
+import { PHONE, SPLIT_ROOM, useAppWidth, watchMain } from "./width.ts";
 
 /** Under this width the full column would leave too little to the page: the rail, and the column over the page. */
 const WIDE = 1280;
@@ -89,11 +89,11 @@ export function Shell({ children, dialogs }: { children: ReactNode; dialogs: She
   const phone = width <= PHONE;
   const prefs = usePrefs();
   const setPrefs = useSetPrefs();
-  const reading = !settings && readingPage(ctx, pathname, search);
+  const reading = !settings && readingPage(ctx, pathname, search, prefs.splitView && width >= SPLIT_ROOM);
   const mode = modeOf(width, settings, reading, prefs);
 
   const [over, setOver] = useState(false);
-  const [layer, setLayer] = useState<"switcher" | "keys" | "palette" | null>(null);
+  const [layer, setLayer] = useState<"switcher" | "keys" | "palette" | "file" | null>(null);
   const [creating, setCreating] = useState<"repo" | "org" | null>(null);
   const [forking, setForking] = useState<Repo | null>(null);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
@@ -142,6 +142,7 @@ export function Shell({ children, dialogs }: { children: ReactNode; dialogs: She
       openSwitcher: () => setLayer("switcher"),
       openPalette: () => setLayer("palette"),
       openKeys: () => setLayer("keys"),
+      goToFile: () => !focusFileField() && setLayer("file"),
       create: (what) => (what === "todo" ? quickTodo?.open() : setCreating(what)),
       fork: setForking,
     }),
@@ -150,6 +151,7 @@ export function Shell({ children, dialogs }: { children: ReactNode; dialogs: She
   useShortcut("b", toggleSidebar);
   useShortcut("r", api.openSwitcher);
   useShortcut("/", api.openPalette);
+  useShortcut("t", api.goToFile, inRepo);
   useShortcut("?", api.openKeys);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -216,7 +218,7 @@ export function Shell({ children, dialogs }: { children: ReactNode; dialogs: She
           {forking && <dialogs.Fork repo={forking} open onOpenChange={(o) => !o && setForking(null)} />}
         </>
       )}
-      <GoToFileKey Dialog={dialogs.GoToFile} />
+      {layer === "file" && <GoToFileLayer Dialog={dialogs.GoToFile} onClose={close} />}
     </ShellApiContext.Provider>
   );
 }

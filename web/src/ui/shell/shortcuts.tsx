@@ -60,6 +60,7 @@ export const shortcutList: { keys: string[]; labelKey: string; single?: boolean 
   { keys: ["T"], labelKey: "keys.file", single: true },
   { keys: ["N"], labelKey: "keys.todo", single: true },
   { keys: ["J", "K"], labelKey: "keys.step", single: true },
+  { keys: ["V"], labelKey: "keys.split", single: true },
   { keys: ["?"], labelKey: "keys.help", single: true },
   { keys: ["Esc"], labelKey: "keys.close" },
 ];

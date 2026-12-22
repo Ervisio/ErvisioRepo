@@ -2,7 +2,7 @@ import * as RTabs from "@radix-ui/react-tabs";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useState, type MouseEvent, type ReactNode } from "react";
-import { rawUrl, useBlob, useReadme, type BlobFile, type Tree } from "../../api/code.ts";
+import { canWrite, rawUrl, useBlob, useReadme, type BlobFile, type Tree } from "../../api/code.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
 import { joinPath, Markdown, type MarkdownContext } from "../../lib/markdown.tsx";
@@ -149,11 +149,17 @@ export function RepoDocs({ repo, refName, tree }: { repo: Repo; refName: string;
               </RTabs.Trigger>
             ))}
           </RTabs.List>
+          <span className="ui-grow" />
+          {canWrite(repo.permission) && tree?.ref.kind === "branch" && (
+            <Link to="/$owner/$name/edit" params={{ owner, name }} search={{ ref: refName, path: current.path }} className="ui-btn ui-btn-ghost rp-ib" aria-label={t("docs.edit", { file: current.path })} title={t("docs.edit", { file: current.path })}>
+              <Icon name="edit" />
+            </Link>
+          )}
           <Link
             to="/$owner/$name/blob"
             params={{ owner, name }}
             search={{ ref: refName, path: current.path }}
-            className="ui-btn ui-btn-ghost rp-ib rp-doc-a"
+            className="ui-btn ui-btn-ghost rp-ib"
             aria-label={t("docs.open", { file: current.path })}
             title={t("docs.open", { file: current.path })}
           >

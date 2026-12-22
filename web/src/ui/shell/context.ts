@@ -34,6 +34,8 @@ export type ShellApi = {
   openSwitcher: () => void;
   openPalette: () => void;
   openKeys: () => void;
+  /** T: the search field of the file tree when it is on screen, a dialog with the same files everywhere else. */
+  goToFile: () => void;
   create: (what: "repo" | "org" | "todo") => void;
   fork: (repo: Repo) => void;
 };

@@ -162,5 +162,8 @@
   "title.release": "Release",
   "title.editRelease": "Edit release",
   "section.openOne": "{name}, 1 open",
-  "bell.unreadOne": "Notifications, 1 unread"
+  "bell.unreadOne": "Notifications, 1 unread",
+  "split.on": "Show the list and the open item side by side (V)",
+  "split.off": "Back to the whole list (V)",
+  "keys.split": "Runs and commits: list and detail side by side"
 }

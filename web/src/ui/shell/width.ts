@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useLayoutEffect, useState, useSyncExternalStore, type RefObject } from "react";
 
 // Room there really is: the window for the shell, #main for the pages, which have a sidebar beside them. The styles
 // of the pages use @container main with the same numbers.
@@ -15,6 +15,9 @@ export const useAppWidth = () => useSyncExternalStore(onResize, appWidth);
 export const PHONE = 760;
 export const usePhone = () => useSyncExternalStore(onResize, () => appWidth() <= PHONE);
 
+/** Under this width of the window a list and its open item are never side by side. */
+export const SPLIT_ROOM = 1000;
+
 let main: HTMLElement | null = null;
 const listeners = new Set<() => void>();
 const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => listeners.forEach((fn) => fn())) : undefined;
@@ -27,6 +30,21 @@ export function watchMain(el: HTMLElement | null) {
   observer?.observe(el);
   // The header ends where the page does, not over its scrollbar.
   el.parentElement?.style.setProperty("--scrollbar", `${el.offsetWidth - el.clientWidth}px`);
+}
+
+/** Width of an element, 0 until it is on screen. For what lays itself out in the room it gets: a diff beside a list. */
+export function useBoxWidth(ref: RefObject<HTMLElement | null>): number {
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setWidth(el.clientWidth);
+    measure();
+    const box = new ResizeObserver(measure);
+    box.observe(el);
+    return () => box.disconnect();
+  }, [ref]);
+  return width;
 }
 
 const mainWidth = () => main?.clientWidth ?? appWidth();
