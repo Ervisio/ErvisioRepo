@@ -82,9 +82,13 @@ type Reporter struct {
 	summaries    map[int]string
 	unsent       map[int]bool
 	infraFailure string
-	daemon       chan struct{}
-	daemonOnce   sync.Once
-	cancelled    atomic.Bool
+	// buildCache is how the job uses the build cache; cacheUnsent is set
+	// while the server does not know it.
+	buildCache  *runnerv1.BuildCacheUse
+	cacheUnsent bool
+	daemon      chan struct{}
+	daemonOnce  sync.Once
+	cancelled   atomic.Bool
 
 	lastReportedAtNanos atomic.Int64
 
@@ -309,6 +313,17 @@ func (r *Reporter) InfrastructureFailure(why string) {
 	r.stateMu.Lock()
 	defer r.stateMu.Unlock()
 	r.infraFailure = r.clean(why)
+}
+
+// BuildCache records how the job uses the build cache.
+func (r *Reporter) BuildCache(use *runnerv1.BuildCacheUse) {
+	use = proto.CloneOf(use)
+	use.Detail = r.clean(use.GetDetail())
+	r.stateMu.Lock()
+	defer r.stateMu.Unlock()
+	r.buildCache, r.cacheUnsent = use, true
+	r.stateChanged = true
+	r.notifyState()
 }
 
 // clean masks the secrets in s and makes it valid UTF-8. The protocol cannot
@@ -647,7 +662,11 @@ func (r *Reporter) ReportState(reportResult bool) error {
 	}
 	state := proto.Clone(r.state).(*runnerv1.TaskState)
 	infra := r.infraFailure
-	r.stateChanged = false
+	var cache *runnerv1.BuildCacheUse
+	if r.cacheUnsent {
+		cache = r.buildCache
+	}
+	r.stateChanged, r.cacheUnsent = false, false
 	r.stateMu.Unlock()
 
 	if !reportResult {
@@ -664,10 +683,12 @@ func (r *Reporter) ReportState(reportResult bool) error {
 		State:                 state,
 		Outputs:               outputs,
 		InfrastructureFailure: infra,
+		BuildCache:            cache,
 	}))
 	if err != nil {
 		r.stateMu.Lock()
 		r.stateChanged = true
+		r.cacheUnsent = r.cacheUnsent || cache != nil
 		r.stateMu.Unlock()
 		return fmt.Errorf("update task: %w", err)
 	}

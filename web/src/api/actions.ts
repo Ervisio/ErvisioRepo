@@ -31,6 +31,11 @@ export type ActionsGitHubImportRequest = S["ActionsGitHubImportRequest"];
 export type ActionsCache = S["ActionsCache"];
 export type ActionsCacheList = S["ActionsCacheList"];
 export type ActionsCacheDeleted = S["ActionsCacheDeleted"];
+export type ActionsBuildCache = S["ActionsBuildCache"];
+export type ActionsBuildCacheEntry = S["ActionsBuildCacheEntry"];
+export type ActionsBuildCacheSettings = S["ActionsBuildCacheSettings"];
+export type ActionsBuildCacheSettingsPut = S["ActionsBuildCacheSettingsPut"];
+export type ActionsBuildCacheUse = S["ActionsBuildCacheUse"];
 export type ActionsCodeBuild = S["ActionsCodeBuild"];
 export type ActionsCodeBuildSettings = S["ActionsCodeBuildSettings"];
 export type ActionsCodeBuildTest = S["ActionsCodeBuildTest"];
@@ -184,6 +189,34 @@ export const useDeleteCache = (owner: string, name: string) =>
 export const useDeleteCaches = (owner: string, name: string) =>
   useCacheMutation<{ key?: string; ref?: string; all?: boolean }, ActionsCacheDeleted>(owner, name, (f) =>
     request<ActionsCacheDeleted>("DELETE", `${repoBase(owner, name)}/actions/caches${qs({ key: f.key, ref: f.ref, all: f.all })}`),
+  );
+
+/* Build cache the runners keep on their own disk. */
+
+/** The list changes when a runner reports: every few seconds while something is being deleted. */
+export const useBuildCache = (owner: string, name: string) =>
+  useQuery({
+    queryKey: ["actions", owner, name, "build-cache"],
+    queryFn: () => request<ActionsBuildCache>("GET", `${repoBase(owner, name)}/actions/build-cache`),
+    refetchInterval: (q) => (q.state.data?.items.some((e) => e.deleting && e.runnerOnline) ? 5000 : false),
+  });
+
+function useBuildCacheMutation<V, R>(owner: string, name: string, fn: (v: V) => Promise<R>) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: ["actions", owner, name, "build-cache"] }) });
+}
+
+export const usePutBuildCache = (owner: string, name: string) =>
+  useBuildCacheMutation<ActionsBuildCacheSettingsPut, ActionsBuildCacheSettings>(owner, name, (body) =>
+    request<ActionsBuildCacheSettings>("PUT", `${repoBase(owner, name)}/actions/build-cache`, body),
+  );
+
+export const useClearBuildCache = (owner: string, name: string) =>
+  useBuildCacheMutation<void, ActionsCacheDeleted>(owner, name, () => request<ActionsCacheDeleted>("DELETE", `${repoBase(owner, name)}/actions/build-cache`));
+
+export const useDeleteBuildCacheEntry = (owner: string, name: string) =>
+  useBuildCacheMutation<ActionsBuildCacheEntry, unknown>(owner, name, (e) =>
+    request("DELETE", `${repoBase(owner, name)}/actions/build-cache/${e.runnerId}/${enc(e.id)}`),
   );
 
 /* Secrets and variables: repository, organization (and, for the repository, per environment). */

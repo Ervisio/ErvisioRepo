@@ -162,6 +162,12 @@ if [ $uninstall -eq 1 ]; then
     systemctl_ daemon-reload 2>/dev/null || true
   fi
   rm -f "$bin"
+  if [ -s "$data_dir/build-cache-id" ] && command -v docker >/dev/null 2>&1; then
+    cache_name="ervisio-runner-cache-$(cat "$data_dir/build-cache-id")"
+    docker rm -f "$cache_name" >/dev/null 2>&1 || true
+    docker volume rm "$cache_name" >/dev/null 2>&1 || true
+    docker images -q ervisio-runner/cache-helper 2>/dev/null | xargs -r docker rmi -f >/dev/null 2>&1 || true
+  fi
   rm -rf "$cfg_dir" "$data_dir"
   if [ $root -eq 1 ] && id "$SVC_USER" >/dev/null 2>&1; then
     userdel "$SVC_USER" 2>/dev/null || true
@@ -502,7 +508,8 @@ fi
 for d in "\$data_dir/cache" "\$data_dir/host"; do
   [ -d "\$d" ] || continue
   echo "removing entries of \$d untouched for 14 days"
-  find "\$d" -mindepth 1 -maxdepth 1 -mtime +14 -exec rm -rf {} +
+  # The runner looks after its build cache itself.
+  find "\$d" -mindepth 1 -maxdepth 1 ! -name build-cache -mtime +14 -exec rm -rf {} +
 done
 exit 0
 PRUNE

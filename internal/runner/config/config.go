@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"os"
 	"regexp"
@@ -29,6 +30,8 @@ type Config struct {
 	Log       Log       `toml:"log"`
 	Container Container `toml:"container"`
 	Host      Host      `toml:"host"`
+	// BuildCache keeps caches and build folders between jobs.
+	BuildCache BuildCache `toml:"build_cache"`
 
 	// LabelsSet is true when the file sets runner.labels; otherwise the
 	// daemon declares the labels saved by "register".
@@ -89,6 +92,7 @@ type Log struct {
 // Container configures the docker backend.
 type Container struct {
 	// DockerHost overrides DOCKER_HOST, e.g. "unix:///var/run/docker.sock".
+	// "-" keeps the socket of Docker out of the job containers.
 	DockerHost string `toml:"docker_host"`
 	// Network is the docker network of job containers; empty creates a
 	// dedicated network per job.
@@ -133,6 +137,38 @@ type Host struct {
 	WorkdirParent string `toml:"workdir_parent"`
 }
 
+// BuildCache configures what the runner keeps of one job for the next of the
+// same repository. The rules (who may use it, for how long, how much) come
+// from the server.
+type BuildCache struct {
+	Enabled bool `toml:"enabled"`
+	// MaxSize bounds the caches of all repositories on this machine, as a
+	// docker size ("50g"); empty uses the limit set on the server.
+	MaxSize string `toml:"max_size"`
+}
+
+// MaxBytes is MaxSize in bytes, 0 when the server decides.
+func (b BuildCache) MaxBytes() int64 {
+	size := strings.ToLower(strings.TrimSpace(b.MaxSize))
+	if size == "" {
+		return 0
+	}
+	shift := 0
+	switch size[len(size)-1] {
+	case 'k':
+		shift = 10
+	case 'm':
+		shift = 20
+	case 'g':
+		shift = 30
+	}
+	n, err := strconv.ParseInt(strings.TrimRight(size, "bkmg"), 10, 64)
+	if err != nil || n > math.MaxInt64>>shift {
+		return 0
+	}
+	return n << shift
+}
+
 // PoweroffRequestFile is written next to the state file when the idle
 // runner asks a privileged unit to switch the machine off.
 const PoweroffRequestFile = "poweroff-requested"
@@ -169,7 +205,8 @@ func Default() Config {
 			MacOS:           true,
 			WorkdirParent:   "workspace",
 		},
-		Host: Host{WorkdirParent: "/var/lib/ervisio-runner/host"},
+		Host:       Host{WorkdirParent: "/var/lib/ervisio-runner/host"},
+		BuildCache: BuildCache{Enabled: true},
 	}
 }
 
@@ -323,6 +360,9 @@ func (c *Config) validate() []error {
 	if wp == "" || strings.Contains(wp, "..") {
 		add("container.workdir_parent", "must be a non-empty path without \"..\"")
 	}
+	if m := c.BuildCache.MaxSize; m != "" && !memoryRe.MatchString(m) {
+		add("build_cache.max_size", "must be empty or a size such as \"50g\"")
+	}
 	if c.Host.Enabled && c.Host.WorkdirParent == "" {
 		add("host.workdir_parent", "must not be empty when the host backend is enabled")
 	}
@@ -417,10 +457,33 @@ const (
 // runs on this machine and the machine has the device.
 func (c Container) PassesKVM() bool { return c.KVM && c.localDocker() && hasKVM() }
 
+// Host is the Docker daemon to use, "" for DOCKER_HOST or the default socket.
+func (c Container) Host() string {
+	switch {
+	case strings.HasPrefix(c.DockerHost, "/"):
+		return "unix://" + c.DockerHost
+	case strings.Contains(c.DockerHost, "://"):
+		return c.DockerHost
+	}
+	return ""
+}
+
+// Socket is the socket of Docker mounted in the job containers: "-" for none,
+// "" for the default one.
+func (c Container) Socket() string {
+	if c.DockerHost != "" {
+		return c.DockerHost
+	}
+	if h := os.Getenv("DOCKER_HOST"); strings.HasPrefix(h, "unix://") {
+		return h
+	}
+	return ""
+}
+
 // localDocker reports whether the Docker daemon runs on this machine, so
 // its devices are this machine's.
 func (c Container) localDocker() bool {
-	h := c.DockerHost
+	h := c.Host()
 	if h == "" {
 		h = os.Getenv("DOCKER_HOST")
 	}

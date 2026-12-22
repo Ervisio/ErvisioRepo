@@ -88,6 +88,9 @@ export const FIELDS: Record<string, Field & { page: PageId }> = {
   'actions.unreleased_retention': { page: 'actions', kind: 'dur', min: 0, max: 400 * D },
   'actions.log_retention': { page: 'actions', kind: 'dur', min: 0, max: 3650 * D },
   'actions.runner_auto_update': { page: 'actions', kind: 'bool' },
+  'actions.build_cache': { page: 'actions', kind: 'bool' },
+  'actions.build_cache_repo_size': { page: 'actions', kind: 'size', min: 0 },
+  'actions.build_cache_runner_size': { page: 'actions', kind: 'size', min: 0 },
 
   'log.level': { page: 'logs', kind: 'enum', options: ['debug', 'info', 'warn', 'error'] },
   'log.format': { page: 'logs', kind: 'enum', options: ['json', 'text'] },

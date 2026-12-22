@@ -8,6 +8,7 @@ import { LogRows, type LogView } from "./LogRows.tsx";
 import { parseRow } from "./logtext.ts";
 import { useLogRows, type LogRows as Rows } from "./useLogRows.ts";
 import { WaitText } from "./WaitText.tsx";
+import { BuildCacheLine } from "./BuildCache.tsx";
 
 const PHRASES: Partial<Record<RunState, string>> = {
   success: "job.after.success",
@@ -149,6 +150,7 @@ export function JobLog({ owner, name, job, attempt, tools, actions }: { owner: s
         </p>
       )}
       {job.wait && <p role="status" className="ax-jobact ax-info"><WaitText owner={owner} name={name} job={job} /></p>}
+      <BuildCacheLine owner={owner} name={name} job={job} />
       {job.logExpired && <p role="status" className="ax-logmsg">{t("log.expired")}</p>}
       <div className="ui-in">
         {text !== "" && !job.logExpired ? (

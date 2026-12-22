@@ -193,6 +193,14 @@ func (p Principal) WritesTo(repoID, ownerID uuid.UUID) bool {
 // IsAdmin reports whether the caller is an instance admin.
 func (p Principal) IsAdmin() bool { return p.Role == RoleAdmin }
 
+// IsStaff reports whether the caller belongs to the staff of the instance,
+// who may go past the limits set for everybody else. Today that means the
+// administrators; it is the one place to change when user groups arrive. An
+// access token or AI connection needs the admin scope as well.
+func (p Principal) IsStaff() bool {
+	return p.IsAdmin() && (p.Method != MethodToken || p.HasScope(ScopeAdmin))
+}
+
 type principalKey struct{}
 
 // WithPrincipal returns ctx carrying p.

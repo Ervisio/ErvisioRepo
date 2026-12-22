@@ -84,6 +84,10 @@ type Actions interface {
 	SecretsPublicKey() (string, []byte, error)
 	OpenSealedSecret(keyID string, sealed []byte) (string, error)
 	ManagedRepo(ctx context.Context, who auth.Principal, owner, name string) (repos.Repo, error)
+	BuildCache(ctx context.Context, who auth.Principal, owner, name string) (actions.BuildCacheSettings, []actions.BuildCacheEntry, error)
+	SetBuildCache(ctx context.Context, who auth.Principal, owner, name string, in actions.BuildCacheInput, ip string) (actions.BuildCacheSettings, error)
+	ClearBuildCache(ctx context.Context, who auth.Principal, owner, name, ip string) (n, bytes int64, err error)
+	DeleteBuildCacheEntry(ctx context.Context, who auth.Principal, owner, name string, runner uuid.UUID, entry, ip string) error
 }
 
 var _ Actions = (*actions.Service)(nil)
@@ -100,6 +104,8 @@ func actionsFail(err error, method, suffix string) (actionsResponse, error) {
 		return badRequest(err.Error()), nil
 	case actions.IsNotFound(err):
 		return problemResponse{status: http.StatusNotFound, detail: err.Error()}, nil
+	case errors.Is(err, actions.ErrStaffRequired):
+		return problemResponse{status: http.StatusForbidden, code: "staff_required", detail: err.Error()}, nil
 	case errors.Is(err, actions.ErrForbidden):
 		return problemResponse{status: http.StatusForbidden, detail: err.Error()}, nil
 	case errors.Is(err, actions.ErrConflict):
@@ -154,6 +160,10 @@ type actionsResponse interface {
 	v1gen.ListRepoActionsCachesResponseObject
 	v1gen.DeleteRepoActionsCachesResponseObject
 	v1gen.DeleteRepoActionsCacheResponseObject
+	v1gen.GetRepoActionsBuildCacheResponseObject
+	v1gen.PutRepoActionsBuildCacheResponseObject
+	v1gen.ClearRepoActionsBuildCacheResponseObject
+	v1gen.DeleteRepoActionsBuildCacheEntryResponseObject
 	v1gen.CreateRepoActionsRegistrationTokenResponseObject
 	v1gen.ListOrgActionsSecretsResponseObject
 	v1gen.PutOrgActionsSecretResponseObject
@@ -235,6 +245,7 @@ func actionsDTOJob(j actions.Job) v1gen.ActionsJob {
 	if j.RetryOf != uuid.Nil {
 		out.RetryOf = &j.RetryOf
 	}
+	out.BuildCache = buildCacheUseDTO(j.BuildCache)
 	return out
 }
 
@@ -267,7 +278,7 @@ func actionsDTORunner(r actions.Runner) v1gen.ActionsRunner {
 		Jobs: mapList(r.Jobs, actionsDTORunnerJob), UpdateAvailable: r.UpdateAvailable, UpdatePending: r.UpdatePending,
 		UpdateVersion: optStr(r.UpdateVersion), UpdateError: optStr(r.UpdateError), SelfUpdate: r.SelfUpdate,
 		UpdatePinned: r.UpdatePinned, UpdateMode: v1gen.ActionsRunnerUpdateMode(r.UpdateMode), UpdateCommand: optStr(r.UpdateCommand),
-		Wake: actionsDTORunnerWake(r.Wake)}
+		Wake: actionsDTORunnerWake(r.Wake), BuildCache: runnerBuildCacheDTO(r.BuildCache)}
 }
 
 func actionsDTORunnerWake(w *actions.RunnerWake) *v1gen.ActionsRunnerWake {

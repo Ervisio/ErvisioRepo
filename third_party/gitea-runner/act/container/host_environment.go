@@ -42,6 +42,15 @@ type HostEnvironment struct {
 	CleanUp      func()
 	StdOut       io.Writer
 	AllocatePTY  bool // allocate a pseudo-TTY for each step's process
+
+	// Stopped runs once the programs of the job are gone and its workspace
+	// still exists. Cancelled reports whether the job was cancelled.
+	// Ervisio patch.
+	Stopped   func(ctx context.Context)
+	Cancelled func() bool
+	// TrackingID is the value of RUNNER_TRACKING_ID in the environment of
+	// the job: what still carries it when a job is cancelled is killed.
+	TrackingID string
 }
 
 func (e *HostEnvironment) Create(_, _ []string) common.Executor {
@@ -346,6 +355,10 @@ func (e *HostEnvironment) exec(ctx context.Context, command []string, cmdline st
 		cmd.WaitDelay = 10 * time.Second
 	}
 
+	if runtime.GOOS != "windows" {
+		cmd.Cancel = func() error { return stopGroup(cmd) } // Ervisio patch
+	}
+
 	var ppty *os.File
 	var tty *os.File
 	defer func() {
@@ -386,8 +399,10 @@ func (e *HostEnvironment) exec(ctx context.Context, command []string, cmdline st
 			killer.Store(k)
 			defer k.Close()
 		}
+		err = cmd.Wait()
+	} else {
+		err = waitGroup(ctx, cmd) // Ervisio patch
 	}
-	err = cmd.Wait()
 	if err != nil {
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
@@ -538,6 +553,12 @@ func (e *HostEnvironment) Remove() common.Executor {
 		// Ensure any lingering child processes are ended before attempting
 		// to remove the workspace (Windows file locks otherwise prevent cleanup).
 		e.terminateRunningProcesses(ctx)
+		if e.Cancelled != nil && e.Cancelled() { // Ervisio patch
+			killTracked(ctx, e.TrackingID)
+		}
+		if e.Stopped != nil {
+			e.Stopped(ctx)
+		}
 
 		// Only removes per-job misc state. Must not remove the cache/toolcache root.
 		if e.CleanUp != nil {

@@ -8740,6 +8740,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/repos/{owner}/{name}/actions/build-cache": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Build cache kept on the runners
+         * @description What the runners keep between the jobs of the repository: download
+         *     and compile caches of the tools (Cargo, npm, Go...) and build
+         *     folders, with the settings in force. Runners report changes within
+         *     about half a minute. Not to be confused with the entries of
+         *     actions/cache, which are stored on the server
+         *     (`/actions/caches`). Maintainers only.
+         */
+        get: operations["getRepoActionsBuildCache"];
+        /**
+         * Change the build cache settings
+         * @description Fields left out keep their value. Keeping it for more than 7 days,
+         *     or without a limit (keepDays 0), is up to the staff of the instance:
+         *     others get 403 `staff_required`, unless it was longer already.
+         *     Switching the cache off deletes what the runners keep. Maintainers
+         *     only.
+         */
+        put: operations["putRepoActionsBuildCache"];
+        post?: never;
+        /**
+         * Clear the build cache of the repository
+         * @description Every runner deletes what it keeps for the repository, the ones that
+         *     are offline as soon as they come back; the next jobs start without
+         *     it. Jobs running now go on and save nothing. Maintainers only.
+         */
+        delete: operations["clearRepoActionsBuildCache"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/actions/build-cache/{runnerId}/{entry}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                runnerId: components["parameters"]["ActionsRunnerId"];
+                /** @description id of the entry */
+                entry: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete one entry of the build cache
+         * @description The runner deletes it at its next heartbeat; until then the entry is
+         *     listed with `deleting`. Maintainers only.
+         */
+        delete: operations["deleteRepoActionsBuildCacheEntry"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/repos/{owner}/{name}/actions/runners": {
         parameters: {
             query?: never;
@@ -9760,6 +9831,134 @@ export interface components {
             /** Format: int64 */
             freedBytes: number;
         };
+        ActionsBuildCache: {
+            settings: components["schemas"]["ActionsBuildCacheSettings"];
+            /** @description Last used first */
+            items: components["schemas"]["ActionsBuildCacheEntry"][];
+            /** Format: int64 */
+            totalBytes: number;
+        };
+        ActionsBuildCacheSettings: {
+            enabled: boolean;
+            /** @description Days an entry stays after its last use; 0 keeps it until it is deleted or the space is needed */
+            keepDays: number;
+            /**
+             * @description Folders of the workspace kept besides the ones the runner
+             *     recognizes (Cargo's target), relative to the root of the
+             *     repository
+             */
+            folders: string[];
+            /** @description The instance has the build cache on (actions.build_cache) */
+            available: boolean;
+            /** @description Longest time a maintainer can choose */
+            maxKeepDays: number;
+            /** @description The caller is staff of the instance: any number of days, or no limit */
+            canExtend: boolean;
+            /**
+             * Format: int64
+             * @description Most a repository keeps on one runner; 0 without limit
+             */
+            repoLimitBytes: number;
+        };
+        ActionsBuildCacheSettingsPut: {
+            enabled?: boolean;
+            keepDays?: number;
+            folders?: string[];
+        };
+        ActionsBuildCacheEntry: {
+            id: string;
+            /** Format: uuid */
+            runnerId: string;
+            /** @description Name of the runner that keeps it */
+            runner: string;
+            runnerOnline: boolean;
+            /**
+             * @description tools (caches shared by the jobs of the scope) or folders (build folders of one job)
+             * @enum {string}
+             */
+            kind: "tools" | "folders";
+            /**
+             * @description Who uses it: branch:<name>, pull:<number>, tags or
+             *     protected-tags (tags with a protection rule). Jobs start from
+             *     their own scope, then from the base branch and the default one.
+             */
+            scope: string;
+            /** @description Workflow, job and matrix of a build folder; empty for tools */
+            job: string;
+            /**
+             * Format: int64
+             * @description What it takes by itself; content shared with another entry counts there
+             */
+            bytes: number;
+            parts: components["schemas"]["ActionsBuildCachePart"][];
+            /** Format: date-time */
+            savedAt: string;
+            /** Format: date-time */
+            usedAt: string;
+            /**
+             * Format: uuid
+             * @description Run that saved it last
+             */
+            runId?: string;
+            /** Format: int64 */
+            runNumber: number;
+            /** @description Name of the workflow of that run */
+            workflow: string;
+            /** @description Deleted; the runner has not freed the space yet */
+            deleting: boolean;
+        };
+        ActionsBuildCachePart: {
+            /** @description Cache of a tool (cargo-registry, npm, go-build...) or path of a folder */
+            name: string;
+            /** Format: int64 */
+            bytes: number;
+        };
+        /** @description How a job used the build cache of the runners */
+        ActionsBuildCacheUse: {
+            /**
+             * @description warm (it started from run runNumber), cold (nothing to start from) or off
+             * @enum {string}
+             */
+            state: "warm" | "cold" | "off";
+            /**
+             * @description Why it was not warm. cold: first, expired, cleared, space. off:
+             *     disabled (repository), instance_disabled, fork (a pull request
+             *     from a fork of a repository that is not public), runner_old,
+             *     runner_off, ephemeral, unsupported, error.
+             */
+            reason: string;
+            detail?: string;
+            /** Format: uuid */
+            runId?: string;
+            /** Format: int64 */
+            runNumber: number;
+            /** @description Name of the workflow of that run */
+            workflow: string;
+            /** @description Scope it started from */
+            scope: string;
+            /** Format: int64 */
+            bytes: number;
+            parts: components["schemas"]["ActionsBuildCachePart"][];
+            /** @description The job may use the cache but saves nothing */
+            readOnly?: boolean;
+            saved: boolean;
+            /** Format: int64 */
+            savedBytes: number;
+        };
+        /** @description Build cache on the machine of the runner; missing for versions without it */
+        ActionsRunnerBuildCache: {
+            /** @description Why it keeps none: off, ephemeral, starting or a message */
+            problem?: string;
+            /** Format: int64 */
+            bytes: number;
+            /**
+             * Format: int64
+             * @description Room for all repositories; 0 when unknown
+             */
+            limitBytes: number;
+            /** @description Repositories it keeps something of */
+            repositories: number;
+        };
         ActionsRunList: {
             /** Format: int64 */
             totalCount: number;
@@ -9906,6 +10105,7 @@ export interface components {
              */
             retryOf?: string;
             wait?: components["schemas"]["ActionsWait"];
+            buildCache?: components["schemas"]["ActionsBuildCacheUse"];
             /**
              * Format: date-time
              * @description When the jobs it needs were done
@@ -10155,6 +10355,7 @@ export interface components {
             /** @description Command that updates the runner on its machine */
             updateCommand?: string;
             wake?: components["schemas"]["ActionsRunnerWake"];
+            buildCache?: components["schemas"]["ActionsRunnerBuildCache"];
         };
         ActionsRunnerPinned: {
             pinned: boolean;
@@ -30032,6 +30233,128 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            307: components["responses"]["Moved"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRepoActionsBuildCache: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Settings and entries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionsBuildCache"];
+                };
+            };
+            307: components["responses"]["Moved"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    putRepoActionsBuildCache: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActionsBuildCacheSettingsPut"];
+            };
+        };
+        responses: {
+            /** @description Settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionsBuildCacheSettings"];
+                };
+            };
+            307: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    clearRepoActionsBuildCache: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What is being deleted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionsCacheDeleted"];
+                };
+            };
+            307: components["responses"]["Moved"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteRepoActionsBuildCacheEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                runnerId: components["parameters"]["ActionsRunnerId"];
+                /** @description id of the entry */
+                entry: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted, or about to be */
             204: {
                 headers: {
                     [name: string]: unknown;

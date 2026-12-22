@@ -188,6 +188,13 @@ type Actions struct {
 	// RunnerAutoUpdate updates the instance runners to the version of the
 	// server while they are idle, one at a time.
 	RunnerAutoUpdate bool `toml:"runner_auto_update"`
+	// BuildCache lets the runners keep caches and build folders between the
+	// jobs of a repository. BuildCacheRepoSize bounds what one repository
+	// keeps on one runner (0 = no limit) and BuildCacheRunnerSize what a
+	// runner keeps for all of them (0 = a quarter of its disk).
+	BuildCache           bool `toml:"build_cache"`
+	BuildCacheRepoSize   Size `toml:"build_cache_repo_size"`
+	BuildCacheRunnerSize Size `toml:"build_cache_runner_size"`
 }
 
 type Log struct {
@@ -420,7 +427,7 @@ func Default() Config {
 			RunnerOfflineAfter: Duration(2 * time.Minute), MaxQueueTime: Duration(24 * time.Hour), RegistrationTokenTTL: Duration(time.Hour), MaxJobsPerRun: 512,
 			CacheMaxRepoSize: 10 << 30, CacheTTL: Duration(7 * 24 * time.Hour),
 			ArtifactRetention: Duration(90 * 24 * time.Hour), UnreleasedRetention: Duration(24 * time.Hour),
-			LogRetention: Duration(90 * 24 * time.Hour), RunnerAutoUpdate: true},
+			LogRetention: Duration(90 * 24 * time.Hour), RunnerAutoUpdate: true, BuildCache: true, BuildCacheRepoSize: 20 << 30},
 		Log: Log{Level: "info", Format: "json"},
 		Auth: Auth{
 			Argon2Memory:                64 << 20,

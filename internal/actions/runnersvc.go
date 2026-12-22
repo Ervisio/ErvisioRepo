@@ -204,8 +204,10 @@ func (r *RunnerService) Declare(ctx context.Context, req *connect.Request[runner
 		return nil, internalErr(r.s, "declare runner", err)
 	}
 	r.saveMetrics(ctx, rn.ID, req.Msg.GetMetrics())
+	rn = r.saveBuildCaches(ctx, rn, req.Msg.GetBuildCache(), true)
 	rn = r.declaredUpdate(ctx, rn)
-	return connect.NewResponse(&runnerv1.DeclareResponse{Runner: r.s.protoRunner(ctx, rn), Update: protoUpdate(rn)}), nil
+	return connect.NewResponse(&runnerv1.DeclareResponse{Runner: r.s.protoRunner(ctx, rn), Update: protoUpdate(rn),
+		BuildCache: r.buildCacheRules(ctx, rn)}), nil
 }
 
 // FetchTask hands the oldest matching queued job to the runner, waiting up
@@ -240,6 +242,9 @@ func (r *RunnerService) FetchTask(ctx context.Context, req *connect.Request[runn
 		return nil, connect.NewError(connect.CodeUnavailable, err)
 	}
 	deadline := s.now().Add(fetchWait)
+	// A job may be held back for a runner with its build cache: ask again when
+	// that is over.
+	fresh := true
 	for {
 		changed := s.hub.tasksChanged()
 		task, err := r.claim(ctx, d, rn)
@@ -254,7 +259,10 @@ func (r *RunnerService) FetchTask(ctx context.Context, req *connect.Request[runn
 		if left <= 0 || ctx.Err() != nil {
 			return empty()
 		}
-		s.wait(ctx, changed, left)
+		if w := s.warmWait(); fresh && w > 0 {
+			left = min(left, w+100*time.Millisecond)
+		}
+		fresh = s.wait(ctx, changed, left)
 		if err := s.q.TouchActionsRunner(ctx, rn.ID); err != nil && ctx.Err() == nil {
 			s.log.Warn("touch runner", "runner_id", rn.ID, "err", err)
 		}
@@ -271,7 +279,8 @@ func (r *RunnerService) claim(ctx context.Context, d *Deps, rn dbgen.ActionsRunn
 	s := r.s
 	token, hash := newSecretToken(auth.JobTokenPrefix)
 	job, err := s.q.ClaimActionsJob(ctx, dbgen.ClaimActionsJobParams{RunnerID: nullID(rn.ID), TokenHash: hash,
-		Labels: rn.MatchLabels, Scope: rn.Scope, OwnerID: rn.OwnerID.UUID, RepoID: rn.RepoID.UUID, JobID: rn.JobID})
+		Labels: rn.MatchLabels, Scope: rn.Scope, OwnerID: rn.OwnerID.UUID, RepoID: rn.RepoID.UUID, JobID: rn.JobID,
+		WarmWait: interval(s.warmWait())})
 	if isNoRows(err) || (err != nil && ctx.Err() != nil) {
 		return nil, nil
 	}
@@ -285,7 +294,12 @@ func (r *RunnerService) claim(ctx context.Context, d *Deps, rn dbgen.ActionsRunn
 			s.log.Warn("mark codebuild build claimed", "job_id", job.ID, "err", err)
 		}
 	}
-	task, err := s.buildTask(ctx, d, job, token)
+	if s.cfg.BuildCache {
+		// A job left to this runner because of its build cache may not be the
+		// only one waiting: the others need not hold back any more.
+		s.hub.fireTasks()
+	}
+	task, err := s.buildTask(ctx, d, job, rn, token)
 	if err != nil {
 		s.log.Error("build actions task", "job_id", job.ID, "err", err)
 		s.loseJob(context.WithoutCancel(ctx), job.ID, "The server could not prepare this job: "+err.Error())
@@ -299,7 +313,7 @@ func (r *RunnerService) claim(ctx context.Context, d *Deps, rn dbgen.ActionsRunn
 }
 
 // buildTask is the task of a claimed job.
-func (s *Service) buildTask(ctx context.Context, d *Deps, job dbgen.ActionsJob, token string) (*runnerv1.Task, error) {
+func (s *Service) buildTask(ctx context.Context, d *Deps, job dbgen.ActionsJob, rn dbgen.ActionsRunner, token string) (*runnerv1.Task, error) {
 	run, err := s.q.GetActionsRun(ctx, job.RunID)
 	if err != nil {
 		return nil, fmt.Errorf("get run: %w", err)
@@ -372,7 +386,7 @@ func (s *Service) buildTask(ctx context.Context, d *Deps, job dbgen.ActionsJob, 
 		Vars: vars, Needs: needs, Token: token,
 		RuntimeUrl: s.public + "/api/actions/runtime/", ResultsUrl: s.public + "/api/actions/results/",
 		CacheUrl: s.public + "/api/actions/cache/", TimeoutMinutes: timeout, Label: job.Label, Attempt: job.Attempt,
-		RuntimeToken: rt, ActionsUrl: actionsURL}, nil
+		RuntimeToken: rt, ActionsUrl: actionsURL, BuildCache: s.jobBuildCache(ctx, run, repo, job, rn)}, nil
 }
 
 // jobSecrets resolves the stored secrets of a job and passes them through
@@ -545,6 +559,7 @@ func (r *RunnerService) UpdateTask(ctx context.Context, req *connect.Request[run
 	if err := r.saveSummaries(ctx, job, req.Msg.GetSummaries()); err != nil {
 		return nil, err
 	}
+	r.saveBuildCacheUse(ctx, job, req.Msg.GetBuildCache())
 	stored := job.Outputs
 	if outs := req.Msg.GetOutputs(); len(outs) > 0 && job.Status != "completed" {
 		clean := map[string]string{}
@@ -630,6 +645,7 @@ func (r *RunnerService) Heartbeat(ctx context.Context, req *connect.Request[runn
 		}
 	}
 	r.saveMetrics(ctx, rn.ID, req.Msg.GetMetrics())
+	rn = r.saveBuildCaches(ctx, rn, req.Msg.GetBuildCache(), false)
 	rn = r.failedUpdate(ctx, rn, req.Msg)
 	ids := make([]uuid.UUID, 0, len(req.Msg.GetRunningTaskIds()))
 	var bad []string
@@ -647,18 +663,12 @@ func (r *RunnerService) Heartbeat(ctx context.Context, req *connect.Request[runn
 		if err != nil {
 			return nil, internalErr(r.s, "jobs to cancel", err)
 		}
-		cancelled := map[uuid.UUID]bool{}
 		for _, id := range cancel {
-			cancelled[id] = true
 			out = append(out, id.String())
 		}
 		// The jobs still running are alive.
-		for _, id := range ids {
-			if !cancelled[id] {
-				if err := r.s.q.TouchActionsJob(ctx, id); err != nil {
-					r.s.log.Warn("touch job", "job_id", id, "err", err)
-				}
-			}
+		if err := r.s.q.TouchRunningActionsJobs(ctx, dbgen.TouchRunningActionsJobsParams{Ids: ids, RunnerID: nullID(rn.ID)}); err != nil {
+			r.s.log.Warn("touch jobs", "runner_id", rn.ID, "err", err)
 		}
 	}
 	// Jobs given to this runner that it does not know: the answer that carried
@@ -674,7 +684,8 @@ func (r *RunnerService) Heartbeat(ctx context.Context, req *connect.Request[runn
 	if out == nil {
 		out = []string{}
 	}
-	return connect.NewResponse(&runnerv1.HeartbeatResponse{CancelTaskIds: out, Paused: rn.Paused, Update: protoUpdate(rn)}), nil
+	return connect.NewResponse(&runnerv1.HeartbeatResponse{CancelTaskIds: out, Paused: rn.Paused, Update: protoUpdate(rn),
+		BuildCache: r.buildCacheRules(ctx, rn)}), nil
 }
 
 func nonNilIDs(ids []uuid.UUID) []uuid.UUID {
@@ -808,6 +819,9 @@ type Runner struct {
 	UpdateCommand string
 	// Wake is the on-demand start (nil when none is set).
 	Wake *RunnerWake
+	// BuildCache is what the runner keeps between jobs (nil for versions
+	// without the build cache).
+	BuildCache *RunnerBuildCache
 }
 
 func (s *Service) runnerFrom(ctx context.Context, rn dbgen.ActionsRunner, running int) Runner {
@@ -815,6 +829,7 @@ func (s *Service) runnerFrom(ctx context.Context, rn dbgen.ActionsRunner, runnin
 		Labels: rn.RawLabels, CustomLabels: rn.CustomLabels, AutoLabels: rn.AutoLabels,
 		Version: rn.Version, Ephemeral: rn.Ephemeral, CreatedAt: rn.CreatedAt.Time,
 		Busy: running > 0, Paused: rn.Paused, Running: running, Capacity: int(rn.Capacity), Metrics: runnerMetrics(rn)}
+	out.BuildCache = runnerBuildCache(rn)
 	s.updateFields(&out, rn)
 	wakeFields(&out, rn)
 	if rn.LastSeenAt.Valid {

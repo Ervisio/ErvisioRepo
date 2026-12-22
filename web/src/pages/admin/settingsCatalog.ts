@@ -21,7 +21,7 @@ const enums: Record<string, readonly string[]> = {
   "mail.tls": ["starttls", "tls", "none"],
 };
 
-const sizes = new Set(["git.max_push_size", "actions.cache_max_repo_size"]);
+const sizes = new Set(["git.max_push_size", "actions.cache_max_repo_size", "actions.build_cache_repo_size", "actions.build_cache_runner_size"]);
 const durationKey = /(_ttl|_timeout|_max_age|_backoff_base|_backoff_max|_grace_time|_offline_after|_retention|^git\.max_duration|^mail\.timeout|^webhooks\.timeout)$/;
 
 /** Section of a setting; undefined for the ones the server keeps only for old files (ui.default_layout). */

@@ -93,6 +93,8 @@ type Job struct {
 	// RetryOf is the job of the same attempt that was lost with its runner
 	// and that this one repeats.
 	RetryOf uuid.UUID
+	// BuildCache is how the job used the build cache (nil when unknown).
+	BuildCache *BuildCacheUse
 }
 
 // Step is one step of a job.
@@ -158,7 +160,8 @@ func (s *Service) jobFrom(ctx context.Context, repo repos.Repo, run dbgen.Action
 		Approved: j.ApprovedBy.Valid, RunsOn: j.RunsOn, Reusable: extra.Expanded, Caller: extra.Caller,
 		LogLength: j.LogLength, LogExpired: j.LogExpiredAt.Valid, URL: s.JobURL(repo, run, j.ID),
 		QueuedAt: timePtr(j.QueuedAt.Time, j.QueuedAt.Valid), CarriedOver: j.OriginJobID.Valid, RetryOf: j.RetryOf.UUID,
-		StartedAt: timePtr(j.StartedAt.Time, j.StartedAt.Valid), CompletedAt: timePtr(j.CompletedAt.Time, j.CompletedAt.Valid)}
+		StartedAt: timePtr(j.StartedAt.Time, j.StartedAt.Valid), CompletedAt: timePtr(j.CompletedAt.Time, j.CompletedAt.Valid),
+		BuildCache: buildCacheUse(j)}
 	if j.RunnerID.Valid {
 		if rn, err := s.q.GetActionsRunner(ctx, j.RunnerID.UUID); err == nil {
 			out.Runner = rn.Name

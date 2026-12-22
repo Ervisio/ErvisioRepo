@@ -39,6 +39,20 @@ const icons: Record<RunState, IconName> = {
   pending: "clock",
 };
 
+/** Outcome and times of an attempt from its jobs: the run itself only tells those of the last one. */
+export function outcomeOf(jobs: { status: string; conclusion: string; startedAt?: string | null; completedAt?: string | null; carriedOver?: boolean }[]) {
+  const states = jobs.map((j) => runState(j.status, j.conclusion));
+  const has = (...s: RunState[]) => states.some((x) => s.includes(x));
+  const times = jobs.filter((j) => !j.carriedOver);
+  const pick = (k: "startedAt" | "completedAt") => times.map((j) => j[k]).filter((x): x is string => !!x).sort();
+  return {
+    status: "completed",
+    conclusion: has("failure", "timed_out") ? "failure" : has("cancelled") ? "cancelled" : "success",
+    startedAt: pick("startedAt")[0],
+    completedAt: pick("completedAt").at(-1),
+  };
+}
+
 export const isActive = (status: string) => status !== "completed";
 
 /** Name of a state; "waiting" depends on what the job waits for. */

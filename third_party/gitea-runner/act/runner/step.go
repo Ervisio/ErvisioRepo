@@ -155,7 +155,9 @@ func runStepExecutor(step step, stage stepStage, executor common.Executor) commo
 
 		timeoutctx, cancelTimeOut := evaluateStepTimeout(ctx, rc.ExprEval, stepModel)
 		defer cancelTimeOut()
+		rc.Config.Hooks.beforeStep(ctx, stage, stepModel.Uses) // Ervisio patch
 		err = executor(timeoutctx)
+		rc.Config.Hooks.afterStep(ctx, stage, stepModel.Uses) // Ervisio patch
 
 		if err == nil {
 			logger.WithField("stepResult", stepResult.Outcome).Infof("Success - %s %s", stage, stepString)
