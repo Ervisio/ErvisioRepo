@@ -248,7 +248,7 @@ export function LastCommit({ repo, commit: c, refName, path }: { repo: Repo; com
       <span className="ui-tm rp-lct">
         <When iso={c.date} />
       </span>
-      <Link className="ui-btn ui-btn-ghost rp-hist" to="/$owner/$name/commits" params={{ owner, name }} search={{ ref: refName, path: path || undefined }}>
+      <Link className="ui-btn ui-btn-ghost rp-hist" aria-label={t("tree.history")} to="/$owner/$name/commits" params={{ owner, name }} search={{ ref: refName, path: path || undefined }}>
         <Icon name="clock" />
         <span className="cx-lbl">{t("tree.history")}</span>
       </Link>

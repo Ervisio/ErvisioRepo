@@ -51,13 +51,11 @@
 
 /* ErvisioRepo: design tokens.
    Names: plugin SDK 0.3 contract (docs/sdk.md, Styling section).
-   Default palette = GitHub dark / GitHub light (data-theme). The two opt-in palettes oled and soft are the
-   classic palette, switched on with data-palette="classic" on <html> (see ui/shell/layout.ts).
-   Classic values: verified against ErvisioLogs/web/src/index.css for --bg --surface --sunk --ink --ink2 --ink3
-   --ok --err --h-log; --warn --info, the other --h-* and all -s tints are reconstructed.
-   --bd, --edge and --field are kit tokens: classic keeps today's borderless look, GitHub draws 1px --line. */
+   The preferences of the user set data-theme (light, dark, black), data-accent, data-density and data-width on
+   <html> (ui/shell/prefs.ts).
+   --bd, --edge and --field are kit tokens: the 1px ring of cards and menus, the border of grouped rows, fields. */
 
-/* Not colours: global to every palette. */
+/* Not colours: the same in every theme. */
 :root {
   --font: "Figtree", system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, monospace;
@@ -93,7 +91,7 @@
   :root, :root[data-density="compact"] { --row: 52px; --row-pad: 10px; --ctl: 40px; --gut: 16px; --pagew: none; }
 }
 
-/* The standalone Code workspace stays dark in every site palette. */
+/* The standalone Code workspace stays dark in every theme. */
 :root {
   --code-canvas: #191919;
   --code-sidebar: #202020;

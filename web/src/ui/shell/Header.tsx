@@ -134,7 +134,7 @@ function PhoneWhere() {
   return (
     <>
       <Logo />
-      <button type="button" className="sh-who" onClick={toggleSidebar} aria-label={t("sidebar.openFrom", { name: name || t("brand.name") })}>
+      <button type="button" className="sh-who" onClick={toggleSidebar} aria-label={t("sidebar.openFrom", { name: [small, name || t("brand.name")].filter(Boolean).join(" ") })}>
         <span>
           {small && <small>{small}</small>}
           <b>{name || t("brand.name")}</b>
@@ -205,7 +205,7 @@ export const paletteKey = isMac ? "⌘K" : "Ctrl K";
 function SearchButton({ onClick, iconOnly }: { onClick: () => void; iconOnly: boolean }) {
   const t = useT("shell");
   return (
-    <button type="button" className={iconOnly ? "sh-ib" : "sh-find"} onClick={onClick} aria-label={t("search.open")} title={t("search.shortcut", { key: paletteKey })} aria-keyshortcuts="/ Control+K Meta+K">
+    <button type="button" className={iconOnly ? "sh-ib" : "sh-find"} onClick={onClick} aria-label={iconOnly ? t("search.open") : undefined} title={t("search.shortcut", { key: paletteKey })} aria-keyshortcuts="/ Control+K Meta+K">
       <Icon name="search" />
       {!iconOnly && (
         <>
