@@ -517,7 +517,7 @@ a.cd-sha:hover, .cd-run:hover b { text-decoration: underline; }
 }
 @container main (max-width: 760px) {
   :is(.cx-top, .rp-tools) .cx-lbl, .rp-lc .rp-hash, .cx-top .cx-raw { display: none; }
-  .rp-tools { gap: 6px; }
+  .rp-tools { gap: 4px; }
   .cx-main, [data-tree="closed"] > .cx-main, .cd-page .dv-main { padding-top: 0; }
   .rp-tools .ui-btn-ghost { width: var(--ctl); padding: 0; }
   .ed-name-field { width: 100%; }

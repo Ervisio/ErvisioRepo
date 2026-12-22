@@ -94,8 +94,8 @@
 .sh-cur-t a:hover { text-decoration: underline; }
 .sh-cur .sh-i { padding-inline: 9px; }
 .sh-cur .sh-i-hid { padding-left: 25px; }
-.sh-mini { display: flex; padding: 0 0 4px 27px; }
-.sh-mini a { padding: 3px 6px; border-radius: 6px; color: var(--ink2); font-size: 13px; white-space: nowrap; }
+.sh-mini { display: flex; justify-content: space-between; padding: 0 0 4px 30px; }
+.sh-mini a { padding: 3px; border-radius: 6px; color: var(--ink2); font-size: 12.5px; white-space: nowrap; }
 .sh-mini a:hover { background: var(--raise); color: var(--ink); }
 .sh-mini a[aria-current] { color: var(--accent); font-weight: 500; }
 .sh-org { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--raise); color: var(--ink2); font-size: 12px; font-weight: 600; }
@@ -231,7 +231,7 @@
   .sh-i { height: 40px; }
   .sh-foot .sh-i { height: 38px; }
   .sh-foot { padding-bottom: calc(7px + env(safe-area-inset-bottom)); }
-  .sh-mini a { padding: 7px 6px; }
+  .sh-mini a { padding: 7px 3px; }
   .sh-row .sh-ib { width: 38px; height: 38px; }
   .sh-sw { top: auto; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); left: 8px; width: auto; height: 82dvh; max-height: none; }
   .sh-sw-r > a { min-height: 44px; }
