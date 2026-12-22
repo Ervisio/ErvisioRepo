@@ -250,6 +250,7 @@ func (c *call) problem(r *response) error {
 	var p struct {
 		Title  string `json:"title"`
 		Detail string `json:"detail"`
+		Code   string `json:"code"`
 	}
 	_ = json.Unmarshal(r.body, &p)
 	msg := p.Detail
@@ -260,6 +261,10 @@ func (c *call) problem(r *response) error {
 		msg = http.StatusText(r.status)
 	}
 	msg = fmt.Sprintf("%d %s: %s", r.status, http.StatusText(r.status), msg)
+	if p.Code == auth.CodeTokenNotAccepted { // no permission of the connection would help
+		c.denied = true
+		return errors.New("403 Forbidden: this operation is only for the web pages, not for AI connections: do not retry")
+	}
 	if r.status == http.StatusForbidden && connectorRefusal(r, p.Detail) {
 		return c.deniedError(strings.TrimSuffix(msg, ".") + ".")
 	}
