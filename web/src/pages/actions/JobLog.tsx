@@ -20,8 +20,9 @@ const PHRASES: Partial<Record<RunState, string>> = {
 /** Rows shown when a block opens, and added by each "show more". */
 const FIRST = 500;
 const MORE = 1000;
-/** A followed log keeps this many rows on the page. */
+/** A running step keeps this many rows on the page while it is followed, and this many once it is not. */
 const FOLLOWED = 2000;
+const UNFOLLOWED = 5000;
 
 const isFailure = (s: RunState) => s === "failure" || s === "timed_out";
 
@@ -195,10 +196,10 @@ function BlockRow({ block: b, rows, view, expired, first, follow }: { block: Blo
   );
 }
 
-/** Part of a block shown at first: around the linked row, the end of a failed one, else its start. */
+/** Part of a block shown at first: around the linked row, the end of a failed or running one, else its start. */
 function firstWindow(b: Block, target?: number): [number, number] {
   if (target !== undefined && target >= b.from && target < b.to) return [Math.max(b.from, target - 100), Math.min(b.to, target + FIRST - 100)];
-  if (isFailure(b.state)) return [Math.max(b.from, b.to - FIRST), b.to];
+  if (b.live || isFailure(b.state)) return [Math.max(b.from, b.to - FIRST), b.to];
   return [b.from, Math.min(b.to, b.from + FIRST)];
 }
 
@@ -214,12 +215,19 @@ function BlockBody({ block: b, rows, view, expired, follow }: { block: Block; ro
     setAim(view.target);
     if (view.target !== undefined && view.target >= b.from && view.target < b.to && (view.target < range[0] || view.target >= range[1])) setRange(firstWindow(b, view.target));
   }
-  const to = b.live ? b.to : Math.min(range[1], b.to);
-  const from = b.live && follow ? Math.max(b.from, Math.min(range[0], to), to - FOLLOWED) : Math.max(b.from, Math.min(range[0], b.to));
+  // A step that just ended goes on showing its last rows.
+  const [live, setLive] = useState(b.live);
+  if (live !== b.live) {
+    setLive(b.live);
+    if (!b.live) setRange([Math.max(b.from, b.to - FOLLOWED), b.to]);
+  }
+  const start = Math.max(b.from, Math.min(range[0], b.to));
+  const from = b.live && follow ? Math.max(start, b.to - FOLLOWED) : start;
+  const to = !b.live ? Math.min(range[1], b.to) : follow ? b.to : Math.min(b.to, Math.max(range[1], from + UNFOLLOWED));
   const { load, version } = rows;
   useEffect(() => {
-    if (!expired && to > from && !b.live) load(from, to);
-  }, [expired, load, from, to, b.live]);
+    if (!expired && to > from) load(from, to);
+  }, [expired, load, from, to]);
 
   const box = useRef<HTMLDivElement>(null);
   const shown = useMemo(() => rows.slice(from, to), [rows, from, to]);
@@ -258,7 +266,7 @@ function BlockBody({ block: b, rows, view, expired, follow }: { block: Block; ro
     return <p role="status" className="ax-note">{t(loading ? "log.loading" : b.live ? "log.waiting" : b.state === "skipped" ? "log.stepSkipped" : "log.stepEmpty")}</p>;
   }
   const earlier = from - b.from;
-  const later = b.live ? 0 : b.to - to;
+  const later = b.to - to;
   return (
     <LogRows
       rows={shown}
@@ -267,7 +275,7 @@ function BlockBody({ block: b, rows, view, expired, follow }: { block: Block; ro
       boxRef={box}
       live={b.live}
       before={
-        earlier > 0 && !(b.live && follow) && (
+        earlier > 0 && (
           <button type="button" className="ax-more" onClick={() => {
             const next = Math.max(b.from, from - MORE);
             load(next, from);
