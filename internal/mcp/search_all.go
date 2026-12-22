@@ -23,7 +23,13 @@ const (
 	// the matches of each.
 	searchAllRepos   = 300
 	searchAllPerRepo = 20
+	// searchAllWait is how long a search waits for its turn.
+	searchAllWait = 15 * time.Second
 )
+
+// searchSlots bounds the searches of this kind at work on the server: each
+// one reads every repository of somebody.
+var searchSlots = make(chan struct{}, 2)
 
 // joinOwner keeps accepting the repository in two arguments (owner and
 // repo): with a repo, owner is not the filter.
@@ -53,6 +59,14 @@ func (c *call) searchAll(only string, q url.Values, limit, skip int) (any, error
 	}
 	if len(repos) == 0 {
 		return nil, errors.New("404 Not Found: the connection covers no such repository")
+	}
+	select {
+	case searchSlots <- struct{}{}:
+		defer func() { <-searchSlots }()
+	case <-time.After(searchAllWait):
+		return nil, errors.New("503 Service Unavailable: other searches in all repositories are running: try again, or give repo")
+	case <-c.ctx.Done():
+		return nil, errors.New("the request was cancelled")
 	}
 	q.Set("limit", strconv.Itoa(min(limit, searchAllPerRepo)))
 	ctx, cancel := context.WithTimeout(c.ctx, searchAllTime)
