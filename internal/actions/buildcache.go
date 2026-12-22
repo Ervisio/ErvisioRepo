@@ -355,13 +355,17 @@ func (r *RunnerService) saveBuildCaches(ctx context.Context, rn dbgen.ActionsRun
 	if rep == nil && !declared {
 		return rn
 	}
-	if p := rep.GetProblem(); p != "" && p != "off" && p != "ephemeral" && len(rep.GetEntries()) == 0 && len(rn.BuildCache) > 0 {
+	var raw []byte
+	have := runnerBuildCache(rn)
+	if p := rep.GetProblem(); have != nil && p != "" && p != "off" && p != "ephemeral" && len(rep.GetEntries()) == 0 {
 		// It does not know yet what it keeps (it is starting, Docker is down):
 		// what is known here, and what is to be deleted, stays.
-		return rn
-	}
-	var raw []byte
-	if rep == nil {
+		if p == "starting" {
+			return rn
+		}
+		have.Problem = truncate(printable(p), 500)
+		raw, _ = json.Marshal(have)
+	} else if rep == nil {
 		// An older version was put back: it does not look after what is there.
 		if err := s.q.DeleteMissingActionsBuildCaches(ctx, dbgen.DeleteMissingActionsBuildCachesParams{RunnerID: rn.ID, Present: []string{}}); err != nil {
 			s.log.Warn("delete build cache entries", "runner_id", rn.ID, "err", err)
@@ -415,7 +419,7 @@ func (r *RunnerService) buildCacheRules(ctx context.Context, rn dbgen.ActionsRun
 	if len(have.Repos) == 0 {
 		return out
 	}
-	rows, err := s.q.ListActionsBuildCacheRules(ctx, have.Repos)
+	rows, err := s.q.ListActionsBuildCacheRules(ctx, dbgen.ListActionsBuildCacheRulesParams{RepoIds: have.Repos, RunnerID: rn.ID})
 	if err != nil {
 		s.log.Warn("build cache rules", "runner_id", rn.ID, "err", err)
 		return nil
@@ -504,9 +508,10 @@ func (s *Service) SetBuildCache(ctx context.Context, who auth.Principal, owner, 
 		if d < 0 || d > maxBuildCacheDays {
 			return BuildCacheSettings{}, invalid("keepDays must be between 0 and %d", maxBuildCacheDays)
 		}
-		if next.KeepDays = int32(d); next.KeepDays != row.KeepDays && (d == 0 || d > buildCacheDays) && !who.IsStaff() { //nolint:gosec // bounded above
+		if keepsLonger(d, buildCacheDays) && keepsLonger(d, int(row.KeepDays)) && !who.IsStaff() {
 			return BuildCacheSettings{}, ErrStaffRequired
 		}
+		next.KeepDays = int32(d) //nolint:gosec // bounded above
 	}
 	if in.Folders != nil {
 		if next.Folders, err = checkBuildCacheFolders(*in.Folders); err != nil {
@@ -527,6 +532,9 @@ func (s *Service) SetBuildCache(ctx context.Context, who auth.Principal, owner, 
 	}
 	return s.buildCacheView(who, row), nil
 }
+
+// keepsLonger compares days to keep an entry, 0 being for ever.
+func keepsLonger(a, b int) bool { return b != 0 && (a == 0 || a > b) }
 
 func checkBuildCacheFolders(in []string) ([]string, error) {
 	out := []string{}

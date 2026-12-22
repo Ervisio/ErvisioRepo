@@ -8465,7 +8465,7 @@ export interface paths {
          * Change the build cache settings
          * @description Fields left out keep their value. Keeping it for more than 7 days,
          *     or without a limit (keepDays 0), is up to the staff of the instance:
-         *     others get 403 `staff_required`, unless the value was set already.
+         *     others get 403 `staff_required`, unless it was longer already.
          *     Switching the cache off deletes what the runners keep. Maintainers
          *     only.
          */

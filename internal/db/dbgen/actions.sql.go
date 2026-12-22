@@ -111,12 +111,12 @@ const carryActionsJob = `-- name: CarryActionsJob :exec
 INSERT INTO actions_jobs (id, run_id, repo_id, attempt, job_key, name, needs, matrix, payload, if_expr, runs_on,
     timeout_minutes, permissions, inputs, environment, status, conclusion, concurrency_group, concurrency_cancel,
     fail_fast, max_parallel, runner_id, label, outputs, log_length, check_run_id, reported, approved_by, approved_at,
-    queued_at, started_at, completed_at, template, log_expired_at, origin_job_id)
+    queued_at, started_at, completed_at, template, log_expired_at, build_cache, origin_job_id)
 SELECT $1::uuid, o.run_id, o.repo_id, $2::int, o.job_key, o.name, o.needs, o.matrix, o.payload, o.if_expr,
     o.runs_on, o.timeout_minutes, o.permissions, o.inputs, o.environment, 'completed', o.conclusion,
     o.concurrency_group, o.concurrency_cancel, o.fail_fast, o.max_parallel, o.runner_id, o.label, o.outputs,
     o.log_length, o.check_run_id, o.reported, o.approved_by, o.approved_at, o.queued_at, o.started_at,
-    o.completed_at, o.template, o.log_expired_at, COALESCE(o.origin_job_id, o.id)
+    o.completed_at, o.template, o.log_expired_at, o.build_cache, COALESCE(o.origin_job_id, o.id)
 FROM actions_jobs o WHERE o.id = $3::uuid
 `
 
@@ -2221,10 +2221,17 @@ const listActionsBuildCacheRules = `-- name: ListActionsBuildCacheRules :many
 SELECT q.id::uuid AS repo_id, (r.id IS NOT NULL)::boolean AS found, COALESCE(s.enabled, true)::boolean AS enabled,
        COALESCE(s.keep_days, 7)::integer AS keep_days, COALESCE(s.epoch, 0)::bigint AS epoch
 FROM unnest($1::uuid[]) AS q(id)
+JOIN actions_runners rn ON rn.id = $2
 LEFT JOIN repos r ON r.id = q.id
-LEFT JOIN actions_build_cache_settings s ON s.repo_id = q.id
+  AND (rn.scope = 'instance' OR (rn.scope = 'org' AND rn.owner_id = r.owner_id) OR (rn.scope = 'repo' AND rn.repo_id = r.id))
+LEFT JOIN actions_build_cache_settings s ON s.repo_id = r.id
 ORDER BY q.id
 `
+
+type ListActionsBuildCacheRulesParams struct {
+	RepoIds  []uuid.UUID
+	RunnerID uuid.UUID
+}
 
 type ListActionsBuildCacheRulesRow struct {
 	RepoID   uuid.UUID
@@ -2234,10 +2241,10 @@ type ListActionsBuildCacheRulesRow struct {
 	Epoch    int64
 }
 
-// The rules of the repositories a runner keeps something of; a repository
-// that is gone has no owner.
-func (q *Queries) ListActionsBuildCacheRules(ctx context.Context, repoIds []uuid.UUID) ([]ListActionsBuildCacheRulesRow, error) {
-	rows, err := q.db.Query(ctx, listActionsBuildCacheRules, repoIds)
+// The rules of the repositories a runner keeps something of. One that is gone,
+// or that the runner does not work for (any more), is not found.
+func (q *Queries) ListActionsBuildCacheRules(ctx context.Context, arg ListActionsBuildCacheRulesParams) ([]ListActionsBuildCacheRulesRow, error) {
+	rows, err := q.db.Query(ctx, listActionsBuildCacheRules, arg.RepoIds, arg.RunnerID)
 	if err != nil {
 		return nil, err
 	}
@@ -5295,7 +5302,7 @@ func (q *Queries) TouchActionsRunner(ctx context.Context, id uuid.UUID) error {
 
 const touchRunningActionsJobs = `-- name: TouchRunningActionsJobs :exec
 UPDATE actions_jobs SET last_update_at = now()
-WHERE id = ANY($1::uuid[]) AND runner_id = $2 AND status = 'in_progress'
+WHERE id = ANY($1::uuid[]) AND runner_id = $2 AND status = 'in_progress' AND NOT cancel_requested
 `
 
 type TouchRunningActionsJobsParams struct {
@@ -5303,7 +5310,9 @@ type TouchRunningActionsJobsParams struct {
 	RunnerID uuid.NullUUID
 }
 
-// The jobs a runner reports as running are alive, the ones it really has.
+// The jobs a runner reports as running are alive, the ones it really has. A
+// cancelled one has to report by itself, or it would never end on a runner
+// that cannot stop it.
 func (q *Queries) TouchRunningActionsJobs(ctx context.Context, arg TouchRunningActionsJobsParams) error {
 	_, err := q.db.Exec(ctx, touchRunningActionsJobs, arg.Ids, arg.RunnerID)
 	return err

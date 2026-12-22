@@ -779,9 +779,9 @@ type Querier interface {
 	ListAccountInstallations(ctx context.Context, accountID uuid.UUID) ([]ListAccountInstallationsRow, error)
 	// The artifacts a job of an attempt sees: the newest of each name up to it.
 	ListActionsArtifacts(ctx context.Context, arg ListActionsArtifactsParams) ([]ActionsArtifact, error)
-	// The rules of the repositories a runner keeps something of; a repository
-	// that is gone has no owner.
-	ListActionsBuildCacheRules(ctx context.Context, repoIds []uuid.UUID) ([]ListActionsBuildCacheRulesRow, error)
+	// The rules of the repositories a runner keeps something of. One that is gone,
+	// or that the runner does not work for (any more), is not found.
+	ListActionsBuildCacheRules(ctx context.Context, arg ListActionsBuildCacheRulesParams) ([]ListActionsBuildCacheRulesRow, error)
 	ListActionsBuildCaches(ctx context.Context, repoID uuid.UUID) ([]ListActionsBuildCachesRow, error)
 	// Repositories whose complete cache entries exceed max_size bytes.
 	ListActionsCacheReposOver(ctx context.Context, maxSize int64) ([]ListActionsCacheReposOverRow, error)
@@ -1496,7 +1496,9 @@ type Querier interface {
 	// Records an access at time "at"; skipped when the last recorded access is
 	// newer than not_before, to keep writes off the read path.
 	TouchRepoAccess(ctx context.Context, arg TouchRepoAccessParams) error
-	// The jobs a runner reports as running are alive, the ones it really has.
+	// The jobs a runner reports as running are alive, the ones it really has. A
+	// cancelled one has to report by itself, or it would never end on a runner
+	// that cannot stop it.
 	TouchRunningActionsJobs(ctx context.Context, arg TouchRunningActionsJobsParams) error
 	// Records activity at most once a minute to keep writes low.
 	TouchSession(ctx context.Context, id uuid.UUID) error

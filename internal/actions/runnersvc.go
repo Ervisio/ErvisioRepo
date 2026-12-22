@@ -242,7 +242,9 @@ func (r *RunnerService) FetchTask(ctx context.Context, req *connect.Request[runn
 		return nil, connect.NewError(connect.CodeUnavailable, err)
 	}
 	deadline := s.now().Add(fetchWait)
-	recheck := time.Duration(0)
+	// A job may be held back for a runner with its build cache: ask again when
+	// that is over.
+	fresh := true
 	for {
 		changed := s.hub.tasksChanged()
 		task, err := r.claim(ctx, d, rn)
@@ -257,19 +259,10 @@ func (r *RunnerService) FetchTask(ctx context.Context, req *connect.Request[runn
 		if left <= 0 || ctx.Err() != nil {
 			return empty()
 		}
-		if recheck > 0 {
-			left = min(left, recheck)
+		if w := s.warmWait(); fresh && w > 0 {
+			left = min(left, w+100*time.Millisecond)
 		}
-		if s.wait(ctx, changed, left) {
-			// A job may be held back for a runner with its build cache: ask
-			// again when that is over.
-			recheck = s.warmWait()
-			if recheck > 0 {
-				recheck += 100 * time.Millisecond
-			}
-		} else {
-			recheck = 0
-		}
+		fresh = s.wait(ctx, changed, left)
 		if err := s.q.TouchActionsRunner(ctx, rn.ID); err != nil && ctx.Err() == nil {
 			s.log.Warn("touch runner", "runner_id", rn.ID, "err", err)
 		}
