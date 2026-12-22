@@ -258,7 +258,7 @@ func (s *Service) ListWorkflows(ctx context.Context, who auth.Principal, owner, 
 	byPath := map[string]*Workflow{}
 	for _, f := range s.defaultWorkflows(ctx, d, repo) {
 		w := &Workflow{Path: f.Path, OnDefaultBranch: true}
-		if pw, err := parseWorkflow(f.Path, f.Content); err == nil {
+		if pw, err := f.parse(); err == nil {
 			w.Name = pw.workflowName()
 		}
 		byPath[f.Path] = w

@@ -110,6 +110,7 @@ func workflowName(f workflowFile) string {
 // cannot start, so that the mistake is visible where the run is expected.
 func (s *Service) invalidRun(ctx context.Context, in runInput, f workflowFile, name string, cause error) error {
 	msg, line := explainError(f.Path, cause)
+	msg, name = printable(msg), printable(name)
 	if n := syntaxErrorLine(f.Content); n > 0 {
 		line = n
 	}
@@ -118,6 +119,7 @@ func (s *Service) invalidRun(ctx context.Context, in runInput, f workflowFile, n
 		return fmt.Errorf("run id: %w", err)
 	}
 	title := s.runTitle(ctx, in, name)
+	content := append([]byte{}, f.Content...) // the column takes no NULL
 	var eff effects
 	err = s.tx(ctx, func(q *dbgen.Queries) error {
 		eff = effects{}
@@ -130,7 +132,7 @@ func (s *Service) invalidRun(ctx context.Context, in runInput, f workflowFile, n
 			return fmt.Errorf("run number: %w", err)
 		}
 		run, err := q.InsertActionsRun(ctx, dbgen.InsertActionsRunParams{ID: id, RepoID: in.Repo.ID, WorkflowPath: f.Path,
-			WorkflowName: truncate(name, 1024), Workflow: f.Content, Event: in.Event, EventAction: in.Action, Ref: in.Ref,
+			WorkflowName: truncate(name, 1024), Workflow: content, Event: in.Event, EventAction: in.Action, Ref: in.Ref,
 			Sha: in.Sha, Title: title, RunNumber: num, Status: "queued", ActorID: nullID(in.ActorID),
 			TriggerActorID: nullID(in.ActorID), EventPayload: []byte("{}"), HeadRepoID: nullID(in.HeadRepoID), Fork: in.Fork,
 			SystemActor: truncate(in.SystemActor, 64), EventKey: in.EventKey, Error: msg,

@@ -39,6 +39,15 @@ func init() {
 type workflowFile struct {
 	Path    string
 	Content []byte
+	// Problem is why Content could not be read, "" when it was.
+	Problem string
+}
+
+func (f workflowFile) parse() (*parsedWorkflow, error) {
+	if f.Problem != "" {
+		return nil, &workflowError{Msg: f.Problem}
+	}
+	return parseWorkflow(f.Path, f.Content)
 }
 
 // discover lists the workflow files of a commit.
@@ -67,17 +76,19 @@ func (s *Service) discover(ctx context.Context, b Browser, repo gitbrowse.Repo, 
 			}
 			seen[e.Name] = true
 			if e.Size > maxWorkflowSize {
-				s.log.Warn("workflow file too large, skipped", "repo_id", repo.ID, "path", e.Path)
+				out = append(out, workflowFile{Path: e.Path,
+					Problem: fmt.Sprintf("the file is larger than %d KiB", maxWorkflowSize>>10)})
 				continue
 			}
 			blob, err := b.Blob(ctx, repo, sha, e.Path)
 			if err != nil {
 				return nil, fmt.Errorf("read %s: %w", e.Path, err)
 			}
+			f := workflowFile{Path: e.Path, Content: blob.Content}
 			if blob.Truncated || blob.Binary {
-				continue
+				f.Content, f.Problem = nil, "the file is not UTF-8 text"
 			}
-			out = append(out, workflowFile{Path: e.Path, Content: blob.Content})
+			out = append(out, f)
 		}
 	}
 	return out, nil
@@ -495,8 +506,8 @@ func globRegexp(pattern string) (*regexp.Regexp, error) {
 
 // workflowName is the display name of a workflow.
 func (pw *parsedWorkflow) workflowName() string {
-	if pw.Model.Name != "" {
-		return pw.Model.Name
+	if name := printable(pw.Model.Name); name != "" {
+		return name
 	}
 	return pw.Path
 }

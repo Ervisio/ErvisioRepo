@@ -122,7 +122,7 @@ func (s *Service) runTitle(ctx context.Context, in runInput, workflow string) st
 	if title == "" {
 		title = workflow
 	}
-	return truncate(title, 1024)
+	return truncate(printable(title), 1024)
 }
 
 // startedRun returns the run an earlier delivery of the same event created.

@@ -153,6 +153,9 @@ func (s *Service) start(ctx context.Context, d *Deps, repo repos.Repo, e event) 
 	if err != nil {
 		return err
 	}
+	// A file that cannot start does not hold back the others: the event is
+	// delivered again, and those that did start are not started twice.
+	var failed []error
 	for _, f := range files {
 		key := ""
 		if e.Key != "" {
@@ -161,14 +164,14 @@ func (s *Service) start(ctx context.Context, d *Deps, repo repos.Repo, e event) 
 		in := runInput{Repo: repo, Event: e.Event, Action: e.Action, Ref: e.RunRef, Sha: e.Sha, Title: e.Title,
 			ActorID: e.ActorID, SystemActor: e.SystemActor, HeadRepoID: e.HeadRepoID, Fork: e.Fork,
 			NeedsApproval: e.NeedsApproval, EventKey: key}
-		pw, err := parseWorkflow(f.Path, f.Content)
+		pw, err := f.parse()
 		if err != nil {
 			s.log.Info("invalid workflow file", "repo_id", repo.ID, "path", f.Path, "err", err)
 			// The file cannot say which events it wants: like GitHub, every
 			// push shows the error, the other events stay silent.
 			if e.Event == events.KindPush {
 				if err := s.invalidRun(ctx, in, f, workflowName(f), err); err != nil {
-					return fmt.Errorf("start %s: %w", f.Path, err)
+					failed = append(failed, fmt.Errorf("start %s: %w", f.Path, err))
 				}
 			}
 			continue
@@ -185,10 +188,10 @@ func (s *Service) start(ctx context.Context, d *Deps, repo repos.Repo, e event) 
 			err = s.invalidRun(ctx, in, f, pw.workflowName(), err)
 		}
 		if err != nil {
-			return fmt.Errorf("start %s: %w", f.Path, err)
+			failed = append(failed, fmt.Errorf("start %s: %w", f.Path, err))
 		}
 	}
-	return nil
+	return errors.Join(failed...)
 }
 
 func clonePayload(p map[string]any) map[string]any {
@@ -425,7 +428,7 @@ func (s *Service) findWorkflow(ctx context.Context, d *Deps, repo repos.Repo, sh
 		if f.Path != workflow && path.Base(f.Path) != workflow {
 			continue
 		}
-		pw, err := parseWorkflow(f.Path, f.Content)
+		pw, err := f.parse()
 		if err != nil {
 			return nil, invalid("%v", err)
 		}
@@ -543,7 +546,7 @@ func (s *Service) syncSchedules(ctx context.Context, d *Deps, repo repos.Repo, s
 			return fmt.Errorf("delete schedules: %w", err)
 		}
 		for _, f := range files {
-			pw, err := parseWorkflow(f.Path, f.Content)
+			pw, err := f.parse()
 			if err != nil {
 				continue
 			}
