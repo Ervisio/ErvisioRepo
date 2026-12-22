@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { canWrite, useBlob, useEditFile, useTree, type BlobFile, type ResolvedRef } from "../../api/code.ts";
+import { canWrite, useBlob, useEditFile, useTreeNames, type BlobFile, type ResolvedRef } from "../../api/code.ts";
 import { ApiError } from "../../api/http.ts";
 import { useSession } from "../../api/identity.ts";
 import type { Repo } from "../../api/repos.ts";
@@ -57,7 +57,7 @@ function EditExisting({ repo, refName, path }: { repo: Repo; refName: string; pa
 }
 
 function EditNew({ repo, refName, dir }: { repo: Repo; refName: string; dir: string }) {
-  const tree = useTree(repo.owner, repo.name, refName, dir);
+  const tree = useTreeNames(repo.owner, repo.name, refName, dir);
   return <Gate query={tree}>{(tr) => (writable(repo, tr.ref) ? <EditorForm repo={repo} branch={shortBranch(tr.ref.name)} dir={dir} /> : <NotAllowed />)}</Gate>;
 }
 

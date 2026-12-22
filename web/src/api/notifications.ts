@@ -61,6 +61,7 @@ export const useUnreadCount = () =>
     queryKey: ["notifications", "count"],
     queryFn: () => request<S["NotificationCount"]>("GET", "/notifications/count"),
     refetchInterval: 60_000,
+    refetchOnWindowFocus: "always",
     retry: false,
   });
 

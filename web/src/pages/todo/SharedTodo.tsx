@@ -4,7 +4,6 @@ import { maxCategories, scopeKey, statusOf, type TodoScope } from "../../api/tod
 import { useT } from "../../i18n/useT.ts";
 import { Icon } from "../../ui/index.ts";
 import { AddLine, TodoGroups, useBoard, useBoardDialogs, type BoardApi } from "./TodoList.tsx";
-import "./todo.css";
 
 /**
  * Shared list of an organization, in the side column of its page: the same compact rows as the repository

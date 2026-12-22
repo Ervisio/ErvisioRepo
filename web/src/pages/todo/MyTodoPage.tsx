@@ -4,7 +4,6 @@ import { useT } from "../../i18n/useT.ts";
 import { Button, EmptyState, Icon, Page } from "../../ui/index.ts";
 import { useQuickTodo } from "../../ui/shell/QuickTodo.tsx";
 import { Assignee, DueText, RowMarks, TodoCheck } from "./bits.tsx";
-import "./todo.css";
 
 export type MyTodoTab = "late" | "done";
 const tabs = ["open", "late", "done"] as const;

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useT } from "../i18n/useT.ts";
 import {
-  Badge, Button, Card, Dialog, DialogClose, EmptyState, Input, LayoutPicker, Menu, MenuItem, MenuLabel,
+  Badge, Button, Card, Dialog, DialogClose, EmptyState, Input, Menu, MenuItem, MenuLabel,
   MenuSeparator, Page, Select, Table, TableBody, TableHead, Tabs, TabsContent, TabsList, TabsTrigger,
   Td, Th, Tr, useToast,
 } from "../ui/index.ts";
@@ -14,13 +14,6 @@ export function Catalog() {
   return (
     <Page section="pr" title={t("catalog.title")} subtitle={t("catalog.subtitle")} actions={<Button variant="primary" icon="plus">{t("button.primary")}</Button>}>
       <div className="catalog">
-        <Card title={t("catalog.section.layout")}>
-          <div className="catalog-pad">
-            <LayoutPicker />
-            <p className="ui-note">{t("catalog.layout.hint")}</p>
-          </div>
-        </Card>
-
         <Card title={t("catalog.section.buttons")}>
           <div className="catalog-pad catalog-wrap">
             <Button variant="primary" icon="plus">{t("button.primary")}</Button>

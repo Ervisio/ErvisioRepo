@@ -1,109 +1,52 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import { Link, useLocation, useParams } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { canMaintain, isHydrating, useBranches, useHydration, useTags, type CommitUser } from "../../api/code.ts";
+import { canMaintain, isHydrating, useBranches, useHydration, usePrefetchRefs, useTags, type CommitUser } from "../../api/code.ts";
 import { ApiError } from "../../api/http.ts";
+import { isFullSha } from "../../api/queryClient.ts";
 import { isUnauthenticated, useSession } from "../../api/identity.ts";
 import { repoSize, useRepo, type Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
-import { Badge, Button, EmptyState, Icon, Menu, MenuItem, MenuLabel, MenuSeparator, Page, Person } from "../../ui/index.ts";
-import { useLayout } from "../../ui/shell/layout.ts";
+import { Button, EmptyState, Icon, Menu, MenuItem, MenuLabel, MenuSeparator, Page, Person } from "../../ui/index.ts";
 import type { Section } from "../../ui/shell/nav.tsx";
 import { useNotify } from "../account/common.tsx";
 import { useProblemText } from "../auth/useProblemText.ts";
-import { PinButton } from "../repos/PinButton.tsx";
-import { ForkDialog } from "../repos/RepoList.tsx";
-import { RepoHead, StarButton } from "./RepoHead.tsx";
-import { ForkLine } from "../imports/RepoBits.tsx";
+import { RepoHead } from "./RepoHead.tsx";
 
 export type RepoTab = "code" | "issues" | "pulls" | "todo" | "commits" | "branches" | "tags" | "releases" | "actions" | "search";
 
 export const shortSha = (sha: string) => sha.slice(0, 7);
 
-/** Repository pages: title, actions, sub-navigation and the repo query itself. */
-export function RepoFrame({ owner, name, tab, section = "code", actions, head = true, children }: {
+/**
+ * Repository pages: the repository query and its states. The top bar carries the name and the sections, so only
+ * the Code home (`head`) opens with the repository header.
+ */
+export function RepoFrame({ owner, name, tab, section = "code", actions, head = false, children }: {
   owner: string;
   name: string;
   tab: RepoTab;
   section?: Section;
   actions?: ReactNode;
-  /** Console only: false leaves out the repository header (code and history pages, rounds 018 / 020). */
+  /** The repository header with Pin, Watch, Fork and Star. */
   head?: boolean;
   children: (repo: Repo) => ReactNode;
 }) {
   const t = useT("code");
-  const tr = useT("repos");
   const repo = useRepo(owner, name);
-  const layout = useLayout();
-  const title = `${owner}/${name}`;
+  const full = repo.data?.fullName ?? `${owner}/${name}`;
+  const title = tab === "code" ? full : `${t(`nav.${tab}`)} · ${full}`;
   if (repo.isPending || repo.isError) {
     return (
-      <Page section={section} title={title} quiet={layout === "console"}>
+      <Page section={section} title={title} quiet>
         <Gate query={repo} notFound={<SignInToView />}>{() => null}</Gate>
       </Page>
     );
   }
   const r = repo.data;
-  const tabs = [
-    { id: "code", to: "/$owner/$name", icon: "code" },
-    { id: "issues", to: "/$owner/$name/issues", icon: "issue" },
-    { id: "pulls", to: "/$owner/$name/pulls", icon: "pr" },
-    // The shared ToDo list only for people who can open it (the server sends the count only to them).
-    ...(r.openTodoCount !== undefined ? [{ id: "todo", to: "/$owner/$name/todo", icon: "todo" }] as const : []),
-    { id: "commits", to: "/$owner/$name/commits", icon: "commit" },
-    { id: "branches", to: "/$owner/$name/branches", icon: "branch" },
-    { id: "tags", to: "/$owner/$name/tags", icon: "tag" },
-    { id: "actions", to: "/$owner/$name/actions", icon: "play" },
-    { id: "releases", to: "/$owner/$name/releases", icon: "pkg" },
-    { id: "search", to: "/$owner/$name/search", icon: "search" },
-  ] as const;
-  // Console: the top bar carries the sections; the page opens with the repository header (round 012 A).
-  if (layout === "console") {
-    return (
-      <Page section={section} title={r.fullName} quiet>
-        {head && <RepoHead repo={r} />}
-        {actions && <div className="page-actions rh-page-act">{actions}</div>}
-        {children(r)}
-      </Page>
-    );
-  }
   return (
-    <Page
-      section={section}
-      title={r.fullName}
-      subtitle={r.description || undefined}
-      actions={
-        <>
-          <Badge tone={r.visibility === "public" ? "ok" : "neutral"}>{tr(`visibility.${r.visibility}`)}</Badge>
-          {tab === "code" && head && <SizeBadges repo={r} />}
-          {actions}
-          <StarButton repo={r} />
-          <PinButton owner={r.owner} name={r.name} />
-          <ForkDialog repo={r} />
-          {r.permission === "admin" && (
-            <Link to="/$owner/$name/settings" params={{ owner: r.owner, name: r.name }}>
-              <Button icon="gear">{tr("settings.link")}</Button>
-            </Link>
-          )}
-        </>
-      }
-    >
-      {tab === "code" && head && <ForkLine repo={r} />}
-      <nav className="ui-tablist rp-nav" aria-label={t("nav.label")}>
-        {tabs.map((x) => (
-          <Link
-            key={x.id}
-            to={x.to}
-            params={{ owner: r.owner, name: r.name }}
-            className="ui-tab"
-            data-state={x.id === tab ? "active" : "inactive"}
-            aria-current={x.id === tab ? "page" : undefined}
-          >
-            <Icon name={x.icon} />
-            {t(`nav.${x.id}`)}
-          </Link>
-        ))}
-      </nav>
+    <Page section={section} title={title} quiet>
+      {head && <RepoHead repo={r} />}
+      {actions && <div className="page-actions rh-page-act">{actions}</div>}
       {children(r)}
     </Page>
   );
@@ -183,22 +126,36 @@ export function Gate<T>({ query, notFound, children }: {
 
 const MENU_REFS = 10;
 
-/** Branch/tag picker. `onPick` receives the chosen ref name. */
+/** Branch/tag picker. `onPick` receives the chosen ref name. The names load when the menu opens, or a little earlier when the pointer reaches it. */
 export function RefSwitcher({ owner, name, current, onPick }: { owner: string; name: string; current: string; onPick: (ref: string) => void }) {
   const t = useT("code");
-  const branches = useBranches(owner, name, 0, MENU_REFS);
-  const tags = useTags(owner, name, 0, MENU_REFS);
-  const label = current.length === 40 ? shortSha(current) : current;
+  const prefetch = usePrefetchRefs(owner, name, MENU_REFS);
+  const label = isFullSha(current) ? shortSha(current) : current;
   return (
     <Menu
       trigger={
-        <Button icon="branch" aria-label={t("ref.switch", { ref: label })}>
+        <Button icon="branch" aria-label={t("ref.switch", { ref: label })} onPointerEnter={prefetch} onFocus={prefetch}>
           <span className="rp-ref">{label}</span>
           <Icon name="down" />
         </Button>
       }
     >
+      <RefItems owner={owner} name={name} current={current} onPick={onPick} />
+    </Menu>
+  );
+}
+
+function RefItems({ owner, name, current, onPick }: { owner: string; name: string; current: string; onPick: (ref: string) => void }) {
+  const t = useT("code");
+  const tc = useT("common");
+  const branches = useBranches(owner, name, 0, MENU_REFS);
+  const tags = useTags(owner, name, 0, MENU_REFS);
+  const state = (q: { isPending: boolean; isError: boolean }) =>
+    q.isPending ? <MenuLabel>{tc("state.loading")}</MenuLabel> : q.isError ? <MenuLabel>{t("state.error")}</MenuLabel> : null;
+  return (
+    <>
       <MenuLabel>{t("ref.branches")}</MenuLabel>
+      {state(branches)}
       {branches.data?.items.map((b) => (
         <MenuItem key={`b-${b.name}`} icon={b.name === current ? "check" : "branch"} onSelect={() => onPick(b.name)}>
           {b.name}
@@ -213,6 +170,7 @@ export function RefSwitcher({ owner, name, current, onPick }: { owner: string; n
       )}
       <MenuSeparator />
       <MenuLabel>{t("ref.tags")}</MenuLabel>
+      {state(tags)}
       {tags.data?.items.length === 0 && <MenuLabel>{t("ref.noTags")}</MenuLabel>}
       {tags.data?.items.map((g) => (
         <MenuItem key={`t-${g.name}`} icon={g.name === current ? "check" : "tag"} onSelect={() => onPick(g.name)}>
@@ -226,7 +184,7 @@ export function RefSwitcher({ owner, name, current, onPick }: { owner: string; n
           </Link>
         </MenuItem>
       )}
-    </Menu>
+    </>
   );
 }
 
@@ -391,22 +349,6 @@ export function useRepoSize(repo: Repo) {
     cacheHint: tr("size.cache.hint"),
     manage,
   };
-}
-
-function SizeBadges({ repo }: { repo: Repo }) {
-  const size = useRepoSize(repo);
-  return (
-    <>
-      <span title={size.hint}>
-        <Badge tone="neutral">{size.text}</Badge>
-      </span>
-      {size.cache && (
-        <span title={size.cacheHint}>
-          <Badge tone="neutral">{size.cache}</Badge>
-        </span>
-      )}
-    </>
-  );
 }
 
 /** Parent directory of a path ("" for top-level entries). */

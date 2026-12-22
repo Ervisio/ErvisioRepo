@@ -4,7 +4,6 @@
   "toast.dismiss": "Nascondi",
   "catalog.title": "Componenti",
   "catalog.subtitle": "Kit in web/src/ui",
-  "catalog.section.layout": "Layout",
   "catalog.section.buttons": "Pulsanti",
   "catalog.section.fields": "Campi",
   "catalog.section.badges": "Badge",
@@ -13,7 +12,6 @@
   "catalog.section.overlays": "Menu, dialog e toast",
   "catalog.section.empty": "Stato vuoto",
   "catalog.section.hues": "Hue di sezione",
-  "catalog.layout.hint": "Salvato in questo browser. Il default di istanza e l'impostazione per utente arrivano con le pagine delle impostazioni.",
   "button.primary": "Crea repository",
   "button.secondary": "Secondario",
   "button.ghost": "Discreto",
@@ -110,5 +108,16 @@
   "person.source.forgejo": "Su Forgejo",
   "person.source.codeberg": "Su Codeberg",
   "person.source.sourceforge": "Su SourceForge",
-  "person.source.other": "Account esterno"
+  "person.source.other": "Account esterno",
+  "notFound.title": "Pagina non trovata",
+  "notFound.body": "A questo indirizzo non c'è niente. La pagina può essere stata spostata o eliminata, oppure serve accedere per vederla.",
+  "notFound.home": "Vai alla home",
+  "notFound.explore": "Esplora i repository",
+  "pageError.title": "Qualcosa è andato storto",
+  "pageError.body": "La pagina si è fermata con questo errore: {message}",
+  "pageError.offline": "Questa pagina non si è caricata",
+  "pageError.offlineBody": "Il server non ha risposto. Controlla la connessione e riprova.",
+  "pageError.dialogBody": "La connessione non ha funzionato, oppure è stata installata una nuova versione mentre la scheda era aperta. Salva quello che stai scrivendo, poi ricarica.",
+  "pageError.retry": "Riprova",
+  "pageError.reload": "Ricarica la pagina"
 }

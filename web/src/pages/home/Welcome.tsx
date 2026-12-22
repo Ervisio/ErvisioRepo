@@ -5,7 +5,6 @@ import { useExploreRepos } from "../../api/personal.ts";
 import { useMeta } from "../../api/useMeta.ts";
 import { useT } from "../../i18n/useT.ts";
 import { CodeBlock } from "../../ui/code/CodeBlock.tsx";
-import "../../ui/code/code.css";
 import { Button, Icon } from "../../ui/index.ts";
 import { CreateOrgDialog } from "../account/CreateOrgDialog.tsx";
 import { cloneUrls } from "../repos/RepoPage.tsx";

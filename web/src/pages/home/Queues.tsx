@@ -8,7 +8,6 @@ import { useT } from "../../i18n/useT.ts";
 import { Icon, type IconName } from "../../ui/index.ts";
 import { formatBytes } from "../code/common.tsx";
 import { DueText } from "../todo/bits.tsx";
-import "../todo/todo.css";
 import { ShortWhen } from "./ShortWhen.tsx";
 import type { Brief } from "./useBrief.ts";
 

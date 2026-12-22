@@ -51,8 +51,6 @@ import {
   TableHead,
   Tabs,
   TabsContent,
-  TabsList,
-  TabsTrigger,
   Td,
   Th,
   Toggle,
@@ -61,7 +59,6 @@ import {
   type SettingsNavGroup,
   type SettingsNavItem,
 } from "../ui/index.ts";
-import { useLayout } from "../ui/shell/layout.ts";
 import { Avatar } from "../ui/shell/ConsoleShell.tsx";
 import { AvatarImg } from "../ui/AvatarImg.tsx";
 import { ImagePicker } from "./settings/ImagePicker.tsx";
@@ -418,7 +415,7 @@ function OrgHead({ org, isOwner, member, onTab }: { org: Org; isOwner: boolean; 
   const members = useOrgMembers(org.name, member);
   return (
     <header className="oh">
-      <AvatarImg src={org.avatarUrl} className="oh-av" zoom>{(org.displayName || org.name).slice(0, 1).toUpperCase()}</AvatarImg>
+      <AvatarImg src={org.avatarUrl} className="oh-av" px={120} zoom>{(org.displayName || org.name).slice(0, 1).toUpperCase()}</AvatarImg>
       <div className="oh-m">
         <p className="oh-name">{org.displayName || org.name}</p>
         {org.description && <p className="oh-desc">{org.description}</p>}
@@ -663,7 +660,6 @@ export function OrgPage({ name, tab, app, installation, onTab }: { name: string;
   const t = useT("org");
   const tc = useT("common");
   const org = useOrg(name);
-  const layout = useLayout();
   const session = useSession();
   const instanceAdmin = session.data?.role === "admin";
 
@@ -718,12 +714,7 @@ export function OrgPage({ name, tab, app, installation, onTab }: { name: string;
           {member && <OrgAside org={o.name} canManage={canManage} onTab={onTab} showTodo={current === "repos"} />}
         </aside>
         {member ? <Tabs value={current} onValueChange={(v) => onTab(v as OrgTab)}>
-          {/* The console sidebar already lists these sections. */}
-          {layout !== "console" && (
-            <TabsList aria-label={t("tabs")}>
-              {tabs.map((it) => <TabsTrigger key={it.tab} value={it.tab}>{t(`tab.${it.tab}`)}</TabsTrigger>)}
-            </TabsList>
-          )}
+          {/* The top bar lists these sections. */}
           <TabsContent value="repos"><OrgRepos org={o.name} member={member} /></TabsContent>
           <TabsContent value="members"><Members org={o.name} canManage={canManage} /></TabsContent>
           <TabsContent value="teams"><Teams org={o.name} canManage={canManage} /></TabsContent>

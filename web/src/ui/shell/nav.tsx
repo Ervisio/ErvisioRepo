@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { useSession } from "../../api/identity.ts";
 import type { IconName } from "../Icon.tsx";
 
-// Single source of navigation data for the three shells. Labels are keys of the "shell" namespace.
+// Single source of navigation data. Labels are keys of the "shell" namespace.
 
 export type Section = "code" | "pr" | "issue" | "act" | "pkg";
 
@@ -24,7 +24,7 @@ export const accountItem: NavItem = { to: "/settings", icon: "gear", labelKey: "
 const signInItem: NavItem = { to: "/login", icon: "lock", labelKey: "nav.signIn", section: "issue" };
 /** Import a repository from another Git server: in the New menu, beside New repository. */
 export const importItem: NavItem = { to: "/new/import", icon: "download", labelKey: "new.import", section: "code" };
-// The flat shells have no room for the whole admin block: one entry, the admin frame has its own sub-navigation.
+// One entry for the whole admin block: the admin frame has its own sub-navigation.
 const adminItem: NavItem = { to: "/admin", icon: "shield", labelKey: "group.admin", section: "act" };
 
 /** Administration channels of the Console, shown to instance admins only. */
@@ -39,7 +39,7 @@ export const adminItems: readonly NavItem[] = [
   { to: "/admin/audit", icon: "clock", labelKey: "nav.audit" },
 ];
 
-/** Flat navigation for the Foglio and Corsie shells. */
+/** Global pages, listed in the site menu. */
 export function useNavItems(): readonly NavItem[] {
   const user = useSession().data;
   if (!user) return [homeItem, exploreItem, signInItem];

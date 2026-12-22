@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { useEditFile, useTree } from "../../api/code.ts";
+import { useEditFile, useTreeNames } from "../../api/code.ts";
 import { useSession, useUserProfile, type UserProfile } from "../../api/identity.ts";
 import { ApiError } from "../../api/http.ts";
 import type { ActivityItem } from "../../api/personal.ts";
@@ -418,7 +418,7 @@ function ProfileReadme({ username, displayName, own }: { username: string; displ
   const t = useT("repos");
   const repo = useRepo(username, username);
   const r = repo.data?.visibility === "public" ? repo.data : undefined;
-  const tree = useTree(username, username, r?.defaultBranch ?? "", "", r !== undefined);
+  const tree = useTreeNames(username, username, r?.defaultBranch ?? "", "", r !== undefined);
   if (repo.isPending || (r && tree.isPending && tree.fetchStatus !== "idle")) return null;
   const missing = repo.isError && repo.error instanceof ApiError && repo.error.status === 404;
   const readme = tree.data?.readme;

@@ -10,7 +10,6 @@ import { CategoryName } from "./bits.tsx";
 import { counts, filters, inCategory, matches, uncategorized, type Filter } from "./board.ts";
 import { TodoKanban } from "./TodoKanban.tsx";
 import { AddLine, TodoGroups, useBoard, useBoardDialogs, type BoardApi } from "./TodoList.tsx";
-import "./todo.css";
 
 export type TodoSearch = { view?: "board"; tab?: Exclude<Filter, "open">; cat?: string; item?: string };
 
