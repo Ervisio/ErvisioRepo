@@ -12,7 +12,8 @@ ALTER TABLE connector_grants
 CREATE UNIQUE INDEX connector_grants_name ON connector_grants (app_id, user_id, lower(name));
 
 -- "Workflow files" was offered but never checked: from now on it is. Who
--- could write code could change workflows, and keeps doing so.
+-- could write code, or give a repository an upstream to follow, could change
+-- workflows, and keeps doing so.
 UPDATE connector_grants
 SET permissions = permissions || '{"workflows": "write"}'::jsonb
-WHERE permissions ->> 'contents' = 'write' AND NOT permissions ? 'workflows';
+WHERE (permissions ->> 'contents' = 'write' OR permissions ->> 'administration' = 'write') AND NOT permissions ? 'workflows';

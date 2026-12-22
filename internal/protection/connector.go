@@ -204,7 +204,7 @@ func (e *Engine) wroteWorkflows(ctx context.Context, grant uuid.UUID, changes []
 // MayChangeWorkflows reports whether who may change workflow files, as far
 // as an AI connection bounds it.
 func MayChangeWorkflows(who auth.Principal) bool {
-	return who.Connector == nil || who.Connector.Allows(authz.AppWorkflows, authz.AppWrite)
+	return who.ConnectorAllows(authz.AppWorkflows, authz.AppWrite)
 }
 
 // CheckConnectorMerge refuses a merge of base..head asked by a connection

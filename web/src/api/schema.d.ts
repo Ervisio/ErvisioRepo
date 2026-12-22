@@ -6830,7 +6830,8 @@ export interface paths {
          * Follow an external repository as the upstream
          * @description Repository admins. A local fork or a mirror cannot have one. The
          *     first sync is scheduled at once; with autoSync the upstream is
-         *     synced every intervalMinutes.
+         *     synced every intervalMinutes. An AI connection also needs the
+         *     workflows permission: a sync can change workflow files.
          */
         put: operations["putRepoUpstream"];
         post?: never;
