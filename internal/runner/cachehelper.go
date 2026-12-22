@@ -518,9 +518,11 @@ func (l *limitReader) Read(p []byte) (int, error) {
 // imageFacts is what the build cache needs to know of an image.
 type imageFacts struct {
 	env map[string]string
-	// root: its programs run as root, whose home folder is home.
+	// root: its programs run as root, whose home folder is home. Otherwise
+	// they run as user, who may not be able to write what root left.
 	root bool
 	home string
+	user string
 	// system names the distribution and its version.
 	system string
 }
@@ -543,8 +545,7 @@ func (d *dockerCache) imageOf(ctx context.Context, cli client.APIClient, image, 
 					f.env[k] = v
 				}
 			}
-			user, _, _ := strings.Cut(img.Config.User, ":")
-			f.root = user == "" || user == "0" || user == "root"
+			f.setUser(img.Config.User)
 		}
 		if h := f.env["HOME"]; path.IsAbs(h) {
 			f.home = path.Clean(h)
@@ -562,11 +563,20 @@ func (d *dockerCache) imageOf(ctx context.Context, cli client.APIClient, image, 
 	args := strings.Fields(strings.ReplaceAll(options, "=", " "))
 	for i, a := range args {
 		if (a == "--user" || a == "-u") && i+1 < len(args) {
-			user, _, _ := strings.Cut(strings.Trim(args[i+1], `"'`), ":")
-			f.root = user == "0" || user == "root"
+			f.setUser(args[i+1])
+		} else if user, ok := strings.CutPrefix(a, "-u"); ok && user != "" {
+			f.setUser(user)
 		}
 	}
 	return f, nil
+}
+
+func (f *imageFacts) setUser(user string) {
+	user, _, _ = strings.Cut(strings.Trim(user, `"'`), ":")
+	f.root = user == "" || user == "0" || user == "root"
+	if f.user = ""; !f.root {
+		f.user = user
+	}
 }
 
 // systemOf reads the distribution of an image from its os-release.

@@ -503,6 +503,7 @@ func (j *jobCache) begin(ctx context.Context) error {
 		return err
 	}
 	j.begun = begun
+			in.Env += " " + img.user
 	for _, m := range begun.Tools {
 		name, err := j.c.docker.mountCache(ctx, cli, j.task, m)
 		if err != nil {
