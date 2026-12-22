@@ -13,7 +13,7 @@ import (
 type Tool struct {
 	// Name identifies the cache on disk and in the reports: never change it.
 	Name string
-	// Home is the folder below the home folder of the job.
+	// Home is the folder below the home folder of the job, or absolute.
 	Home string
 	// Env are the variables that move it; with Sub the folder is Sub below
 	// their value.
@@ -38,7 +38,8 @@ var Tools = []Tool{
 		Drop: []string{"_logs", "_npx", "_update-notifier-last-checked"}, Merge: true},
 	{Name: "pnpm", Home: ".local/share/pnpm/store", Env: []Var{{"npm_config_store_dir", ""}, {"NPM_CONFIG_STORE_DIR", ""},
 		{"PNPM_HOME", "store"}, {"XDG_DATA_HOME", "pnpm/store"}}, Merge: true},
-	{Name: "yarn", Home: ".cache/yarn", Env: []Var{{"YARN_CACHE_FOLDER", ""}}, Merge: true},
+	// Yarn 1 does not use the home folder of root, and only root has mounts.
+	{Name: "yarn", Home: "/usr/local/share/.cache/yarn", Env: []Var{{"YARN_CACHE_FOLDER", ""}, {"XDG_CACHE_HOME", "yarn"}}, Merge: true},
 	{Name: "yarn-berry", Home: ".yarn/berry/cache", Env: []Var{{"YARN_GLOBAL_FOLDER", "cache"}}, Merge: true},
 	{Name: "bun", Home: ".bun/install/cache", Env: []Var{{"BUN_INSTALL_CACHE_DIR", ""}, {"BUN_INSTALL", "install/cache"}}, Merge: true},
 	// The parent of the module cache: "go clean -modcache" deletes the
@@ -71,7 +72,10 @@ func ToolByName(name string) (Tool, bool) {
 // be left alone: a value with an expression, a relative path, a folder
 // inside the workspace.
 func (t Tool) Path(env map[string]string, home, workspace string) string {
-	p := path.Join(home, t.Home)
+	p := t.Home
+	if !path.IsAbs(p) {
+		p = path.Join(home, p)
+	}
 	if rest, ok := strings.CutPrefix(t.Home, ".cache/"); ok && env["XDG_CACHE_HOME"] != "" {
 		p = path.Join(env["XDG_CACHE_HOME"], rest)
 		if strings.Contains(env["XDG_CACHE_HOME"], "${{") {
