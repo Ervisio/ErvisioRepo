@@ -87,7 +87,7 @@ func reposFail(err error, method, suffix string) (repoResponse, error) {
 	case errors.Is(err, repos.ErrNotFound):
 		return problemResponse{status: http.StatusNotFound, detail: err.Error()}, nil
 	case errors.Is(err, repos.ErrForbidden):
-		return problemResponse{status: http.StatusForbidden, detail: err.Error()}, nil
+		return problemResponse{status: http.StatusForbidden, detail: refusedDetail(err)}, nil
 	case errors.Is(err, repos.ErrNameTaken), quota.IsExceeded(err):
 		return problemResponse{status: http.StatusConflict, detail: err.Error()}, nil
 	case errors.Is(err, gitstore.ErrBusy), errors.Is(err, gitstore.ErrCold):

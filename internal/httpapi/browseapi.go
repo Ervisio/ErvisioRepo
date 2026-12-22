@@ -41,6 +41,18 @@ var errBrowseUnavailable = problemResponse{status: http.StatusServiceUnavailable
 // the web page also follows the hydration stream and refetches when it ends.
 const retryHydrating = 10
 
+// refusedDetail is the message of a refused ref update. One that comes from
+// the AI connection, and not from a rule, starts with what it lacks.
+func refusedDetail(err error) string {
+	detail := err.Error()
+	if _, _, ok := auth.ConnectorLacks(detail); ok {
+		if _, msg, found := strings.Cut(detail, "error: "); found {
+			return msg
+		}
+	}
+	return detail
+}
+
 // browseFail maps a repository or code browsing error to a response.
 func browseFail(err error, method, suffix string) (browseResponse, error) {
 	switch {
@@ -51,11 +63,7 @@ func browseFail(err error, method, suffix string) (browseResponse, error) {
 	case errors.Is(err, gitbrowse.ErrConflict), errors.Is(err, gitbrowse.ErrQuota):
 		return problemResponse{status: http.StatusConflict, detail: err.Error()}, nil
 	case errors.Is(err, gitbrowse.ErrRejected):
-		detail := err.Error()
-		if _, _, ok := auth.ConnectorLacks(detail); ok { // refused by the connection, not by a rule
-			_, detail, _ = strings.Cut(detail, "error: ")
-		}
-		return problemResponse{status: http.StatusForbidden, detail: detail}, nil
+		return problemResponse{status: http.StatusForbidden, detail: refusedDetail(err)}, nil
 	case errors.Is(err, gitbrowse.ErrTooLarge):
 		return problemResponse{status: http.StatusRequestEntityTooLarge, detail: err.Error()}, nil
 	case errors.Is(err, gitstore.ErrBusy), errors.Is(err, gitstore.ErrCold):
