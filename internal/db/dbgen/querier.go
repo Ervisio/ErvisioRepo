@@ -79,7 +79,8 @@ type Querier interface {
 	// the runner labels (match_labels), the repository inside the runner scope and the matrix
 	// max-parallel not reached. A runner started for one job (job_id) takes
 	// only that one. The runner that lost a job leaves its retry to the others
-	// for a minute.
+	// for a minute. A runner without the build cache of the repository leaves a
+	// job, for warm_wait after it was queued, to an idle runner that has it.
 	ClaimActionsJob(ctx context.Context, arg ClaimActionsJobParams) (ActionsJob, error)
 	// Takes the on-demand runners to start now: enabled, not paused, not seen
 	// since seen_before and needed by a queued job in their scope. A job that
@@ -93,6 +94,8 @@ type Querier interface {
 	ClaimOutboxEvents(ctx context.Context, lim int32) ([]ClaimOutboxEventsRow, error)
 	// The runner of the build took its job.
 	ClaimedActionsCodeBuildBuild(ctx context.Context, arg ClaimedActionsCodeBuildBuildParams) error
+	// Everything the runners saved for the repository until now is to go.
+	ClearActionsBuildCaches(ctx context.Context, arg ClearActionsBuildCachesParams) error
 	ClearActionsCodeBuildError(ctx context.Context) error
 	// The runner reports the target version: the update is done.
 	ClearActionsRunnerUpdate(ctx context.Context, arg ClearActionsRunnerUpdateParams) error
@@ -263,6 +266,8 @@ type Querier interface {
 	DeleteLastPendingCommitStatus(ctx context.Context, arg DeleteLastPendingCommitStatusParams) (int64, error)
 	DeleteMFAChallenge(ctx context.Context, id uuid.UUID) error
 	DeleteMilestone(ctx context.Context, arg DeleteMilestoneParams) (int64, error)
+	// The entries a runner does not report any more, as "<repository>/<entry>".
+	DeleteMissingActionsBuildCaches(ctx context.Context, arg DeleteMissingActionsBuildCachesParams) error
 	DeleteOAuthApp(ctx context.Context, id uuid.UUID) (int64, error)
 	DeleteOAuthAppOfApp(ctx context.Context, id uuid.UUID) error
 	DeleteOAuthAppSecret(ctx context.Context, arg DeleteOAuthAppSecretParams) (int64, error)
@@ -378,6 +383,8 @@ type Querier interface {
 	GPGKeyFingerprintTaken(ctx context.Context, fingerprint string) (bool, error)
 	GetActionsArtifact(ctx context.Context, id int64) (ActionsArtifact, error)
 	GetActionsArtifactByName(ctx context.Context, arg GetActionsArtifactByNameParams) (ActionsArtifact, error)
+	// Build cache on the runner machines.
+	GetActionsBuildCacheSettings(ctx context.Context, repoID uuid.UUID) (ActionsBuildCacheSetting, error)
 	GetActionsCache(ctx context.Context, id int64) (ActionsCache, error)
 	GetActionsCacheByKey(ctx context.Context, arg GetActionsCacheByKeyParams) (ActionsCache, error)
 	// ---- AWS CodeBuild reserve ----
@@ -772,6 +779,10 @@ type Querier interface {
 	ListAccountInstallations(ctx context.Context, accountID uuid.UUID) ([]ListAccountInstallationsRow, error)
 	// The artifacts a job of an attempt sees: the newest of each name up to it.
 	ListActionsArtifacts(ctx context.Context, arg ListActionsArtifactsParams) ([]ActionsArtifact, error)
+	// The rules of the repositories a runner keeps something of; a repository
+	// that is gone has no owner.
+	ListActionsBuildCacheRules(ctx context.Context, repoIds []uuid.UUID) ([]ListActionsBuildCacheRulesRow, error)
+	ListActionsBuildCaches(ctx context.Context, repoID uuid.UUID) ([]ListActionsBuildCachesRow, error)
 	// Repositories whose complete cache entries exceed max_size bytes.
 	ListActionsCacheReposOver(ctx context.Context, maxSize int64) ([]ListActionsCacheReposOverRow, error)
 	ListActionsCachesLRU(ctx context.Context, arg ListActionsCachesLRUParams) ([]ActionsCache, error)
@@ -853,6 +864,7 @@ type Querier interface {
 	// Tool calls and grant changes of a connection, newest first.
 	ListConnectorActivity(ctx context.Context, arg ListConnectorActivityParams) ([]ListConnectorActivityRow, error)
 	ListConnectorClients(ctx context.Context) ([]ListConnectorClientsRow, error)
+	ListDeletedActionsBuildCaches(ctx context.Context, runnerID uuid.UUID) ([]ListDeletedActionsBuildCachesRow, error)
 	// Repositories still waiting for replication since before "before".
 	ListDirtyRepos(ctx context.Context, arg ListDirtyReposParams) ([]uuid.UUID, error)
 	// Enabled links whose scheduled run is due and not held by a backoff.
@@ -1171,6 +1183,9 @@ type Querier interface {
 	LockUserForUpdate(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
 	// Serializes the pin limit check of one user within a transaction.
 	LockUserPins(ctx context.Context, userKey string) error
+	// Marks the entries of a repository as deleted, one of them when entry is
+	// given; the runners delete them at their next heartbeat.
+	MarkActionsBuildCachesDeleted(ctx context.Context, arg MarkActionsBuildCachesDeletedParams) ([]int64, error)
 	// Asks for a report of the run; no row changes while one is already due.
 	MarkActionsRunReport(ctx context.Context, id uuid.UUID) (int64, error)
 	// After a disaster recovery the hot tier is empty: every repository must be
@@ -1251,6 +1266,7 @@ type Querier interface {
 	// Open pull requests of other repositories whose head lives in head_repo_id,
 	// locked for the deletion of that repository.
 	PullsWithHeadRepoForDelete(ctx context.Context, headRepoID uuid.NullUUID) ([]PullRequest, error)
+	PutActionsBuildCacheSettings(ctx context.Context, arg PutActionsBuildCacheSettingsParams) (ActionsBuildCacheSetting, error)
 	PutBrowseBlob(ctx context.Context, arg PutBrowseBlobParams) error
 	PutBrowseCommit(ctx context.Context, arg PutBrowseCommitParams) error
 	PutBrowseTree(ctx context.Context, arg PutBrowseTreeParams) error
@@ -1352,6 +1368,7 @@ type Querier interface {
 	// A failed AWS call: no new build starts for pause seconds.
 	SetActionsCodeBuildError(ctx context.Context, arg SetActionsCodeBuildErrorParams) error
 	SetActionsGitHubRunsSynced(ctx context.Context, repoID uuid.UUID) error
+	SetActionsJobBuildCache(ctx context.Context, arg SetActionsJobBuildCacheParams) error
 	SetActionsJobLogKey(ctx context.Context, arg SetActionsJobLogKeyParams) error
 	SetActionsJobLogLength(ctx context.Context, arg SetActionsJobLogLengthParams) error
 	// The check run of a job and the state last written to it.
@@ -1360,6 +1377,7 @@ type Querier interface {
 	SetActionsJobWait(ctx context.Context, arg SetActionsJobWaitParams) error
 	SetActionsRunReported(ctx context.Context, arg SetActionsRunReportedParams) error
 	SetActionsRunStatus(ctx context.Context, arg SetActionsRunStatusParams) error
+	SetActionsRunnerBuildCache(ctx context.Context, arg SetActionsRunnerBuildCacheParams) error
 	SetActionsRunnerCapacity(ctx context.Context, arg SetActionsRunnerCapacityParams) error
 	SetActionsRunnerCustomLabels(ctx context.Context, arg SetActionsRunnerCustomLabelsParams) (ActionsRunner, error)
 	SetActionsRunnerDevicePoll(ctx context.Context, arg SetActionsRunnerDevicePollParams) error
@@ -1478,6 +1496,8 @@ type Querier interface {
 	// Records an access at time "at"; skipped when the last recorded access is
 	// newer than not_before, to keep writes off the read path.
 	TouchRepoAccess(ctx context.Context, arg TouchRepoAccessParams) error
+	// The jobs a runner reports as running are alive, the ones it really has.
+	TouchRunningActionsJobs(ctx context.Context, arg TouchRunningActionsJobsParams) error
 	// Records activity at most once a minute to keep writes low.
 	TouchSession(ctx context.Context, id uuid.UUID) error
 	// Records use at most once a minute to keep writes low.
@@ -1519,6 +1539,9 @@ type Querier interface {
 	UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) error
 	UpdateWebAuthnCredentialUse(ctx context.Context, arg UpdateWebAuthnCredentialUseParams) error
 	UpdateWebhook(ctx context.Context, arg UpdateWebhookParams) (Webhook, error)
+	// An entry of a report. The deletion of an older version is done; a
+	// repository outside the scope of the runner is ignored.
+	UpsertActionsBuildCache(ctx context.Context, arg UpsertActionsBuildCacheParams) error
 	// Saving the settings clears the error and the pause after an error.
 	UpsertActionsCodeBuild(ctx context.Context, arg UpsertActionsCodeBuildParams) (ActionsCodebuild, error)
 	// ---- environments ----

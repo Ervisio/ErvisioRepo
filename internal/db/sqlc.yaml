@@ -12,6 +12,7 @@ sql:
         emit_empty_slices: true
         rename:
           actions_cach: ActionsCache
+          actions_build_cach: ActionsBuildCache
         overrides:
           - db_type: uuid
             go_type: github.com/google/uuid.UUID

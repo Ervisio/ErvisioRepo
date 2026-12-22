@@ -363,7 +363,8 @@ WHERE id = @id AND status <> 'completed';
 -- the runner labels (match_labels), the repository inside the runner scope and the matrix
 -- max-parallel not reached. A runner started for one job (job_id) takes
 -- only that one. The runner that lost a job leaves its retry to the others
--- for a minute.
+-- for a minute. A runner without the build cache of the repository leaves a
+-- job, for warm_wait after it was queued, to an idle runner that has it.
 WITH candidate AS (
     SELECT j.id FROM actions_jobs j
     JOIN repos r ON r.id = j.repo_id
@@ -379,6 +380,14 @@ WITH candidate AS (
       ) < j.max_parallel)
       AND (j.retry_of IS NULL OR j.queued_at < now() - interval '1 minute' OR NOT EXISTS (
           SELECT 1 FROM actions_jobs l WHERE l.id = j.retry_of AND l.runner_id = @runner_id))
+      AND (j.updated_at < now() - @warm_wait::interval OR sqlc.narg('job_id')::uuid IS NOT NULL
+           OR EXISTS (SELECT 1 FROM actions_build_caches c WHERE c.repo_id = j.repo_id AND c.runner_id = @runner_id AND c.deleted_at IS NULL)
+           OR NOT EXISTS (
+               SELECT 1 FROM actions_build_caches c JOIN actions_runners w ON w.id = c.runner_id
+               WHERE c.repo_id = j.repo_id AND c.deleted_at IS NULL AND w.id IS DISTINCT FROM @runner_id
+                 AND w.online AND w.last_seen_at > now() - interval '45 seconds' AND NOT w.paused AND w.update_version = ''
+                 AND w.job_id IS NULL AND NOT w.ephemeral AND j.runs_on <@ w.match_labels
+                 AND (SELECT count(*) FROM actions_jobs b WHERE b.runner_id = w.id AND b.status = 'in_progress') < GREATEST(w.capacity, 1)))
     ORDER BY j.created_at, j.id
     LIMIT 1
     FOR UPDATE OF j SKIP LOCKED
@@ -417,6 +426,14 @@ RETURNING outputs;
 
 -- name: TouchActionsJob :exec
 UPDATE actions_jobs SET last_update_at = now() WHERE id = @id;
+
+-- name: TouchRunningActionsJobs :exec
+-- The jobs a runner reports as running are alive, the ones it really has.
+UPDATE actions_jobs SET last_update_at = now()
+WHERE id = ANY(@ids::uuid[]) AND runner_id = @runner_id AND status = 'in_progress';
+
+-- name: SetActionsJobBuildCache :exec
+UPDATE actions_jobs SET build_cache = @build_cache WHERE id = @id;
 
 -- name: SetActionsJobLogLength :exec
 UPDATE actions_jobs SET log_length = @log_length, last_update_at = now() WHERE id = @id;
@@ -971,3 +988,73 @@ JOIN repos r ON r.id = j.repo_id
 JOIN namespaces n ON n.id = r.owner_id
 ORDER BY b.created_at DESC
 LIMIT @lim;
+
+-- Build cache on the runner machines.
+
+-- name: GetActionsBuildCacheSettings :one
+SELECT * FROM actions_build_cache_settings WHERE repo_id = @repo_id;
+
+-- name: PutActionsBuildCacheSettings :one
+INSERT INTO actions_build_cache_settings (repo_id, enabled, keep_days, folders, updated_by)
+VALUES (@repo_id, @enabled, @keep_days, @folders, @updated_by)
+ON CONFLICT (repo_id) DO UPDATE
+SET enabled = excluded.enabled, keep_days = excluded.keep_days, folders = excluded.folders, updated_by = excluded.updated_by,
+    updated_at = now()
+RETURNING *;
+
+-- name: ClearActionsBuildCaches :exec
+-- Everything the runners saved for the repository until now is to go.
+INSERT INTO actions_build_cache_settings (repo_id, epoch, updated_by) VALUES (@repo_id, 1, @updated_by)
+ON CONFLICT (repo_id) DO UPDATE SET epoch = actions_build_cache_settings.epoch + 1;
+
+-- name: MarkActionsBuildCachesDeleted :many
+-- Marks the entries of a repository as deleted, one of them when entry is
+-- given; the runners delete them at their next heartbeat.
+UPDATE actions_build_caches SET deleted_at = now()
+WHERE repo_id = @repo_id AND deleted_at IS NULL
+  AND (sqlc.narg('runner_id')::uuid IS NULL OR runner_id = sqlc.narg('runner_id')::uuid)
+  AND (sqlc.narg('entry')::text IS NULL OR entry = sqlc.narg('entry')::text)
+RETURNING bytes;
+
+-- name: ListActionsBuildCaches :many
+SELECT c.*, r.name AS runner_name, r.online AS runner_online, r.last_seen_at AS runner_seen_at
+FROM actions_build_caches c JOIN actions_runners r ON r.id = c.runner_id
+WHERE c.repo_id = @repo_id
+ORDER BY c.used_at DESC, c.runner_id, c.entry
+LIMIT 500;
+
+-- name: SetActionsRunnerBuildCache :exec
+UPDATE actions_runners SET build_cache = @build_cache WHERE id = @id;
+
+-- name: UpsertActionsBuildCache :exec
+-- An entry of a report. The deletion of an older version is done; a
+-- repository outside the scope of the runner is ignored.
+INSERT INTO actions_build_caches (runner_id, entry, repo_id, kind, scope, job_key, bytes, parts, run_id, run_number, workflow, saved_at, used_at)
+SELECT rn.id, @entry, r.id, @kind, @scope, @job_key, @bytes, @parts, @run_id, @run_number, @workflow, @saved_at, @used_at
+FROM actions_runners rn JOIN repos r ON r.id = @repo_id
+WHERE rn.id = @runner_id
+  AND (rn.scope = 'instance' OR (rn.scope = 'org' AND rn.owner_id = r.owner_id) OR (rn.scope = 'repo' AND rn.repo_id = r.id))
+ON CONFLICT (runner_id, repo_id, entry) DO UPDATE
+SET kind = excluded.kind, scope = excluded.scope, job_key = excluded.job_key, bytes = excluded.bytes, parts = excluded.parts,
+    run_id = excluded.run_id, run_number = excluded.run_number, workflow = excluded.workflow, used_at = excluded.used_at, saved_at = excluded.saved_at,
+    deleted_at = CASE WHEN excluded.saved_at > actions_build_caches.saved_at THEN NULL ELSE actions_build_caches.deleted_at END;
+
+-- name: DeleteMissingActionsBuildCaches :exec
+-- The entries a runner does not report any more, as "<repository>/<entry>".
+DELETE FROM actions_build_caches
+WHERE runner_id = @runner_id AND NOT (repo_id::text || '/' || entry = ANY(@present::text[]));
+
+-- name: ListActionsBuildCacheRules :many
+-- The rules of the repositories a runner keeps something of; a repository
+-- that is gone has no owner.
+SELECT q.id::uuid AS repo_id, (r.id IS NOT NULL)::boolean AS found, COALESCE(s.enabled, true)::boolean AS enabled,
+       COALESCE(s.keep_days, 7)::integer AS keep_days, COALESCE(s.epoch, 0)::bigint AS epoch
+FROM unnest(@repo_ids::uuid[]) AS q(id)
+LEFT JOIN repos r ON r.id = q.id
+LEFT JOIN actions_build_cache_settings s ON s.repo_id = q.id
+ORDER BY q.id;
+
+-- name: ListDeletedActionsBuildCaches :many
+SELECT repo_id, entry, saved_at FROM actions_build_caches
+WHERE runner_id = @runner_id AND deleted_at IS NOT NULL
+ORDER BY repo_id, entry;

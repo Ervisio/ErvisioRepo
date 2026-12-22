@@ -26,6 +26,33 @@ type ActionsArtifact struct {
 	Attempt     int32
 }
 
+type ActionsBuildCache struct {
+	RunnerID  uuid.UUID
+	Entry     string
+	RepoID    uuid.UUID
+	Kind      string
+	Scope     string
+	JobKey    string
+	Bytes     int64
+	Parts     []byte
+	RunID     uuid.NullUUID
+	RunNumber int64
+	Workflow  string
+	SavedAt   pgtype.Timestamptz
+	UsedAt    pgtype.Timestamptz
+	DeletedAt pgtype.Timestamptz
+}
+
+type ActionsBuildCacheSetting struct {
+	RepoID    uuid.UUID
+	Enabled   bool
+	KeepDays  int32
+	Folders   []string
+	Epoch     int64
+	UpdatedBy uuid.NullUUID
+	UpdatedAt pgtype.Timestamptz
+}
+
 type ActionsCache struct {
 	ID          int64
 	RepoID      uuid.UUID
@@ -170,6 +197,7 @@ type ActionsJob struct {
 	RetryOf           uuid.NullUUID
 	Superseded        bool
 	Reported          string
+	BuildCache        []byte
 }
 
 type ActionsLogRow struct {
@@ -273,6 +301,7 @@ type ActionsRunner struct {
 	MatchLabels         []string
 	UpdatePinned        bool
 	UpdateFailedVersion string
+	BuildCache          []byte
 }
 
 type ActionsRunnerDevice struct {

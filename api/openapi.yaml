@@ -14148,6 +14148,140 @@ paths:
           $ref: "#/components/responses/Unavailable"
         default:
           $ref: "#/components/responses/Problem"
+  /repos/{owner}/{name}/actions/build-cache:
+    parameters:
+      - $ref: "#/components/parameters/RepoOwner"
+      - $ref: "#/components/parameters/RepoName"
+    get:
+      operationId: getRepoActionsBuildCache
+      tags: [actions]
+      summary: Build cache kept on the runners
+      description: |
+        What the runners keep between the jobs of the repository: download
+        and compile caches of the tools (Cargo, npm, Go...) and build
+        folders, with the settings in force. Runners report changes within
+        about half a minute. Not to be confused with the entries of
+        actions/cache, which are stored on the server
+        (`/actions/caches`). Maintainers only.
+      security:
+        - session: []
+        - token: [actions:write]
+      responses:
+        "200":
+          description: Settings and entries
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionsBuildCache"
+        "307":
+          $ref: "#/components/responses/Moved"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
+    put:
+      operationId: putRepoActionsBuildCache
+      tags: [actions]
+      summary: Change the build cache settings
+      description: |
+        Fields left out keep their value. Keeping it for more than 7 days,
+        or without a limit (keepDays 0), is up to the staff of the instance:
+        others get 403 `staff_required`, unless the value was set already.
+        Switching the cache off deletes what the runners keep. Maintainers
+        only.
+      security:
+        - session: []
+        - token: [actions:write]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActionsBuildCacheSettingsPut"
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionsBuildCacheSettings"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "307":
+          $ref: "#/components/responses/Moved"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: clearRepoActionsBuildCache
+      tags: [actions]
+      summary: Clear the build cache of the repository
+      description: |
+        Every runner deletes what it keeps for the repository, the ones that
+        are offline as soon as they come back; the next jobs start without
+        it. Jobs running now go on and save nothing. Maintainers only.
+      security:
+        - session: []
+        - token: [actions:write]
+      responses:
+        "200":
+          description: What is being deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionsCacheDeleted"
+        "307":
+          $ref: "#/components/responses/Moved"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
+  /repos/{owner}/{name}/actions/build-cache/{runnerId}/{entry}:
+    parameters:
+      - $ref: "#/components/parameters/RepoOwner"
+      - $ref: "#/components/parameters/RepoName"
+      - $ref: "#/components/parameters/ActionsRunnerId"
+      - name: entry
+        in: path
+        required: true
+        description: id of the entry
+        schema: {type: string, minLength: 1, maxLength: 64}
+    delete:
+      operationId: deleteRepoActionsBuildCacheEntry
+      tags: [actions]
+      summary: Delete one entry of the build cache
+      description: |
+        The runner deletes it at its next heartbeat; until then the entry is
+        listed with `deleting`. Maintainers only.
+      security:
+        - session: []
+        - token: [actions:write]
+      responses:
+        "204":
+          description: Deleted, or about to be
+        "307":
+          $ref: "#/components/responses/Moved"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
   /repos/{owner}/{name}/actions/runners:
     parameters:
       - $ref: "#/components/parameters/RepoOwner"
@@ -16144,6 +16278,118 @@ components:
       properties:
         deleted: {type: integer, format: int64}
         freedBytes: {type: integer, format: int64}
+    ActionsBuildCache:
+      type: object
+      required: [settings, items, totalBytes]
+      properties:
+        settings: {$ref: "#/components/schemas/ActionsBuildCacheSettings"}
+        items:
+          type: array
+          description: Last used first
+          items: {$ref: "#/components/schemas/ActionsBuildCacheEntry"}
+        totalBytes: {type: integer, format: int64}
+    ActionsBuildCacheSettings:
+      type: object
+      required: [enabled, keepDays, folders, available, maxKeepDays, canExtend, repoLimitBytes]
+      properties:
+        enabled: {type: boolean}
+        keepDays:
+          type: integer
+          description: Days an entry stays after its last use; 0 keeps it until it is deleted or the space is needed
+        folders:
+          type: array
+          description: |
+            Folders of the workspace kept besides the ones the runner
+            recognizes (Cargo's target), relative to the root of the
+            repository
+          items: {type: string}
+        available: {type: boolean, description: "The instance has the build cache on (actions.build_cache)"}
+        maxKeepDays: {type: integer, description: Longest time a maintainer can choose}
+        canExtend: {type: boolean, description: "The caller is staff of the instance: any number of days, or no limit"}
+        repoLimitBytes: {type: integer, format: int64, description: Most a repository keeps on one runner; 0 without limit}
+    ActionsBuildCacheSettingsPut:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        keepDays: {type: integer, minimum: 0, maximum: 3650}
+        folders:
+          type: array
+          maxItems: 20
+          items: {type: string, minLength: 1, maxLength: 200}
+    ActionsBuildCacheEntry:
+      type: object
+      required: [id, runnerId, runner, runnerOnline, kind, scope, job, bytes, parts, savedAt, usedAt, runNumber, workflow, deleting]
+      properties:
+        id: {type: string}
+        runnerId: {type: string, format: uuid}
+        runner: {type: string, description: Name of the runner that keeps it}
+        runnerOnline: {type: boolean}
+        kind:
+          type: string
+          enum: [tools, folders]
+          x-enum-varnames: [BuildCacheTools, BuildCacheFolders]
+          description: tools (caches shared by the jobs of the scope) or folders (build folders of one job)
+        scope:
+          type: string
+          description: |
+            Who uses it: branch:<name>, pull:<number>, tags or
+            protected-tags (tags with a protection rule). Jobs start from
+            their own scope, then from the base branch and the default one.
+        job: {type: string, description: "Workflow, job and matrix of a build folder; empty for tools"}
+        bytes: {type: integer, format: int64, description: What it takes by itself; content shared with another entry counts there}
+        parts:
+          type: array
+          items: {$ref: "#/components/schemas/ActionsBuildCachePart"}
+        savedAt: {type: string, format: date-time}
+        usedAt: {type: string, format: date-time}
+        runId: {type: string, format: uuid, description: Run that saved it last}
+        runNumber: {type: integer, format: int64}
+        workflow: {type: string, description: Name of the workflow of that run}
+        deleting: {type: boolean, description: Deleted; the runner has not freed the space yet}
+    ActionsBuildCachePart:
+      type: object
+      required: [name, bytes]
+      properties:
+        name: {type: string, description: "Cache of a tool (cargo-registry, npm, go-build...) or path of a folder"}
+        bytes: {type: integer, format: int64}
+    ActionsBuildCacheUse:
+      type: object
+      description: How a job used the build cache of the runners
+      required: [state, reason, runNumber, workflow, scope, bytes, parts, saved, savedBytes]
+      properties:
+        state:
+          type: string
+          enum: [warm, cold, "off"]
+          x-enum-varnames: [BuildCacheWarm, BuildCacheCold, BuildCacheOff]
+          description: warm (it started from run runNumber), cold (nothing to start from) or off
+        reason:
+          type: string
+          description: |
+            Why it was not warm. cold: first, expired, cleared, space. off:
+            disabled (repository), instance_disabled, fork (a pull request
+            from a fork of a repository that is not public), runner_old,
+            runner_off, ephemeral, unsupported, error.
+        detail: {type: string}
+        runId: {type: string, format: uuid}
+        runNumber: {type: integer, format: int64}
+        workflow: {type: string, description: Name of the workflow of that run}
+        scope: {type: string, description: Scope it started from}
+        bytes: {type: integer, format: int64}
+        parts:
+          type: array
+          items: {$ref: "#/components/schemas/ActionsBuildCachePart"}
+        readOnly: {type: boolean, description: The job may use the cache but saves nothing}
+        saved: {type: boolean}
+        savedBytes: {type: integer, format: int64}
+    ActionsRunnerBuildCache:
+      type: object
+      description: Build cache on the machine of the runner; missing for versions without it
+      required: [bytes, limitBytes, repositories]
+      properties:
+        problem: {type: string, description: "Why it keeps none: off, ephemeral, starting or a message"}
+        bytes: {type: integer, format: int64}
+        limitBytes: {type: integer, format: int64, description: Room for all repositories; 0 when unknown}
+        repositories: {type: integer, description: Repositories it keeps something of}
     ActionsRunList:
       type: object
       required: [totalCount, runs]
@@ -16283,6 +16529,8 @@ components:
             again automatically. Its log can still be read.
         wait:
           $ref: "#/components/schemas/ActionsWait"
+        buildCache:
+          $ref: "#/components/schemas/ActionsBuildCacheUse"
         queuedAt: {type: string, format: date-time, nullable: true, description: When the jobs it needs were done}
         startedAt: {type: string, format: date-time, nullable: true}
         completedAt: {type: string, format: date-time, nullable: true}
@@ -16521,6 +16769,8 @@ components:
         updateCommand: {type: string, description: Command that updates the runner on its machine}
         wake:
           $ref: '#/components/schemas/ActionsRunnerWake'
+        buildCache:
+          $ref: '#/components/schemas/ActionsRunnerBuildCache'
     ActionsRunnerPinned:
       type: object
       required: [pinned]
