@@ -7,6 +7,7 @@ export { Dialog, DialogClose } from "./Dialog.tsx";
 export { EmptyState } from "./EmptyState.tsx";
 export { Icon, type IconName } from "./Icon.tsx";
 export { Input } from "./Input.tsx";
+export { LeaveGuard } from "./LeaveGuard.tsx";
 export { Menu, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator } from "./Menu.tsx";
 export { InitialsAvatar, Person, personKey, shownUser, SourceMark, type AccountSource, type PersonAccount } from "./Person.tsx";
 export { FilterTag, SearchField } from "./SearchField.tsx";

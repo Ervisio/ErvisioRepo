@@ -1,4 +1,4 @@
-import { Link, useBlocker } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { Fragment, useContext, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useT } from "../i18n/useT.ts";
@@ -6,6 +6,7 @@ import { Button } from "./Button.tsx";
 import { Dialog, DialogClose } from "./Dialog.tsx";
 import { Icon, type IconName } from "./Icon.tsx";
 import { Input } from "./Input.tsx";
+import { LeaveGuard } from "./LeaveGuard.tsx";
 import { SettingsSlotContext } from "./shell/context.ts";
 import { useTrail, useTrailName, type TrailLink } from "./shell/trail.ts";
 
@@ -364,11 +365,6 @@ export function SaveBar<T extends Record<string, unknown>>({ draft, labels, onSa
   const t = useT("ui");
   const id = useId();
   const count = draft.dirty.length;
-  const blocker = useBlocker({
-    shouldBlockFn: () => draft.pendingNow(),
-    enableBeforeUnload: () => draft.pendingNow(),
-    withResolver: true,
-  });
   return (
     <>
       <div className="st-save" role="group" aria-labelledby={id}>
@@ -383,18 +379,7 @@ export function SaveBar<T extends Record<string, unknown>>({ draft, labels, onSa
           )}
         </span>
       </div>
-      <Dialog
-        open={blocker.status === "blocked"}
-        onOpenChange={(o) => { if (!o) blocker.reset?.(); }}
-        title={t("settings.leave.title")}
-        description={t("settings.leave.description")}
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => blocker.reset?.()}>{t("settings.leave.stay")}</Button>
-            <Button variant="danger" onClick={() => blocker.proceed?.()}>{t("settings.leave.go")}</Button>
-          </>
-        }
-      />
+      <LeaveGuard pending={draft.pendingNow} />
     </>
   );
 }

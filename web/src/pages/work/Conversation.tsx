@@ -20,7 +20,7 @@ import { useSetSubjectSubscription, useSubjectSubscription } from "../../api/not
 import { useSession, useUserSearch, type UserSummary } from "../../api/identity.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
-import { BotMark, Button, Icon, InitialsAvatar, Input, Menu, MenuItem, MenuLabel, MenuSeparator, Person, personKey, shownUser, type PersonAccount } from "../../ui/index.ts";
+import { BotMark, Button, Icon, InitialsAvatar, Input, LeaveGuard, Menu, MenuItem, MenuLabel, MenuSeparator, Person, personKey, shownUser, type PersonAccount } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
 import { CopyButton, Gate, shortSha, When } from "../code/common.tsx";
 import { Body, CommentBox, Composer, EventRow, IconTrigger, LabelChip, Reactions, SideBlock, SideDetails, type WorkState } from "./common.tsx";
@@ -408,6 +408,7 @@ export function Conversation({ repo, issue, extra = [], onState, stateBusy, canC
       )}
       {canComment ? (
         <div className="wk-reply">
+          <LeaveGuard pending={() => draft.trim() !== ""} />
           <Composer owner={repo.owner} name={repo.name} refName={repo.defaultBranch} value={draft} onChange={setDraft} label={t("composer.label")}>
             {canClose &&
               (issue.state === "open" ? (

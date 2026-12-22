@@ -21,7 +21,7 @@ import { useLinkedPulls } from "../../api/pulls.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
 import { usePageTitle } from "../../ui/shell/title.ts";
-import { Button, ConfirmDialog, EmptyState, Icon, InitialsAvatar, Input, MenuItem, MenuLabel, MenuSeparator, SearchField, type IconName } from "../../ui/index.ts";
+import { Button, ConfirmDialog, EmptyState, Icon, InitialsAvatar, Input, LeaveGuard, MenuItem, MenuLabel, MenuSeparator, SearchField, type IconName } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
 import { Gate, Pager, RepoFrame } from "../code/common.tsx";
 import { Composer, FilterChip, IconTrigger, LabelChip, ListFrame, RowGroups, SideBlock, StateIcon, WorkRow, type WorkState } from "../work/common.tsx";
@@ -572,7 +572,7 @@ function IssueForm({ repo, template }: { repo: Repo; template?: IssueTemplate })
             setBody(initialBody);
             return;
           }
-          void navigate({ to: "/$owner/$name/issues/$number", params: { owner: repo.owner, name: repo.name, number: String(i.number) } });
+          void navigate({ to: "/$owner/$name/issues/$number", params: { owner: repo.owner, name: repo.name, number: String(i.number) }, ignoreBlocker: true });
         },
         onError: notify.fail,
       },
@@ -590,6 +590,7 @@ function IssueForm({ repo, template }: { repo: Repo; template?: IssueTemplate })
 
   return (
     <form className="wk-nc" onSubmit={submit}>
+      <LeaveGuard pending={() => body !== initialBody || title !== (template?.title ?? "")} />
       <Composer
         owner={repo.owner}
         name={repo.name}
@@ -636,7 +637,7 @@ function IssueForm({ repo, template }: { repo: Repo; template?: IssueTemplate })
           <input type="checkbox" role="switch" checked={another} onChange={(e) => setAnother(e.target.checked)} />
           {t("new.another")}
         </label>
-        <Link to="/$owner/$name/issues" params={{ owner: repo.owner, name: repo.name }}>
+        <Link to="/$owner/$name/issues" params={{ owner: repo.owner, name: repo.name }} ignoreBlocker>
           <Button variant="ghost">{t("new.cancel")}</Button>
         </Link>
         <Button variant="primary" type="submit" disabled={create.isPending || !title.trim()}>
