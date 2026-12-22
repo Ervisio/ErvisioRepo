@@ -237,6 +237,7 @@ func (rc *RunContext) startHostEnvironment() common.Executor {
 		if toolCache == "" {
 			toolCache = filepath.Join(cacheDir, "tool_cache")
 		}
+		rc.Config.Hooks.starting(ctx, &JobEnvironment{Workspace: rc.Config.Workdir, Env: maps0.Clone(rc.GetEnv())}) // Ervisio patch
 		rc.JobContainer = &container.HostEnvironment{
 			Path:         path,
 			TmpDir:       runnerTmp,
@@ -249,6 +250,12 @@ func (rc *RunContext) startHostEnvironment() common.Executor {
 			},
 			StdOut:      logWriter,
 			AllocatePTY: rc.Config.AllocatePTY,
+			Stopped: func(ctx context.Context) { // Ervisio patch
+				_, cancel := rc.Config.Hooks.stopped(ctx)
+				cancel()
+			},
+			Cancelled:  rc.Config.Hooks.cancelled,
+			TrackingID: rc.Config.Env["RUNNER_TRACKING_ID"],
 		}
 		rc.cleanUpJobContainer = rc.JobContainer.Remove()
 		for k, v := range rc.JobContainer.GetRunnerContext(ctx) {
@@ -401,8 +408,12 @@ func (rc *RunContext) startJobContainer() common.Executor {
 			}
 
 			if rc.JobContainer != nil {
-				return rc.JobContainer.Remove().IfNot(reuseJobContainer).
-					Then(container.NewDockerVolumeRemoveExecutor(rc.jobContainerName(), false)).IfNot(reuseJobContainer).
+				if err := rc.JobContainer.Remove().IfNot(reuseJobContainer)(ctx); err != nil {
+					return err
+				}
+				ctx, cancel := rc.Config.Hooks.stopped(ctx) // Ervisio patch
+				defer cancel()
+				return container.NewDockerVolumeRemoveExecutor(rc.jobContainerName(), false).IfNot(reuseJobContainer).
 					Then(container.NewDockerVolumeRemoveExecutor(rc.jobContainerName()+"-env", false)).IfNot(reuseJobContainer).
 					Then(func(ctx context.Context) error {
 						if len(rc.ServiceContainers) > 0 {
@@ -430,7 +441,7 @@ func (rc *RunContext) startJobContainer() common.Executor {
 		// For Gitea, `jobContainerNetwork` should be the same as `networkName`
 		jobContainerNetwork := networkName
 
-		rc.JobContainer = container.NewContainer(&container.NewContainerInput{
+		input := &container.NewContainerInput{
 			Cmd:            nil,
 			Entrypoint:     []string{"/bin/sleep", fmt.Sprint(rc.Config.ContainerMaxLifetime.Round(time.Second).Seconds())},
 			WorkingDir:     ext.ToContainerPath(rc.Config.Workdir),
@@ -452,7 +463,8 @@ func (rc *RunContext) startJobContainer() common.Executor {
 			AutoRemove:     rc.Config.AutoRemove,
 			ValidVolumes:   rc.validVolumes(),
 			AllocatePTY:    rc.Config.AllocatePTY,
-		})
+		}
+		rc.JobContainer = container.NewContainer(input)
 		if rc.JobContainer == nil {
 			return errors.New("Failed to create job container")
 		}
@@ -462,6 +474,26 @@ func (rc *RunContext) startJobContainer() common.Executor {
 			rc.pullServicesImages(rc.Config.ForcePull),
 			rc.JobContainer.Pull(rc.Config.ForcePull),
 			rc.stopJobContainer(),
+			func(ctx context.Context) error { // Ervisio patch
+				env := &JobEnvironment{Container: name, Image: image, Options: input.Options, Workspace: input.WorkingDir,
+					Env: maps0.Clone(rc.GetEnv()), Volumes: map[string]string{}}
+				for _, dir := range input.Mounts {
+					env.Mounted = append(env.Mounted, dir)
+				}
+				for _, bind := range input.Binds {
+					if parts := strings.Split(bind, ":"); len(parts) > 1 {
+						env.Mounted = append(env.Mounted, parts[1])
+					} else {
+						env.Mounted = append(env.Mounted, bind)
+					}
+				}
+				rc.Config.Hooks.starting(ctx, env)
+				for volume, dir := range env.Volumes {
+					input.Mounts[volume] = dir
+					input.ValidVolumes = append(input.ValidVolumes, volume)
+				}
+				return nil
+			},
 			container.NewDockerNetworkCreateExecutor(networkName).IfBool(createAndDeleteNetwork),
 			rc.startServiceContainers(networkName),
 			rc.JobContainer.Create(rc.Config.ContainerCapAdd, rc.Config.ContainerCapDrop),

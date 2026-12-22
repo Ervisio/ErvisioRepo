@@ -84,6 +84,7 @@ type Config struct {
 	AllocatePTY           bool                         // allocate a pseudo-TTY for each step's process
 	ToolCacheVolume       string                       // Ervisio patch: docker volume mounted at /opt/hostedtoolcache (default act-toolcache)
 	HostToolCache         string                       // Ervisio patch: tool cache directory of host jobs (default <ActionCacheDir>/tool_cache)
+	Hooks                 *Hooks                       // Ervisio patch: calls at some points of a job
 }
 
 // GetToken: Adapt to Gitea

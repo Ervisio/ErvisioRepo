@@ -123,6 +123,9 @@ func newJobExecutor(info jobInfo, sf stepFactory, rc *RunContext) common.Executo
 	postExecutor = postExecutor.Finally(func(ctx context.Context) error {
 		jobError := common.JobError(ctx)
 		var err error
+		if rc.Config != nil {
+			rc.Config.Hooks.ended(ctx, jobError != nil) // Ervisio patch
+		}
 		if rc.Config.AutoRemove || jobError == nil {
 			// always allow 1 min for stopping and removing the runner, even if we were cancelled
 			ctx, cancel := context.WithTimeout(common.WithLogger(context.Background(), common.Logger(ctx)), time.Minute)
