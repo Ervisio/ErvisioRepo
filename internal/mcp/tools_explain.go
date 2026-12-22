@@ -55,8 +55,13 @@ func (r *explainedRun) String() string {
 
 type explainedJob struct {
 	runJob
-	Key    string `json:"key"`
-	Caller string `json:"caller"`
+	Key string `json:"key"`
+}
+
+// calls reports whether k is a job of the reusable workflow j calls.
+func (j *explainedJob) calls(k explainedJob) bool {
+	rest, ok := strings.CutPrefix(k.Key, j.Key)
+	return ok && rest != "" && (rest[0] == '.' || rest[0] == '[')
 }
 
 // failedJob is a failed job with its first failed step.
@@ -100,7 +105,9 @@ func explainRun(c *call, a args) (any, error) {
 	o := &output{}
 	var failed []failedJob
 	for _, j := range jobs {
-		if j.failed() && len(failed) < failedJobs {
+		// A job that calls a workflow fails with a job of it, which says more.
+		inner := slices.ContainsFunc(jobs, func(k explainedJob) bool { return k.failed() && j.calls(k) })
+		if j.failed() && !inner && len(failed) < failedJobs {
 			failed = append(failed, e.job(j, true))
 		}
 	}
@@ -196,14 +203,18 @@ func (e *explainer) file(p string) []string {
 // workflowPart is the failed step in the workflow file, or its job when the
 // step cannot be told.
 func (e *explainer) workflowPart(f *failedJob) string {
-	file, key := e.run.WorkflowPath, f.Key
-	if f.Caller != "" { // a job of a reusable workflow of the repository
-		_, uses := findJob(e.parse(file), f.Caller)
+	// The key of a job of a reusable workflow has those of its callers first,
+	// each with the index of the matrix if it has one: "deploy[1].build".
+	file, keys := e.run.WorkflowPath, strings.Split(f.Key, ".")
+	for _, caller := range keys[:len(keys)-1] {
+		caller, _, _ = strings.Cut(caller, "[")
+		_, uses := findJob(e.parse(file), caller)
 		if uses == nil || !strings.HasPrefix(uses.Value, "./") {
 			return ""
 		}
-		file, key = strings.TrimPrefix(uses.Value, "./"), key[strings.LastIndexByte(key, '/')+1:]
+		file = strings.TrimPrefix(uses.Value, "./")
 	}
+	key := keys[len(keys)-1]
 	job, _ := findJob(e.parse(file), key)
 	if job == nil {
 		return ""
