@@ -245,7 +245,7 @@ func revokeAccess(ctx context.Context, q *dbgen.Queries, id uuid.UUID) error {
 	if _, err := q.DeleteUserSessions(ctx, id); err != nil {
 		return fmt.Errorf("revoke sessions: %w", err)
 	}
-	if err := forgetDevices(ctx, q, id); err != nil {
+	if err := dropSignIns(ctx, q, id); err != nil {
 		return err
 	}
 	if _, err := q.DeleteUserTokens(ctx, id); err != nil {
@@ -256,9 +256,6 @@ func revokeAccess(ctx context.Context, q *dbgen.Queries, id uuid.UUID) error {
 	}
 	if err := q.DeleteUserOneTimeTokens(ctx, id); err != nil {
 		return fmt.Errorf("revoke one-time tokens: %w", err)
-	}
-	if err := q.DeleteUserMFAChallenges(ctx, id); err != nil {
-		return fmt.Errorf("revoke mfa challenges: %w", err)
 	}
 	return nil
 }
@@ -281,10 +278,7 @@ func (s *Service) AdminReset2FA(ctx context.Context, actor uuid.UUID, username s
 		if _, err := q.DeleteUserWebAuthnCredentials(ctx, u.ID); err != nil {
 			return fmt.Errorf("delete passkeys: %w", err)
 		}
-		if err := q.DeleteUserMFAChallenges(ctx, u.ID); err != nil {
-			return fmt.Errorf("delete mfa challenges: %w", err)
-		}
-		if err := forgetDevices(ctx, q, u.ID); err != nil {
+		if err := dropSignIns(ctx, q, u.ID); err != nil {
 			return err
 		}
 		return audit.Record(ctx, q, audit.Event{Actor: actor, Action: audit.ActionAdminUser2FAReset, TargetType: "user",

@@ -713,7 +713,7 @@ func (s *Service) ResetPassword(ctx context.Context, token, password string, c C
 		if _, err := q.DeleteUserSessions(ctx, t.UserID); err != nil {
 			return fmt.Errorf("revoke sessions: %w", err)
 		}
-		if err := forgetDevices(ctx, q, t.UserID); err != nil {
+		if err := dropSignIns(ctx, q, t.UserID); err != nil {
 			return err
 		}
 		return audit.Record(ctx, q, audit.Event{Actor: t.UserID, Action: audit.ActionPasswordReset, TargetType: "user",

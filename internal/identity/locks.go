@@ -300,7 +300,7 @@ func (s *Service) SetPassword(ctx context.Context, actor uuid.UUID, username, pa
 		if _, err := q.DeleteUserSessions(ctx, id); err != nil {
 			return fmt.Errorf("revoke sessions: %w", err)
 		}
-		if err := forgetDevices(ctx, q, id); err != nil {
+		if err := dropSignIns(ctx, q, id); err != nil {
 			return err
 		}
 		return audit.Record(ctx, q, audit.Event{Actor: actor, Action: audit.ActionAdminUserPassword, TargetType: "user",

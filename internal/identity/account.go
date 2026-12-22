@@ -141,7 +141,7 @@ func (s *Service) ChangePassword(ctx context.Context, p auth.Principal, current,
 		if _, err := q.DeleteUserSessionsExcept(ctx, dbgen.DeleteUserSessionsExceptParams{UserID: userID, Keep: p.SessionID}); err != nil {
 			return fmt.Errorf("revoke sessions: %w", err)
 		}
-		if err := forgetDevices(ctx, q, userID); err != nil {
+		if err := dropSignIns(ctx, q, userID); err != nil {
 			return err
 		}
 		return audit.Record(ctx, q, audit.Event{Actor: userID, Action: actionPasswordChanged, TargetType: "user",
@@ -165,8 +165,10 @@ func (s *Service) ListSessions(ctx context.Context, userID uuid.UUID) ([]Session
 	for _, r := range rows {
 		idle, maxAge := life.Of(!r.Persistent)
 		ends := r.LastSeenAt.Time.Add(idle)
-		if last := r.CreatedAt.Time.Add(maxAge); last.Before(ends) {
-			ends = last
+		for _, last := range []time.Time{r.CreatedAt.Time.Add(maxAge), r.ExpiresAt.Time} {
+			if last.Before(ends) {
+				ends = last
+			}
 		}
 		if !ends.After(now) {
 			continue

@@ -203,8 +203,16 @@ func (s *Service) AdminForgetTrustedDevices(ctx context.Context, actor uuid.UUID
 	})
 }
 
-// forgetDevices belongs to every change of the password or of the second
-// factors: a device was trusted for the ones it had seen.
+// dropSignIns belongs to every change of the password or of the second factors:
+// it forgets what the old ones opened, the trusted devices and the sign-ins
+// that wait for a second factor.
+func dropSignIns(ctx context.Context, q *dbgen.Queries, userID uuid.UUID) error {
+	if err := q.DeleteUserMFAChallenges(ctx, userID); err != nil {
+		return fmt.Errorf("delete mfa challenges: %w", err)
+	}
+	return forgetDevices(ctx, q, userID)
+}
+
 func forgetDevices(ctx context.Context, q *dbgen.Queries, userID uuid.UUID) error {
 	if _, err := q.DeleteUserTrustedDevices(ctx, userID); err != nil {
 		return fmt.Errorf("forget trusted devices: %w", err)
