@@ -17,7 +17,7 @@ const (
 	OpFinish = "finish"
 	OpEnd    = "end"
 	OpApply  = "apply"
-	OpPing   = "ping"
+	OpProbe  = "probe"
 )
 
 // TaskIn names a job, and its workspace for OpPlace and OpPark.
@@ -66,8 +66,6 @@ func (s *Store) Do(ctx context.Context, op string, in json.RawMessage) (any, err
 			return nil, err
 		}
 		return s.Apply(a)
-	case OpPing:
-		return struct{}{}, nil
 	}
 	var a TaskIn
 	if err := decode(&a); err != nil {
@@ -83,6 +81,8 @@ func (s *Store) Do(ctx context.Context, op string, in json.RawMessage) (any, err
 		return struct{}{}, s.Park(ctx, a)
 	case OpEnd:
 		return struct{}{}, s.End(a.Task)
+	case OpProbe:
+		return s.Probe(a.Task)
 	}
 	return nil, fmt.Errorf("unknown operation %q", op)
 }

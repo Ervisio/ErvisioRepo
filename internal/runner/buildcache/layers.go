@@ -7,8 +7,8 @@ import (
 	"slices"
 )
 
-// maxStack is where a cache is given up when its layers cannot be merged:
-// the options of the mount would not fit in one page.
+// maxStack is where a cache is not mounted any more, and given up when its
+// layers cannot be merged: the options of the mount would not fit in one page.
 const maxStack = 20
 
 // mergeLayers replaces the caches of a repository that have too many layers

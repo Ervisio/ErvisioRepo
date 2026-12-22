@@ -58,6 +58,7 @@ type dockerCache struct {
 	mu        sync.Mutex
 	container string // running helper
 	mount     string // folder of the store volume on the Docker host
+	options   string // further options of the mounts
 	problem   error
 	checked   time.Time
 	facts     map[string]imageFacts
@@ -244,11 +245,50 @@ func (d *dockerCache) start(ctx context.Context, cli client.APIClient) (string, 
 		return "", fmt.Errorf("build cache helper: %w", err)
 	}
 	d.mount = mount
-	if err := d.exec(ctx, cli, c.ID, buildcache.OpPing, struct{}{}, nil); err != nil {
+	if err := d.probe(ctx, cli, c.ID, image); err != nil {
 		_, _ = cli.ContainerRemove(ctx, c.ID, client.ContainerRemoveOptions{Force: true})
 		return "", err
 	}
 	return c.ID, nil
+}
+
+// probe mounts a small cache in a container like the ones of the jobs.
+func (d *dockerCache) probe(ctx context.Context, cli client.APIClient, helper, image string) error {
+	task := buildcache.TaskIn{Task: "probe-" + rand.Text()}
+	var p buildcache.Probed
+	if err := d.exec(ctx, cli, helper, buildcache.OpProbe, task, &p); err != nil {
+		return err
+	}
+	clean := context.WithoutCancel(ctx)
+	defer func() { _ = d.exec(clean, cli, helper, buildcache.OpEnd, task, nil) }()
+	d.options = p.Options
+	name, err := d.mountCache(ctx, cli, task.Task, p.Mount)
+	if err != nil {
+		return err
+	}
+	defer func() { _, _ = cli.VolumeRemove(clean, name, client.VolumeRemoveOptions{Force: true}) }()
+	c, err := cli.ContainerCreate(ctx, client.ContainerCreateOptions{
+		Config: &dcontainer.Config{Image: image, Entrypoint: []string{helperExe}, Cmd: []string{"cache-helper", "try", "/probe"},
+			Labels: map[string]string{helperLabel: d.runner}},
+		HostConfig: &dcontainer.HostConfig{Binds: []string{name + ":/probe"}, NetworkMode: "none"},
+	})
+	if err != nil {
+		return fmt.Errorf("try the build cache: %w", err)
+	}
+	defer func() { _, _ = cli.ContainerRemove(clean, c.ID, client.ContainerRemoveOptions{Force: true}) }()
+	if _, err := cli.ContainerStart(ctx, c.ID, client.ContainerStartOptions{}); err != nil {
+		return unsupported{fmt.Errorf("docker cannot mount a cache here: %w", err)}
+	}
+	wait := cli.ContainerWait(ctx, c.ID, client.ContainerWaitOptions{Condition: dcontainer.WaitConditionNotRunning})
+	select {
+	case res := <-wait.Result:
+		if res.StatusCode != 0 {
+			return unsupported{errors.New("containers cannot write to a cache mounted here")}
+		}
+		return nil
+	case err := <-wait.Error:
+		return fmt.Errorf("try the build cache: %w", err)
+	}
 }
 
 // clear removes the helper of an earlier process and the mounts of its jobs.
@@ -420,7 +460,7 @@ func (d *dockerCache) mountCache(ctx context.Context, cli client.APIClient, task
 	name := "ERVISIO-ACTIONS-TASK-" + task + "-cache-" + m.Tool
 	_, err := cli.VolumeCreate(ctx, client.VolumeCreateOptions{Name: name, Driver: "local", Labels: map[string]string{mountLabel: d.runner},
 		DriverOpts: map[string]string{"type": "overlay", "device": "overlay",
-			"o": "lowerdir=" + strings.Join(lower, ":") + ",upperdir=" + d.mount + "/" + m.Upper + ",workdir=" + d.mount + "/" + m.Work + ",index=off"}})
+			"o": "lowerdir=" + strings.Join(lower, ":") + ",upperdir=" + d.mount + "/" + m.Upper + ",workdir=" + d.mount + "/" + m.Work + ",index=off" + d.options}})
 	if err != nil {
 		return "", fmt.Errorf("mount %s: %w", m.Tool, err)
 	}
