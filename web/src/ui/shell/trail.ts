@@ -80,7 +80,7 @@ function repoTrail(ctx: ShellContext & { kind: "repo" }, rest: string[], path: s
     case "edit":
       return files(parts);
     case "new":
-      return nested("repo.code", "/$owner/$name", t("title.newFile"));
+      return { crumbs: [{ label: t("repo.code"), link: { to: "/$owner/$name", params, search: { ref, path } } }], now: t("title.newFile"), top: false };
     case "commit":
       return nested("repo.commits", "/$owner/$name/commits", id.slice(0, 7), true);
     case "compare":

@@ -63,14 +63,16 @@ function Where() {
   const org = useOrgPlace();
   const ctx = useShellContext();
   const { settings } = useShell();
+  const { ref } = usePageSearch();
   const trail = useTrail();
   if (missingRepo && ctx.kind === "repo") return <div className="sh-where"><h1>{`${ctx.owner}/${ctx.name}`}</h1></div>;
   const collapsed = mode !== "open";
   return (
     <div className="sh-where">
-      {collapsed && place && (
+      {/* On the way to a file the name is the root of the same branch: no other link leads there. */}
+      {(collapsed || trail.mono === "all") && place && (
         <>
-          <ShellLink to="/$owner/$name" params={{ owner: place.owner, name: place.name }} title={`${place.owner} / ${place.name}`}><b>{place.name}</b></ShellLink>
+          <ShellLink to="/$owner/$name" params={{ owner: place.owner, name: place.name }} search={{ ref: trail.mono === "all" ? ref : undefined }} title={`${place.owner} / ${place.name}`}><b>{place.name}</b></ShellLink>
           <i aria-hidden="true">/</i>
         </>
       )}
@@ -155,6 +157,7 @@ export function PhoneRow() {
   const { repo, settings, missingRepo } = useShell();
   const place = useRepoPlace();
   const ctx = useShellContext();
+  const { ref } = usePageSearch();
   const trail = useTrail();
   if (missingRepo && ctx.kind === "repo") return <h1 className="sr-only">{`${ctx.owner}/${ctx.name}`}</h1>;
   const inPlace = ctx.kind === "repo" || ctx.kind === "org" || settings;
@@ -167,7 +170,7 @@ export function PhoneRow() {
     <div className="sh-first">
       {parent ? (
         <>
-          <Link {...(parent.link ?? { to: "/$owner/$name", params: { owner: place?.owner, name: place?.name } })} className="ui-btn ui-btn-ghost sh-back" activeProps={{ "aria-current": undefined }}>
+          <Link {...(parent.link ?? { to: "/$owner/$name", params: { owner: place?.owner, name: place?.name }, search: { ref } })} className="ui-btn ui-btn-ghost sh-back" activeProps={{ "aria-current": undefined }}>
             <Icon name="back" />
             <span>{parent.label}</span>
           </Link>

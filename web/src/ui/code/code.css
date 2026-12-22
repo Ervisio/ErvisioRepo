@@ -324,7 +324,10 @@ a > .rp-cnt { display: inline-block; margin-left: 6px; }
 .cx[data-tree="closed"] { grid-template-columns: minmax(0, 1fr); }
 .cx-main { box-sizing: border-box; min-width: 0; padding: 14px var(--gut) 72px 28px; }
 [data-tree="closed"] > .cx-main { padding-left: var(--gut); }
-.cx-tree { position: sticky; top: 0; height: 100cqh; box-sizing: border-box; padding: 14px 12px 24px; overflow: auto; border-right: 1px solid var(--thin); scrollbar-width: thin; }
+/* Only the list scrolls: the branch and "Go to file" stay in sight while it shows the open file. */
+.cx-tree { position: sticky; top: 0; height: 100cqh; box-sizing: border-box; display: flex; flex-direction: column; padding: 14px 12px 0; border-right: 1px solid var(--thin); }
+.cx-tree > * { flex: none; }
+.cx-tree > .cx-tl { flex: 0 1 auto; min-height: 0; margin-inline: -12px; padding: 0 12px 24px; overflow: auto; scrollbar-width: thin; }
 .cx-th { display: flex; align-items: center; gap: 2px; min-height: var(--ctl); margin-bottom: 10px; }
 .cx-th b { padding-left: 6px; font-size: 14px; font-weight: 600; }
 .cx-tree .cx-find { margin-bottom: 10px; }
@@ -516,7 +519,10 @@ a.cd-sha:hover, .cd-run:hover b { text-decoration: underline; }
   .sr-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
 }
 @container main (max-width: 760px) {
-  :is(.cx-top, .rp-tools) .cx-lbl, .rp-lc .rp-hash, .cx-top .cx-raw { display: none; }
+  :is(.cx-top, .rp-tools) .cx-lbl, .rp-lc .rp-hash { display: none; }
+  .cx-top { gap: 4px 2px; }
+  .cx-top > .rp-ib { width: 36px; }
+  .cx-top > .cx-raw { padding-inline: 8px; }
   .rp-tools { gap: 4px; }
   .cx-main, [data-tree="closed"] > .cx-main, .cd-page .dv-main { padding-top: 0; }
   .rp-tools .ui-btn-ghost { width: var(--ctl); padding: 0; }
