@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/Ervisio/ErvisioRepo/internal/auth"
 	"github.com/Ervisio/ErvisioRepo/internal/auth/mfa"
 	"github.com/Ervisio/ErvisioRepo/internal/credentials"
@@ -94,13 +96,15 @@ var confirmSome = map[string]func(ctx context.Context, s *v1Server, p auth.Princ
 		if deref(b.Destructive) || deref(b.GitAccess) {
 			return true
 		}
-		if b.GitAccess != nil || s.creds == nil || b.ConnectionId == nil && deref(b.Name) != "" {
+		// An id of zeros is no id, here as in credentials.DecideConnector.
+		id := deref(b.ConnectionId)
+		if b.GitAccess != nil || s.creds == nil || id == uuid.Nil && deref(b.Name) != "" {
 			return false
 		}
 		// Not said: the connection it updates keeps the Git access it has.
 		list, err := s.creds.ListConnections(ctx, p.UserID)
 		return err == nil && slices.ContainsFunc(list, func(c credentials.Connection) bool {
-			return c.GitAccess && c.Client.ClientID == b.ClientId && (b.ConnectionId == nil || c.ID == *b.ConnectionId)
+			return c.GitAccess && c.Client.ClientID == b.ClientId && (id == uuid.Nil || c.ID == id)
 		})
 	},
 	"UpdateConnection": func(ctx context.Context, s *v1Server, p auth.Principal, request any) bool {
