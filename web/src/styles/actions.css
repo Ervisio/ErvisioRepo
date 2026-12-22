@@ -36,7 +36,8 @@
 .ax-ni:hover { background: var(--surface); color: var(--ink); }
 .ax-ni[aria-current] { background: var(--raise); color: var(--ink); font-weight: 500; }
 .ax-ni:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.ax-ni .ui-icon { color: var(--ink3); flex: none; }
+.ax-ni .ui-icon { flex: none; }
+.ax-ni > .ui-icon { color: var(--ink3); } /* the state of a job keeps its own colour */
 .ax-ni .ui-tm { margin-left: auto; }
 .ax-nnote { padding: 0 10px; }
 
