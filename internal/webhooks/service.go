@@ -32,6 +32,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/authz"
 	"github.com/Ervisio/ErvisioRepo/internal/config"
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
+	"github.com/Ervisio/ErvisioRepo/internal/gitbrowse"
 	"github.com/Ervisio/ErvisioRepo/internal/repos"
 )
 
@@ -97,6 +98,12 @@ type Repos interface {
 	Get(ctx context.Context, who auth.Principal, owner, name string) (repos.Repo, error)
 }
 
+// History reads the commits of a push (*gitbrowse.Service).
+type History interface {
+	Push(ctx context.Context, repo gitbrowse.Repo, ref, oldOID, newOID string, limit int) (gitbrowse.Push, error)
+	Authors(ctx context.Context, emails []string) (map[string]gitbrowse.Account, error)
+}
+
 // Enqueuer inserts jobs (jobs.Runner).
 type Enqueuer interface {
 	Enqueue(ctx context.Context, args river.JobArgs) error
@@ -124,6 +131,7 @@ type Service struct {
 	maxAttempts int
 	repos       atomic.Value // Repos
 	jobs        atomic.Value // Enqueuer
+	history     atomic.Value // History
 }
 
 // New builds the service.
@@ -153,6 +161,10 @@ func New(o Options) (*Service, error) {
 
 // SetRepos sets the repository service (built after the job runner).
 func (s *Service) SetRepos(r Repos) { s.repos.Store(r) }
+
+// SetHistory sets the reader of the commits listed in push payloads; without
+// it they stay empty.
+func (s *Service) SetHistory(h History) { s.history.Store(h) }
 
 // SetEnqueuer sets the job runner.
 func (s *Service) SetEnqueuer(e Enqueuer) { s.jobs.Store(e) }
