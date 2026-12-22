@@ -84,8 +84,8 @@ function PullList({ repo, search }: { repo: Repo; search: PullSearch }) {
   const list = usePulls(owner, name, filter);
   const branches = useBranches(owner, name, 0, 100);
 
-  const go = (patch: Partial<PullSearch>) =>
-    void navigate({ to: "/$owner/$name/pulls", params: { owner, name }, search: { ...search, page: undefined, ...patch } });
+  const go = (patch: Partial<PullSearch>, replace = false) =>
+    void navigate({ to: "/$owner/$name/pulls", params: { owner, name }, search: { ...search, page: undefined, ...patch }, replace });
   const branchNames = (branches.data?.items ?? []).map((b) => b.name);
 
   const views: PullView[] = [
@@ -118,7 +118,7 @@ function PullList({ repo, search }: { repo: Repo; search: PullSearch }) {
           {v.id === "open" && !!repo.openPullsCount && <span className="ui-n">{repo.openPullsCount}</span>}
         </Link>
       ))}
-      search={<SearchField value={search.q ?? ""} label={t("list.search")} placeholder={t("list.searchPlaceholder")} onChange={(q) => go({ q: q || undefined })} />}
+      search={<SearchField value={search.q ?? ""} label={t("list.search")} placeholder={t("list.searchPlaceholder")} onChange={(q) => go({ q: q || undefined }, true)} />}
       actions={
         me &&
         canWrite(repo.permission) && <NewPullDialog repo={repo} branches={branchNames} open={search.compare === true} onOpenChange={(o) => go({ compare: o ? true : undefined })} />

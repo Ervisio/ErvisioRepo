@@ -93,8 +93,8 @@ function IssueList({ repo, search }: { repo: Repo; search: IssueSearch }) {
   const milestones = useMilestones(owner, name);
   const people = useCollaborators(owner, name, canTriage(repo.permission));
 
-  const go = (patch: Partial<IssueSearch>) =>
-    void navigate({ to: "/$owner/$name/issues", params: { owner, name }, search: { ...search, page: undefined, ...patch } });
+  const go = (patch: Partial<IssueSearch>, replace = false) =>
+    void navigate({ to: "/$owner/$name/issues", params: { owner, name }, search: { ...search, page: undefined, ...patch }, replace });
 
   const persons = { assignee: undefined, author: undefined, mentioned: undefined };
   const views: IssueView[] = [
@@ -139,7 +139,7 @@ function IssueList({ repo, search }: { repo: Repo; search: IssueSearch }) {
           ))}
         </>
       }
-      search={<SearchField value={search.q ?? ""} label={t("list.search")} placeholder={t("list.searchPlaceholder")} onChange={(q) => go({ q: q || undefined })} />}
+      search={<SearchField value={search.q ?? ""} label={t("list.search")} placeholder={t("list.searchPlaceholder")} onChange={(q) => go({ q: q || undefined }, true)} />}
       actions={
         me && (
           <Link to="/$owner/$name/issues/new" params={{ owner, name }} className="ui-btn ui-btn-primary">
