@@ -70,7 +70,7 @@ export function AdminFrame() {
     {
       title: t("group.instance"),
       items: [
-        { id: "settings", icon: "gear", label: t("nav.settings"), keywords: "server registration git ssh actions webhooks appearance" },
+        { id: "settings", icon: "gear", label: t("nav.settings"), keywords: "server registration git ssh actions webhooks appearance mcp ai" },
         { id: "auth", icon: "lock", label: t("section.auth") },
         { id: "email", icon: "mail", label: t("section.email") },
         { id: "audit", icon: "book", label: t("audit.title") },

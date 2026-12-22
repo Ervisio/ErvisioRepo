@@ -6,6 +6,7 @@ import { Badge, Button, ConfirmDialog, SettingsSection } from "../../ui/index.ts
 import { draftOfConnection, GrantEditor, grantFields, GrantSummary, grantIsComplete, type GrantDraft } from "../oauth/ConnectorGrant.tsx";
 import { AppLogo } from "../oauth/common.tsx";
 import { Async, formatDate, useNotify } from "./common.tsx";
+import { ConnectionActivity } from "./ConnectionActivity.tsx";
 
 /** AI connectors (MCP clients such as Claude or ChatGPT) the account has connected, each editable and revocable. */
 export function AiConnections() {
@@ -43,8 +44,10 @@ function ConnectionItem({ connection: c }: { connection: Connection }) {
       <div className="st-item-m">
         <div>
           <b>{c.client.name}</b>{" "}
-          {c.client.unverified && <Badge tone="warn">{t("consent.unverified")}</Badge>}
+          {c.client.unverified && <Badge tone="warn">{t("consent.unverified")}</Badge>}{" "}
+          {c.reconnectNeeded && <Badge tone="err" icon="alert">{t("connections.reconnect")}</Badge>}
         </div>
+        {c.reconnectNeeded && <p className="ui-note cn-note">{t("connections.reconnectHint", { app: c.client.name })}</p>}
         {hosts && <div className="ui-note auth-mono">{hosts}</div>}
         <div className="ui-note">
           {t("connections.created", { date: formatDate(c.createdAt) })}
@@ -70,6 +73,7 @@ function ConnectionItem({ connection: c }: { connection: Connection }) {
         ) : (
           <GrantSummary draft={draftOfConnection(c)} known={c} />
         )}
+        {!draft && <ConnectionActivity id={c.id} />}
       </div>
       {!draft && (
         <div className="cn-acts">

@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useConnectorClients, useDeleteConnectorClient } from "../../api/connectors.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Badge, Button, Card, ConfirmDialog, EmptyState, Table, TableBody, TableHead, Td, Th, Tr } from "../../ui/index.ts";
@@ -14,7 +15,9 @@ export function AdminConnectors() {
   return (
     <AdminPane title={t("admin.title")} subtitle={t("admin.subtitle")}>
       <Card>
-        <p className="ui-note acc-pad">{t("admin.config")}</p>
+        <p className="ui-note acc-pad">
+          {t("admin.config")} <Link to="/admin/settings/$section" params={{ section: "ai" }}>{t("admin.settings")}</Link>
+        </p>
       </Card>
       <Card>
         {list.isPending && <p role="status" className="ui-note acc-pad">{tc("state.loading")}</p>}
