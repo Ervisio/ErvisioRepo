@@ -24,7 +24,12 @@ func (s *Service) loseJob(ctx context.Context, jobID uuid.UUID, msg string) {
 	if next == uuid.Nil {
 		s.log.Warn("actions job lost", "job_id", jobID, "reason", msg)
 		s.appendServerLog(ctx, jobID, msg)
-		if err := s.completeJob(ctx, jobID, "failure"); err != nil {
+		conclusion := "failure"
+		if j, err := s.q.GetActionsJob(ctx, jobID); err == nil && j.CancelRequested {
+			// Somebody had cancelled it: the runner just never confirmed.
+			conclusion = "cancelled"
+		}
+		if err := s.completeJob(ctx, jobID, conclusion); err != nil {
 			s.log.Warn("fail lost job", "job_id", jobID, "err", err)
 		}
 		return

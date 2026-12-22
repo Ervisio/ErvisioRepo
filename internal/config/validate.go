@@ -327,6 +327,12 @@ func (v *validator) actions(a *Actions) {
 	if a.CacheMaxRepoSize < 1<<20 {
 		v.add("actions.cache_max_repo_size", "must be at least 1MiB")
 	}
+	for path, size := range map[string]Size{"actions.build_cache_repo_size": a.BuildCacheRepoSize,
+		"actions.build_cache_runner_size": a.BuildCacheRunnerSize} {
+		if size != 0 && size < 100<<20 {
+			v.add(path, "must be 0 or at least 100MiB")
+		}
+	}
 	if a.CacheTTL < Duration(time.Hour) {
 		v.add("actions.cache_ttl", "must be at least 1h")
 	}

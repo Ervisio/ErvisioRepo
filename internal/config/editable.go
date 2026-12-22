@@ -21,6 +21,7 @@ var Editable = []string{
 	"actions.runner_offline_after", "actions.max_queue_time", "actions.registration_token_ttl", "actions.max_jobs_per_run",
 	"actions.cache_max_repo_size", "actions.cache_ttl", "actions.artifact_retention",
 	"actions.unreleased_retention", "actions.log_retention", "actions.runner_auto_update",
+	"actions.build_cache", "actions.build_cache_repo_size", "actions.build_cache_runner_size",
 	"webhooks.allow_private", "webhooks.allowed_cidrs", "webhooks.timeout", "webhooks.max_attempts",
 	"ui.default_layout",
 	"updates.check",
