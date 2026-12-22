@@ -465,9 +465,16 @@ func (b *builder) items(ev events.Event) ([]item, error) {
 		}
 		for _, u := range p.Updates {
 			created, deleted := zeroSHA(u.Old), zeroSHA(u.New)
+			compare := "/compare/" + shortSHA(u.Old) + "..." + shortSHA(u.New)
+			switch { // a side without a commit has nothing to compare with
+			case created:
+				compare = "/commit/" + u.New
+			case deleted:
+				compare = "/commit/" + u.Old
+			}
 			add(events.KindPush, obj{"ref": u.Ref, "before": u.Old, "after": u.New, "created": created,
 				"deleted": deleted, "forced": false, "base_ref": nil,
-				"compare": b.html + "/compare/" + shortSHA(u.Old) + "..." + shortSHA(u.New),
+				"compare": b.html + compare,
 				"commits": []any{}, "head_commit": nil, "pusher": obj{"name": pusherName, "email": nil}})
 			refType, short := refKind(u.Ref)
 			if refType == "" || (!created && !deleted) {
