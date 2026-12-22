@@ -91,7 +91,8 @@ func (c *call) pullPatch(p pulls.Pull) error {
 }
 
 // PatchText is list, newest first like git log, as "git format-patch" prints
-// it: oldest first, so that git am can apply it, and merge commits left out; ErrDiffTooLarge when a commit is over the diff limits.
+// it: oldest first, so that git am can apply it, without merge commits. It
+// returns ErrDiffTooLarge when a commit is over the diff limits.
 func PatchText(ctx context.Context, browse *gitbrowse.Service, repo gitbrowse.Repo, list []gitbrowse.Commit) (string, error) {
 	var commits []gitbrowse.Commit
 	for _, cm := range slices.Backward(list) {

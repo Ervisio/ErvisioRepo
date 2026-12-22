@@ -163,7 +163,7 @@ func serveIndex(w http.ResponseWriter, r *http.Request, index []byte, view spaVi
 	// and so a fresh nonce. The page names what this visitor may open.
 	h.Set("Cache-Control", "private, no-cache")
 	h.Set("Vary", "Cookie, Accept-Language")
-	body := view.apply(index)
+	body := index
 	if bytes.Contains(body, []byte(cspNoncePlaceholder)) {
 		nonce, err := newNonce()
 		if err != nil {
@@ -173,6 +173,8 @@ func serveIndex(w http.ResponseWriter, r *http.Request, index []byte, view spaVi
 		body = bytes.ReplaceAll(body, []byte(cspNoncePlaceholder), []byte(nonce))
 		h.Set("Content-Security-Policy", spaContentSecurityPolicy(nonce))
 	}
+	// After the nonce: what view adds holds text written by users.
+	body = view.apply(body)
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Content-Length", strconv.Itoa(len(body)))
 	status := http.StatusOK
