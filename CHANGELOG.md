@@ -68,7 +68,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 - Without destructive actions a connection can no longer drop the approval of an Actions environment, add people who may approve, or invite an owner of an organization.
 - A tool that a connection may not use answers what is missing instead of "unknown tool". The tool list is 44.2 KB for 79 tools (it was 40.4 KB for 74).
 - Administration > AI connectors counts users and connections apart.
-- An auto-merge no longer goes through when a rename carries the changes of the pull request into a workflow file: that merge is left to a person.
+- An auto-merge no longer goes through when a rename, or a line of `.gitattributes`, carries the changes of the pull request into a workflow file: that merge is left to a person.
 - A job goes first to a free runner that has the build cache of its repository; the others wait for it 3 seconds at most.
 - In the repository settings, **Caches** is now **Workflow caches**: the entries of `actions/cache`, which work as before and keep their own limits.
 
