@@ -78,7 +78,8 @@ type Querier interface {
 	// Takes the oldest queued job a runner can run: every runs-on label among
 	// the runner labels (match_labels), the repository inside the runner scope and the matrix
 	// max-parallel not reached. A runner started for one job (job_id) takes
-	// only that one.
+	// only that one. The runner that lost a job leaves its retry to the others
+	// for a minute.
 	ClaimActionsJob(ctx context.Context, arg ClaimActionsJobParams) (ActionsJob, error)
 	// Takes the on-demand runners to start now: enabled, not paused, not seen
 	// since seen_before and needed by a queued job in their scope. A job that

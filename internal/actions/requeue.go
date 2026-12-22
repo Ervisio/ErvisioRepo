@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -29,7 +30,7 @@ func (s *Service) loseJob(ctx context.Context, jobID uuid.UUID, msg string) {
 		return
 	}
 	s.log.Warn("actions job lost, queued again", "job_id", jobID, "retry_id", next, "reason", msg)
-	s.appendServerLog(ctx, jobID, msg+" The job was queued again automatically.")
+	s.appendServerLog(ctx, jobID, strings.TrimSuffix(msg, ".")+". The job was queued again automatically.")
 	s.enqueue(ctx, ArchiveArgs{JobID: jobID})
 }
 

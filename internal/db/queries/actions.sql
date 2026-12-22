@@ -362,7 +362,8 @@ WHERE id = @id AND status <> 'completed';
 -- Takes the oldest queued job a runner can run: every runs-on label among
 -- the runner labels (match_labels), the repository inside the runner scope and the matrix
 -- max-parallel not reached. A runner started for one job (job_id) takes
--- only that one.
+-- only that one. The runner that lost a job leaves its retry to the others
+-- for a minute.
 WITH candidate AS (
     SELECT j.id FROM actions_jobs j
     JOIN repos r ON r.id = j.repo_id
@@ -376,6 +377,8 @@ WITH candidate AS (
           SELECT count(*) FROM actions_jobs s
           WHERE s.run_id = j.run_id AND s.attempt = j.attempt AND s.job_key = j.job_key AND s.status = 'in_progress'
       ) < j.max_parallel)
+      AND (j.retry_of IS NULL OR j.queued_at < now() - interval '1 minute' OR NOT EXISTS (
+          SELECT 1 FROM actions_jobs l WHERE l.id = j.retry_of AND l.runner_id = @runner_id))
     ORDER BY j.created_at, j.id
     LIMIT 1
     FOR UPDATE OF j SKIP LOCKED
