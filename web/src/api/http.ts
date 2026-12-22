@@ -43,6 +43,9 @@ export function guardSensitive(ask: (() => Promise<boolean>) | undefined) {
   confirmIdentity = ask;
 }
 
+/** The user closed that question: the page stays as it is, ready for another try. */
+export const isUnconfirmed = (e: unknown) => e instanceof ApiError && e.code === "confirmation_required";
+
 /** The server wants a recent proof of who is there before a sensitive change. */
 async function needsConfirmation(res: Response): Promise<boolean> {
   if (res.status !== 403) return false;

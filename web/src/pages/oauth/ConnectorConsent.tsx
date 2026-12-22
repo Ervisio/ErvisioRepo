@@ -1,6 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { decideConnectorConsent, getConnectorConsent, parseConnectorQuery, type ConnectorConsent as Consent } from "../../api/connectors.ts";
+import { isUnconfirmed } from "../../api/http.ts";
 import { isUnauthenticated, useSession } from "../../api/identity.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Badge, Button, EmptyState } from "../../ui/index.ts";
@@ -80,7 +81,7 @@ export function ConnectorConsent() {
       window.location.assign(url);
     } catch (e) {
       setBusy(false);
-      setPhase({ kind: "error", message: problem(e) });
+      if (!isUnconfirmed(e)) setPhase({ kind: "error", message: problem(e) });
     }
   }
 

@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { guardSensitive } from "../api/http.ts";
+import { guardSensitive, request } from "../api/http.ts";
 import { confirmation, confirmSession, oidcLoginURL, passkeyConfirmBegin, useProviders, type Confirmation, type User } from "../api/identity.ts";
 import { useT } from "../i18n/useT.ts";
 import { getCredential, webauthnSupported, type RequestOptionsJSON } from "../lib/webauthn.ts";
@@ -44,7 +44,11 @@ export function ConfirmIdentity() {
   useEffect(() => {
     if (!asked) return;
     const check = () => {
-      confirmation().then((state) => { if (state.confirmedUntil) settle(true); }, () => undefined);
+      Promise.all([confirmation(), request<User>("GET", "/user")]).then(([state, now]) => {
+        // Someone else: nothing of this page may be sent in their name.
+        if (now.id !== asked.user.id) window.location.assign("/");
+        else if (state.confirmedUntil) settle(true);
+      }, () => undefined);
     };
     window.addEventListener("focus", check);
     return () => window.removeEventListener("focus", check);
