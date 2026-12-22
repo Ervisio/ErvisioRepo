@@ -164,10 +164,10 @@ func (l *login) publicKey(meta ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permis
 			// this connection still signs in.
 			time.Sleep(min(wait, time.Second))
 			return nil, l.refuse(refused, "too many unknown SSH keys from "+l.ip+". The key "+fp+
-				" is not registered on any account: add it in Settings > SSH keys.")
+				" is not registered on any account: add it in Settings > SSH and GPG keys.")
 		}
 		if len(l.offered) >= maxAuthTries {
-			return nil, l.refuse(refused, "none of the keys offered is registered on an account. Add one in Settings > SSH keys, "+
+			return nil, l.refuse(refused, "none of the keys offered is registered on an account. Add one in Settings > SSH and GPG keys, "+
 				"or name the right one with IdentityFile and IdentitiesOnly in ~/.ssh/config.")
 		}
 		return nil, refused

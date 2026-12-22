@@ -227,7 +227,7 @@ func (h *Handler) authenticate(ctx context.Context, r *http.Request, ip string) 
 	switch {
 	case errors.Is(err, auth.ErrTokenExpired):
 		return auth.Principal{}, &refusal{status: http.StatusUnauthorized,
-			msg: "the access token has expired; create a new one in Settings > Access tokens and sign in again"}
+			msg: "the access token has expired; create a new one in Settings > Tokens"}
 	case errors.Is(err, auth.ErrTokenAudience):
 		return auth.Principal{}, &refusal{status: http.StatusUnauthorized,
 			msg: "this token was issued for something else and is not valid for git; use a personal access token"}

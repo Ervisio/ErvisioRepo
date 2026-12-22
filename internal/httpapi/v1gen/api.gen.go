@@ -9161,7 +9161,9 @@ type SignInLock struct {
 	// fingerprint of an SSH key. Never a secret.
 	Name   *string          `json:"name,omitempty"`
 	Reason SignInLockReason `json:"reason"`
-	Until  time.Time        `json:"until"`
+
+	// Until No attempt is accepted before; in the past when the wait is over
+	Until time.Time `json:"until"`
 
 	// Username The account that waits, when there is one
 	Username *string `json:"username,omitempty"`

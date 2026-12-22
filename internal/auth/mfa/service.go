@@ -390,13 +390,14 @@ func (s *Service) fail(ctx context.Context, ch dbgen.GetMFAChallengeRow, attempt
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("count attempt: %w", err)
 	}
+	s.record(ctx, audit.Event{Actor: ch.UserID.UUID, Action: ActionFailed, TargetType: "user",
+		TargetID: ch.UserID.UUID.String(), IP: c.IP, Data: map[string]any{"method": method}})
 	if n >= MaxAttempts {
 		if err := s.q.DeleteMFAChallenge(ctx, ch.ID); err != nil {
 			return fmt.Errorf("drop challenge: %w", err)
 		}
+		return ErrChallenge // the password is asked again
 	}
-	s.record(ctx, audit.Event{Actor: ch.UserID.UUID, Action: ActionFailed, TargetType: "user",
-		TargetID: ch.UserID.UUID.String(), IP: c.IP, Data: map[string]any{"method": method}})
 	return ErrInvalidCode
 }
 

@@ -10,7 +10,7 @@ import (
 // Codes of the sign-in and account errors, next to the ones of the auth
 // middleware. They are part of the API: the web interface translates them.
 const (
-	codeInvalidCredentials = "invalid_credentials"
+	codeInvalidCredentials = "invalid_credentials" //nolint:gosec // error code, not a credential
 	codeOTPInvalid         = "otp_invalid"
 	codeChallengeExpired   = "challenge_expired"
 	codePasskeyInvalid     = "passkey_invalid"

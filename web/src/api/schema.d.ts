@@ -565,9 +565,10 @@ export interface paths {
         };
         /**
          * Sign-in delays in force
-         * @description Instance admins only. The addresses and accounts that must wait
-         *     after repeated failures, on the web, over git HTTPS and over SSH,
-         *     and the reverse proxy the server does not trust, if any. Delays
+         * @description Instance admins only. The addresses and accounts past their free
+         *     failures, on the web, over git HTTPS and over SSH: they wait until
+         *     `until`, or could try again and will wait after one more failure.
+         *     Also the reverse proxy the server does not trust, if any. Delays
          *     live in memory: a restart lifts them.
          */
         get: operations["getAdminSignIn"];
@@ -11404,7 +11405,10 @@ export interface components {
             failures: number;
             /** Format: date-time */
             lastFailure: string;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description No attempt is accepted before; in the past when the wait is over
+             */
             until: string;
         };
         /**

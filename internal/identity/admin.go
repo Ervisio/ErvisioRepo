@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"strings"
 	"time"
@@ -200,8 +201,10 @@ func (s *Service) AdminUpdateUser(ctx context.Context, actor uuid.UUID, username
 			if err := q.SetUserRole(ctx, dbgen.SetUserRoleParams{ID: u.ID, Role: *in.Role}); err != nil {
 				return fmt.Errorf("set role: %w", err)
 			}
+			data := map[string]any{"from": u.Role, "to": *in.Role}
+			maps.Copy(data, recoveryData(actor))
 			err := audit.Record(ctx, q, audit.Event{Actor: actor, Action: audit.ActionAdminUserRole, TargetType: "user",
-				TargetID: target, IP: c.IP, Data: map[string]any{"from": u.Role, "to": *in.Role, "cli": actor == uuid.Nil}})
+				TargetID: target, IP: c.IP, Data: data})
 			if err != nil {
 				return err
 			}

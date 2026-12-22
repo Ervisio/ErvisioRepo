@@ -186,7 +186,8 @@ const (
 
 const maxAgent = 120
 
-// Lock is a counter that refuses attempts right now.
+// Lock is a counter past its free failures: it refuses attempts until Until,
+// and one more failure starts another wait.
 type Lock struct {
 	// ID names the lock in the admin API; it does not reveal its key.
 	ID  string
@@ -609,14 +610,21 @@ func (l *Limiter) report(locks []Lock) {
 	}
 }
 
-// Locks lists the counters that refuse attempts now, the longest wait first.
+// listed reports whether e is shown to the admins: it refuses attempts, or
+// will after one more failure. The second kind is what a program retrying
+// with a bad credential looks like most of the time.
+func (l *Limiter) listed(e *entry, now time.Time) bool {
+	return e.key.Channel != "" && (e.until.After(now) || !e.until.IsZero() && l.over(e, now) > 0)
+}
+
+// Locks lists the counters past their free failures, the longest wait first.
 func (l *Limiter) Locks() []Lock {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
 	var out []Lock
 	for _, e := range l.entries {
-		if e.until.After(now) && e.key.Channel != "" {
+		if l.listed(e, now) {
 			out = append(out, l.lock(e, now))
 		}
 	}
@@ -635,7 +643,7 @@ func (l *Limiter) Unlock(id string) (Lock, bool) {
 	defer l.mu.Unlock()
 	now := l.now()
 	for _, e := range l.entries {
-		if !e.until.After(now) || e.key.Channel == "" {
+		if !l.listed(e, now) {
 			continue
 		}
 		if k := l.lock(e, now); k.ID == id {
