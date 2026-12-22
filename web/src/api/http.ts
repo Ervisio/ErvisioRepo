@@ -36,10 +36,28 @@ export function guardSession(g: SessionGuard | undefined) {
   guard = g;
 }
 
+/** Asks the user to prove who they are over the current page (auth/ConfirmIdentity.tsx); false when they do not. */
+let confirmIdentity: (() => Promise<boolean>) | undefined;
+
+export function guardSensitive(ask: (() => Promise<boolean>) | undefined) {
+  confirmIdentity = ask;
+}
+
+/** The user closed that question: the page stays as it is, ready for another try. */
+export const isUnconfirmed = (e: unknown) => e instanceof ApiError && e.code === "confirmation_required";
+
+/** The server wants a recent proof of who is there before a sensitive change. */
+async function needsConfirmation(res: Response): Promise<boolean> {
+  if (res.status !== 403) return false;
+  const p = (await res.clone().json().catch(() => undefined)) as { code?: string } | undefined;
+  return p?.code === "confirmation_required";
+}
+
 /**
  * Runs a request and, when the session ended meanwhile, repeats it once after the user signed in again.
  * The server then answers as to a stranger (X-Session: none), often with a 200 with less in it or a 404:
  * such an answer never reaches the page, which would change and lose what is being written on it.
+ * A sensitive change that has to be confirmed first is repeated once in the same way.
  */
 async function fetchWithSession(method: string, path: string, send: () => Promise<Response>): Promise<Response> {
   const watch = !path.startsWith("/auth/") && guard?.signedIn() ? guard : undefined;
@@ -48,6 +66,7 @@ async function fetchWithSession(method: string, path: string, send: () => Promis
     if (!(await watch.signInAgain(method))) throw new ApiError(401, "Unauthorized", undefined, undefined, undefined, "session_expired");
     res = await send();
   }
+  if (confirmIdentity && (await needsConfirmation(res)) && (await confirmIdentity())) res = await send();
   if (res.ok) return res;
   throw await toError(res);
 }

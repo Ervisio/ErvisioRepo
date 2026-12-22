@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent } from "react";
 import {
   passkeyDelete,
   passkeyRegisterBegin,
@@ -9,81 +9,14 @@ import {
   totpConfirm,
   totpDisable,
   useSecurity,
-  type Reauth,
   type SecurityStatus,
   type TotpSetup,
 } from "../../api/identity.ts";
 import { useT } from "../../i18n/useT.ts";
 import { createCredential, webauthnSupported, type CreationOptionsJSON } from "../../lib/webauthn.ts";
-import { Badge, Button, Card, Dialog, DialogClose, Input } from "../../ui/index.ts";
+import { Badge, Button, Card, ConfirmDialog, Input } from "../../ui/index.ts";
 import { formatDate, Secret, useNotify } from "./common.tsx";
 import { QrCode } from "./QrCode.tsx";
-
-type Ask = (title: string, action: (r: Reauth) => Promise<void>) => void;
-
-/**
- * Every security change needs a fresh proof of identity: the password, or a current
- * authenticator code when TOTP is on. ask() opens the dialog and runs the action with it.
- */
-function useReauth(totp: boolean): { ask: Ask; dialog: ReactNode } {
-  const t = useT("account");
-  const notify = useNotify();
-  const [pending, setPending] = useState<{ title: string; action: (r: Reauth) => Promise<void> }>();
-  const [useCode, setUseCode] = useState(false);
-  const [value, setValue] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (!pending) return;
-    setBusy(true);
-    try {
-      await pending.action(useCode ? { code: value.trim() } : { password: value });
-      setPending(undefined);
-    } catch (err) {
-      if (err instanceof DOMException) notify.ok(t("passkeys.cancelled"));
-      else notify.fail(err);
-    } finally {
-      setBusy(false);
-      setValue("");
-    }
-  }
-
-  const dialog = (
-    <Dialog
-      open={!!pending}
-      onOpenChange={(open) => {
-        if (!open) setPending(undefined);
-      }}
-      title={pending?.title ?? ""}
-      description={t("reauth.body")}
-    >
-      <form className="acc-form" onSubmit={(e) => void submit(e)}>
-        {useCode ? (
-          <Input label={t("totp.code")} mono required autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={8} value={value} onChange={(e) => setValue(e.target.value)} />
-        ) : (
-          <Input label={t("password.current")} type="password" autoComplete="current-password" required autoFocus value={value} onChange={(e) => setValue(e.target.value)} />
-        )}
-        {totp && (
-          <Button variant="ghost" onClick={() => { setUseCode(!useCode); setValue(""); }}>
-            {useCode ? t("reauth.usePassword") : t("reauth.useCode")}
-          </Button>
-        )}
-        <div className="acc-actions">
-          <DialogClose asChild><Button>{t("cancel")}</Button></DialogClose>
-          <Button variant="primary" type="submit" disabled={busy}>{t("reauth.confirm")}</Button>
-        </div>
-      </form>
-    </Dialog>
-  );
-  return {
-    ask: (title, action) => {
-      setValue("");
-      setPending({ title, action });
-    },
-    dialog,
-  };
-}
 
 function RecoveryCodes({ codes }: { codes: string[] }) {
   const t = useT("account");
@@ -95,45 +28,63 @@ function RecoveryCodes({ codes }: { codes: string[] }) {
   );
 }
 
-function Totp({ status, ask, refresh }: { status: SecurityStatus; ask: Ask; refresh: () => Promise<void> }) {
+/** Runs one change at a time and shows its error; the caller finds it again in `busy`. */
+function useChange(): { busy: boolean; run: (action: () => Promise<void>) => Promise<void> } {
+  const t = useT("account");
+  const notify = useNotify();
+  const [busy, setBusy] = useState(false);
+  return {
+    busy,
+    run: async (action) => {
+      setBusy(true);
+      try {
+        await action();
+      } catch (e) {
+        if (e instanceof DOMException) notify.ok(t("passkeys.cancelled"));
+        else notify.fail(e);
+      } finally {
+        setBusy(false);
+      }
+    },
+  };
+}
+
+function Totp({ status, refresh }: { status: SecurityStatus; refresh: () => Promise<unknown> }) {
   const t = useT("account");
   const notify = useNotify();
   const [setup, setSetup] = useState<TotpSetup>();
   const [code, setCode] = useState("");
   const [codes, setCodes] = useState<string[]>();
-  const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState<"disable" | "regenerate">();
+  const { busy, run } = useChange();
 
-  async function confirm(e: FormEvent) {
+  const confirm = (e: FormEvent) => {
     e.preventDefault();
-    setBusy(true);
-    try {
+    void run(async () => {
       const res = await totpConfirm(code.trim());
       setSetup(undefined);
       setCodes(res.codes);
       notify.ok(t("totp.enabled"));
       await refresh();
-    } catch (err) {
-      notify.fail(err);
-    } finally {
-      setBusy(false);
-    }
-  }
-
+    });
+  };
   const begin = () =>
-    ask(t("totp.enable"), async (r) => {
-      setSetup(await totpBegin(r));
+    void run(async () => {
+      setSetup(await totpBegin());
       setCode("");
     });
   const disable = () =>
-    ask(t("totp.disableTitle"), async (r) => {
-      await totpDisable(r);
+    void run(async () => {
+      setAsking(undefined);
+      await totpDisable();
       setCodes(undefined);
       notify.ok(t("totp.disabled"));
       await refresh();
     });
   const regenerate = () =>
-    ask(t("recovery.regenerate"), async (r) => {
-      setCodes((await regenerateRecoveryCodes(r)).codes);
+    void run(async () => {
+      setAsking(undefined);
+      setCodes((await regenerateRecoveryCodes()).codes);
       await refresh();
     });
 
@@ -142,9 +93,17 @@ function Totp({ status, ask, refresh }: { status: SecurityStatus; ask: Ask; refr
       title={t("totp.title")}
       actions={
         setup ? undefined : status.totp ? (
-          <Button size="sm" variant="danger" onClick={disable}>{t("totp.disable")}</Button>
+          <ConfirmDialog
+            open={asking === "disable"}
+            onOpenChange={(o) => setAsking(o ? "disable" : undefined)}
+            trigger={<Button size="sm" variant="danger" disabled={busy}>{t("totp.disable")}</Button>}
+            title={t("totp.disableTitle")}
+            description={t("totp.disableBody")}
+            confirmLabel={t("totp.disable")}
+            onConfirm={disable}
+          />
         ) : (
-          <Button size="sm" variant="primary" onClick={begin}>{t("totp.enable")}</Button>
+          <Button size="sm" variant="primary" disabled={busy} onClick={begin}>{t("totp.enable")}</Button>
         )
       }
     >
@@ -155,7 +114,7 @@ function Totp({ status, ask, refresh }: { status: SecurityStatus; ask: Ask; refr
           <span>{t("totp.hint")}</span>
         </p>
         {setup && (
-          <form className="acc-setup" onSubmit={(e) => void confirm(e)}>
+          <form className="acc-setup" onSubmit={confirm}>
             <QrCode value={setup.uri} label={t("totp.qr")} />
             <div className="acc-form">
               <p className="ui-note">{t("totp.scan")}</p>
@@ -172,7 +131,15 @@ function Totp({ status, ask, refresh }: { status: SecurityStatus; ask: Ask; refr
         {(status.totp || status.passkeys.length > 0) && !codes && (
           <p className="ui-inline">
             <span>{t("recovery.left", { count: status.recoveryCodesLeft })}</span>
-            <Button size="sm" onClick={regenerate}>{t("recovery.regenerate")}</Button>
+            <ConfirmDialog
+              open={asking === "regenerate"}
+              onOpenChange={(o) => setAsking(o ? "regenerate" : undefined)}
+              trigger={<Button size="sm" disabled={busy}>{t("recovery.regenerate")}</Button>}
+              title={t("recovery.regenerateTitle")}
+              description={t("recovery.regenerateBody")}
+              confirmLabel={t("recovery.regenerate")}
+              onConfirm={regenerate}
+            />
           </p>
         )}
       </div>
@@ -180,16 +147,18 @@ function Totp({ status, ask, refresh }: { status: SecurityStatus; ask: Ask; refr
   );
 }
 
-function Passkeys({ status, ask, refresh }: { status: SecurityStatus; ask: Ask; refresh: () => Promise<void> }) {
+function Passkeys({ status, refresh }: { status: SecurityStatus; refresh: () => Promise<unknown> }) {
   const t = useT("account");
   const notify = useNotify();
   const [name, setName] = useState("");
+  const [removing, setRemoving] = useState<string>();
+  const { busy, run } = useChange();
 
   function add(e: FormEvent) {
     e.preventDefault();
     const label = name.trim();
-    ask(t("passkeys.add"), async (r) => {
-      const { challenge, options } = await passkeyRegisterBegin(r);
+    void run(async () => {
+      const { challenge, options } = await passkeyRegisterBegin();
       const credential = await createCredential((options as { publicKey: CreationOptionsJSON }).publicKey);
       await passkeyRegisterFinish({ challenge, name: label, credential });
       setName("");
@@ -198,9 +167,10 @@ function Passkeys({ status, ask, refresh }: { status: SecurityStatus; ask: Ask; 
     });
   }
 
-  const remove = (id: string, label: string) =>
-    ask(t("passkeys.remove", { name: label }), async (r) => {
-      await passkeyDelete(id, r);
+  const remove = (id: string) =>
+    void run(async () => {
+      setRemoving(undefined);
+      await passkeyDelete(id);
       notify.ok(t("passkeys.removed"));
       await refresh();
     });
@@ -214,9 +184,15 @@ function Passkeys({ status, ask, refresh }: { status: SecurityStatus; ask: Ask; 
           <div key={p.id} className="ui-row">
             <span className="acc-grow">{p.name}</span>
             <span className="ui-note">{p.lastUsedAt ? t("passkeys.lastUsed", { date: formatDate(p.lastUsedAt) }) : t("passkeys.never")}</span>
-            <Button size="sm" variant="ghost" aria-label={t("passkeys.remove", { name: p.name })} onClick={() => remove(p.id, p.name)}>
-              {t("remove")}
-            </Button>
+            <ConfirmDialog
+              open={removing === p.id}
+              onOpenChange={(o) => setRemoving(o ? p.id : undefined)}
+              trigger={<Button size="sm" variant="ghost" disabled={busy} aria-label={t("passkeys.remove", { name: p.name })}>{t("remove")}</Button>}
+              title={t("passkeys.remove", { name: p.name })}
+              description={t("passkeys.removeBody")}
+              confirmLabel={t("remove")}
+              onConfirm={() => remove(p.id)}
+            />
           </div>
         ))
       )}
@@ -225,7 +201,7 @@ function Passkeys({ status, ask, refresh }: { status: SecurityStatus; ask: Ask; 
       ) : webauthnSupported() ? (
         <form className="acc-inline" onSubmit={add}>
           <Input label={t("passkeys.name")} required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
-          <Button type="submit" icon="plus">{t("passkeys.add")}</Button>
+          <Button type="submit" icon="plus" disabled={busy}>{t("passkeys.add")}</Button>
         </form>
       ) : (
         <p className="ui-note acc-pad">{t("passkeys.unsupported")}</p>
@@ -238,16 +214,15 @@ export function Security() {
   const t = useT("account");
   const qc = useQueryClient();
   const security = useSecurity();
-  const { ask, dialog } = useReauth(security.data?.totp ?? false);
-  const refresh = () => qc.invalidateQueries({ queryKey: ["user", "security"] });
+  // Every change of the second factors also forgets the trusted devices.
+  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ["user", "security"] }), qc.invalidateQueries({ queryKey: ["user", "trusted-devices"] })]);
 
   if (security.isPending) return <p role="status" className="ui-note acc-pad">…</p>;
   if (security.isError) return <p role="alert" className="ui-note acc-pad">{t("error.load")}: {security.error.message}</p>;
   return (
     <>
-      <Totp status={security.data} ask={ask} refresh={refresh} />
-      <Passkeys status={security.data} ask={ask} refresh={refresh} />
-      {dialog}
+      <Totp status={security.data} refresh={refresh} />
+      <Passkeys status={security.data} refresh={refresh} />
     </>
   );
 }

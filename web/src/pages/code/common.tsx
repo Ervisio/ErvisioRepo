@@ -8,6 +8,7 @@ import { isFullSha } from "../../api/queryClient.ts";
 import { isUnauthenticated, useSession } from "../../api/identity.ts";
 import { repoSize, useRepo, type Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
+import { relativeTime } from "../../lib/duration.ts";
 import { Button, EmptyState, Icon, Menu, MenuItem, MenuLabel, MenuSeparator, Page, Person } from "../../ui/index.ts";
 import type { Section } from "../../ui/shell/nav.tsx";
 import { useNotify } from "../account/common.tsx";
@@ -266,6 +267,8 @@ export function AuthorName({ name, user, title }: { name: string; user?: CommitU
   return <Person show="name" name={name} user={user} title={title} />;
 }
 
+const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+
 /** "Today", "Yesterday" or the date, for grouping lists by day. */
 export function dayLabel(iso: string): string {
   const d = new Date(iso);
@@ -302,25 +305,9 @@ export function When({ iso }: { iso: string }) {
   if (Number.isNaN(d.getTime())) return <span className="rp-when">{iso}</span>;
   return (
     <time className="rp-when" dateTime={iso} title={d.toLocaleString()}>
-      {relative(d)}
+      {relativeTime(d)}
     </time>
   );
-}
-
-const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-const steps: [Intl.RelativeTimeFormatUnit, number][] = [
-  ["year", 365 * 86400],
-  ["month", 30 * 86400],
-  ["week", 7 * 86400],
-  ["day", 86400],
-  ["hour", 3600],
-  ["minute", 60],
-];
-
-function relative(d: Date): string {
-  const s = (d.getTime() - Date.now()) / 1000;
-  for (const [unit, secs] of steps) if (Math.abs(s) >= secs) return rtf.format(Math.round(s / secs), unit);
-  return rtf.format(Math.round(s), "second");
 }
 
 /** Size in B / KiB / MiB / GiB. */

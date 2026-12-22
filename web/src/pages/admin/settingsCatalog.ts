@@ -15,6 +15,7 @@ const enums: Record<string, readonly string[]> = {
   "security.user_directory": ["shared", "instance"],
   "security.app_registration": ["everyone", "org_owners", "admins"],
   "auth.require_2fa": ["off", "admins", "all"],
+  "auth.login_challenge": ["proof", "wait"],
   "log.level": ["debug", "info", "warn", "error"],
   "log.format": ["json", "text"],
   "mail.tls": ["starttls", "tls", "none"],

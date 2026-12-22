@@ -9,6 +9,7 @@ import { Button, EmptyState, Icon, Input, Person, shownUser, type IconName } fro
 import { useNotify } from "../account/common.tsx";
 import { Pager, When } from "../code/common.tsx";
 import { Body } from "../work/common.tsx";
+import { AccountNotices } from "./AccountNotices.tsx";
 
 /**
  * Inbox views: unread (default), review requests, assignments, everything. Review and Assigned read every
@@ -40,7 +41,7 @@ export function NotificationsPage({ search }: { search: InboxSearch }) {
   const page = search.page ?? 1;
   const repo = search.repo;
   const inbox = useInbox({ filter: view === "unread" ? "unread" : "all", page, repo });
-  const unread = useUnreadCount().data?.unread;
+  const unread = useUnreadCount().data?.threads;
   const markAll = useMarkAllRead();
   const markRead = useMarkRead();
   const [query, setQuery] = useState("");
@@ -108,6 +109,7 @@ export function NotificationsPage({ search }: { search: InboxSearch }) {
           )}
         </div>
         <div className="nt-ls">
+          {(view === "unread" || view === "all") && !repo && <AccountNotices />}
           {inbox.isPending ? (
             <p className="nt-note" role="status">{t("loading")}</p>
           ) : inbox.isError ? (

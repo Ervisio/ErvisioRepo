@@ -74,6 +74,20 @@ export function Details({ rows }: { rows: { label: string; value: ReactNode; mon
   );
 }
 
+/** A choice of a sign-in form, with a line that explains it. */
+export function Check({ checked, onChange, hint, children }: { checked: boolean; onChange: (on: boolean) => void; hint?: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <div className="auth-check">
+      <label>
+        <input type="checkbox" checked={checked} aria-describedby={hint ? id : undefined} onChange={(e) => onChange(e.target.checked)} />
+        <span>{children}</span>
+      </label>
+      {hint && <p id={id} className="ui-note">{hint}</p>}
+    </div>
+  );
+}
+
 /** Horizontal rule with a word in the middle. */
 export function Or({ children }: { children: ReactNode }) {
   return <div className="auth-sep" role="separator"><span>{children}</span></div>;

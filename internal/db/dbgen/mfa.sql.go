@@ -162,7 +162,7 @@ func (q *Queries) FailMFAChallenge(ctx context.Context, id uuid.UUID) (int32, er
 }
 
 const getMFAChallenge = `-- name: GetMFAChallenge :one
-SELECT id, kind, user_id, enroll, webauthn, attempts, expires_at
+SELECT id, kind, user_id, enroll, webauthn, attempts, expires_at, persistent
 FROM mfa_challenges WHERE token_hash = $1 AND kind = $2 AND expires_at > now()
 `
 
@@ -172,13 +172,14 @@ type GetMFAChallengeParams struct {
 }
 
 type GetMFAChallengeRow struct {
-	ID        uuid.UUID
-	Kind      string
-	UserID    uuid.NullUUID
-	Enroll    bool
-	Webauthn  []byte
-	Attempts  int32
-	ExpiresAt pgtype.Timestamptz
+	ID         uuid.UUID
+	Kind       string
+	UserID     uuid.NullUUID
+	Enroll     bool
+	Webauthn   []byte
+	Attempts   int32
+	ExpiresAt  pgtype.Timestamptz
+	Persistent bool
 }
 
 func (q *Queries) GetMFAChallenge(ctx context.Context, arg GetMFAChallengeParams) (GetMFAChallengeRow, error) {
@@ -192,6 +193,7 @@ func (q *Queries) GetMFAChallenge(ctx context.Context, arg GetMFAChallengeParams
 		&i.Webauthn,
 		&i.Attempts,
 		&i.ExpiresAt,
+		&i.Persistent,
 	)
 	return i, err
 }
@@ -238,20 +240,21 @@ func (q *Queries) GetWebAuthnHandle(ctx context.Context, userID uuid.UUID) ([]by
 }
 
 const insertMFAChallenge = `-- name: InsertMFAChallenge :exec
-INSERT INTO mfa_challenges (id, token_hash, kind, user_id, enroll, webauthn, ip, user_agent, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO mfa_challenges (id, token_hash, kind, user_id, enroll, webauthn, ip, user_agent, expires_at, persistent)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 `
 
 type InsertMFAChallengeParams struct {
-	ID        uuid.UUID
-	TokenHash []byte
-	Kind      string
-	UserID    uuid.NullUUID
-	Enroll    bool
-	Webauthn  []byte
-	Ip        string
-	UserAgent string
-	ExpiresAt pgtype.Timestamptz
+	ID         uuid.UUID
+	TokenHash  []byte
+	Kind       string
+	UserID     uuid.NullUUID
+	Enroll     bool
+	Webauthn   []byte
+	Ip         string
+	UserAgent  string
+	ExpiresAt  pgtype.Timestamptz
+	Persistent bool
 }
 
 func (q *Queries) InsertMFAChallenge(ctx context.Context, arg InsertMFAChallengeParams) error {
@@ -265,6 +268,7 @@ func (q *Queries) InsertMFAChallenge(ctx context.Context, arg InsertMFAChallenge
 		arg.Ip,
 		arg.UserAgent,
 		arg.ExpiresAt,
+		arg.Persistent,
 	)
 	return err
 }

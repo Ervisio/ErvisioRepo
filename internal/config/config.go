@@ -131,6 +131,12 @@ const (
 	AppRegistrationAdmins = "admins"
 )
 
+// Values of auth.login_challenge.
+const (
+	LoginChallengeProof = "proof"
+	LoginChallengeWait  = "wait"
+)
+
 // Values of auth.require_2fa.
 const (
 	Require2FAOff    = "off"
@@ -200,8 +206,19 @@ type Auth struct {
 	Argon2MaxConcurrent int `toml:"argon2_max_concurrent"`
 	PasswordMinLength   int `toml:"password_min_length"`
 
-	SessionIdleTimeout Duration `toml:"session_idle_timeout"`
-	SessionMaxAge      Duration `toml:"session_max_age"`
+	// A browser that stays signed in is signed out after SessionIdleTimeout
+	// without use and, however much it is used, SessionMaxAge after the
+	// sign-in. One that does not (the choice is on the sign-in page) after
+	// SessionTemporaryTimeout without use, or when the browser closes.
+	SessionIdleTimeout      Duration `toml:"session_idle_timeout"`
+	SessionMaxAge           Duration `toml:"session_max_age"`
+	SessionTemporaryTimeout Duration `toml:"session_temporary_timeout"`
+	// ConfirmTTL is how long a session may make sensitive changes after the
+	// user proved who they are.
+	ConfirmTTL Duration `toml:"confirm_ttl"`
+	// TrustedDeviceTTL is how long a browser can skip the second factor when
+	// the user asks for it; 0 does not allow it.
+	TrustedDeviceTTL Duration `toml:"trusted_device_ttl"`
 
 	// RequireVerifiedEmail refuses login until the address is verified. It
 	// only applies when [mail] is enabled.
@@ -210,6 +227,10 @@ type Auth struct {
 	// LoginProtection slows down repeated sign-in failures. Off, only the
 	// second factor codes stay protected.
 	LoginProtection bool `toml:"login_protection"`
+	// LoginChallenge is what the website asks after the free failures: "proof"
+	// (a short computation of the browser) or "wait". Clients that cannot give
+	// a proof wait in both cases.
+	LoginChallenge string `toml:"login_challenge"`
 	// After the free failures each further failure doubles the wait, from
 	// LoginBackoffBase up to LoginBackoffMax. Failures are counted per
 	// account and client address, per account from every address (much
@@ -407,10 +428,14 @@ func Default() Config {
 			Argon2Parallelism:           2,
 			Argon2MaxConcurrent:         4,
 			PasswordMinLength:           10,
-			SessionIdleTimeout:          Duration(14 * 24 * time.Hour),
-			SessionMaxAge:               Duration(30 * 24 * time.Hour),
+			SessionIdleTimeout:          Duration(30 * 24 * time.Hour),
+			SessionMaxAge:               Duration(90 * 24 * time.Hour),
+			SessionTemporaryTimeout:     Duration(2 * time.Hour),
+			ConfirmTTL:                  Duration(15 * time.Minute),
+			TrustedDeviceTTL:            Duration(30 * 24 * time.Hour),
 			RequireVerifiedEmail:        true,
 			LoginProtection:             true,
+			LoginChallenge:              LoginChallengeProof,
 			LoginFreeFailuresAccount:    5,
 			LoginFreeFailuresAccountAll: 100,
 			LoginFreeFailuresIP:         20,
@@ -470,6 +495,11 @@ func Parse(data []byte, lookupEnv func(string) (string, bool)) (*Config, error) 
 	}
 	if !md.IsDefined("auth", "login_free_failures_account_all") && !envSet(lookupEnv, "auth.login_free_failures_account_all") {
 		cfg.Auth.LoginFreeFailuresAccountAll = max(cfg.Auth.LoginFreeFailuresAccountAll, cfg.Auth.LoginFreeFailuresAccount)
+	}
+	if !md.IsDefined("auth", "session_idle_timeout") && !envSet(lookupEnv, "auth.session_idle_timeout") {
+		// The default used to be 14 days: a file that only shortens the
+		// maximum age must stay valid.
+		cfg.Auth.SessionIdleTimeout = min(cfg.Auth.SessionIdleTimeout, cfg.Auth.SessionMaxAge)
 	}
 	applyStorageDefaults(&cfg.Storage)
 	applyOIDCDefaults(cfg.Auth.OIDC)

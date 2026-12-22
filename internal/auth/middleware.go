@@ -39,6 +39,8 @@ const (
 	CodeTokenScope       = "token_scope"
 	CodeAdminRequired    = "admin_required"
 	CodeCSRF             = "csrf_failed"
+	// CodeConfirm asks a session to prove again who is there.
+	CodeConfirm = "confirmation_required"
 )
 
 func (m *Middleware) problem(w http.ResponseWriter, status int, code, detail string) {
@@ -59,6 +61,8 @@ type RequestInfo struct {
 	SessionToken string
 	// CSRFToken is the token of the live session, empty without one.
 	CSRFToken string
+	// Devices are the trusted device tokens the browser sent.
+	Devices []string
 }
 
 // RequestInfoFrom returns the client information stored by LoadSession.
@@ -118,13 +122,16 @@ func (m *Middleware) loadSession(next http.Handler, allowErvisioCode bool) http.
 			}
 			return
 		}
-		ri.SessionToken = m.Cookies.Session(r)
+		ri.SessionToken, ri.Devices = m.Cookies.Session(r), m.Cookies.Devices(r)
 		if ri.SessionToken != "" && m.Sessions != nil {
 			s, err := m.Sessions.Lookup(ctx, ri.SessionToken)
 			switch {
 			case err == nil:
 				ctx = WithPrincipal(ctx, s.Principal())
 				ri.CSRFToken = s.CSRFToken
+				if s.Extended {
+					m.Cookies.SetSession(w, ri.SessionToken, s.CookieExpiry())
+				}
 				if m.Cookies.CSRF(r) != s.CSRFToken {
 					m.Cookies.SetCSRF(w, s.CSRFToken)
 				}

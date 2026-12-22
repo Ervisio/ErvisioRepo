@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -33,7 +34,10 @@ type Principal struct {
 	Role      string
 	Method    string    // MethodSession or MethodToken
 	SessionID uuid.UUID // set when Method is MethodSession
-	TokenID   uuid.UUID // set when Method is MethodToken
+	// ConfirmedUntil is when a session has to prove again who is there
+	// before a sensitive change (MethodSession only), see Confirmed.
+	ConfirmedUntil time.Time
+	TokenID        uuid.UUID // set when Method is MethodToken
 	// Scopes are the scopes of the access token (MethodToken only).
 	Scopes []string
 	// ErvisioCodeDevice comes from the stored OAuth device registration.
@@ -143,6 +147,13 @@ func (p Principal) HasScope(scope string) bool {
 		return slices.Contains(p.Scopes, res+":write")
 	}
 	return false
+}
+
+// Confirmed reports whether the caller may make sensitive changes at now. Only
+// browser sessions have to confirm who is there: the other credentials were
+// given for what they do.
+func (p Principal) Confirmed(now time.Time) bool {
+	return p.Method != MethodSession || now.Before(p.ConfirmedUntil)
 }
 
 // Actor is the account a change made by the caller is attributed to: the

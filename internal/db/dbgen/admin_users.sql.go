@@ -18,30 +18,38 @@ SELECT u.id, n.name AS username, u.display_name, u.avatar_url, u.role, u.suspend
        (n.kind = 'bot')::boolean AS is_bot,
        (EXISTS (SELECT 1 FROM mfa_totp t WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL)
         OR EXISTS (SELECT 1 FROM webauthn_credentials w WHERE w.user_id = u.id))::boolean AS has_2fa,
-       (SELECT max(s.last_seen_at) FROM sessions s WHERE s.user_id = u.id)::timestamptz AS last_activity
+       (SELECT max(s.last_seen_at) FROM sessions s WHERE s.user_id = u.id)::timestamptz AS last_activity,
+       (SELECT count(*) FROM trusted_devices d WHERE d.user_id = u.id
+           AND d.created_at > $1::timestamptz)::bigint AS trusted_devices
 FROM users u
 JOIN namespaces n ON n.id = u.id
 LEFT JOIN emails e ON e.user_id = u.id AND e.is_primary
-WHERE n.name_lower = lower($1::text)
+WHERE n.name_lower = lower($2::text)
 `
 
-type AdminGetUserRow struct {
-	ID            uuid.UUID
-	Username      string
-	DisplayName   string
-	AvatarUrl     string
-	Role          string
-	SuspendedAt   pgtype.Timestamptz
-	CreatedAt     pgtype.Timestamptz
-	Email         string
-	EmailVerified bool
-	IsBot         bool
-	Has2fa        bool
-	LastActivity  pgtype.Timestamptz
+type AdminGetUserParams struct {
+	TrustedAfter pgtype.Timestamptz
+	Username     string
 }
 
-func (q *Queries) AdminGetUser(ctx context.Context, username string) (AdminGetUserRow, error) {
-	row := q.db.QueryRow(ctx, adminGetUser, username)
+type AdminGetUserRow struct {
+	ID             uuid.UUID
+	Username       string
+	DisplayName    string
+	AvatarUrl      string
+	Role           string
+	SuspendedAt    pgtype.Timestamptz
+	CreatedAt      pgtype.Timestamptz
+	Email          string
+	EmailVerified  bool
+	IsBot          bool
+	Has2fa         bool
+	LastActivity   pgtype.Timestamptz
+	TrustedDevices int64
+}
+
+func (q *Queries) AdminGetUser(ctx context.Context, arg AdminGetUserParams) (AdminGetUserRow, error) {
+	row := q.db.QueryRow(ctx, adminGetUser, arg.TrustedAfter, arg.Username)
 	var i AdminGetUserRow
 	err := row.Scan(
 		&i.ID,
@@ -56,6 +64,7 @@ func (q *Queries) AdminGetUser(ctx context.Context, username string) (AdminGetUs
 		&i.IsBot,
 		&i.Has2fa,
 		&i.LastActivity,
+		&i.TrustedDevices,
 	)
 	return i, err
 }

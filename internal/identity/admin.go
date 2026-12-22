@@ -47,6 +47,8 @@ type AdminUser struct {
 	Has2FA        bool
 	CreatedAt     time.Time
 	LastActivity  *time.Time
+	// TrustedDevices skip the second factor; AdminListUsers leaves it at 0.
+	TrustedDevices int64
 }
 
 // AdminUserFilter selects the users of AdminListUsers.
@@ -149,7 +151,7 @@ func (s *Service) AdminCountUsers(ctx context.Context) (AdminUserCounts, error) 
 
 // AdminGetUser returns one account by username.
 func (s *Service) AdminGetUser(ctx context.Context, username string) (AdminUser, error) {
-	r, err := s.q.AdminGetUser(ctx, username)
+	r, err := s.q.AdminGetUser(ctx, s.adminUserParams(username))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return AdminUser{}, ErrNotFound
 	}
@@ -158,7 +160,12 @@ func (s *Service) AdminGetUser(ctx context.Context, username string) (AdminUser,
 	}
 	return AdminUser{ID: r.ID, Username: r.Username, DisplayName: r.DisplayName, AvatarURL: r.AvatarUrl, Email: r.Email, EmailVerified: r.EmailVerified,
 		Role: r.Role, IsBot: r.IsBot, SuspendedAt: timePtr(r.SuspendedAt), Has2FA: r.Has2fa, CreatedAt: r.CreatedAt.Time,
-		LastActivity: timePtr(r.LastActivity)}, nil
+		LastActivity: timePtr(r.LastActivity), TrustedDevices: r.TrustedDevices}, nil
+}
+
+func (s *Service) adminUserParams(username string) dbgen.AdminGetUserParams {
+	after, _ := s.trustedSince()
+	return dbgen.AdminGetUserParams{Username: username, TrustedAfter: after}
 }
 
 // AdminUpdateUser changes the role and/or suspension of an account. A
@@ -172,7 +179,7 @@ func (s *Service) AdminUpdateUser(ctx context.Context, actor uuid.UUID, username
 		if err := q.LockAdminChanges(ctx); err != nil {
 			return fmt.Errorf("lock: %w", err)
 		}
-		u, err := q.AdminGetUser(ctx, username)
+		u, err := q.AdminGetUser(ctx, s.adminUserParams(username))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -238,6 +245,9 @@ func revokeAccess(ctx context.Context, q *dbgen.Queries, id uuid.UUID) error {
 	if _, err := q.DeleteUserSessions(ctx, id); err != nil {
 		return fmt.Errorf("revoke sessions: %w", err)
 	}
+	if err := dropSignIns(ctx, q, id); err != nil {
+		return err
+	}
 	if _, err := q.DeleteUserTokens(ctx, id); err != nil {
 		return fmt.Errorf("revoke tokens: %w", err)
 	}
@@ -246,9 +256,6 @@ func revokeAccess(ctx context.Context, q *dbgen.Queries, id uuid.UUID) error {
 	}
 	if err := q.DeleteUserOneTimeTokens(ctx, id); err != nil {
 		return fmt.Errorf("revoke one-time tokens: %w", err)
-	}
-	if err := q.DeleteUserMFAChallenges(ctx, id); err != nil {
-		return fmt.Errorf("revoke mfa challenges: %w", err)
 	}
 	return nil
 }
@@ -271,8 +278,8 @@ func (s *Service) AdminReset2FA(ctx context.Context, actor uuid.UUID, username s
 		if _, err := q.DeleteUserWebAuthnCredentials(ctx, u.ID); err != nil {
 			return fmt.Errorf("delete passkeys: %w", err)
 		}
-		if err := q.DeleteUserMFAChallenges(ctx, u.ID); err != nil {
-			return fmt.Errorf("delete mfa challenges: %w", err)
+		if err := dropSignIns(ctx, q, u.ID); err != nil {
+			return err
 		}
 		return audit.Record(ctx, q, audit.Event{Actor: actor, Action: audit.ActionAdminUser2FAReset, TargetType: "user",
 			TargetID: u.ID.String(), IP: c.IP, Data: recoveryData(actor)})

@@ -208,7 +208,21 @@ If a proxy on a private address forwards visitors and is not trusted, every admi
 
 ## Sign-in protection
 
-After a few wrong passwords the server makes the next attempts wait, longer and longer up to a maximum. **Admin > Authentication** has ready-made choices (Relaxed, Balanced, Strict, Custom, Off), says in words what they do, and applies them, like every setting of that page, as soon as you save. The default, Balanced, allows 5 wrong attempts, then waits 1 second and doubles up to 2 minutes.
+After a few wrong passwords the website asks the browser for a proof: a short computation it does by itself while the person types, about a second on a computer at first, up to 3-4 seconds after many mistakes (some 25 seconds on a slow phone). Nobody has to solve anything or wait. A passkey needs no proof.
+
+The proof makes guessing cost something; what stops it is a limit on how many attempts go through with one: 25 for an account from one address with the default settings, then they fade slowly (half in 12 hours). Past that, and for whoever cannot give a proof (Git over HTTPS and SSH, programs that use the REST API, browsers without Web Workers), the next attempts wait, longer and longer up to a maximum.
+
+**Admin > Authentication** has ready-made choices (Relaxed, Balanced, Strict, Custom, Off), says in words what they do, and applies them, like every setting of that page, as soon as you save. The default, Balanced, allows 5 wrong attempts; its waits start at 1 second and double up to 2 minutes. **After too many mistakes, on the website** chooses between the proof and the waits for everybody.
+
+Guesses per day that go through, measured on the real counters with an attacker who solves every proof at once. "Before" is with the waits alone, as in 1.37:
+
+| | One account, one address | Many accounts, one address | One account, thousands of addresses |
+|---|---|---|---|
+| Relaxed | 7,006 before, 7,011 now | 25,989 before, 25,997 now | 100,026 before, 100,026 now |
+| Balanced | 1,394 before, 1,397 now | 3,136 before, 3,140 now | 12,865 before, 12,868 now |
+| Strict | 168 before, 170 now | 270 before, 273 now | 911 before, 913 now |
+
+On the first day the attempts with a proof add a few dozen more, at most 12% (Strict, many accounts from one address: 319 instead of 286).
 
 - Mistakes are counted per account and address, so a stranger who keeps trying your name does not keep you out from your address; per account from everywhere, with a much higher limit; and per address. IPv6 addresses count by /64 network.
 - The website, Git over HTTPS (Git LFS included) and Git over SSH have separate counts. A valid token, job token, SSH key or passkey never waits, whatever happened from the same address. The same dead token retried by a program counts once per window.
@@ -217,7 +231,18 @@ After a few wrong passwords the server makes the next attempts wait, longer and 
 
 **Waiting now**, on the same page, lists the accounts and addresses past their free attempts with what failed last (the start of a token, the fingerprint of an SSH key, the program), and an **Unlock** button. Locks and unlocks are in the audit log. A restart lifts every lock.
 
-In `config.toml`, under `[auth]`: `login_protection`, `login_free_failures_account`, `login_free_failures_account_all`, `login_free_failures_ip`, `login_backoff_base`, `login_backoff_max`.
+In `config.toml`, under `[auth]`: `login_protection`, `login_challenge` (`"proof"` or `"wait"`), `login_free_failures_account`, `login_free_failures_account_all`, `login_free_failures_ip`, `login_backoff_base`, `login_backoff_max`.
+
+## Sessions, trusted devices and confirmations
+
+All of these are in **Admin > Authentication** and, in `config.toml`, under `[auth]`.
+
+- **Keep me signed in** is a choice on the sign-in page, also for passkeys and external providers. On, the session lasts as long as it is used at least once every 30 days (`session_idle_timeout`), up to 90 days (`session_max_age`): a browser used every day asks for the password four times a year, and one forgotten somewhere closes by itself in a month. Off, it ends when the browser closes, after 2 hours without use (`session_temporary_timeout`) and in any case after 24 hours, because some browsers bring back their old tabs. Sessions opened before 1.38 count as "on". An instance that set its own values keeps them.
+- **Trusted devices.** At the second factor step people can choose not to be asked for the code on that device for 30 days (`trusted_device_ttl`, `"0"` switches it off at once for everybody). The password is always asked. The device is remembered by a cookie of its own; changing or resetting the password, or any change to the second factors, forgets them all. **Settings > Sessions** lists them with the open sessions, and an administrator can forget the ones of a user in **Admin > Users**.
+- **Sensitive changes** ask again who is there with the password, a passkey or a code: access tokens, SSH and GPG keys, email addresses, password, second factors and linked accounts; deleting or transferring a repository, deleting an organization, naming or inviting an owner; making a repository public; apps, and authorizing programs that can write; AI connections with destructive actions; administration settings, users, storage and updates; runner registration. One answer, or the sign-in itself, is good for 15 minutes (`confirm_ttl`, from `"1m"` to `"24h"`). It concerns only the browser: access tokens, the command line, AI connections and apps work as before.
+- **Access tokens about to expire.** The owner is warned 7 days and 1 day before, in the notifications of the site and by email when the instance sends it (and the person receives notifications by email). **Renew**, there and in **Settings > Tokens**, gives the same token its earlier lifetime again: nothing has to change where it is used. An expired token cannot be renewed.
+
+Scripts that sign in with the session cookie instead of an access token get `403` with the code `confirmation_required` on those operations more than 15 minutes after the sign-in: `POST /api/v1/user/confirmation` with the password confirms the session.
 
 ## Recovering an account
 

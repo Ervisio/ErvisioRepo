@@ -990,17 +990,18 @@ type LfsToken struct {
 }
 
 type MfaChallenge struct {
-	ID        uuid.UUID
-	TokenHash []byte
-	Kind      string
-	UserID    uuid.NullUUID
-	Enroll    bool
-	Webauthn  []byte
-	Attempts  int32
-	Ip        string
-	UserAgent string
-	ExpiresAt pgtype.Timestamptz
-	CreatedAt pgtype.Timestamptz
+	ID         uuid.UUID
+	TokenHash  []byte
+	Kind       string
+	UserID     uuid.NullUUID
+	Enroll     bool
+	Webauthn   []byte
+	Attempts   int32
+	Ip         string
+	UserAgent  string
+	ExpiresAt  pgtype.Timestamptz
+	CreatedAt  pgtype.Timestamptz
+	Persistent bool
 }
 
 type MfaRecoveryCode struct {
@@ -1148,6 +1149,7 @@ type OidcFlow struct {
 	SessionID    uuid.NullUUID
 	ReturnTo     string
 	ExpiresAt    pgtype.Timestamptz
+	Persistent   bool
 }
 
 type OidcLink struct {
@@ -1494,15 +1496,18 @@ type RepoUpstream struct {
 }
 
 type Session struct {
-	ID         uuid.UUID
-	TokenHash  []byte
-	UserID     uuid.UUID
-	CsrfToken  string
-	Ip         string
-	UserAgent  string
-	CreatedAt  pgtype.Timestamptz
-	LastSeenAt pgtype.Timestamptz
-	ExpiresAt  pgtype.Timestamptz
+	ID          uuid.UUID
+	TokenHash   []byte
+	UserID      uuid.UUID
+	CsrfToken   string
+	Ip          string
+	UserAgent   string
+	CreatedAt   pgtype.Timestamptz
+	LastSeenAt  pgtype.Timestamptz
+	ExpiresAt   pgtype.Timestamptz
+	Persistent  bool
+	ConfirmedAt pgtype.Timestamptz
+	Name        string
 }
 
 type Setting struct {
@@ -1618,6 +1623,21 @@ type Token struct {
 	RemoteSessionMetadata []byte
 	ConnectorGrantID      uuid.NullUUID
 	ConnectorFamilyID     uuid.NullUUID
+	RenewedAt             pgtype.Timestamptz
+	ExpiryNotice          int16
+	ExpiryNoticeAt        pgtype.Timestamptz
+	ExpiryNoticeReadAt    pgtype.Timestamptz
+}
+
+type TrustedDevice struct {
+	ID         uuid.UUID
+	TokenHash  []byte
+	UserID     uuid.UUID
+	Name       string
+	Ip         string
+	UserAgent  string
+	CreatedAt  pgtype.Timestamptz
+	LastUsedAt pgtype.Timestamptz
 }
 
 type UsageCounter struct {

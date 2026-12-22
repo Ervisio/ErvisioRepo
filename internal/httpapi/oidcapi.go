@@ -107,7 +107,7 @@ func (s *v1Server) BeginOidcLink(ctx context.Context, req v1gen.BeginOidcLinkReq
 	if req.Body != nil && req.Body.ReturnTo != nil {
 		returnTo = *req.Body.ReturnTo
 	}
-	redirect, state, err := s.sso.Begin(ctx, req.Provider, sso.ModeLink, &p, returnTo)
+	redirect, state, err := s.sso.Begin(ctx, req.Provider, sso.ModeLink, &p, returnTo, false)
 	if pr, ok := ssoProblem(err); ok {
 		return pr, nil
 	}
@@ -154,7 +154,7 @@ func mountOIDC(r chi.Router, d Deps) {
 				oidcFailure(w, r, log, "/login", returnTo, &sso.Error{Code: "rate_limited", Msg: "too many attempts, retry later"})
 				return
 			}
-			redirect, state, err := m.Begin(r.Context(), name, sso.ModeLogin, nil, returnTo)
+			redirect, state, err := m.Begin(r.Context(), name, sso.ModeLogin, nil, returnTo, r.URL.Query().Get("remember") == "false")
 			if err != nil {
 				oidcFailure(w, r, log, "/login", returnTo, err)
 				return
@@ -185,7 +185,7 @@ func mountOIDC(r chi.Router, d Deps) {
 				return
 			}
 			if res.Login != nil {
-				cookies.SetSession(w, res.Login.Session.Token, res.Login.Session.ExpiresAt)
+				cookies.SetSession(w, res.Login.Session.Token, res.Login.Session.CookieExpiry())
 				cookies.SetCSRF(w, res.Login.Session.CSRFToken)
 			}
 			noStoreRedirect(w, r, res.ReturnTo)

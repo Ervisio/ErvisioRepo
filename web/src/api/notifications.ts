@@ -56,10 +56,14 @@ export function useSetSubjectSubscription(r: SubjectRef) {
   });
 }
 
+/** Unread notifications: `unread` counts the threads and the notices of the account, `threads` only the first. */
 export const useUnreadCount = () =>
   useQuery({
     queryKey: ["notifications", "count"],
-    queryFn: () => request<S["NotificationCount"]>("GET", "/notifications/count"),
+    queryFn: async () => {
+      const n = await request<S["NotificationCount"]>("GET", "/notifications/count");
+      return { unread: n.unread + (n.accountNotices ?? 0), threads: n.unread };
+    },
     refetchInterval: 60_000,
     refetchOnWindowFocus: "always",
     retry: false,

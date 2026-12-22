@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/Ervisio/ErvisioRepo/internal/auth"
 	"github.com/Ervisio/ErvisioRepo/internal/auth/mfa"
@@ -110,11 +111,18 @@ type sessionResponse struct {
 	body    any
 	session auth.NewSession
 	cookies auth.Cookies
+	// device is set when the browser became a trusted device, next to the
+	// ones it already was for other accounts.
+	device  *identity.NewDevice
+	devices []string
 }
 
 func (l sessionResponse) write(w http.ResponseWriter) error {
-	l.cookies.SetSession(w, l.session.Token, l.session.ExpiresAt)
+	l.cookies.SetSession(w, l.session.Token, l.session.CookieExpiry())
 	l.cookies.SetCSRF(w, l.session.CSRFToken)
+	if l.device != nil {
+		l.cookies.SetDevice(w, l.device.Token, l.devices, l.device.ExpiresAt)
+	}
 	mfa.ClearCookie(w, l.cookies.Secure)
 	return writeNoStoreJSON(w, http.StatusOK, l.body)
 }
@@ -138,17 +146,29 @@ func writeNoStoreJSON(w http.ResponseWriter, status int, body any) error {
 	return json.NewEncoder(w).Encode(body)
 }
 
-func (s *v1Server) newSession(res identity.LoginResult, body any) sessionResponse {
+func (s *v1Server) newSession(ctx context.Context, res identity.LoginResult, body any) sessionResponse {
 	if body == nil {
 		body = userDTO(res.User)
 	}
-	return sessionResponse{body: body, session: res.Session, cookies: s.cookies}
+	return sessionResponse{body: body, session: res.Session, cookies: s.cookies, device: res.Device,
+		devices: auth.RequestInfoFrom(ctx).Devices}
+}
+
+// trustingClient is clientOf with the choice to trust the browser.
+func trustingClient(ctx context.Context, trust *bool) identity.Client {
+	c := clientOf(ctx)
+	c.TrustDevice = deref(trust)
+	return c
 }
 
 func challengeDTO(p mfa.Pending) v1gen.MfaChallenge {
 	out := v1gen.MfaChallenge{EnrollmentRequired: p.Enroll, ExpiresAt: p.ExpiresAt, Methods: []v1gen.MfaChallengeMethods{}}
 	for _, m := range p.Methods {
 		out.Methods = append(out.Methods, v1gen.MfaChallengeMethods(m))
+	}
+	if p.TrustFor > 0 {
+		seconds := int64(p.TrustFor / time.Second)
+		out.TrustedDeviceSeconds = &seconds
 	}
 	return out
 }
@@ -209,14 +229,14 @@ func (s *v1Server) VerifyMfaTotp(ctx context.Context, req v1gen.VerifyMfaTotpReq
 		return badRequest("missing body"), nil
 	}
 	ri := auth.RequestInfoFrom(ctx)
-	res, err := s.mfa.VerifyTOTP(ctx, mfaToken(ctx), req.Body.Code, ri.SessionToken, clientOf(ctx))
+	res, err := s.mfa.VerifyTOTP(ctx, mfaToken(ctx), req.Body.Code, ri.SessionToken, trustingClient(ctx, req.Body.TrustDevice))
 	if pr, ok := mfaProblem(err); ok {
 		return pr, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	return s.newSession(res, nil), nil
+	return s.newSession(ctx, res, nil), nil
 }
 
 func (s *v1Server) VerifyMfaRecovery(ctx context.Context, req v1gen.VerifyMfaRecoveryRequestObject) (v1gen.VerifyMfaRecoveryResponseObject, error) {
@@ -227,14 +247,14 @@ func (s *v1Server) VerifyMfaRecovery(ctx context.Context, req v1gen.VerifyMfaRec
 		return badRequest("missing body"), nil
 	}
 	ri := auth.RequestInfoFrom(ctx)
-	res, err := s.mfa.VerifyRecovery(ctx, mfaToken(ctx), req.Body.Code, ri.SessionToken, clientOf(ctx))
+	res, err := s.mfa.VerifyRecovery(ctx, mfaToken(ctx), req.Body.Code, ri.SessionToken, trustingClient(ctx, req.Body.TrustDevice))
 	if pr, ok := mfaProblem(err); ok {
 		return pr, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	return s.newSession(res, nil), nil
+	return s.newSession(ctx, res, nil), nil
 }
 
 func (s *v1Server) BeginMfaWebAuthn(ctx context.Context, _ v1gen.BeginMfaWebAuthnRequestObject) (v1gen.BeginMfaWebAuthnResponseObject, error) {
@@ -267,14 +287,14 @@ func (s *v1Server) VerifyMfaWebAuthn(ctx context.Context, req v1gen.VerifyMfaWeb
 		return badRequest("invalid credential"), nil
 	}
 	ri := auth.RequestInfoFrom(ctx)
-	res, err := s.mfa.FinishWebAuthnLogin(ctx, mfaToken(ctx), cred, ri.SessionToken, clientOf(ctx))
+	res, err := s.mfa.FinishWebAuthnLogin(ctx, mfaToken(ctx), cred, ri.SessionToken, trustingClient(ctx, req.Body.TrustDevice))
 	if pr, ok := mfaProblem(err); ok {
 		return pr, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	return s.newSession(res, nil), nil
+	return s.newSession(ctx, res, nil), nil
 }
 
 func (s *v1Server) BeginMfaEnrollTotp(ctx context.Context, _ v1gen.BeginMfaEnrollTotpRequestObject) (v1gen.BeginMfaEnrollTotpResponseObject, error) {
@@ -309,7 +329,7 @@ func (s *v1Server) ConfirmMfaEnrollTotp(ctx context.Context, req v1gen.ConfirmMf
 	if codes == nil {
 		codes = []string{}
 	}
-	return s.newSession(res, v1gen.MfaEnrollResult{User: userDTO(res.User), RecoveryCodes: codes}), nil
+	return s.newSession(ctx, res, v1gen.MfaEnrollResult{User: userDTO(res.User), RecoveryCodes: codes}), nil
 }
 
 func (s *v1Server) BeginPasskeyLogin(ctx context.Context, _ v1gen.BeginPasskeyLoginRequestObject) (v1gen.BeginPasskeyLoginResponseObject, error) {
@@ -342,14 +362,14 @@ func (s *v1Server) PasskeyLogin(ctx context.Context, req v1gen.PasskeyLoginReque
 		return badRequest("invalid credential"), nil
 	}
 	ri := auth.RequestInfoFrom(ctx)
-	res, err := s.mfa.FinishPasskeyLogin(ctx, req.Body.Challenge, cred, ri.SessionToken, clientOf(ctx))
+	res, err := s.mfa.FinishPasskeyLogin(ctx, req.Body.Challenge, cred, ri.SessionToken, signInClient(ctx, req.Body.Remember))
 	if pr, ok := mfaProblem(err); ok {
 		return pr, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	return s.newSession(res, nil), nil
+	return s.newSession(ctx, res, nil), nil
 }
 
 func (s *v1Server) GetSecurity(ctx context.Context, _ v1gen.GetSecurityRequestObject) (v1gen.GetSecurityResponseObject, error) {

@@ -98,14 +98,17 @@ func overlayAll(base *config.Config, keys []string, values map[string]any) (*con
 		}
 	}
 	// Limits left at their default follow a stored value they bound: the
-	// default of the longest wait used to be higher, and the threshold per
-	// account did not exist.
+	// default of the longest wait used to be higher, the one of idle sessions
+	// lower, and the threshold per account did not exist.
 	def := config.Default().Auth
 	if out.Auth.LoginBackoffMax == def.LoginBackoffMax {
 		out.Auth.LoginBackoffMax = max(out.Auth.LoginBackoffMax, out.Auth.LoginBackoffBase)
 	}
 	if out.Auth.LoginFreeFailuresAccountAll == def.LoginFreeFailuresAccountAll {
 		out.Auth.LoginFreeFailuresAccountAll = max(out.Auth.LoginFreeFailuresAccountAll, out.Auth.LoginFreeFailuresAccount)
+	}
+	if out.Auth.SessionIdleTimeout == def.SessionIdleTimeout {
+		out.Auth.SessionIdleTimeout = min(out.Auth.SessionIdleTimeout, out.Auth.SessionMaxAge)
 	}
 	return &out, out.Validate() == nil
 }

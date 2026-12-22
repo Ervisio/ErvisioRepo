@@ -199,6 +199,7 @@ type Token struct {
 	ExpiresAt  time.Time
 	LastUsedAt *time.Time
 	CreatedAt  time.Time
+	RenewedAt  *time.Time // last time its expiry was extended
 }
 
 // NewTokenInput is a request for a token.
@@ -290,7 +291,7 @@ func (s *Service) ListTokens(ctx context.Context, userID uuid.UUID) ([]Token, er
 	out := make([]Token, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, Token{ID: r.ID, Name: r.Name, Hint: r.Hint, Scopes: r.Scopes, ExpiresAt: r.ExpiresAt.Time,
-			LastUsedAt: ts(r.LastUsedAt), CreatedAt: r.CreatedAt.Time})
+			LastUsedAt: ts(r.LastUsedAt), CreatedAt: r.CreatedAt.Time, RenewedAt: ts(r.RenewedAt)})
 	}
 	return out, nil
 }

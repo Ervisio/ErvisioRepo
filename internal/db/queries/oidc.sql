@@ -31,13 +31,13 @@ DELETE FROM oidc_links WHERE user_id = $1 AND id = sqlc.arg(link_id);
 SELECT EXISTS (SELECT 1 FROM passwords WHERE user_id = $1);
 
 -- name: InsertOIDCFlow :exec
-INSERT INTO oidc_flows (state_hash, provider, mode, nonce, pkce_verifier, user_id, session_id, return_to, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
+INSERT INTO oidc_flows (state_hash, provider, mode, nonce, pkce_verifier, user_id, session_id, return_to, expires_at, persistent)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10);
 
 -- name: TakeOIDCFlow :one
 -- Consumes the flow: a state is good for a single callback.
 DELETE FROM oidc_flows WHERE state_hash = $1
-RETURNING state_hash, provider, mode, nonce, pkce_verifier, user_id, session_id, return_to, expires_at;
+RETURNING state_hash, provider, mode, nonce, pkce_verifier, user_id, session_id, return_to, expires_at, persistent;
 
 -- name: DeleteExpiredOIDCFlows :execrows
 DELETE FROM oidc_flows WHERE expires_at < now();
