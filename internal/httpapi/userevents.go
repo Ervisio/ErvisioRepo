@@ -20,6 +20,9 @@ import (
 
 const (
 	eventsPingInterval = 25 * time.Second
+	// eventsMaxAge ends a stream now and then: the client opens it again
+	// with its credentials, so a revoked session or token stops listening.
+	eventsMaxAge = 30 * time.Minute
 	// eventsAccessTTL is how long a stream trusts a permission it checked
 	// before sending an event.
 	eventsAccessTTL = time.Minute
@@ -130,9 +133,13 @@ func streamUserEvents(w http.ResponseWriter, req *http.Request, d Deps) {
 	view := eventView{who: p, repos: d.Repos, db: db, only: only}
 	ping := time.NewTicker(eventsPingInterval)
 	defer ping.Stop()
+	end := time.NewTimer(eventsMaxAge)
+	defer end.Stop()
 	for {
 		select {
 		case <-ctx.Done():
+			return
+		case <-end.C:
 			return
 		case ev, ok := <-sub.Events():
 			if !ok {

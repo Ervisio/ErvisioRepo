@@ -12,7 +12,7 @@ export function KeysDialog({ onClose }: { onClose: () => void }) {
   const { singleKeys } = usePrefs();
   const save = useSetPrefs();
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title={t("keys.title")}>
+    <Dialog open onOpenChange={(o) => !o && onClose()} title={t("keys.title")} className="sh-help">
       <dl className="sh-keys">
         {shortcutList.map((s) => {
           const keys = singleKeys ? s.keys : s.keys.filter((k) => k !== "/");

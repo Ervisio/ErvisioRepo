@@ -9123,8 +9123,9 @@ export interface paths {
          *     changes. The repos parameter limits refs, run and the repository
          *     lists of todo. A `: ping` comment every 25 s. Events are not
          *     replayed: after a reconnection the client reads the state again. The
-         *     stream ends when events may have been lost. Served outside the
-         *     request timeout (not part of the generated Go server).
+         *     stream ends when events may have been lost, and after 30 minutes, so
+         *     that the client opens it again with its credentials. Served outside
+         *     the request timeout (not part of the generated Go server).
          */
         get: operations["streamUserEvents"];
         put?: never;

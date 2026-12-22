@@ -57,6 +57,8 @@ function decode(s: string): string {
 }
 
 const top = (now: string, crumbs: Crumb[] = []): Trail => ({ crumbs, now, top: true });
+/** A section of the settings. Without a name (still loading, or not for this user) there is only where it is. */
+const settingsPage = (name: string | undefined, where: string): Trail => (name ? top(name, [{ label: where }]) : top(where));
 const unnamed = (name: string | undefined): Trail => ({ crumbs: [], now: name ?? "", top: true, unnamed: true });
 
 function repoTrail(ctx: ShellContext & { kind: "repo" }, rest: string[], path: string | undefined, ref: string | undefined, name: string | undefined, t: Translate): Trail {
@@ -96,7 +98,7 @@ function repoTrail(ctx: ShellContext & { kind: "repo" }, rest: string[], path: s
       return nested(key, sub === "issues" ? "/$owner/$name/issues" : "/$owner/$name/pulls", id === "new" ? t("new.issue") : `#${id}`);
     }
     case "settings":
-      return top(name ?? "", [{ label: t("repo.settings") }]);
+      return settingsPage(name, t("repo.settings"));
     default:
       return ["commits", "branches", "tags", "search", "todo"].includes(sub) ? top(t(`repo.${sub}`)) : unnamed(name);
   }
@@ -118,12 +120,12 @@ export function useTrail(): Trail {
   }
   if (ctx.kind === "org") {
     const title = org?.displayName || ctx.org;
-    if (typeof search.tab === "string" && isOrgSettingsTab(search.tab)) return top(name ?? "", [{ label: t("repo.settings") }]);
+    if (typeof search.tab === "string" && isOrgSettingsTab(search.tab)) return settingsPage(name, t("repo.settings"));
     if (!search.tab || search.tab === "repos") return { crumbs: [{ label: t("nav.orgs"), link: { to: "/orgs" } }], now: title, top: false };
     return top(to(`tab.${search.tab}`), [{ label: title, link: { to: "/orgs/$org", params: { org: ctx.org } } }]);
   }
   const kind = settingsKind(ctx, pathname, search);
-  if (kind) return top(name ?? "", [{ label: t(kind === "admin" ? "group.admin" : "repo.settings") }]);
+  if (kind) return settingsPage(name, t(kind === "admin" ? "group.admin" : "repo.settings"));
   const key = globalPageKey(pathname);
   if (key) return top(t(key));
   // A profile has its own title; what is left (an invitation, an app, an address without a page) names itself.

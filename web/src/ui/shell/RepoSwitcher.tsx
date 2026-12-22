@@ -129,9 +129,12 @@ export function RepoSwitcher({ onClose }: { onClose: () => void }) {
 function useSameSection(): (r: RepoRef & { permission?: string }) => "/$owner/$name" {
   const ctx = useShellContext();
   const sub = repoSub(usePathname());
+  const mine = useMyRepos(!!useViewer().user).data;
   return (r) => {
     if (ctx.kind !== "repo" || !sub) return "/$owner/$name";
     if (sub === "settings" && r.permission !== "admin") return "/$owner/$name";
+    // The ToDo list is only for the people of the repository, also when the code is public.
+    if (sub === "todo" && !mine?.some((m) => m.fullName === r.fullName)) return "/$owner/$name";
     return `/$owner/$name/${sub}` as "/$owner/$name";
   };
 }

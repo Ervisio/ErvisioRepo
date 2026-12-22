@@ -114,14 +114,26 @@ export function Shell({ children, dialogs }: { children: ReactNode; dialogs: She
     setOver(false);
   }
 
+  // The window became wide enough for the column.
+  if (over && mode === "open") setOver(false);
+
+  const refocus = useRef(false);
   const toggleSidebar = useCallback(() => {
     if (over || width < WIDE) {
       if (over || mode !== "open") setOver(!over);
       return;
     }
     if (settings) return; // the column is the menu of the settings
+    refocus.current = !!document.activeElement?.closest(".sh-bar, [data-bar-toggle]");
     setPrefs({ [reading ? "sidebarReading" : "sidebarNav"]: mode === "open" ? "rail" : "open" });
   }, [over, width, mode, settings, reading, setPrefs]);
+
+  // The button that was pressed goes away with the column: the focus goes to the one that takes its place.
+  useEffect(() => {
+    if (!refocus.current) return;
+    refocus.current = false;
+    document.querySelector<HTMLElement>("[data-bar-toggle]")?.focus();
+  }, [mode]);
 
   const signedIn = !!user;
   const api = useMemo<ShellApi>(
@@ -143,7 +155,8 @@ export function Shell({ children, dialogs }: { children: ReactNode; dialogs: She
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "k") return;
       e.preventDefault();
-      setLayer("palette");
+      // Not over a dialog of a page: what is written there would stay under another page.
+      if (!document.querySelector(".ui-dialog:not(.sh-pal, .sh-help)")) setLayer("palette");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

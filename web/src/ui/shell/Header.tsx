@@ -8,7 +8,7 @@ import { Avatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from "../Menu.tsx";
 import { useShell } from "./context.ts";
-import { forgetSnapshot, useCounts, useViewer } from "./data.ts";
+import { forgetAccount, useCounts, useViewer } from "./data.ts";
 import { importItem, inboxItem, NavLink, reposItem, siteItems, todoItem, usePageSearch, useShellContext } from "./nav.tsx";
 import { usePrefs } from "./prefs.ts";
 import { Badge } from "./Rail.tsx";
@@ -31,7 +31,7 @@ export function Header() {
           <PhoneWhere />
         ) : (
           <>
-            {mode === "rail" && <IconButton icon="sidebar" label={t("sidebar.show")} onClick={toggleSidebar} />}
+            {mode === "rail" && <IconButton icon="sidebar" label={t("sidebar.show")} onClick={toggleSidebar} data-bar-toggle />}
             <Where />
           </>
         )}
@@ -303,7 +303,7 @@ export function useSignOut() {
     try {
       await request("POST", "/auth/logout");
     } finally {
-      forgetSnapshot();
+      forgetAccount();
       qc.clear();
       await navigate({ to: "/login" });
     }

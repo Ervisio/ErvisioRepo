@@ -17,6 +17,8 @@ const refOf = (r: RepoRef): RepoRef => ({
   owner: r.owner, name: r.name, fullName: r.fullName, ownerKind: r.ownerKind, visibility: r.visibility, avatarUrl: r.avatarUrl, ownerAvatarUrl: r.ownerAvatarUrl,
 });
 
+const isRef = (r: Partial<RepoRef> | null | undefined) => typeof r?.fullName === "string" && typeof r.owner === "string" && typeof r.name === "string";
+
 /* ---------- Recent repositories ---------- */
 
 /** A visited repository, with what its block in the sidebar needs before the server answers. */
@@ -49,7 +51,7 @@ function recentOf(user: string | undefined): RecentRepo[] {
   if (!user) return none;
   if (recent.user !== user) {
     const stored = read<RecentRepo[]>(recentKey(user));
-    recent = { user, list: Array.isArray(stored) ? stored.filter((r) => typeof r?.fullName === "string") : [] };
+    recent = { user, list: Array.isArray(stored) ? stored.filter(isRef) : [] };
   }
   return recent.list;
 }
@@ -93,13 +95,23 @@ export function useRememberRepo(user: string | undefined, repo: Repo | undefined
 type Viewer = Pick<User, "id" | "username" | "displayName" | "avatarUrl" | "role">;
 type Snapshot = { user: Viewer; pins: RepoRef[]; total?: number; unread?: number; todos?: number; runs: Record<string, RunState | null> };
 const snapshotKey = "erepo.shell";
-let snapshot = read<Snapshot>(snapshotKey);
 
-/** Forgets what the sidebar kept about the account (sign out). */
-export function forgetSnapshot() {
+/** The copy, unless another version wrote it in another form. */
+function readSnapshot(): Snapshot | undefined {
+  const s = read<Snapshot>(snapshotKey);
+  const whole = typeof s?.user?.id === "string" && typeof s.user.username === "string" && Array.isArray(s.pins) && s.pins.every(isRef) && !!s.runs;
+  return whole ? s : undefined;
+}
+let snapshot = readSnapshot();
+
+/** Sign out: forgets what this browser kept about the account, the names of its repositories included. */
+export function forgetAccount() {
+  const user = snapshot?.user.id ?? recent.user;
   snapshot = undefined;
+  recent = { user: "", list: [] };
   try {
     localStorage.removeItem(snapshotKey);
+    if (user) localStorage.removeItem(recentKey(user));
   } catch {
     // storage unavailable: there was nothing
   }

@@ -27,7 +27,7 @@ export function Logo() {
   );
 }
 
-export function IconButton({ icon, label, onClick, className = "sh-ib", ...rest }: { icon: IconName; label: string; onClick?: () => void; className?: string; "aria-expanded"?: boolean; disabled?: boolean }) {
+export function IconButton({ icon, label, onClick, className = "sh-ib", ...rest }: { icon: IconName; label: string; onClick?: () => void; className?: string; disabled?: boolean; "data-bar-toggle"?: boolean }) {
   return (
     <button type="button" className={className} aria-label={label} title={label} onClick={onClick} {...rest}>
       <Icon name={icon} />
@@ -47,7 +47,7 @@ export function Sidebar({ over }: { over?: boolean }) {
       <div className="sh-top">
         <Logo />
         <b>{t("brand.name")}</b>
-        <IconButton icon="sidebar" label={over ? t("sidebar.close") : t("sidebar.reduce")} onClick={toggleSidebar} />
+        <IconButton icon="sidebar" label={over ? t("sidebar.close") : t("sidebar.reduce")} onClick={toggleSidebar} data-bar-toggle={!over} />
       </div>
       <div className="sh-scroll">
         {user ? <MainNav /> : <PublicNav />}
