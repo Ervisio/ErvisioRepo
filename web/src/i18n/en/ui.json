@@ -4,7 +4,6 @@
   "toast.dismiss": "Dismiss",
   "catalog.title": "Components",
   "catalog.subtitle": "Kit in web/src/ui",
-  "catalog.section.layout": "Layout",
   "catalog.section.buttons": "Buttons",
   "catalog.section.fields": "Fields",
   "catalog.section.badges": "Badges",
@@ -13,7 +12,6 @@
   "catalog.section.overlays": "Menu, dialog and toast",
   "catalog.section.empty": "Empty state",
   "catalog.section.hues": "Section hues",
-  "catalog.layout.hint": "Stored in this browser. The instance default and per-user setting arrive with the settings pages.",
   "button.primary": "Create repository",
   "button.secondary": "Secondary",
   "button.ghost": "Ghost",
@@ -110,5 +108,16 @@
   "person.source.forgejo": "On Forgejo",
   "person.source.codeberg": "On Codeberg",
   "person.source.sourceforge": "On SourceForge",
-  "person.source.other": "External account"
+  "person.source.other": "External account",
+  "notFound.title": "Page not found",
+  "notFound.body": "There is nothing at this address. It may have been moved or deleted, or you may need to sign in to see it.",
+  "notFound.home": "Go to the home page",
+  "notFound.explore": "Explore repositories",
+  "pageError.title": "Something went wrong",
+  "pageError.body": "The page stopped with this error: {message}",
+  "pageError.offline": "This page did not load",
+  "pageError.offlineBody": "The server did not answer. Check the connection and try again.",
+  "pageError.dialogBody": "The connection failed, or a new version was installed while this tab was open. Save what you are writing, then reload.",
+  "pageError.retry": "Try again",
+  "pageError.reload": "Reload the page"
 }

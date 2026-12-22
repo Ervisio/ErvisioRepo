@@ -4,7 +4,7 @@ import { useSession } from "../../api/identity.ts";
 import { useNextHere } from "../../auth/next.ts";
 import type { IconName } from "../Icon.tsx";
 
-// Single source of navigation data for the three shells. Labels are keys of the "shell" namespace.
+// Single source of navigation data. Labels are keys of the "shell" namespace.
 
 export type Section = "code" | "pr" | "issue" | "act" | "pkg";
 
@@ -25,7 +25,7 @@ export const accountItem: NavItem = { to: "/settings", icon: "gear", labelKey: "
 const signInItem: NavItem = { to: "/login", icon: "lock", labelKey: "nav.signIn", section: "issue" };
 /** Import a repository from another Git server: in the New menu, beside New repository. */
 export const importItem: NavItem = { to: "/new/import", icon: "download", labelKey: "new.import", section: "code" };
-// The flat shells have no room for the whole admin block: one entry, the admin frame has its own sub-navigation.
+// One entry for the whole admin block: the admin frame has its own sub-navigation.
 const adminItem: NavItem = { to: "/admin", icon: "shield", labelKey: "group.admin", section: "act" };
 
 /** Administration channels of the Console, shown to instance admins only. */
@@ -40,7 +40,7 @@ export const adminItems: readonly NavItem[] = [
   { to: "/admin/audit", icon: "clock", labelKey: "nav.audit" },
 ];
 
-/** Flat navigation for the Foglio and Corsie shells. */
+/** Global pages, listed in the site menu. */
 export function useNavItems(): readonly NavItem[] {
   const user = useSession().data;
   if (!user) return [homeItem, exploreItem, signInItem];
@@ -155,6 +155,9 @@ export type ShellContext =
 /** Where the user is: a repository, an organization or the global pages. */
 export function useShellContext(): ShellContext {
   const p = useParams({ strict: false }) as { owner?: string; name?: string; org?: string };
+  // Only the root matches an address without a page, but the parameters of the nearest route stay around.
+  const found = useRouterState({ select: (s) => s.matches.length > 1 });
+  if (!found) return { kind: "global" };
   if (p.owner && p.name) return { kind: "repo", owner: p.owner, name: p.name };
   if (p.org) return { kind: "org", org: p.org };
   return { kind: "global" };

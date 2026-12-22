@@ -1,11 +1,11 @@
-import { useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { memo, useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { rawUrl, type Diff, type DiffLine, type FileDiff } from "../../api/code.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Icon } from "../Icon.tsx";
 import { columns, ROW } from "./CodeView.tsx";
 import { mediaKindOfPath, type MediaKind } from "./media.ts";
 import { MediaView } from "./MediaView.tsx";
-import { useVirtualRows } from "./virtual.ts";
+import { RENDER_ALL, useVirtualRows } from "./virtual.ts";
 
 /** Changed span of a line [start, end) for the word-level highlight. */
 type Span = [number, number];
@@ -137,6 +137,23 @@ function splitRows(f: FileDiff): Row[] {
   return rows;
 }
 
+/** How many rows a file takes in a mode, without building them. */
+function countRows(f: FileDiff, mode: DiffMode): number {
+  let n = 0;
+  for (const h of f.hunks) {
+    n++;
+    if (mode === "unified") n += h.lines.length;
+    else runs(h.lines, (dels, adds) => (n += Math.max(dels.length, adds.length)), () => n++);
+  }
+  return n;
+}
+
+/**
+ * Side by side, each side takes half the width and long lines wrap, so that both are always on screen. Rows of
+ * different heights cannot be virtualized: a file too long to render whole is shown unified, with a note.
+ */
+const effectiveMode = (f: FileDiff, mode: DiffMode): DiffMode => (mode === "split" && countRows(f, "split") > RENDER_ALL ? "unified" : mode);
+
 const cls = (l: DiffLine | undefined) =>
   !l ? "dv-none" : l.type === "add" ? "dv-add" : l.type === "delete" ? "dv-del" : l.type === "no-newline" ? "dv-nn" : "";
 const mark = (l: DiffLine) => (l.type === "add" ? "+" : l.type === "delete" ? "−" : "");
@@ -165,8 +182,10 @@ function Side({ line, x }: { line?: DiffLine; x?: Span }) {
   );
 }
 
-function FileBody({ file, mode }: { file: FileDiff; mode: DiffMode }) {
+/** Memoized: the page around it renders again for each answer that arrives (branches, checks, comments), the lines never change. */
+const FileBody = memo(function FileBody({ file, mode: wanted }: { file: FileDiff; mode: DiffMode }) {
   const t = useT("code");
+  const mode = useMemo(() => effectiveMode(file, wanted), [file, wanted]);
   const rows = useMemo(() => (mode === "split" ? splitRows(file) : unifiedRows(file)), [file, mode]);
   const { ref, start, end, height } = useVirtualRows(rows.length, ROW);
   const geo = useMemo(() => {
@@ -182,7 +201,8 @@ function FileBody({ file, mode }: { file: FileDiff; mode: DiffMode }) {
   if (file.binary) return <p className="ui-note acc-pad">{t("diff.binary")}</p>;
   if (rows.length === 0) return <p className="ui-note acc-pad">{file.truncated ? t("diff.fileTruncated") : t("diff.noChanges")}</p>;
 
-  const style = { "--ln-w": `${geo.digits}ch`, "--dv-cols": `${geo.cols}ch`, height } as CSSProperties;
+  const split = mode === "split";
+  const style = { "--ln-w": `${geo.digits}ch`, "--dv-cols": `${geo.cols}ch`, height: split ? undefined : height } as CSSProperties;
   const out: ReactNode[] = [];
   for (let i = start; i < end; i++) {
     const r = rows[i]!;
@@ -208,17 +228,20 @@ function FileBody({ file, mode }: { file: FileDiff; mode: DiffMode }) {
       );
     }
   }
+  // Unified lines scroll sideways inside the card: the keyboard has to reach the scroller.
+  const scroller = split ? {} : { tabIndex: 0, role: "region", "aria-label": t("diff.scroller", { file: filePath(file) }) };
   return (
-    <div className={mode === "split" ? "dv dv-split" : "dv"}>
+    <div className={split ? "dv dv-split" : "dv"} {...scroller}>
+      {mode !== wanted && <p className="dv-note">{t("diff.longUnified")}</p>}
       <div ref={ref} className="dv-body" style={style}>
-        <div className="dv-win" style={{ transform: `translateY(${start * ROW}px)` }}>
+        <div className="dv-win" style={split ? undefined : { transform: `translateY(${start * ROW}px)` }}>
           {out}
         </div>
       </div>
       {file.truncated && <p className="ui-note acc-pad">{t("diff.fileTruncated")}</p>}
     </div>
   );
-}
+});
 
 /** Body of one file's diff in the remembered layout (the editor's "Preview changes"). */
 export function DiffBody({ file }: { file: FileDiff }) {
@@ -257,6 +280,9 @@ function MediaDiff({ file, kind, source }: { file: FileDiff; kind: MediaKind; so
   );
 }
 
+/** Height of a file card without its rows: padding and header. */
+const FILE_HEAD = 50;
+
 const statusIcon: Record<FileDiff["status"], string> = {
   added: "ui-st-open",
   modified: "ui-st-warn",
@@ -286,9 +312,12 @@ function FileCard({ file, index, mode, actions, source }: { file: FileDiff; inde
   // An SVG has a source diff too: show it first, the picture on request.
   const [rendered, setRendered] = useState(false);
   const media = kind && (kind !== "svg" || rendered || file.binary);
+  // Files out of the window are neither laid out nor painted (content-visibility): their height comes from the row
+  // count, so that the scroll bar and the jumps from the file list are right before they are drawn.
+  const height = useMemo(() => FILE_HEAD + (open ? (media ? 420 : Math.max(2, countRows(file, effectiveMode(file, mode))) * ROW) : 0), [file, mode, open, media]);
   const renamed = (file.status === "renamed" || file.status === "copied") && file.oldPath !== file.newPath;
   return (
-    <section className="dv-file" id={`diff-${index}`} aria-label={filePath(file)}>
+    <section className="dv-file" id={`diff-${index}`} aria-label={filePath(file)} style={{ containIntrinsicBlockSize: `auto ${height}px` }}>
       <div className="dv-fh">
         <button type="button" className="ui-iconbtn" aria-expanded={open} aria-label={open ? t("diff.collapse") : t("diff.expand")} onClick={() => setOpen(!open)}>
           <Icon name={open ? "down" : "right"} />

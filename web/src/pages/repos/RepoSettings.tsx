@@ -44,7 +44,6 @@ import {
   type SettingsNavGroup,
   type SettingsNavItem,
 } from "../../ui/index.ts";
-import { useLayout } from "../../ui/shell/layout.ts";
 import { useNotify } from "../account/common.tsx";
 import { formatBytes } from "../code/common.tsx";
 import { useBranches } from "../../api/code.ts";
@@ -331,7 +330,6 @@ export function RepoSettings({ owner, name, section }: { owner: string; name: st
   const tc = useT("common");
   const repo = useRepo(owner, name);
   const groups = useGroups();
-  const layout = useLayout();
   const title = `${owner}/${name}`;
 
   if (repo.isPending) {
@@ -353,7 +351,7 @@ export function RepoSettings({ owner, name, section }: { owner: string; name: st
   const r = repo.data;
   const scope = { kind: "repo" as const, owner: r.owner, name: r.name };
   return (
-    <Page section="code" title={t("settings.title")} subtitle={r.fullName} compact={layout !== "console"} quiet={layout === "console"}>
+    <Page section="code" title={t("settings.title")} subtitle={r.fullName} quiet>
       {r.permission === "admin" ? (
         <SettingsLayout
           label={t("settings.sections")}

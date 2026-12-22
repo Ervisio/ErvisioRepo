@@ -1,35 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { request } from "./http.ts";
-import { api } from "./client.ts";
 import type { components } from "./schema";
 
 export type StorageStatus = components["schemas"]["StorageStatus"];
 export type StorageCheckResult = components["schemas"]["StorageCheckResult"];
 
 /** Storage overview for the admin page (GET /admin/storage, loopback only). */
-export function useStorageStatus() {
-  return useQuery({
-    queryKey: ["admin", "storage"],
-    queryFn: async (): Promise<StorageStatus> => {
-      const { data, error, response } = await api.GET("/admin/storage");
-      if (data) return data;
-      throw new Error(error?.title ?? `HTTP ${response.status}`);
-    },
-  });
-}
+export const useStorageStatus = () => useQuery({ queryKey: ["admin", "storage"], queryFn: () => request<StorageStatus>("GET", "/admin/storage") });
 
 /** Runs the connection test on one target (POST /admin/storage/{target}/test). */
-export function useStorageTest() {
-  return useMutation({
-    mutationFn: async (target: string): Promise<StorageCheckResult> => {
-      const { data, error, response } = await api.POST("/admin/storage/{target}/test", {
-        params: { path: { target } },
-      });
-      if (data) return data;
-      throw new Error(error?.detail ?? error?.title ?? `HTTP ${response.status}`);
-    },
-  });
-}
+export const useStorageTest = () =>
+  useMutation({ mutationFn: (target: string) => request<StorageCheckResult>("POST", `/admin/storage/${encodeURIComponent(target)}/test`) });
 
 export type StorageConfig = components["schemas"]["StorageConfig"];
 export type StorageTargetConfig = components["schemas"]["StorageTargetConfig"];

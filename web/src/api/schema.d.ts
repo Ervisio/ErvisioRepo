@@ -4294,6 +4294,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/repos/{owner}/{name}/refs/split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Split "ref/path" as written in GitHub style URLs
+         * @description `value` is what follows /blob/ or /tree/ in a GitHub style URL, for
+         *     example `feature/x/docs/README.md`. Branch and tag names may contain
+         *     slashes: the longest name that exists wins, then a commit id. The
+         *     full name of the ref (`refs/heads/main/docs/README.md`) works too.
+         */
+        get: operations["splitRefPath"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/repos/{owner}/{name}/tree": {
         parameters: {
             query?: never;
@@ -4314,6 +4341,58 @@ export interface paths {
          *     `GET /api/v1/repos/{owner}/{name}/archive?ref=&format=zip|tar.gz`.
          */
         get: operations["getTree"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/tree/levels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The directories from the root down to a path
+         * @description One listing per level, without last commits: the root first, then
+         *     every directory that leads to `path`. When `path` is a directory its
+         *     own listing is the last one; when it is a file, or does not exist, the
+         *     last one is the deepest directory found on the way. The file tree of
+         *     the code pages opens with it in one call.
+         */
+        get: operations["getTreeLevels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The paths of every file of a ref
+         * @description Names only (symlinks included, submodules left out), in tree order; used by "Go to file".
+         */
+        get: operations["listFiles"];
         put?: never;
         post?: never;
         delete?: never;
@@ -9477,15 +9556,18 @@ export interface components {
             /** @enum {string} */
             theme: "system" | "light" | "dark" | "oled" | "soft";
             /**
-             * @description Empty = the instance default
+             * @description Empty = the instance default. The console is the only layout since 1.37
              * @enum {string}
              */
-            layout: "" | "console" | "foglio" | "corsie";
+            layout: "" | "console";
         };
         UserPreferencesUpdate: {
             /** @enum {string} */
             theme?: "system" | "light" | "dark" | "oled" | "soft";
-            /** @enum {string} */
+            /**
+             * @description foglio and corsie were removed in 1.37: they are accepted and stored as console
+             * @enum {string}
+             */
             layout?: "" | "console" | "foglio" | "corsie";
         };
         ActionsJob: {
@@ -12639,10 +12721,10 @@ export interface components {
             /** @enum {string} */
             registration: "open" | "invite" | "closed";
             /**
-             * @description Shell shown to users without a layout preference
+             * @description Shell shown to users without a layout preference; always console since 1.37
              * @enum {string}
              */
-            defaultLayout?: "console" | "foglio" | "corsie";
+            defaultLayout?: "console";
             /**
              * @description Who may register OAuth apps and Apps (security.app_registration)
              * @enum {string}
@@ -13321,6 +13403,22 @@ export interface components {
             /** @description Path of the README of the directory */
             readme?: string;
         };
+        RefPath: {
+            ref: components["schemas"]["ResolvedRef"];
+            /** @description Empty for the root directory */
+            path: string;
+            /**
+             * @description missing when the ref has no such path
+             * @enum {string}
+             */
+            type: "blob" | "tree" | "missing";
+        };
+        FileList: {
+            ref: components["schemas"]["ResolvedRef"];
+            paths: string[];
+            /** @description The ref has more files than listed */
+            truncated: boolean;
+        };
         LfsPointer: {
             /** @description SHA-256 of the content */
             oid: string;
@@ -13652,6 +13750,8 @@ export interface components {
              * @description Shared with the pull requests of the repository
              */
             number: number;
+            /** @description True when the number is a pull request: its page is /pulls/{number} */
+            pull?: boolean;
             title: string;
             /** @description Markdown */
             body: string;
@@ -13827,7 +13927,11 @@ export interface components {
             /**
              * @description commented, closed, reopened, renamed, labeled, unlabeled, assigned,
              *     unassigned, milestoned, demilestoned, locked, unlocked, referenced
-             *     or cross-referenced
+             *     or cross-referenced; on pull requests also head_updated,
+             *     base_ref_changed, head_ref_deleted, ready_for_review,
+             *     converted_to_draft, review_requested, review_request_removed,
+             *     reviewed, review_dismissed, auto_merge_enabled,
+             *     auto_merge_disabled and merged
              */
             event: string;
             actor: string;
@@ -13839,6 +13943,14 @@ export interface components {
             milestone?: string;
             renameFrom?: string;
             renameTo?: string;
+            /** @description The head commit before head_updated or the base branch before base_ref_changed */
+            from?: string;
+            /** @description The head commit after head_updated or the base branch after base_ref_changed */
+            to?: string;
+            /** @description Who a review was asked of */
+            reviewer?: string;
+            /** @description The method of auto_merge_enabled, the message of review_dismissed, the branch of head_ref_deleted */
+            detail?: string;
             stateReason?: string;
             lockReason?: string;
             comment?: components["schemas"]["IssueComment"];
@@ -21501,6 +21613,37 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    splitRefPath: {
+        parameters: {
+            query: {
+                value: string;
+            };
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The ref and the path in it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefPath"];
+                };
+            };
+            301: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     getTree: {
         parameters: {
             query?: {
@@ -21531,6 +21674,71 @@ export interface operations {
             };
             301: components["responses"]["Moved"];
             400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getTreeLevels: {
+        parameters: {
+            query?: {
+                /** @description Branch, tag or commit id; empty means the default branch */
+                ref?: components["parameters"]["CodeRef"];
+                /** @description Directory path; empty means the root */
+                path?: components["parameters"]["CodePath"];
+            };
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Listings, the root first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tree"][];
+                };
+            };
+            301: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listFiles: {
+        parameters: {
+            query?: {
+                /** @description Branch, tag or commit id; empty means the default branch */
+                ref?: components["parameters"]["CodeRef"];
+            };
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description File paths */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileList"];
+                };
+            };
+            301: components["responses"]["Moved"];
             404: components["responses"]["Problem"];
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];

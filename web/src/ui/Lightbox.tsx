@@ -8,7 +8,7 @@ type Shown = { src: string; alt: string };
 /** Smaller images (icons, emoji-sized badges) are not worth enlarging. */
 const MIN_SIZE = 40;
 
-/** The image a click or key press should enlarge: Markdown images outside links and images marked data-zoom. */
+/** The image a click or key press should enlarge: Markdown images outside links and images marked data-zoom (its value is the full size URL, when the page shows a smaller copy). */
 function zoomTarget(t: EventTarget | null): HTMLImageElement | null {
   if (!(t instanceof HTMLImageElement)) return null;
   if (t.dataset.zoom !== undefined) return t;
@@ -20,7 +20,7 @@ function zoomTarget(t: EventTarget | null): HTMLImageElement | null {
 export function LightboxProvider({ children }: { children: ReactNode }) {
   const [shown, setShown] = useState<Shown | null>(null);
   useEffect(() => {
-    const open = (img: HTMLImageElement) => setShown({ src: img.currentSrc || img.src, alt: img.alt });
+    const open = (img: HTMLImageElement) => setShown({ src: img.dataset.zoom || img.currentSrc || img.src, alt: img.alt });
     const onClick = (e: MouseEvent) => {
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.defaultPrevented) return;
       const img = zoomTarget(e.target);

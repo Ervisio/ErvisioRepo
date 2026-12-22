@@ -2,10 +2,10 @@
 // of values where there is one, and the format hint for text values. The server owns validation;
 // the value type (switch, number, text, list) comes from the value the API returns.
 
-export const settingSections = ["auth", "registration", "email", "git", "actions", "webhooks", "ai", "appearance", "server"] as const;
+export const settingSections = ["auth", "registration", "email", "git", "actions", "webhooks", "ai", "server"] as const;
 export type SettingSection = (typeof settingSections)[number];
 /** Sections reached through the "Settings" entry; auth and email have their own. */
-export const generalSections = ["server", "registration", "git", "actions", "webhooks", "ai", "appearance"] as const satisfies readonly SettingSection[];
+export const generalSections = ["server", "registration", "git", "actions", "webhooks", "ai"] as const satisfies readonly SettingSection[];
 export const isSettingSection = (s: string): s is SettingSection => (settingSections as readonly string[]).includes(s);
 
 export type SettingFormat = "duration" | "size";
@@ -18,13 +18,13 @@ const enums: Record<string, readonly string[]> = {
   "log.level": ["debug", "info", "warn", "error"],
   "log.format": ["json", "text"],
   "mail.tls": ["starttls", "tls", "none"],
-  "ui.default_layout": ["console", "foglio", "corsie"],
 };
 
 const sizes = new Set(["git.max_push_size", "actions.cache_max_repo_size"]);
 const durationKey = /(_ttl|_timeout|_max_age|_backoff_base|_backoff_max|_grace_time|_offline_after|_retention|^git\.max_duration|^mail\.timeout|^webhooks\.timeout)$/;
 
-export function sectionOf(key: string): SettingSection {
+/** Section of a setting; undefined for the ones the server keeps only for old files (ui.default_layout). */
+export function sectionOf(key: string): SettingSection | undefined {
   if (key === "server.ssh_listen") return "git";
   switch (key.split(".")[0]) {
     case "auth": return "auth";
@@ -35,7 +35,7 @@ export function sectionOf(key: string): SettingSection {
     case "actions": return "actions";
     case "webhooks": return "webhooks";
     case "mcp": return "ai";
-    case "ui": return "appearance";
+    case "ui": return undefined;
     default: return "server";
   }
 }

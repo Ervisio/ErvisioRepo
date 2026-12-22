@@ -284,8 +284,8 @@ Cold repositories are brought back by downloading their packs together with thei
 Users upload an avatar in **Settings > Profile** (PNG, JPEG or GIF up to 2 MiB; the server crops it to a square, scales it to 460x460 and stores a PNG without metadata). Images are content-addressed (`avatars/<sha256>.png`), so their URLs never change.
 
 - **Where.** In **Admin > Storage > Avatars** choose the local storage (the first `local` target, the default) or any running target (S3 or SFTP). The change applies at once to new uploads; old avatars are not moved, and the server keeps serving them from whichever running target holds them.
-- **Serving.** `GET /avatars/<sha256>.png` on this server, public, with `Cache-Control: public, max-age=31536000, immutable`.
-- **CDN.** Set **Public base URL** to have new avatar URLs point at `<base>/avatars/<sha256>.png`. The CDN can use this server as origin (path `/avatars/`) or the bucket of the S3 target directly (objects under `avatars/`, after the target prefix; this does not work with an encrypted target). Avatar URLs are absolute on `server.public_url` otherwise.
+- **Serving.** `GET /avatars/<sha256>.png` on this server, public, with `Cache-Control: public, max-age=31536000, immutable`. `?s=48`, `?s=96` and `?s=192` answer a smaller copy, made on the first request and stored beside the original as `avatars/<sha256>-<size>.png`; the web UI asks for the one that fits the screen.
+- **CDN.** Set **Public base URL** to have new avatar URLs point at `<base>/avatars/<sha256>.png`. The CDN can use this server as origin (path `/avatars/`) or the bucket of the S3 target directly (objects under `avatars/`, after the target prefix; this does not work with an encrypted target). Images on a CDN are always loaded in full size. Avatar URLs are absolute on `server.public_url` otherwise.
 
 ### Recovery
 

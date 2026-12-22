@@ -1,6 +1,7 @@
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ApiError, request } from "./http.ts";
+import { IMMUTABLE, isFullSha } from "./queryClient.ts";
 import type { Repo } from "./repos.ts";
 import type { components } from "./schema";
 
@@ -28,6 +29,8 @@ export type FileEdit = S["FileEdit"];
 export type FileEditResult = S["FileEditResult"];
 export type ContributorList = S["ContributorList"];
 export type LanguageList = S["LanguageList"];
+export type RefPath = S["RefPath"];
+export type FileList = S["FileList"];
 
 export const PAGE_SIZE = 30;
 
@@ -100,30 +103,74 @@ export function useHydration(owner: string, name: string, active: boolean): Hydr
 
 const key = (owner: string, name: string, ...rest: unknown[]) => ["code", owner, name, ...rest];
 
-function useCode<T>(owner: string, name: string, parts: unknown[], path: string, enabled = true) {
-  return useQuery({
+/** `sha`: the ref or commit the answer depends on; with a full commit id the answer never changes and is kept. */
+function codeQuery<T>(owner: string, name: string, parts: unknown[], path: string, sha = "") {
+  return {
     queryKey: key(owner, name, ...parts),
     queryFn: () => request<T>("GET", `${repoBase(owner, name)}${path}`),
-    enabled,
     ...hydrationRetry,
-  });
+    ...(isFullSha(sha) ? IMMUTABLE : {}),
+  };
 }
 
+function useCode<T>(owner: string, name: string, parts: unknown[], path: string, enabled = true, sha?: string) {
+  return useQuery({ ...codeQuery<T>(owner, name, parts, path, sha), enabled });
+}
+
+/** One directory with the last commit of each entry: the walk of the history can take seconds the first time. */
 export const useTree = (owner: string, name: string, ref: string, path: string, enabled = true) =>
   useCode<Tree>(owner, name, ["tree", ref, path], `/tree${qs({ ref, path, lastCommits: true })}`, enabled);
 
-/** Entries of one directory without last-commit data (cheap): the file tree sidebar. */
+const namesKey = (owner: string, name: string, ref: string, path: string) => key(owner, name, "tree-names", ref, path);
+
+/** Entries of one directory without last-commit data (cheap): what a page shows first, and the file tree sidebar. */
 export const useTreeNames = (owner: string, name: string, ref: string, path: string, enabled = true) =>
-  useCode<Tree>(owner, name, ["tree-names", ref, path], `/tree${qs({ ref, path })}`, enabled);
+  useCode<Tree>(owner, name, ["tree-names", ref, path], `/tree${qs({ ref, path })}`, enabled, ref);
 
-export const useBlob = (owner: string, name: string, ref: string, path: string) =>
-  useCode<BlobFile>(owner, name, ["blob", ref, path], `/blob${qs({ ref, path })}`, path !== "");
+/**
+ * The directories from the root down to `path` in one request, stored where useTreeNames reads them. Returns true
+ * once they are there (or the request failed): until then nobody should ask for a single level.
+ */
+export function useTreeLevels(owner: string, name: string, ref: string, path: string, enabled = true): boolean {
+  const qc = useQueryClient();
+  const levels = useQuery({
+    ...codeQuery<string[]>(owner, name, ["tree-levels", ref, path], "", ref),
+    queryFn: async () => {
+      const list = await request<Tree[]>("GET", `${repoBase(owner, name)}/tree/levels${qs({ ref, path })}`);
+      for (const l of list) qc.setQueryData(namesKey(owner, name, ref, l.path), l);
+      return list.map((l) => l.path);
+    },
+    enabled: enabled && !hasLevels(qc, owner, name, ref, path),
+  });
+  return !enabled || !levels.isPending || levels.fetchStatus === "idle";
+}
 
-export const useReadme = (owner: string, name: string, ref: string, path: string, enabled: boolean) =>
-  useCode<BlobFile>(owner, name, ["readme", ref, path], `/blob${qs({ ref, path })}`, enabled);
+/** True when every directory above `path` is already in the cache. */
+function hasLevels(qc: QueryClient, owner: string, name: string, ref: string, path: string): boolean {
+  const parts = path.split("/").slice(0, -1);
+  return ["", ...parts.map((_, i) => parts.slice(0, i + 1).join("/"))].every((dir) => qc.getQueryData(namesKey(owner, name, ref, dir)) !== undefined);
+}
+
+/** Paths of every file of a ref, for "Go to file". */
+export const useFiles = (owner: string, name: string, ref: string, enabled = true) =>
+  useCode<FileList>(owner, name, ["files", ref], `/files${qs({ ref })}`, enabled && ref !== "", ref);
+
+/** Splits the "ref/path" of a GitHub style address. */
+export const splitRefQuery = (owner: string, name: string, value: string) =>
+  codeQuery<RefPath>(owner, name, ["split", value], `/refs/split${qs({ value })}`);
+
+const blobQuery = (owner: string, name: string, ref: string, path: string) =>
+  codeQuery<BlobFile>(owner, name, ["blob", ref, path], `/blob${qs({ ref, path })}`, ref);
+
+export const useBlob = (owner: string, name: string, ref: string, path: string, enabled = true) =>
+  useQuery({ ...blobQuery(owner, name, ref, path), enabled: enabled && path !== "" });
+
+/** The README of a directory; a 404 when there is none. It does not need the listing first. */
+export const useReadme = (owner: string, name: string, ref: string, dir: string, enabled = true) =>
+  useCode<BlobFile>(owner, name, ["readme", ref, dir], `/readme${qs({ ref, path: dir })}`, enabled, ref);
 
 export const useBlame = (owner: string, name: string, ref: string, path: string, enabled: boolean) =>
-  useCode<Blame>(owner, name, ["blame", ref, path], `/blame${qs({ ref, path })}`, enabled);
+  useCode<Blame>(owner, name, ["blame", ref, path], `/blame${qs({ ref, path })}`, enabled, ref);
 
 export const useCommits = (owner: string, name: string, ref: string, path: string, page: number) =>
   useQuery({
@@ -146,23 +193,32 @@ export const useCommitLog = (owner: string, name: string, ref: string, path: str
   });
 
 export const useCommit = (owner: string, name: string, sha: string) =>
-  useCode<CommitDetail>(owner, name, ["commit", sha], `/commits/${enc(sha)}`);
+  useCode<CommitDetail>(owner, name, ["commit", sha], `/commits/${enc(sha)}`, true, sha);
 
+const branchesQuery = (owner: string, name: string, page: number, limit: number) => ({
+  queryKey: key(owner, name, "branches", page, limit),
+  queryFn: () => request<BranchPage>("GET", `${repoBase(owner, name)}/branches${qs({ offset: page * limit, limit })}`),
+  ...hydrationRetry,
+});
 export const useBranches = (owner: string, name: string, page: number, limit = PAGE_SIZE) =>
-  useQuery({
-    queryKey: key(owner, name, "branches", page, limit),
-    queryFn: () => request<BranchPage>("GET", `${repoBase(owner, name)}/branches${qs({ offset: page * limit, limit })}`),
-    placeholderData: keepPreviousData,
-    ...hydrationRetry,
-  });
+  useQuery({ ...branchesQuery(owner, name, page, limit), placeholderData: keepPreviousData });
 
+const tagsQuery = (owner: string, name: string, page: number, limit: number) => ({
+  queryKey: key(owner, name, "tags", page, limit),
+  queryFn: () => request<TagPage>("GET", `${repoBase(owner, name)}/tags${qs({ offset: page * limit, limit })}`),
+  ...hydrationRetry,
+});
 export const useTags = (owner: string, name: string, page: number, limit = PAGE_SIZE) =>
-  useQuery({
-    queryKey: key(owner, name, "tags", page, limit),
-    queryFn: () => request<TagPage>("GET", `${repoBase(owner, name)}/tags${qs({ offset: page * limit, limit })}`),
-    placeholderData: keepPreviousData,
-    ...hydrationRetry,
-  });
+  useQuery({ ...tagsQuery(owner, name, page, limit), placeholderData: keepPreviousData });
+
+/** Starts loading the first branches and tags: called when the pointer reaches a closed branch picker. */
+export function usePrefetchRefs(owner: string, name: string, limit: number) {
+  const qc = useQueryClient();
+  return () => {
+    void qc.prefetchQuery(branchesQuery(owner, name, 0, limit));
+    void qc.prefetchQuery(tagsQuery(owner, name, 0, limit));
+  };
+}
 
 export const useContributors = (owner: string, name: string, ref: string, limit: number) =>
   useCode<ContributorList>(owner, name, ["contributors", ref, limit], `/contributors${qs({ ref, limit })}`);
@@ -171,7 +227,12 @@ export const useLanguages = (owner: string, name: string, ref: string) =>
   useCode<LanguageList>(owner, name, ["languages", ref], `/languages${qs({ ref })}`);
 
 export const useCompare = (owner: string, name: string, base: string, head: string) =>
-  useCode<Comparison>(owner, name, ["compare", base, head], `/compare${qs({ base, head })}`, base !== "" && head !== "");
+  useQuery({
+    ...codeQuery<Comparison>(owner, name, ["compare", base, head], `/compare${qs({ base, head })}`, isFullSha(base) ? head : ""),
+    enabled: base !== "" && head !== "",
+    // A large answer nobody expects to change while reading it.
+    refetchOnWindowFocus: false,
+  });
 
 export type CodeSearch = { q: string; ref: string; path: string; regexp: boolean; ignoreCase: boolean };
 

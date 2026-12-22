@@ -4,7 +4,7 @@ Riferimento per la Fase UI (docs/PLAN.md §11). Il kit in `web/src/ui` parte da 
 
 ## Stato
 
-- Direzione visiva: **A Console** come default. B Foglio e C Corsie restano disponibili come layout che l'admin attiva dalle impostazioni (round `001-direzione-visiva`).
+- Direzione visiva: **A Console**, unico layout dalla 1.37. B Foglio e C Corsie (round `001-direzione-visiva`) sono stati tolti: vedi la decisione del 2026-12-22.
 - Token: `design/tokens.css`. Parte dei valori è ricostruita, vedi sotto.
 - Mock: `design/mock/direzione-{a,b,c}.html`, generati da `design/mock/build.py` (contenuti in `content.py`, base comune in `shared.css`, icone e navigazione in `mock.js`).
 
@@ -82,13 +82,11 @@ Gli stati usano i colori di stato e mai la hue: verde passato o aggiunto, rosso 
 
 **A Console come default.** L'utente l'ha approvata il 2026-11-03 con questa nota: "Default su A ma l'admin dalle impostazioni può decidere quale visuale attivare anche tra B e C".
 
-### Layout selezionabile dall'admin
+### Un solo layout
 
-- In Impostazioni istanza c'è un'opzione Aspetto con tre valori: `console` (default), `foglio` e `corsie`. Il server la salva a livello di istanza e la serve nella config iniziale.
-- Il kit legge l'opzione e imposta `data-layout` su `<html>`. Il valore `console` è anche il fallback quando manca.
-- I tre layout condividono token, hue di sezione, primitive di codice, diff e log e copy. Cambiano solo la shell e la composizione di ogni pagina.
-- Struttura in `web/src/ui`: componenti base comuni (Button, Card, Tabs, Pill, FileRow, CodeView, DiffView, LogView, JobRow, TagRow, LayerBar) e tre shell (`ConsoleShell`, `FoglioShell`, `CorsieShell`). Ogni pagina dichiara le sue zone (titolo, azioni, contenuto, lato) e la shell attiva le dispone.
-- Gli screenshot Playwright di riferimento coprono A a 1280 e 390 px. B e C hanno uno smoke test a 1280 px.
+- Dalla 1.37 la Console è l'unico layout: Foglio e Corsie non avevano Esci, il menu Nuovo né le notifiche, e ogni modifica andava controllata tre volte. Preferenze e configurazioni salvate con i vecchi valori valgono `console`.
+- `data-layout="console"` resta su `<html>`: le regole della Console nel CSS dipendono da quella specificità.
+- Al loro posto arriveranno densità, larghezza e colore d'accento.
 
 ### A Console: regole
 
@@ -115,7 +113,7 @@ Riferimento visivo: `design/mock/direzione-a.html` e lo screenshot approvato in 
 - **Token ricostruiti accettati.** `design/tokens.css` (copiato in `web/src/styles/tokens.css`) resta valido; si sostituisce con il `tokens.css` del core quando arriva. I nomi sono stabili.
 - **Mappatura hue confermata.** Codice blu, Pull request viola, Issue rosa, Actions turchese, Pacchetti arancio (tabella Sezioni e hue).
 - **Layout.** Il default lo sceglie l'admin a livello di istanza; ogni utente può sovrascriverlo nelle impostazioni. Per ora la scelta sta in `localStorage` (`ervisio.layout`, vedi `web/src/ui/shell/layout.ts`, con TODO per le due impostazioni).
-- **Screenshot di riferimento.** A Console a 1280x800 e 390x844; B Foglio e C Corsie solo a 1280x800. Stanno in `web/tests/visual/__screenshots__/` e si rigenerano con `npm run test:visual -- --update-snapshots`. I file dipendono dal sistema operativo (suffisso `-darwin`, `-linux`): i riferimenti per la CI vanno generati su Linux.
+- **Screenshot di riferimento.** La Console a 1280x800 e 390x844. Stanno in `web/tests/visual/__screenshots__/` e si rigenerano con `npm run test:visual -- --update-snapshots`. I file dipendono dal sistema operativo (suffisso `-darwin`, `-linux`): i riferimenti per la CI vanno generati su Linux.
 
 - **Run delle Actions (2026-11-04).** Default A (righe dense), B e C selezionabili come per issue e notifiche. Dettaglio in `design/wip/003-actions-run/DECISION.md`.
 
@@ -276,10 +274,18 @@ Riferimento visivo: `design/mock/direzione-a.html` e lo screenshot approvato in 
   - Runner: codice del dispositivo in caselle (4 + 4) da confrontare col terminale, dati del server (host, sistema, indirizzo, etichette), segmentato Istanza / Organizzazione / Repository, Rifiuta e Approva runner.
   - OAuth: avatar dell'app e dell'utente, permessi richiesti con icona e descrizione, Annulla e Autorizza, URL di ritorno in mono.
 
+- **Pagina del repository e lettura del codice (2026-12-22).**
+  - README piatto: niente cornice né riquadro, una linea sottile sotto le schede README, CHANGELOG, LICENSE, CLAUDE.md e AGENTS.md (solo i file che esistono).
+  - Elenco file di 12 righe con «Mostra tutte»; due righe in più non bastano a mostrare il pulsante.
+  - L'intestazione del repository (owner / nome, Fissa, Segui, Fork, Stella) compare solo nella home del codice. Il pulsante blu si chiama «Clona».
+  - La pillola ToDo compare solo dove la scheda ToDo non si vede (telefoni); `N` apre il pannello ovunque.
+  - Diff affiancato: ogni lato è largo metà e le righe lunghe vanno a capo; oltre 1.500 righe il file si mostra unificato.
+  - `--ink3` più scuro nel tema chiaro (`#656d76`) e più chiaro in quello scuro (`#88909a`): almeno 4,5:1 su tutte le superfici.
+
 ## Implementazione (web/src/ui)
 
 - Kit sopra primitive Radix: Button, Input, Select, Dialog, Menu, Tabs, Table, Badge, Toast, EmptyState, più Card e Icon. Lo stile è nostro, solo da token (`web/src/ui/ui.css`).
-- Shell: `ConsoleShell`, `FoglioShell`, `CorsieShell` in `web/src/ui/shell`, scelte da `AppShell` leggendo `data-layout` su `<html>`. Ogni pagina usa `Page` (titolo, azioni, contenuto, lato) e la shell attiva più il CSS `data-layout` le dispongono.
+- Shell: `ConsoleShell` in `web/src/ui/shell`, montata da `AppShell`. Ogni pagina usa `Page` (titolo, azioni, contenuto, lato).
 - Catalogo dei componenti alla route `/_ui`.
 - Font: il kit usa lo stack `--font` / `--mono` dei token. Figtree e JetBrains Mono non sono ancora self-hosted (richiederebbe una dipendenza o un asset): senza di loro si ricade su `system-ui`.
 

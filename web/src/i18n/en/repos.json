@@ -176,7 +176,7 @@
   "explore.noMatch": "No repositories match your search.",
   "explore.count": "{count} repositories",
   "profile.notFound": "No user with this name",
-  "profile.tryOrg": "Open as organization",
+  "profile.explore": "Explore repositories",
   "profile.edit": "Edit profile",
   "profile.joined": "Joined {date}",
   "profile.readmeEdit": "Edit README",

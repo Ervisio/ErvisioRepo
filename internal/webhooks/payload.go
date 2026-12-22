@@ -473,9 +473,16 @@ func (b *builder) items(ev events.Event) ([]item, error) {
 			if !deleted && len(p.Updates) <= maxPushRefs {
 				commits, head, forced = b.pushCommits(u)
 			}
+			compare := "/compare/" + shortSHA(u.Old) + "..." + shortSHA(u.New)
+			switch { // a side without a commit has nothing to compare with
+			case created:
+				compare = "/commit/" + u.New
+			case deleted:
+				compare = "/commit/" + u.Old
+			}
 			add(events.KindPush, obj{"ref": u.Ref, "before": u.Old, "after": u.New, "created": created,
 				"deleted": deleted, "forced": forced, "base_ref": nil,
-				"compare": b.html + "/compare/" + shortSHA(u.Old) + "..." + shortSHA(u.New),
+				"compare": b.html + compare,
 				"commits": commits, "head_commit": head, "pusher": obj{"name": pusherName, "email": nil}})
 			refType, short := refKind(u.Ref)
 			if refType == "" || (!created && !deleted) {

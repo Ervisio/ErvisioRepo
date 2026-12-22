@@ -214,7 +214,7 @@ function UserCard({ login, ...p }: { login: string } & CardProps) {
     <div className="hc-in">
       <div className="hc-top">
         <Link to="/$owner" params={{ owner: u.username }} className="hc-av round" aria-hidden="true" tabIndex={-1}>
-          <AvatarImg src={u.avatarUrl} fill>{initial(u.username)}</AvatarImg>
+          <AvatarImg src={u.avatarUrl} px={56} fill>{initial(u.username)}</AvatarImg>
         </Link>
       </div>
       <p className="hc-name">
@@ -233,7 +233,7 @@ function UserCard({ login, ...p }: { login: string } & CardProps) {
           <span>{t("hovercard.memberOf")}</span>
           {u.orgs.slice(0, 8).map((o) => (
             <Link key={o.name} to="/orgs/$org" params={{ org: o.name }} className="hc-org" title={o.displayName || o.name} aria-label={o.displayName || o.name}>
-              <AvatarImg src={o.avatarUrl} fill>{initial(o.displayName || o.name)}</AvatarImg>
+              <AvatarImg src={o.avatarUrl} px={56} fill>{initial(o.displayName || o.name)}</AvatarImg>
             </Link>
           ))}
         </div>
@@ -252,7 +252,7 @@ function OrgCard({ name, ...p }: { name: string } & CardProps) {
     <div className="hc-in">
       <div className="hc-top">
         <Link to="/orgs/$org" params={{ org: o.name }} className="hc-av sq" aria-hidden="true" tabIndex={-1}>
-          <AvatarImg src={o.avatarUrl} fill>{initial(o.displayName || o.name)}</AvatarImg>
+          <AvatarImg src={o.avatarUrl} px={56} fill>{initial(o.displayName || o.name)}</AvatarImg>
         </Link>
       </div>
       <p className="hc-name">
@@ -279,7 +279,7 @@ function RepoCard({ owner, name, ...p }: { owner: string; name: string } & CardP
     <div className="hc-in">
       <p className="hc-repo">
         <span className="hc-rimg">
-          <AvatarImg src={r.avatarUrl || r.ownerAvatarUrl} fill>
+          <AvatarImg src={r.avatarUrl || r.ownerAvatarUrl} px={56} fill>
             <Icon name={r.visibility === "public" ? "book" : "lock"} />
           </AvatarImg>
         </span>

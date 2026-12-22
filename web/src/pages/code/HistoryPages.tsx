@@ -5,6 +5,7 @@ import { useSession } from "../../api/identity.ts";
 import { usePulls, type PullRequest } from "../../api/pulls.ts";
 import { useSetDefaultBranch, type Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
+import { usePageTitle } from "../../ui/shell/title.ts";
 import { Button, Dialog, DialogClose, EmptyState, Icon, Menu, MenuItem, MenuSeparator } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
 import { DiffView, filePath } from "../../ui/code/DiffView.tsx";
@@ -117,7 +118,7 @@ function CommitsBody({ repo, refName, path }: { repo: Repo; refName: string; pat
   return (
     <div className="cm-page">
       <div className="cm-top">
-        <h1>{t("commits.heading")}</h1>
+        <h2>{t("commits.heading")}</h2>
         <RefSwitcher owner={owner} name={name} current={refName} onPick={(ref) => void navigate({ to: "/$owner/$name/commits", params: { owner, name }, search: { ref, path: path || undefined } })} />
         {path && <Crumb owner={owner} name={name} refName={refName} path={path} linkLast />}
         <span className="acc-grow" />
@@ -191,6 +192,7 @@ function CommitBody({ repo, sha }: { repo: Repo; sha: string }) {
   const { owner, name } = repo;
   const commit = useCommit(owner, name, sha);
   const refs = useRefLabels(owner, name);
+  usePageTitle(commit.data && `${commit.data.commit.summary} · ${shortSha(commit.data.commit.sha)} · ${repo.fullName}`);
   return (
     <Gate query={commit} notFound={<EmptyState icon="commit" title={t("commit.notFound")} />}>
       {({ commit: c, diff }) => {
@@ -205,7 +207,7 @@ function CommitBody({ repo, sha }: { repo: Repo; sha: string }) {
               <header className="cd-h">
                 <AuthorAvatar name={c.author.name} user={c.author.user} size={44} />
                 <div className="cd-t">
-                  <h1>{c.summary}</h1>
+                  <h2>{c.summary}</h2>
                   {body && <p className="cd-body">{body}</p>}
                   <div className="cd-mt">
                     <AuthorName name={c.author.name} user={c.author.user} title={c.author.email} />
@@ -306,7 +308,7 @@ function BranchesBody({ repo, page }: { repo: Repo; page: number }) {
   return (
     <div className="cm-page br-page">
       <div className="cm-top">
-        <h1>{t("branches.title")}</h1>
+        <h2>{t("branches.title")}</h2>
         <div className="ui-seg" role="group" aria-label={t("branches.view")}>
           {branchViews.map((v) => (
             <button key={v} type="button" className="ui-segi" aria-pressed={view === v} onClick={() => setView(v)}>
@@ -474,7 +476,7 @@ function TagsBody({ repo, page }: { repo: Repo; page: number }) {
   return (
     <div className="cm-page br-page">
       <div className="cm-top">
-        <h1>{t("tags.title")}</h1>
+        <h2>{t("tags.title")}</h2>
       </div>
       <Gate query={tags}>
         {(p) => (

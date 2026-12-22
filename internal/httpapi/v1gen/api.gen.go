@@ -1905,18 +1905,12 @@ func (e MetaAppRegistration) Valid() bool {
 // Defines values for MetaDefaultLayout.
 const (
 	MetaDefaultLayoutConsole MetaDefaultLayout = "console"
-	MetaDefaultLayoutCorsie  MetaDefaultLayout = "corsie"
-	MetaDefaultLayoutFoglio  MetaDefaultLayout = "foglio"
 )
 
 // Valid indicates whether the value is a known member of the MetaDefaultLayout enum.
 func (e MetaDefaultLayout) Valid() bool {
 	switch e {
 	case MetaDefaultLayoutConsole:
-		return true
-	case MetaDefaultLayoutCorsie:
-		return true
-	case MetaDefaultLayoutFoglio:
 		return true
 	default:
 		return false
@@ -2562,6 +2556,27 @@ func (e PullUpdateBranchRequestMethod) Valid() bool {
 	case PullUpdateBranchRequestMethodMerge:
 		return true
 	case PullUpdateBranchRequestMethodRebase:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RefPathType.
+const (
+	RefPathTypeBlob    RefPathType = "blob"
+	RefPathTypeMissing RefPathType = "missing"
+	RefPathTypeTree    RefPathType = "tree"
+)
+
+// Valid indicates whether the value is a known member of the RefPathType enum.
+func (e RefPathType) Valid() bool {
+	switch e {
+	case RefPathTypeBlob:
+		return true
+	case RefPathTypeMissing:
+		return true
+	case RefPathTypeTree:
 		return true
 	default:
 		return false
@@ -3681,9 +3696,7 @@ func (e UserIssueState) Valid() bool {
 // Defines values for UserPreferencesLayout.
 const (
 	UserPreferencesLayoutConsole UserPreferencesLayout = "console"
-	UserPreferencesLayoutCorsie  UserPreferencesLayout = "corsie"
 	UserPreferencesLayoutEmpty   UserPreferencesLayout = ""
-	UserPreferencesLayoutFoglio  UserPreferencesLayout = "foglio"
 )
 
 // Valid indicates whether the value is a known member of the UserPreferencesLayout enum.
@@ -3691,11 +3704,7 @@ func (e UserPreferencesLayout) Valid() bool {
 	switch e {
 	case UserPreferencesLayoutConsole:
 		return true
-	case UserPreferencesLayoutCorsie:
-		return true
 	case UserPreferencesLayoutEmpty:
-		return true
-	case UserPreferencesLayoutFoglio:
 		return true
 	default:
 		return false
@@ -6908,6 +6917,15 @@ type FileEditResult struct {
 	Files *[]EditedFile `json:"files,omitempty"`
 }
 
+// FileList defines model for FileList.
+type FileList struct {
+	Paths []string    `json:"paths"`
+	Ref   ResolvedRef `json:"ref"`
+
+	// Truncated The ref has more files than listed
+	Truncated bool `json:"truncated"`
+}
+
 // ForkCreate defines model for ForkCreate.
 type ForkCreate struct {
 	// Name Default the name of the parent
@@ -7612,7 +7630,10 @@ type Issue struct {
 	Milestone  *Milestone `json:"milestone,omitempty"`
 
 	// Number Shared with the pull requests of the repository
-	Number    int64           `json:"number"`
+	Number int64 `json:"number"`
+
+	// Pull True when the number is a pull request: its page is /pulls/{number}
+	Pull      *bool           `json:"pull,omitempty"`
 	Reactions []ReactionGroup `json:"reactions"`
 	State     IssueState      `json:"state"`
 
@@ -7824,7 +7845,7 @@ type Meta struct {
 	// Commit VCS revision the binary was built from, if known
 	Commit *string `json:"commit,omitempty"`
 
-	// DefaultLayout Shell shown to users without a layout preference
+	// DefaultLayout Shell shown to users without a layout preference; always console since 1.37
 	DefaultLayout *MetaDefaultLayout `json:"defaultLayout,omitempty"`
 
 	// InstanceId Stable UUID v7 generated on first start and stored in the settings table
@@ -7848,7 +7869,7 @@ type Meta struct {
 // MetaAppRegistration Who may register OAuth apps and Apps (security.app_registration)
 type MetaAppRegistration string
 
-// MetaDefaultLayout Shell shown to users without a layout preference
+// MetaDefaultLayout Shell shown to users without a layout preference; always console since 1.37
 type MetaDefaultLayout string
 
 // MetaRegistration defines model for Meta.Registration.
@@ -8862,6 +8883,19 @@ type RecoveryCodes struct {
 	// Codes Shown only once; empty when existing codes were kept
 	Codes []string `json:"codes"`
 }
+
+// RefPath defines model for RefPath.
+type RefPath struct {
+	// Path Empty for the root directory
+	Path string      `json:"path"`
+	Ref  ResolvedRef `json:"ref"`
+
+	// Type missing when the ref has no such path
+	Type RefPathType `json:"type"`
+}
+
+// RefPathType missing when the ref has no such path
+type RefPathType string
 
 // RefUpdateCheck defines model for RefUpdateCheck.
 type RefUpdateCheck struct {
@@ -10118,10 +10152,20 @@ type TimelineEvent struct {
 	Comment   *IssueComment `json:"comment,omitempty"`
 	CreatedAt time.Time     `json:"createdAt"`
 
+	// Detail The method of auto_merge_enabled, the message of review_dismissed, the branch of head_ref_deleted
+	Detail *string `json:"detail,omitempty"`
+
 	// Event commented, closed, reopened, renamed, labeled, unlabeled, assigned,
 	// unassigned, milestoned, demilestoned, locked, unlocked, referenced
-	// or cross-referenced
-	Event      string             `json:"event"`
+	// or cross-referenced; on pull requests also head_updated,
+	// base_ref_changed, head_ref_deleted, ready_for_review,
+	// converted_to_draft, review_requested, review_request_removed,
+	// reviewed, review_dismissed, auto_merge_enabled,
+	// auto_merge_disabled and merged
+	Event string `json:"event"`
+
+	// From The head commit before head_updated or the base branch before base_ref_changed
+	From       *string            `json:"from,omitempty"`
 	Id         openapi_types.UUID `json:"id"`
 	Label      *Label             `json:"label,omitempty"`
 	LockReason *string            `json:"lockReason,omitempty"`
@@ -10131,9 +10175,15 @@ type TimelineEvent struct {
 	RenameFrom *string `json:"renameFrom,omitempty"`
 	RenameTo   *string `json:"renameTo,omitempty"`
 
+	// Reviewer Who a review was asked of
+	Reviewer *string `json:"reviewer,omitempty"`
+
 	// Source Where an issue was referenced from
 	Source      *TimelineSource `json:"source,omitempty"`
 	StateReason *string         `json:"stateReason,omitempty"`
+
+	// To The head commit after head_updated or the base branch after base_ref_changed
+	To *string `json:"to,omitempty"`
 }
 
 // TimelineSource Where an issue was referenced from
@@ -10625,12 +10675,12 @@ type UserIssueList struct {
 
 // UserPreferences defines model for UserPreferences.
 type UserPreferences struct {
-	// Layout Empty = the instance default
+	// Layout Empty = the instance default. The console is the only layout since 1.37
 	Layout UserPreferencesLayout `json:"layout"`
 	Theme  UserPreferencesTheme  `json:"theme"`
 }
 
-// UserPreferencesLayout Empty = the instance default
+// UserPreferencesLayout Empty = the instance default. The console is the only layout since 1.37
 type UserPreferencesLayout string
 
 // UserPreferencesTheme defines model for UserPreferences.Theme.
@@ -10638,11 +10688,12 @@ type UserPreferencesTheme string
 
 // UserPreferencesUpdate defines model for UserPreferencesUpdate.
 type UserPreferencesUpdate struct {
+	// Layout foglio and corsie were removed in 1.37: they are accepted and stored as console
 	Layout *UserPreferencesUpdateLayout `json:"layout,omitempty"`
 	Theme  *UserPreferencesUpdateTheme  `json:"theme,omitempty"`
 }
 
-// UserPreferencesUpdateLayout defines model for UserPreferencesUpdate.Layout.
+// UserPreferencesUpdateLayout foglio and corsie were removed in 1.37: they are accepted and stored as console
 type UserPreferencesUpdateLayout string
 
 // UserPreferencesUpdateTheme defines model for UserPreferencesUpdate.Theme.
@@ -11461,6 +11512,12 @@ type ListContributorsParams struct {
 	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// ListFilesParams defines parameters for ListFiles.
+type ListFilesParams struct {
+	// Ref Branch, tag or commit id; empty means the default branch
+	Ref *CodeRef `form:"ref,omitempty" json:"ref,omitempty"`
+}
+
 // ListForksParams defines parameters for ListForks.
 type ListForksParams struct {
 	Offset *PageOffset `form:"offset,omitempty" json:"offset,omitempty"`
@@ -11711,6 +11768,11 @@ type ResolveRefParams struct {
 	Ref *CodeRef `form:"ref,omitempty" json:"ref,omitempty"`
 }
 
+// SplitRefPathParams defines parameters for SplitRefPath.
+type SplitRefPathParams struct {
+	Value string `form:"value" json:"value"`
+}
+
 // ListReleasesParams defines parameters for ListReleases.
 type ListReleasesParams struct {
 	// Tag Only the release of this exact tag
@@ -11789,6 +11851,15 @@ type ListTreeFilesParams struct {
 	Depth  *int        `form:"depth,omitempty" json:"depth,omitempty"`
 	Offset *PageOffset `form:"offset,omitempty" json:"offset,omitempty"`
 	Limit  *int        `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// GetTreeLevelsParams defines parameters for GetTreeLevels.
+type GetTreeLevelsParams struct {
+	// Ref Branch, tag or commit id; empty means the default branch
+	Ref *CodeRef `form:"ref,omitempty" json:"ref,omitempty"`
+
+	// Path Directory path; empty means the root
+	Path *CodePath `form:"path,omitempty" json:"path,omitempty"`
 }
 
 // CompareRepoUpstreamParams defines parameters for CompareRepoUpstream.
@@ -13437,6 +13508,9 @@ type ServerInterface interface {
 	// ListContributors Authors of a ref, most commits first
 	// (GET /repos/{owner}/{name}/contributors)
 	ListContributors(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ListContributorsParams)
+	// ListFiles The paths of every file of a ref
+	// (GET /repos/{owner}/{name}/files)
+	ListFiles(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ListFilesParams)
 	// ListForks The forks of a repository
 	// (GET /repos/{owner}/{name}/forks)
 	ListForks(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ListForksParams)
@@ -13719,6 +13793,9 @@ type ServerInterface interface {
 	// ResolveRef Resolve a branch, tag or commit id to a commit
 	// (GET /repos/{owner}/{name}/refs/resolve)
 	ResolveRef(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ResolveRefParams)
+	// SplitRefPath Split "ref/path" as written in GitHub style URLs
+	// (GET /repos/{owner}/{name}/refs/split)
+	SplitRefPath(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params SplitRefPathParams)
 	// ListReleases Releases of the repository, newest first
 	// (GET /repos/{owner}/{name}/releases)
 	ListReleases(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ListReleasesParams)
@@ -13839,6 +13916,9 @@ type ServerInterface interface {
 	// ListTreeFiles The files of a ref as a flat list
 	// (GET /repos/{owner}/{name}/tree/files)
 	ListTreeFiles(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ListTreeFilesParams)
+	// GetTreeLevels The directories from the root down to a path
+	// (GET /repos/{owner}/{name}/tree/levels)
+	GetTreeLevels(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params GetTreeLevelsParams)
 	// DeleteRepoUpstream Stop following the upstream (refs/upstream/* are removed)
 	// (DELETE /repos/{owner}/{name}/upstream)
 	DeleteRepoUpstream(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
@@ -15765,6 +15845,12 @@ func (_ Unimplemented) ListContributors(w http.ResponseWriter, r *http.Request, 
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListFiles The paths of every file of a ref
+// (GET /repos/{owner}/{name}/files)
+func (_ Unimplemented) ListFiles(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ListFilesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // ListForks The forks of a repository
 // (GET /repos/{owner}/{name}/forks)
 func (_ Unimplemented) ListForks(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ListForksParams) {
@@ -16329,6 +16415,12 @@ func (_ Unimplemented) ResolveRef(w http.ResponseWriter, r *http.Request, owner 
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// SplitRefPath Split "ref/path" as written in GitHub style URLs
+// (GET /repos/{owner}/{name}/refs/split)
+func (_ Unimplemented) SplitRefPath(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params SplitRefPathParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // ListReleases Releases of the repository, newest first
 // (GET /repos/{owner}/{name}/releases)
 func (_ Unimplemented) ListReleases(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ListReleasesParams) {
@@ -16566,6 +16658,12 @@ func (_ Unimplemented) GetTree(w http.ResponseWriter, r *http.Request, owner Rep
 // ListTreeFiles The files of a ref as a flat list
 // (GET /repos/{owner}/{name}/tree/files)
 func (_ Unimplemented) ListTreeFiles(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ListTreeFilesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetTreeLevels The directories from the root down to a path
+// (GET /repos/{owner}/{name}/tree/levels)
+func (_ Unimplemented) GetTreeLevels(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params GetTreeLevelsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -28183,6 +28281,65 @@ func (siw *ServerInterfaceWrapper) ListContributors(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// ListFiles operation middleware
+func (siw *ServerInterfaceWrapper) ListFiles(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"anonymous"})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:read"})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListFilesParams
+
+	// ------------- Optional query parameter "ref" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "ref", r.URL.Query(), &params.Ref, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ref"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ref", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListFiles(w, r, owner, name, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListForks operation middleware
 func (siw *ServerInterfaceWrapper) ListForks(w http.ResponseWriter, r *http.Request) {
 
@@ -33851,6 +34008,65 @@ func (siw *ServerInterfaceWrapper) ResolveRef(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// SplitRefPath operation middleware
+func (siw *ServerInterfaceWrapper) SplitRefPath(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"anonymous"})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:read"})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SplitRefPathParams
+
+	// ------------- Required query parameter "value" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "value", r.URL.Query(), &params.Value, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "value"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "value", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SplitRefPath(w, r, owner, name, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListReleases operation middleware
 func (siw *ServerInterfaceWrapper) ListReleases(w http.ResponseWriter, r *http.Request) {
 
@@ -36069,6 +36285,78 @@ func (siw *ServerInterfaceWrapper) ListTreeFiles(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListTreeFiles(w, r, owner, name, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTreeLevels operation middleware
+func (siw *ServerInterfaceWrapper) GetTreeLevels(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"anonymous"})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:read"})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetTreeLevelsParams
+
+	// ------------- Optional query parameter "ref" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "ref", r.URL.Query(), &params.Ref, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ref"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ref", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "path", r.URL.Query(), &params.Path, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "path", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTreeLevels(w, r, owner, name, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -40785,7 +41073,16 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/repos/{owner}/{name}/refs/resolve", wrapper.ResolveRef)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/repos/{owner}/{name}/refs/split", wrapper.SplitRefPath)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/repos/{owner}/{name}/tree", wrapper.GetTree)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/repos/{owner}/{name}/tree/levels", wrapper.GetTreeLevels)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/repos/{owner}/{name}/files", wrapper.ListFiles)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/repos/{owner}/{name}/blob", wrapper.GetBlob)
@@ -63853,6 +64150,99 @@ func (response ListContributorsdefaultApplicationProblemPlusJSONResponse) VisitL
 	return err
 }
 
+type ListFilesRequestObject struct {
+	Owner  RepoOwner `json:"owner"`
+	Name   RepoName  `json:"name"`
+	Params ListFilesParams
+}
+
+type ListFilesResponseObject interface {
+	VisitListFilesResponse(w http.ResponseWriter) error
+}
+
+type ListFiles200JSONResponse FileList
+
+func (response ListFiles200JSONResponse) VisitListFilesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListFiles301ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response ListFiles301ApplicationProblemPlusJSONResponse) VisitListFilesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(301)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListFiles404ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListFiles404ApplicationProblemPlusJSONResponse) VisitListFilesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListFiles503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response ListFiles503ApplicationProblemPlusJSONResponse) VisitListFilesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListFilesdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListFilesdefaultApplicationProblemPlusJSONResponse) VisitListFilesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListForksRequestObject struct {
 	Owner  RepoOwner `json:"owner"`
 	Name   RepoName  `json:"name"`
@@ -73217,6 +73607,113 @@ func (response ResolveRefdefaultApplicationProblemPlusJSONResponse) VisitResolve
 	return err
 }
 
+type SplitRefPathRequestObject struct {
+	Owner  RepoOwner `json:"owner"`
+	Name   RepoName  `json:"name"`
+	Params SplitRefPathParams
+}
+
+type SplitRefPathResponseObject interface {
+	VisitSplitRefPathResponse(w http.ResponseWriter) error
+}
+
+type SplitRefPath200JSONResponse RefPath
+
+func (response SplitRefPath200JSONResponse) VisitSplitRefPathResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SplitRefPath301ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response SplitRefPath301ApplicationProblemPlusJSONResponse) VisitSplitRefPathResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(301)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SplitRefPath400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response SplitRefPath400ApplicationProblemPlusJSONResponse) VisitSplitRefPathResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SplitRefPath404ApplicationProblemPlusJSONResponse Problem
+
+func (response SplitRefPath404ApplicationProblemPlusJSONResponse) VisitSplitRefPathResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SplitRefPath503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response SplitRefPath503ApplicationProblemPlusJSONResponse) VisitSplitRefPathResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SplitRefPathdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SplitRefPathdefaultApplicationProblemPlusJSONResponse) VisitSplitRefPathResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListReleasesRequestObject struct {
 	Owner  RepoOwner `json:"owner"`
 	Name   RepoName  `json:"name"`
@@ -76858,6 +77355,113 @@ type ListTreeFilesdefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response ListTreeFilesdefaultApplicationProblemPlusJSONResponse) VisitListTreeFilesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTreeLevelsRequestObject struct {
+	Owner  RepoOwner `json:"owner"`
+	Name   RepoName  `json:"name"`
+	Params GetTreeLevelsParams
+}
+
+type GetTreeLevelsResponseObject interface {
+	VisitGetTreeLevelsResponse(w http.ResponseWriter) error
+}
+
+type GetTreeLevels200JSONResponse []Tree
+
+func (response GetTreeLevels200JSONResponse) VisitGetTreeLevelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTreeLevels301ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response GetTreeLevels301ApplicationProblemPlusJSONResponse) VisitGetTreeLevelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(301)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTreeLevels400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetTreeLevels400ApplicationProblemPlusJSONResponse) VisitGetTreeLevelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTreeLevels404ApplicationProblemPlusJSONResponse Problem
+
+func (response GetTreeLevels404ApplicationProblemPlusJSONResponse) VisitGetTreeLevelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTreeLevels503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response GetTreeLevels503ApplicationProblemPlusJSONResponse) VisitGetTreeLevelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTreeLevelsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetTreeLevelsdefaultApplicationProblemPlusJSONResponse) VisitGetTreeLevelsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -85120,6 +85724,9 @@ type StrictServerInterface interface {
 	// ListContributors Authors of a ref, most commits first
 	// (GET /repos/{owner}/{name}/contributors)
 	ListContributors(ctx context.Context, request ListContributorsRequestObject) (ListContributorsResponseObject, error)
+	// ListFiles The paths of every file of a ref
+	// (GET /repos/{owner}/{name}/files)
+	ListFiles(ctx context.Context, request ListFilesRequestObject) (ListFilesResponseObject, error)
 	// ListForks The forks of a repository
 	// (GET /repos/{owner}/{name}/forks)
 	ListForks(ctx context.Context, request ListForksRequestObject) (ListForksResponseObject, error)
@@ -85402,6 +86009,9 @@ type StrictServerInterface interface {
 	// ResolveRef Resolve a branch, tag or commit id to a commit
 	// (GET /repos/{owner}/{name}/refs/resolve)
 	ResolveRef(ctx context.Context, request ResolveRefRequestObject) (ResolveRefResponseObject, error)
+	// SplitRefPath Split "ref/path" as written in GitHub style URLs
+	// (GET /repos/{owner}/{name}/refs/split)
+	SplitRefPath(ctx context.Context, request SplitRefPathRequestObject) (SplitRefPathResponseObject, error)
 	// ListReleases Releases of the repository, newest first
 	// (GET /repos/{owner}/{name}/releases)
 	ListReleases(ctx context.Context, request ListReleasesRequestObject) (ListReleasesResponseObject, error)
@@ -85522,6 +86132,9 @@ type StrictServerInterface interface {
 	// ListTreeFiles The files of a ref as a flat list
 	// (GET /repos/{owner}/{name}/tree/files)
 	ListTreeFiles(ctx context.Context, request ListTreeFilesRequestObject) (ListTreeFilesResponseObject, error)
+	// GetTreeLevels The directories from the root down to a path
+	// (GET /repos/{owner}/{name}/tree/levels)
+	GetTreeLevels(ctx context.Context, request GetTreeLevelsRequestObject) (GetTreeLevelsResponseObject, error)
 	// DeleteRepoUpstream Stop following the upstream (refs/upstream/* are removed)
 	// (DELETE /repos/{owner}/{name}/upstream)
 	DeleteRepoUpstream(ctx context.Context, request DeleteRepoUpstreamRequestObject) (DeleteRepoUpstreamResponseObject, error)
@@ -93483,6 +94096,34 @@ func (sh *strictHandler) ListContributors(w http.ResponseWriter, r *http.Request
 	}
 }
 
+// ListFiles operation middleware
+func (sh *strictHandler) ListFiles(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ListFilesParams) {
+	var request ListFilesRequestObject
+
+	request.Owner = owner
+	request.Name = name
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListFiles(ctx, request.(ListFilesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListFiles")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListFilesResponseObject); ok {
+		if err := validResponse.VisitListFilesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListForks operation middleware
 func (sh *strictHandler) ListForks(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ListForksParams) {
 	var request ListForksRequestObject
@@ -96344,6 +96985,34 @@ func (sh *strictHandler) ResolveRef(w http.ResponseWriter, r *http.Request, owne
 	}
 }
 
+// SplitRefPath operation middleware
+func (sh *strictHandler) SplitRefPath(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params SplitRefPathParams) {
+	var request SplitRefPathRequestObject
+
+	request.Owner = owner
+	request.Name = name
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SplitRefPath(ctx, request.(SplitRefPathRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SplitRefPath")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SplitRefPathResponseObject); ok {
+		if err := validResponse.VisitSplitRefPathResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListReleases operation middleware
 func (sh *strictHandler) ListReleases(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params ListReleasesParams) {
 	var request ListReleasesRequestObject
@@ -97544,6 +98213,34 @@ func (sh *strictHandler) ListTreeFiles(w http.ResponseWriter, r *http.Request, o
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListTreeFilesResponseObject); ok {
 		if err := validResponse.VisitListTreeFilesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTreeLevels operation middleware
+func (sh *strictHandler) GetTreeLevels(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params GetTreeLevelsParams) {
+	var request GetTreeLevelsRequestObject
+
+	request.Owner = owner
+	request.Name = name
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetTreeLevels(ctx, request.(GetTreeLevelsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTreeLevels")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTreeLevelsResponseObject); ok {
+		if err := validResponse.VisitGetTreeLevelsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

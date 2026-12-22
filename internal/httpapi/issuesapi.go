@@ -197,6 +197,10 @@ func issueDTO(i issues.Issue) v1gen.Issue {
 		m := milestoneDTO(*i.Milestone)
 		out.Milestone = &m
 	}
+	if i.Kind == issues.KindPull {
+		pull := true
+		out.Pull = &pull
+	}
 	return out
 }
 
@@ -239,7 +243,8 @@ func reactionsDTO(rs []issues.Reaction) []v1gen.Reaction {
 func timelineDTO(t issues.TimelineEvent) v1gen.TimelineEvent {
 	out := v1gen.TimelineEvent{Id: t.ID, Event: t.Event, Actor: t.Actor, CreatedAt: t.CreatedAt,
 		Assignee: optStr(t.Assignee), Milestone: optStr(t.Milestone), RenameFrom: optStr(t.RenameFrom),
-		RenameTo: optStr(t.RenameTo), StateReason: optStr(t.StateReason), LockReason: optStr(t.LockReason)}
+		RenameTo: optStr(t.RenameTo), From: optStr(t.From), To: optStr(t.To), Reviewer: optStr(t.Reviewer), Detail: optStr(t.Detail),
+		StateReason: optStr(t.StateReason), LockReason: optStr(t.LockReason)}
 	if t.Event == "renamed" {
 		out.RenameFrom, out.RenameTo = &t.RenameFrom, &t.RenameTo
 	}

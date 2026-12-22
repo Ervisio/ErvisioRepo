@@ -290,7 +290,6 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, ln net.Lis
 			InstanceID:      instanceID,
 			PublicURL:       cfg.Server.PublicURL,
 			Registration:    cfg.Security.Registration,
-			DefaultLayout:   cfg.UI.DefaultLayout,
 			AppRegistration: cfg.Security.AppRegistration,
 		},
 		Settings:    settingsSvc,

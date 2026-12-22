@@ -63,8 +63,6 @@ type Meta struct {
 	InstanceID   uuid.UUID
 	PublicURL    string
 	Registration string
-	// DefaultLayout is the layout new users start with (ui.default_layout).
-	DefaultLayout string
 	// AppRegistration is who may register apps (security.app_registration).
 	AppRegistration string
 }
@@ -264,7 +262,8 @@ func NewRouter(d Deps) http.Handler {
 		mountDeviceFlow(r, d)
 		mountConnectorOAuth(r, d)
 		mountMCP(r, d, root)
-		r.Handle("/*", spaHandler(d.Web, d.HasIndex))
+		mountWebLinks(r, d)
+		r.Handle("/*", spaHandler(d))
 	})
 	return r
 }

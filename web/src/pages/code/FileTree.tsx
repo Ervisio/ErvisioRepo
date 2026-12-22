@@ -1,9 +1,9 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { canWrite, useTreeNames, type Tree, type TreeEntry } from "../../api/code.ts";
+import { useDeferredValue, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { canWrite, isHydrating, useFiles, useTreeLevels, useTreeNames, type Tree, type TreeEntry } from "../../api/code.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
+import { fuzzyFind } from "../../lib/fuzzy.ts";
 import { Button, Icon } from "../../ui/index.ts";
 import { RefSwitcher } from "./common.tsx";
 
@@ -38,7 +38,8 @@ function ancestors(path: string): string[] {
 
 /**
  * Code pages with the file tree on the left (round 018 A): a sticky surface with close,
- * Add file, the branch picker, "Go to file" (t) and the folders, lazily loaded. Below
+ * Add file, the branch picker, "Go to file" (t) and the folders: the ones that lead to the open
+ * path come in one request, the others when they are opened. Below
  * 900 px the tree opens from a button in the top row. `top` is that row's content.
  */
 export function CodeLayout({ repo, refName, path, isDir, onPickRef, minimal, top, children }: {
@@ -106,28 +107,14 @@ function FileTree({ repo, refName, path, isDir, onPickRef, minimal, onClose }: {
 }) {
   const t = useT("code");
   const { owner, name } = repo;
-  const root = useTreeNames(owner, name, refName, "");
+  const levels = useTreeLevels(owner, name, refName, path);
+  const root = useTreeNames(owner, name, refName, "", levels);
   const [filter, setFilter] = useState("");
-  const input = useRef<HTMLInputElement>(null);
   const openByDefault = new Set([...ancestors(path), ...(isDir && path ? [path] : [])]);
   const [toggled, setToggled] = useState<Map<string, boolean>>(() => new Map());
   const isOpen = (dir: string) => toggled.get(dir) ?? openByDefault.has(dir);
   const flip = (dir: string) => setToggled((m) => new Map(m).set(dir, !isOpen(dir)));
   const writable = canWrite(repo.permission) && root.data?.ref.kind === "branch";
-
-  // "t" jumps to the filter, as on GitHub; never while typing somewhere else.
-  useEffect(() => {
-    if (minimal) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "t" || e.metaKey || e.ctrlKey || e.altKey) return;
-      const el = e.target as HTMLElement | null;
-      if (el && (el.isContentEditable || el.closest("input, textarea, select, [contenteditable]"))) return;
-      e.preventDefault();
-      input.current?.focus();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [minimal]);
 
   return (
     <aside className="cx-tree" aria-label={t("tree.files")}>
@@ -156,7 +143,7 @@ function FileTree({ repo, refName, path, isDir, onPickRef, minimal, onClose }: {
           )}
           <label className="cx-find">
             <Icon name="search" />
-            <input ref={input} type="search" value={filter} placeholder={t("tree.goToFile")} aria-label={t("tree.goToFile")} onChange={(e) => setFilter(e.target.value)} />
+            <input data-goto-file="" type="search" value={filter} placeholder={t("tree.goToFile")} aria-label={t("tree.goToFile")} onChange={(e) => setFilter(e.target.value)} />
             <kbd aria-hidden="true">t</kbd>
           </label>
         </>
@@ -165,7 +152,7 @@ function FileTree({ repo, refName, path, isDir, onPickRef, minimal, onClose }: {
         <Filtered repo={repo} refName={refName} filter={filter} current={path} />
       ) : (
         <ul className="cx-tl" role="list">
-          {root.data && <Entries repo={repo} refName={refName} tree={root.data} level={0} current={path} isOpen={isOpen} onFlip={flip} />}
+          {root.data && <Entries repo={repo} refName={refName} tree={root.data} level={0} current={path} ready={levels} isOpen={isOpen} onFlip={flip} />}
         </ul>
       )}
       {root.isPending && root.fetchStatus !== "idle" && <p className="ui-note acc-pad">…</p>}
@@ -173,12 +160,14 @@ function FileTree({ repo, refName, path, isDir, onPickRef, minimal, onClose }: {
   );
 }
 
-function Entries({ repo, refName, tree, level, current, isOpen, onFlip }: {
+function Entries({ repo, refName, tree, level, current, ready, isOpen, onFlip }: {
   repo: Repo;
   refName: string;
   tree: Tree;
   level: number;
   current: string;
+  /** False while the levels that lead to the open path are on their way: they must not be asked for one by one. */
+  ready: boolean;
   isOpen: (dir: string) => boolean;
   onFlip: (dir: string) => void;
 }) {
@@ -186,7 +175,7 @@ function Entries({ repo, refName, tree, level, current, isOpen, onFlip }: {
     <>
       {tree.entries.map((e) =>
         e.type === "tree" ? (
-          <Dir key={e.path} repo={repo} refName={refName} entry={e} level={level} current={current} isOpen={isOpen} onFlip={onFlip} />
+          <Dir key={e.path} repo={repo} refName={refName} entry={e} level={level} current={current} ready={ready} isOpen={isOpen} onFlip={onFlip} />
         ) : (
           <li key={e.path}>
             <Node repo={repo} refName={refName} entry={e} level={level} current={current} />
@@ -197,18 +186,20 @@ function Entries({ repo, refName, tree, level, current, isOpen, onFlip }: {
   );
 }
 
-function Dir({ repo, refName, entry, level, current, isOpen, onFlip }: {
+function Dir({ repo, refName, entry, level, current, ready, isOpen, onFlip }: {
   repo: Repo;
   refName: string;
   entry: TreeEntry;
   level: number;
   current: string;
+  /** False while the levels that lead to the open path are on their way: they must not be asked for one by one. */
+  ready: boolean;
   isOpen: (dir: string) => boolean;
   onFlip: (dir: string) => void;
 }) {
   const t = useT("code");
   const open = isOpen(entry.path);
-  const sub = useTreeNames(repo.owner, repo.name, refName, entry.path, open);
+  const sub = useTreeNames(repo.owner, repo.name, refName, entry.path, open && ready);
   return (
     <li>
       <div className="cx-tn" style={{ paddingLeft: 4 + level * 16 }}>
@@ -234,58 +225,62 @@ function Dir({ repo, refName, entry, level, current, isOpen, onFlip }: {
       </div>
       {open && sub.data && (
         <ul className="cx-tl" role="list">
-          <Entries repo={repo} refName={refName} tree={sub.data} level={level + 1} current={current} isOpen={isOpen} onFlip={onFlip} />
+          <Entries repo={repo} refName={refName} tree={sub.data} level={level + 1} current={current} ready={ready} isOpen={isOpen} onFlip={onFlip} />
         </ul>
       )}
     </li>
   );
 }
 
-function Node({ repo, refName, entry: e, level, current, full }: { repo: Repo; refName: string; entry: TreeEntry; level: number; current: string; full?: boolean }) {
-  const label = full ? e.path : e.name;
-  const pad = { paddingLeft: 4 + level * 16 + (full ? 0 : 22) };
+function Node({ repo, refName, entry: e, level, current }: { repo: Repo; refName: string; entry: TreeEntry; level: number; current: string }) {
+  const pad = { paddingLeft: 4 + level * 16 + 22 };
   if (e.type === "submodule") {
     return (
       <div className="cx-tn" style={pad}>
         <span className="cx-tlink">
           <Icon name="folder" className="ui-icon" />
-          <span>{label}</span>
+          <span>{e.name}</span>
         </span>
       </div>
     );
   }
   return (
     <div className="cx-tn" style={pad}>
-      <Link
-        to="/$owner/$name/blob"
-        params={{ owner: repo.owner, name: repo.name }}
-        search={{ ref: refName, path: e.path }}
-        className="cx-tlink"
-        aria-current={current === e.path ? "page" : undefined}
-      >
-        <Icon name="file" className="ui-icon" />
-        <span>{label}</span>
-      </Link>
+      <FileLink repo={repo} refName={refName} path={e.path} label={e.name} current={current} />
     </div>
   );
 }
 
-/** "Go to file": matches among the folders already loaded in the tree. */
+function FileLink({ repo, refName, path, label, current }: { repo: Repo; refName: string; path: string; label: string; current: string }) {
+  return (
+    <Link
+      to="/$owner/$name/blob"
+      params={{ owner: repo.owner, name: repo.name }}
+      search={{ ref: refName, path }}
+      className="cx-tlink"
+      title={label}
+      aria-current={current === path ? "page" : undefined}
+    >
+      <Icon name="file" className="ui-icon" />
+      <span>{label}</span>
+    </Link>
+  );
+}
+
+/** "Go to file" in the tree: matches among all the files of the ref. */
 function Filtered({ repo, refName, filter, current }: { repo: Repo; refName: string; filter: string; current: string }) {
   const t = useT("code");
-  const qc = useQueryClient();
-  const q = filter.trim().toLowerCase();
-  const seen = new Map<string, TreeEntry>();
-  for (const [, data] of qc.getQueriesData<Tree>({ queryKey: ["code", repo.owner, repo.name, "tree-names", refName] })) {
-    for (const e of data?.entries ?? []) if (e.type !== "tree" && e.path.toLowerCase().includes(q)) seen.set(e.path, e);
-  }
-  const hits = [...seen.values()].sort((a, b) => a.path.localeCompare(b.path)).slice(0, FILTER_LIMIT);
+  const files = useFiles(repo.owner, repo.name, refName);
+  const q = useDeferredValue(filter.trim());
+  const hits = useMemo(() => fuzzyFind(files.data?.paths ?? [], q, FILTER_LIMIT), [files.data, q]);
+  if (files.isPending) return <p className="ui-note acc-pad" role="status">{isHydrating(files.failureReason) ? t("state.hydrating") : t("goto.loading")}</p>;
+  if (files.isError) return <p className="ui-note acc-pad" role="alert">{t("goto.error")}</p>;
   if (hits.length === 0) return <p className="ui-note acc-pad">{t("tree.noMatch")}</p>;
   return (
     <ul className="cx-tl" role="list">
-      {hits.map((e) => (
-        <li key={e.path}>
-          <Node repo={repo} refName={refName} entry={e} level={0} current={current} full />
+      {hits.map((path) => (
+        <li key={path} className="cx-tn">
+          <FileLink repo={repo} refName={refName} path={path} label={path} current={current} />
         </li>
       ))}
     </ul>

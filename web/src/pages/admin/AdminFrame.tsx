@@ -71,7 +71,7 @@ export function AdminFrame() {
     {
       title: t("group.instance"),
       items: [
-        { id: "settings", icon: "gear", label: t("nav.settings"), keywords: "server registration git ssh actions webhooks appearance mcp ai" },
+        { id: "settings", icon: "gear", label: t("nav.settings"), keywords: "server registration git ssh actions webhooks mcp ai" },
         { id: "auth", icon: "lock", label: t("section.auth"), keywords: "login lock lockout sign-in password session 2fa two-factor blocco accesso" },
         { id: "email", icon: "mail", label: t("section.email") },
         { id: "audit", icon: "book", label: t("audit.title") },

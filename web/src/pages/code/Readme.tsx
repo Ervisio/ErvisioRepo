@@ -1,10 +1,12 @@
-import { useRouter } from "@tanstack/react-router";
-import type { MouseEvent, ReactNode } from "react";
-import { rawUrl, useReadme } from "../../api/code.ts";
+import * as RTabs from "@radix-ui/react-tabs";
+import type { UseQueryResult } from "@tanstack/react-query";
+import { Link, useRouter } from "@tanstack/react-router";
+import { useState, type MouseEvent, type ReactNode } from "react";
+import { rawUrl, useBlob, useReadme, type BlobFile, type Tree } from "../../api/code.ts";
+import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
 import { joinPath, Markdown, type MarkdownContext } from "../../lib/markdown.tsx";
-import { Card, Icon } from "../../ui/index.ts";
-import { useLayout } from "../../ui/shell/layout.ts";
+import { Icon, type IconName } from "../../ui/index.ts";
 import { dirOf, Gate } from "./common.tsx";
 
 export const isMarkdown = (path: string) => /\.(md|markdown|mdown|mkd)$/i.test(path);
@@ -54,26 +56,26 @@ export function useInAppLinks() {
     const a = (e.target as HTMLElement).closest("a");
     if (!a || a.target || a.hasAttribute("download")) return;
     const url = new URL(a.href, window.location.href);
-    if (url.origin !== window.location.origin || url.pathname.startsWith("/api/")) return;
+    if (url.origin !== window.location.origin || serverPath.test(url.pathname)) return;
     if (url.pathname === window.location.pathname && url.search === window.location.search && url.hash) return;
     e.preventDefault();
     router.history.push(url.pathname + url.search + url.hash);
   };
 }
 
-/** README under the tree: a bordered box in the Console, a card elsewhere. label and action replace the file name in the header (profile README). */
-export function Readme({ owner, name, refName, path, label, action }: { owner: string; name: string; refName: string; path: string; label?: string; action?: ReactNode }) {
+/** Links that are files or downloads of the server, not pages of this app (internal/httpapi/weblinks.go). */
+const serverPath = /^\/(?:api|avatars)\/|^\/[^/]+\/[^/]+\/(?:raw\/|archive\/|releases\/(?:download|latest\/download)\/|pulls?\/\d+\.(?:diff|patch)$)/;
+
+/** Content of a document of the repository: Markdown rendered, anything else as text. */
+function DocBody({ blob, owner, name, refName, path }: { blob: UseQueryResult<BlobFile>; owner: string; name: string; refName: string; path: string }) {
   const t = useT("code");
-  const blob = useReadme(owner, name, refName, path, true);
   const ctx = useMarkdownContext(owner, name, refName, path);
   const onClick = useInAppLinks();
-  const console_ = useLayout() === "console";
-  const file = path.split("/").pop();
-  const body = (
+  return (
     <Gate query={blob}>
       {(b) =>
         b.binary || b.content === undefined ? (
-          <p className="ui-note acc-pad">{t("blob.binary")}</p>
+          <p className="ui-note">{t(b.truncated ? "docs.tooLarge" : "blob.binary")}</p>
         ) : isMarkdown(path) ? (
           <div onClick={onClick}>
             <Markdown source={b.content} ctx={ctx} className="rp-md" />
@@ -84,21 +86,84 @@ export function Readme({ owner, name, refName, path, label, action }: { owner: s
       }
     </Gate>
   );
-  if (!console_) {
-    return (
-      <Card title={label ?? file} actions={action} className="rp-readme">
-        {body}
-      </Card>
-    );
-  }
+}
+
+/** README of a folder or of a profile: the file name over a thin line, then the text, with no box around it. */
+export function Readme({ owner, name, refName, path, label, action }: { owner: string; name: string; refName: string; path: string; label?: string; action?: ReactNode }) {
+  const blob = useBlob(owner, name, refName, path);
+  const file = path.split("/").pop();
   return (
-    <section id="readme" className="ui-box rp-readme" aria-label={label ?? file}>
-      <div className="ui-box-h rp-rmh">
+    <section id="readme" className="rp-doc" aria-label={label ?? file}>
+      <div className="rp-doc-h">
         <Icon name="book" />
         <h2>{label ?? file}</h2>
-        {action && <span className="rp-head-a">{action}</span>}
+        {action && <span className="rp-doc-a">{action}</span>}
       </div>
-      <div className="ui-in rp-rb">{body}</div>
+      <div className="rp-doc-b">
+        <DocBody blob={blob} owner={owner} name={name} refName={refName} path={path} />
+      </div>
     </section>
+  );
+}
+
+const docKinds: { match: RegExp; icon: IconName; max: number }[] = [
+  { match: /^(?:changelog|changes|history)(?:\.(?:md|markdown|rst|txt))?$/i, icon: "clock", max: 1 },
+  { match: /^(?:licen[cs]e|copying)(?:[.-].+)?$/i, icon: "shield", max: 2 },
+  { match: /^claude\.md$/i, icon: "terminal", max: 1 },
+  { match: /^agents\.md$/i, icon: "terminal", max: 1 },
+];
+
+/** The documents of the root folder that get a tab: README first, then the ones people and agents look for. */
+export function docsOf(tree: Tree | undefined, readme: string | undefined): { path: string; icon: IconName }[] {
+  // Not symlinks: their text is only the name of another file (CLAUDE.md -> AGENTS.md), which has its own tab.
+  const files = (tree?.entries ?? []).filter((e) => e.type === "blob");
+  return [
+    ...(readme ? [{ path: readme, icon: "book" as const }] : []),
+    ...docKinds.flatMap((k) => files.filter((e) => k.match.test(e.name)).slice(0, k.max).map((e) => ({ path: e.path, icon: k.icon }))),
+  ];
+}
+
+/**
+ * The documents of a repository under its files: one tab per file, flat on the page. The README is asked for
+ * together with the file list, the other files when their tab opens.
+ */
+export function RepoDocs({ repo, refName, tree }: { repo: Repo; refName: string; tree: Tree | undefined }) {
+  const t = useT("code");
+  const { owner, name } = repo;
+  const readme = useReadme(owner, name, refName, "", tree === undefined || !!tree.readme);
+  const docs = docsOf(tree, tree ? tree.readme : readme.data?.path);
+  const [picked, setPicked] = useState("");
+  const current = docs.find((d) => d.path === picked) ?? docs[0];
+  const isReadme = !!current && current.path === (tree?.readme ?? readme.data?.path);
+  const file = useBlob(owner, name, refName, current?.path ?? "", !!current && !isReadme);
+  if (!current) return null;
+  return (
+    <RTabs.Root value={current.path} onValueChange={setPicked} asChild>
+      <section id="readme" className="rp-doc" aria-label={t("docs.label")}>
+        <div className="rp-doc-h rp-doc-tabs">
+          <RTabs.List className="rp-doc-l" aria-label={t("docs.label")}>
+            {docs.map((d) => (
+              <RTabs.Trigger key={d.path} value={d.path} className="rp-doc-t">
+                <Icon name={d.icon} />
+                {d.path}
+              </RTabs.Trigger>
+            ))}
+          </RTabs.List>
+          <Link
+            to="/$owner/$name/blob"
+            params={{ owner, name }}
+            search={{ ref: refName, path: current.path }}
+            className="ui-btn ui-btn-ghost rp-ib rp-doc-a"
+            aria-label={t("docs.open", { file: current.path })}
+            title={t("docs.open", { file: current.path })}
+          >
+            <Icon name="expand" />
+          </Link>
+        </div>
+        <RTabs.Content value={current.path} className="rp-doc-b" tabIndex={-1}>
+          <DocBody key={current.path} blob={isReadme ? readme : file} owner={owner} name={name} refName={refName} path={current.path} />
+        </RTabs.Content>
+      </section>
+    </RTabs.Root>
   );
 }

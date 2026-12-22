@@ -45,7 +45,7 @@ function CompareBody({ repo, base, head }: { repo: Repo; base: string; head: str
               header={
                 <section className="cd-cmp" aria-label={t("compare.title", { base: c.base.name, head: c.head.name })}>
                   <div className="cm-top">
-                    <h1>{t("compare.title", { base: c.base.name, head: c.head.name })}</h1>
+                    <h2>{t("compare.title", { base: c.base.name, head: c.head.name })}</h2>
                     <span className="ui-note">{t("compare.summary", { ahead: c.ahead, behind: c.behind })}</span>
                     <span className="acc-grow" />
                     {canWrite(repo.permission) && c.ahead > 0 && c.head.kind === "branch" && (

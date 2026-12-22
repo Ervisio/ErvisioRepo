@@ -1,24 +1,27 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { useId, useRef, useState, type ComponentType, type MouseEvent, type ReactNode } from "react";
-import { request } from "../../api/http.ts";
+import { Children, useId, useRef, useState, type ComponentType, type MouseEvent, type ReactNode } from "react";
+import { ApiError, request } from "../../api/http.ts";
 import { useOrg, useSession, type User } from "../../api/identity.ts";
 import { useUnreadCount } from "../../api/notifications.ts";
 import { useOwnerRepos, useRepo, type Repo } from "../../api/repos.ts";
 import { useNextHere } from "../../auth/next.ts";
 import { useT } from "../../i18n/useT.ts";
+import { avatarSources } from "../AvatarImg.tsx";
 import { BrandMark } from "../BrandMark.tsx";
 import { Icon } from "../Icon.tsx";
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from "../Menu.tsx";
 import {
   globalPageKey, importItem, isOrgSettingsTab, NavLink, orgTabs, repoSub, repoTabs, useNavItems, usePathname, useShellContext, type RepoNavItem,
 } from "./nav.tsx";
+import { GoToFileKey, type GoToFileDialog } from "./GoToFileKey.tsx";
 import { useQuickTodo } from "./QuickTodo.tsx";
 import { SearchTrigger } from "./SearchPalette.tsx";
+import { useTabRow } from "./useTabRow.ts";
 
 type DialogComponent = ComponentType<{ open: boolean; onOpenChange: (open: boolean) => void }>;
 /** Create dialogs for the New menu, injected by the app so the kit does not import pages. */
-export type ShellDialogs = { NewRepo: DialogComponent; NewOrg: DialogComponent; NewTodo?: DialogComponent };
+export type ShellDialogs = { NewRepo: DialogComponent; NewOrg: DialogComponent; NewTodo?: DialogComponent; GoToFile?: GoToFileDialog };
 type Create = (what: "repo" | "org") => void;
 
 const byUpdated = (a: Repo, b: Repo) => b.updatedAt.localeCompare(a.updatedAt);
@@ -34,17 +37,31 @@ const initials = (s: string) => s.slice(0, 2).toUpperCase();
 export function ConsoleShell({ children, dialogs }: { children: ReactNode; dialogs?: ShellDialogs }) {
   const [creating, setCreating] = useState<"repo" | "org" | null>(null);
   const onCreate = dialogs ? setCreating : undefined;
+  const t = useT("shell");
+  const main = useRef<HTMLElement>(null);
   return (
     <div className="tb">
+      <a
+        href="#main"
+        className="tb-skip"
+        onClick={(e) => {
+          // Focus alone: the address keeps its own hash (a line of code, a comment).
+          e.preventDefault();
+          main.current?.focus();
+        }}
+      >
+        {t("nav.skip")}
+      </a>
       <header className="tb-top">
         <TopRow onCreate={onCreate} />
         <Tabs />
       </header>
-      <main className="tb-main">{children}</main>
+      <main ref={main} id="main" tabIndex={-1} className="tb-main">{children}</main>
       {dialogs && (
         <>
           <dialogs.NewRepo open={creating === "repo"} onOpenChange={(o) => setCreating(o ? "repo" : null)} />
           <dialogs.NewOrg open={creating === "org"} onOpenChange={(o) => setCreating(o ? "org" : null)} />
+          {dialogs.GoToFile && <GoToFileKey Dialog={dialogs.GoToFile} />}
         </>
       )}
     </div>
@@ -272,32 +289,50 @@ function Tabs() {
   const ctx = useShellContext();
   const admin = user?.role === "admin";
   if (ctx.kind === "global") return null;
+  return ctx.kind === "repo" ? (
+    <RepoTabs owner={ctx.owner} name={ctx.name} admin={admin} />
+  ) : (
+    <TabRow label={t("nav.main")}>
+      <OrgTabs org={ctx.org} admin={admin} />
+    </TabRow>
+  );
+}
+
+function TabRow({ label, children }: { label: string; children: ReactNode }) {
+  const row = useRef<HTMLElement>(null);
+  const pathname = usePathname();
+  const tab = (useSearch({ strict: false }) as { tab?: string }).tab;
+  // Children.count: tabs that appear once the repository is known (ToDo, Settings) move the others.
+  const onScroll = useTabRow(row, `${pathname} ${tab ?? ""} ${Children.toArray(children).length}`);
   return (
-    <nav className="tb-tabs" aria-label={t("nav.main")}>
-      {ctx.kind === "repo" ? <RepoTabs owner={ctx.owner} name={ctx.name} admin={admin} /> : <OrgTabs org={ctx.org} admin={admin} />}
+    <nav ref={row} className="tb-tabs" aria-label={label} onScroll={onScroll}>
+      {children}
     </nav>
   );
 }
 
 function RepoTabs({ owner, name, admin }: { owner: string; name: string; admin: boolean }) {
   const t = useT("shell");
-  const repo = useRepo(owner, name).data;
+  const query = useRepo(owner, name);
+  const repo = query.data;
   const sub = repoSub(usePathname());
   // The ToDo tab only for people who can open the list (the count is there only for them).
   const { main, more, settings } = repoTabs(admin || repo?.permission === "admin", repo?.openTodoCount !== undefined);
   const current = more.find((it) => it.sub === sub);
+  // A repository that does not exist, or that the caller may not see, has no sections.
+  if (query.error instanceof ApiError && query.error.status === 404) return null;
   // Open counts come only from GET /repos/{owner}/{name}; zero is not shown.
   const counts: Record<string, number | undefined> = { issues: repo?.openIssuesCount, pulls: repo?.openPullsCount, todo: repo?.openTodoCount };
   const tab = (it: RepoNavItem) => (
     // The router marks a Link active by path prefix, which would keep Code lit everywhere: match exactly and let `sub` decide.
-    <Link key={it.to} to={it.to} params={{ owner, name }} activeOptions={{ exact: true }} className="tb-tab" aria-current={sub === it.sub ? "page" : undefined}>
+    <Link key={it.to} to={it.to} params={{ owner, name }} activeOptions={{ exact: true }} className="tb-tab" data-tab={it.sub || "code"} aria-current={sub === it.sub ? "page" : undefined}>
       <Icon name={it.icon} />
       {t(it.labelKey)}
       {!!counts[it.sub] && <span className="ui-n">{counts[it.sub]}</span>}
     </Link>
   );
   return (
-    <>
+    <TabRow label={t("nav.main")}>
       {main.map(tab)}
       <NavPopover
         label={t("nav.more")}
@@ -323,7 +358,7 @@ function RepoTabs({ owner, name, admin }: { owner: string; name: string; admin: 
         </ul>
       </NavPopover>
       {settings && tab(settings)}
-    </>
+    </TabRow>
   );
 }
 
@@ -356,7 +391,7 @@ export function Avatar({ user, size }: { user: Pick<User, "username" | "avatarUr
   const cls = size ? `tb-av ${size}` : "tb-av";
   // A URL that does not load (gone, not an image, blocked) falls back to the initials.
   const [broken, setBroken] = useState("");
-  if (user.avatarUrl && broken !== user.avatarUrl) return <img className={cls} src={user.avatarUrl} alt="" onError={() => setBroken(user.avatarUrl ?? "")} />;
+  if (user.avatarUrl && broken !== user.avatarUrl) return <img className={cls} {...avatarSources(user.avatarUrl, 40)} alt="" onError={() => setBroken(user.avatarUrl ?? "")} />;
   return <span className={cls} aria-hidden="true">{initials(user.username)}</span>;
 }
 

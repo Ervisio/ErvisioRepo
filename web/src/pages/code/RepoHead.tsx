@@ -180,7 +180,7 @@ export function CloneMenu({ repo, refName }: { repo: Repo; refName: string }) {
       className="rh-clone"
       label={t("clone.title")}
       trigger={
-        <Button variant="primary" icon="code">
+        <Button variant="primary" icon="download">
           {t("clone.button")}
           <Icon name="down" />
         </Button>

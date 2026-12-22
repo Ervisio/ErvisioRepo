@@ -270,8 +270,10 @@ type Preferences struct {
 }
 
 var (
-	themes  = map[string]bool{"system": true, "light": true, "dark": true, "oled": true, "soft": true}
-	layouts = map[string]bool{"": true, "console": true, "foglio": true, "corsie": true}
+	themes = map[string]bool{"system": true, "light": true, "dark": true, "oled": true, "soft": true}
+	// layouts maps the accepted layouts to the stored one: foglio and corsie
+	// were removed in 1.37, clients may still send them.
+	layouts = map[string]string{"": "", "console": "console", "foglio": "console", "corsie": "console"}
 )
 
 // Preferences returns the preferences of who (the defaults when never set).
@@ -286,7 +288,7 @@ func (s *Service) Preferences(ctx context.Context, who auth.Principal) (Preferen
 	if err != nil {
 		return Preferences{}, fmt.Errorf("get preferences: %w", err)
 	}
-	return Preferences{Theme: p.Theme, Layout: p.Layout}, nil
+	return Preferences{Theme: p.Theme, Layout: layouts[p.Layout]}, nil
 }
 
 // UpdatePreferences changes the given fields (nil keeps the current value).
@@ -302,10 +304,11 @@ func (s *Service) UpdatePreferences(ctx context.Context, who auth.Principal, the
 		cur.Theme = *theme
 	}
 	if layout != nil {
-		if !layouts[*layout] {
-			return Preferences{}, invalid("layout must be empty, console, foglio or corsie")
+		l, ok := layouts[*layout]
+		if !ok {
+			return Preferences{}, invalid("layout must be empty or console")
 		}
-		cur.Layout = *layout
+		cur.Layout = l
 	}
 	p, err := s.q.UpsertUserPreferences(ctx, dbgen.UpsertUserPreferencesParams{UserID: who.UserID, Theme: cur.Theme,
 		Layout: cur.Layout})

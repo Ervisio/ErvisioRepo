@@ -6425,6 +6425,44 @@ paths:
           $ref: "#/components/responses/Unavailable"
         default:
           $ref: "#/components/responses/Problem"
+  /repos/{owner}/{name}/refs/split:
+    parameters:
+      - $ref: "#/components/parameters/RepoOwner"
+      - $ref: "#/components/parameters/RepoName"
+    get:
+      operationId: splitRefPath
+      tags: [code]
+      summary: Split "ref/path" as written in GitHub style URLs
+      description: |
+        `value` is what follows /blob/ or /tree/ in a GitHub style URL, for
+        example `feature/x/docs/README.md`. Branch and tag names may contain
+        slashes: the longest name that exists wins, then a commit id. The
+        full name of the ref (`refs/heads/main/docs/README.md`) works too.
+      security:
+        - session: [anonymous]
+        - token: [repo:read]
+      parameters:
+        - name: value
+          in: query
+          required: true
+          schema: {type: string, maxLength: 5000}
+      responses:
+        "200":
+          description: The ref and the path in it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RefPath"
+        "301":
+          $ref: "#/components/responses/Moved"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
   /repos/{owner}/{name}/tree:
     parameters:
       - $ref: "#/components/parameters/RepoOwner"
@@ -6461,6 +6499,73 @@ paths:
           $ref: "#/components/responses/Moved"
         "400":
           $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
+  /repos/{owner}/{name}/tree/levels:
+    parameters:
+      - $ref: "#/components/parameters/RepoOwner"
+      - $ref: "#/components/parameters/RepoName"
+    get:
+      operationId: getTreeLevels
+      tags: [code]
+      summary: The directories from the root down to a path
+      description: |
+        One listing per level, without last commits: the root first, then
+        every directory that leads to `path`. When `path` is a directory its
+        own listing is the last one; when it is a file, or does not exist, the
+        last one is the deepest directory found on the way. The file tree of
+        the code pages opens with it in one call.
+      security:
+        - session: [anonymous]
+        - token: [repo:read]
+      parameters:
+        - $ref: "#/components/parameters/CodeRef"
+        - $ref: "#/components/parameters/CodePath"
+      responses:
+        "200":
+          description: Listings, the root first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/Tree"}
+        "301":
+          $ref: "#/components/responses/Moved"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
+  /repos/{owner}/{name}/files:
+    parameters:
+      - $ref: "#/components/parameters/RepoOwner"
+      - $ref: "#/components/parameters/RepoName"
+    get:
+      operationId: listFiles
+      tags: [code]
+      summary: The paths of every file of a ref
+      description: Names only (symlinks included, submodules left out), in tree order; used by "Go to file".
+      security:
+        - session: [anonymous]
+        - token: [repo:read]
+      parameters:
+        - $ref: "#/components/parameters/CodeRef"
+      responses:
+        "200":
+          description: File paths
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileList"
+        "301":
+          $ref: "#/components/responses/Moved"
         "404":
           $ref: "#/components/responses/Problem"
         "503":
@@ -16135,12 +16240,12 @@ components:
       required: [theme, layout]
       properties:
         theme: {type: string, enum: [system, light, dark, oled, soft]}
-        layout: {type: string, enum: ["", console, foglio, corsie], description: Empty = the instance default}
+        layout: {type: string, enum: ["", console], description: Empty = the instance default. The console is the only layout since 1.37}
     UserPreferencesUpdate:
       type: object
       properties:
         theme: {type: string, enum: [system, light, dark, oled, soft]}
-        layout: {type: string, enum: ["", console, foglio, corsie]}
+        layout: {type: string, enum: ["", console, foglio, corsie], description: "foglio and corsie were removed in 1.37: they are accepted and stored as console"}
     ActionsJob:
       type: object
       required: [id, runId, key, name, needs, status, conclusion, environment, cancelRequested, approved, runsOn,
@@ -20092,8 +20197,8 @@ components:
           enum: [open, invite, closed]
         defaultLayout:
           type: string
-          enum: [console, foglio, corsie]
-          description: Shell shown to users without a layout preference
+          enum: [console]
+          description: Shell shown to users without a layout preference; always console since 1.37
         appRegistration:
           type: string
           enum: [everyone, org_owners, admins]
@@ -21011,6 +21116,22 @@ components:
           items: {$ref: "#/components/schemas/TreeEntry"}
         truncated: {type: boolean, description: The directory has more entries than listed}
         readme: {type: string, description: Path of the README of the directory}
+    RefPath:
+      type: object
+      required: [ref, path, type]
+      properties:
+        ref: {$ref: "#/components/schemas/ResolvedRef"}
+        path: {type: string, description: Empty for the root directory}
+        type: {type: string, enum: [blob, tree, missing], description: missing when the ref has no such path}
+    FileList:
+      type: object
+      required: [ref, paths, truncated]
+      properties:
+        ref: {$ref: "#/components/schemas/ResolvedRef"}
+        paths:
+          type: array
+          items: {type: string}
+        truncated: {type: boolean, description: The ref has more files than listed}
     LfsPointer:
       type: object
       required: [oid, size]
@@ -21374,6 +21495,7 @@ components:
       properties:
         id: {type: string, format: uuid}
         number: {type: integer, format: int64, description: Shared with the pull requests of the repository}
+        pull: {type: boolean, description: "True when the number is a pull request: its page is /pulls/{number}"}
         title: {type: string}
         body: {type: string, description: Markdown}
         state: {type: string, enum: [open, closed]}
@@ -21558,7 +21680,11 @@ components:
           description: |
             commented, closed, reopened, renamed, labeled, unlabeled, assigned,
             unassigned, milestoned, demilestoned, locked, unlocked, referenced
-            or cross-referenced
+            or cross-referenced; on pull requests also head_updated,
+            base_ref_changed, head_ref_deleted, ready_for_review,
+            converted_to_draft, review_requested, review_request_removed,
+            reviewed, review_dismissed, auto_merge_enabled,
+            auto_merge_disabled and merged
         actor: {type: string}
         createdAt: {type: string, format: date-time}
         label:
@@ -21567,6 +21693,10 @@ components:
         milestone: {type: string, description: Milestone title at the time of the event}
         renameFrom: {type: string}
         renameTo: {type: string}
+        from: {type: string, description: The head commit before head_updated or the base branch before base_ref_changed}
+        to: {type: string, description: The head commit after head_updated or the base branch after base_ref_changed}
+        reviewer: {type: string, description: Who a review was asked of}
+        detail: {type: string, description: "The method of auto_merge_enabled, the message of review_dismissed, the branch of head_ref_deleted"}
         stateReason: {type: string}
         lockReason: {type: string}
         comment:

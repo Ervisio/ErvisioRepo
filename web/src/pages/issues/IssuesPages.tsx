@@ -1,4 +1,4 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, Navigate, useLocation, useNavigate } from "@tanstack/react-router";
 import { useId, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import {
   useCollaborators,
@@ -20,6 +20,7 @@ import { useSession } from "../../api/identity.ts";
 import { useLinkedPulls } from "../../api/pulls.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
+import { usePageTitle } from "../../ui/shell/title.ts";
 import { Button, ConfirmDialog, EmptyState, Icon, InitialsAvatar, Input, MenuItem, MenuLabel, MenuSeparator, type IconName } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
 import { Gate, Pager, RepoFrame } from "../code/common.tsx";
@@ -290,9 +291,15 @@ function IssueLoader({ repo, number }: { repo: Repo; number: number }) {
   const issue = useIssue(repo.owner, repo.name, number);
   return (
     <Gate query={issue} notFound={<EmptyState icon="issue" title={t("detail.notFound")} />}>
-      {(i) => <IssueDetail repo={repo} issue={i} />}
+      {(i) => (i.pull ? <ToPull repo={repo} number={number} /> : <IssueDetail repo={repo} issue={i} />)}
     </Gate>
   );
+}
+
+/** Issues and pull requests share their numbers: links to comments always say /issues/<n>. */
+function ToPull({ repo, number }: { repo: Repo; number: number }) {
+  const hash = useLocation({ select: (l) => l.hash });
+  return <Navigate to="/$owner/$name/pulls/$number" params={{ owner: repo.owner, name: repo.name, number: String(number) }} hash={hash} replace />;
 }
 
 /** Title block shared by issue and pull request pages: breadcrumb, 30 px title with rename, optional meta row and tabs. */
@@ -308,7 +315,9 @@ export function WorkHeader({ kind, repo, title, number, canEdit, onRename, savin
   tabs?: ReactNode;
 }) {
   const t = useT("issues");
+  const ts = useT("shell");
   const [draft, setDraft] = useState<string | undefined>(undefined);
+  usePageTitle(`${title} · ${ts(kind === "issues" ? "title.issue" : "title.pull")} #${number} · ${repo.fullName}`);
   return (
     <header className="wk-dh">
       <nav className="wk-bc" aria-label={t("detail.crumb")}>

@@ -9,7 +9,6 @@ import { useClaimQuickTodo } from "../../ui/shell/QuickTodo.tsx";
 import { Assignee, CategoryName, DueText, LinkChip, TodoCheck } from "./bits.tsx";
 import { agenda, agendaGroups, counts, matches } from "./board.ts";
 import { AddLine, useBoard, type BoardApi } from "./TodoList.tsx";
-import "./todo.css";
 
 const storageKey = "erepo.todoDock";
 const maxRows = 6;
@@ -34,29 +33,69 @@ function remember(open: boolean) {
   }
 }
 
-/** The repository ToDo list mirrored on the code page: a floating pill that opens a small panel. */
+/** Whether a tab of the top bar can be seen: on phones the row scrolls sideways and the ToDo tab may be outside. */
+function useTabVisible(tab: string): boolean {
+  const [visible, setVisible] = useState(true);
+  useEffect(() => {
+    const el = document.querySelector(`.tb-tabs [data-tab="${tab}"]`);
+    if (!el) return;
+    const io = new IntersectionObserver((entries) => setVisible((entries.at(-1)?.intersectionRatio ?? 0) > 0.9), { threshold: [0, 0.5, 0.95] });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [tab]);
+  return visible;
+}
+
+/**
+ * The repository ToDo list mirrored on the code page: a small panel, opened with N or by a floating pill. The pill
+ * shows only where the ToDo tab, which says the same, is out of sight; without it nothing is asked until N.
+ */
 export function TodoDock({ repo }: { repo: Repo }) {
   const signedIn = !!useSession().data;
   // The server sends the count only to people who can open the list (same rule as the ToDo tab).
   if (!signedIn || repo.openTodoCount === undefined) return null;
-  return <Dock key={repo.fullName} owner={repo.owner} name={repo.name} openCount={repo.openTodoCount} />;
+  return <DockHost key={repo.fullName} owner={repo.owner} name={repo.name} openCount={repo.openTodoCount} />;
 }
 
-function Dock({ owner, name, openCount }: { owner: string; name: string; openCount: number }) {
+function DockHost({ owner, name, openCount }: { owner: string; name: string; openCount: number }) {
+  const tabVisible = useTabVisible("todo");
+  const [open, setOpen] = useState(startsOpen);
+  const [byKey, setByKey] = useState(false);
+  if (tabVisible && !open) {
+    return (
+      <OpenWithN
+        onOpen={() => {
+          remember(true);
+          setByKey(true);
+          setOpen(true);
+        }}
+      />
+    );
+  }
+  return <Dock owner={owner} name={name} openCount={openCount} open={open} setOpen={setOpen} pill={!tabVisible} focusFirst={byKey} />;
+}
+
+function OpenWithN({ onOpen }: { onOpen: () => void }) {
+  useClaimQuickTodo(onOpen);
+  return null;
+}
+
+type DockState = { openCount: number; open: boolean; setOpen: (open: boolean) => void; pill: boolean; focusFirst: boolean };
+
+function Dock({ owner, name, ...state }: { owner: string; name: string } & DockState) {
   const scope = useMemo(() => ({ owner, name }), [owner, name]);
   const api = useBoard(scope);
-  return api.denied ? null : <DockView api={api} owner={owner} name={name} openCount={openCount} />;
+  return api.denied ? null : <DockView api={api} owner={owner} name={name} {...state} />;
 }
 
-function DockView({ api, owner, name, openCount }: { api: BoardApi; owner: string; name: string; openCount: number }) {
+function DockView({ api, owner, name, openCount, open, setOpen, pill, focusFirst }: { api: BoardApi; owner: string; name: string } & DockState) {
   const t = useT("todo");
   const panelId = useId();
-  const [open, setOpen] = useState(startsOpen);
   const dockRef = useRef<HTMLDivElement>(null);
   const pillRef = useRef<HTMLButtonElement>(null);
   const addRef = useRef<HTMLInputElement>(null);
   // Focus moves only after a user action, never when a remembered panel opens with the page.
-  const wantFocus = useRef<"add" | "pill" | undefined>(undefined);
+  const wantFocus = useRef<"add" | "pill" | undefined>(focusFirst ? "add" : undefined);
   const loaded = !!api.board;
 
   const show = () => {
@@ -91,7 +130,7 @@ function DockView({ api, owner, name, openCount }: { api: BoardApi; owner: strin
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [open, setOpen]);
 
   const items = api.board?.items;
   const n = items && counts(items, api.me);
@@ -101,7 +140,7 @@ function DockView({ api, owner, name, openCount }: { api: BoardApi; owner: strin
 
   return (
     <div className="td-dock" ref={dockRef}>
-      <button ref={pillRef} type="button" className="td-dock-pill" hidden={open} aria-expanded={open} aria-controls={panelId} aria-keyshortcuts="N" onClick={show}>
+      <button ref={pillRef} type="button" className="td-dock-pill" hidden={open || !pill} aria-expanded={open} aria-controls={panelId} aria-keyshortcuts="N" onClick={show}>
         <svg className="td-dock-ring" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="12" r="9" />
           {done > 0 && <circle className="td-dock-arc" cx="12" cy="12" r="9" strokeDasharray={`${(done / total) * ringLength} ${ringLength}`} />}

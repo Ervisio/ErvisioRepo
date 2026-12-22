@@ -261,6 +261,29 @@ Commit search, gists, notifications, events, packages, projects,
 deployments, webhooks (use `/api/v1/.../hooks`), collaborators management,
 teams, App manifests and the marketplace.
 
+### Web addresses
+
+The web UI also understands the addresses of GitHub's pages, so links in
+READMEs, scripts and answers of AI assistants keep working when only the host
+changes. Pages:
+
+| Address | Opens |
+|---|---|
+| `/{owner}/{repo}/blob/{ref}/{path}`, `/tree/…`, `/blame/…`, `/edit/…`, `/commits/…` | the file, folder, blame, editor or history; branch and tag names may contain slashes or be written in full (`refs/heads/main`), the line in `#L10` is kept |
+| `/{owner}/{repo}/pull/{n}`, `/pull/{n}/files`, `/commits`, `/checks` | the pull request and its tab |
+| `/{owner}/{repo}/compare/{base}...{head}` | the comparison |
+| `/{owner}/{repo}/releases/latest`, `/actions/workflows/{file}`, `/labels/{name}` | the latest release, the runs of a workflow, the issues with a label |
+| `/{owner}` | the profile, or the organization |
+
+Files, with the permissions of the session or access token that asks:
+
+| Address | Answers |
+|---|---|
+| `/{owner}/{repo}/raw/{ref}/{path}` | redirect to the raw file |
+| `/{owner}/{repo}/archive/{ref}.zip`, `.tar.gz` | redirect to the source archive |
+| `/{owner}/{repo}/releases/download/{tag}/{file}`, `/releases/latest/download/{file}` | redirect to the release file |
+| `/{owner}/{repo}/pull/{n}.diff`, `.patch` | the changes as text |
+
 ## GraphQL (`/api/graphql`)
 
 `POST /api/graphql` and `POST /api/v3/graphql` serve the subset of the GitHub

@@ -101,7 +101,7 @@ func (s *Service) sendMail(ctx context.Context, a MailArgs) error {
 	case SubjectIssue:
 		link += "/issues/" + strconv.FormatInt(t.Number, 10)
 	case SubjectPull:
-		link += "/pull/" + strconv.FormatInt(t.Number, 10)
+		link += "/pulls/" + strconv.FormatInt(t.Number, 10)
 	case SubjectRelease:
 		if id, ok := strings.CutPrefix(t.SubjectKey, "release:"); ok {
 			link += "/releases/" + id
