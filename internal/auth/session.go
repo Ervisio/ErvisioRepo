@@ -52,7 +52,17 @@ type Sessions struct {
 	Store  SessionStore
 	Idle   time.Duration
 	MaxAge time.Duration
-	Now    func() time.Time // defaults to time.Now
+	// Lifetimes, when set, replaces Idle and MaxAge with the values in force
+	// at each call, so that a settings change applies at once.
+	Lifetimes func() (idle, maxAge time.Duration)
+	Now       func() time.Time // defaults to time.Now
+}
+
+func (s *Sessions) lifetimes() (idle, maxAge time.Duration) {
+	if s.Lifetimes != nil {
+		return s.Lifetimes()
+	}
+	return s.Idle, s.MaxAge
 }
 
 func (s *Sessions) now() time.Time {
@@ -73,7 +83,8 @@ func (s *Sessions) Create(ctx context.Context, user Principal, ip, userAgent str
 	if len(userAgent) > 512 {
 		userAgent = userAgent[:512]
 	}
-	expires := s.now().Add(s.MaxAge)
+	_, maxAge := s.lifetimes()
+	expires := s.now().Add(maxAge)
 	if err := s.Store.InsertSession(ctx, dbgen.InsertSessionParams{
 		ID: id, TokenHash: hash, UserID: user.UserID, CsrfToken: csrf, Ip: ip, UserAgent: userAgent,
 		ExpiresAt: pgtype.Timestamptz{Time: expires, Valid: true},
@@ -100,7 +111,11 @@ func (s *Sessions) Lookup(ctx context.Context, token string) (Session, error) {
 		return Session{}, fmt.Errorf("get session: %w", err)
 	}
 	now := s.now()
-	if !row.ExpiresAt.Time.After(now) || !row.LastSeenAt.Time.Add(s.Idle).After(now) || row.SuspendedAt.Valid {
+	idle, maxAge := s.lifetimes()
+	// The stored expiry was set at sign-in; a shorter maximum age set since
+	// then applies to the open sessions too.
+	tooOld := row.CreatedAt.Valid && !row.CreatedAt.Time.Add(maxAge).After(now)
+	if tooOld || !row.ExpiresAt.Time.After(now) || !row.LastSeenAt.Time.Add(idle).After(now) || row.SuspendedAt.Valid {
 		if err := s.Store.DeleteSession(ctx, row.ID); err != nil {
 			return Session{}, fmt.Errorf("delete expired session: %w", err)
 		}

@@ -9,6 +9,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"sync"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -31,12 +32,16 @@ type Options struct {
 }
 
 // Service stores the overrides of the web admin and computes the settings
-// the next start will run with.
+// the next start will run with. Live settings (config.Live) are handed to
+// the functions of OnLive as soon as they are saved.
 type Service struct {
-	opt     Options
-	q       *dbgen.Queries
-	base    *config.Config // file + environment at start, before overrides
+	opt  Options
+	q    *dbgen.Queries
+	base *config.Config // file + environment at start, before overrides
+
+	mu      sync.Mutex
 	running *config.Config // the configuration this process runs with
+	onLive  []func(*config.Config)
 }
 
 // New returns a Service; call Apply before serving requests.
@@ -76,13 +81,55 @@ var ErrEmpty = errors.New("no setting to change")
 // logged and skipped; only a database error is returned, and then the caller
 // should go on with base.
 func (s *Service) Apply(ctx context.Context, base *config.Config) (*config.Config, error) {
-	s.base, s.running = base, base
+	s.base = base
+	s.setRunning(base)
 	cfg, err := s.Overlay(ctx, base)
 	if err != nil {
 		return base, err
 	}
-	s.running = cfg
+	s.setRunning(cfg)
 	return cfg, nil
+}
+
+func (s *Service) setRunning(cfg *config.Config) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.running = cfg
+}
+
+// OnLive adds a function called with the whole configuration after a live
+// setting changed. Add them before serving requests.
+func (s *Service) OnLive(fn func(*config.Config)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onLive = append(s.onLive, fn)
+}
+
+// applyLive brings the live settings of next into the running configuration
+// and tells the services that use them.
+func (s *Service) applyLive(next *config.Config) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	run := *s.running
+	runVals, nextVals := Values(&run), Values(next)
+	changed := false
+	for _, k := range config.Editable {
+		if !config.Live(k) || reflect.DeepEqual(runVals[k], nextVals[k]) {
+			continue
+		}
+		if err := set(&run, k, nextVals[k]); err != nil {
+			return fmt.Errorf("apply %s: %w", k, err)
+		}
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	s.running = &run
+	for _, fn := range s.onLive {
+		fn(&run)
+	}
+	return nil
 }
 
 // Overlay applies the stored overrides on base, logging the skipped ones.
@@ -149,6 +196,9 @@ func (s *Service) Document(ctx context.Context) (Document, error) {
 }
 
 func (s *Service) document(base *config.Config, ov map[string]json.RawMessage) Document {
+	s.mu.Lock()
+	running := s.running
+	s.mu.Unlock()
 	next, skipped := Overlay(base, ov, s.opt.LookupEnv)
 	applied := make(map[string]bool, len(ov))
 	for k := range ov {
@@ -158,7 +208,7 @@ func (s *Service) document(base *config.Config, ov map[string]json.RawMessage) D
 		delete(applied, sk.Key)
 	}
 	def := config.Default()
-	defVals, baseVals, nextVals, runVals := Values(&def), Values(base), Values(next), Values(s.running)
+	defVals, baseVals, nextVals, runVals := Values(&def), Values(base), Values(next), Values(running)
 	doc := Document{Settings: make([]Setting, 0, len(config.Editable))}
 	for _, k := range config.Editable {
 		st := Setting{Key: k, Value: nextVals[k], FileValue: baseVals[k], Locked: Locked(base, k, s.opt.LookupEnv)}
@@ -181,7 +231,7 @@ func (s *Service) document(base *config.Config, ov map[string]json.RawMessage) D
 
 // Update stores the given values as overrides. A value equal to the one of
 // config.toml removes the override. The resulting configuration must be
-// valid as a whole; changes apply at the next start.
+// valid as a whole. Live settings apply at once, the others at the next start.
 func (s *Service) Update(ctx context.Context, actor uuid.UUID, ip string, values map[string]json.RawMessage) (Document, error) {
 	if len(values) == 0 {
 		return Document{}, ErrEmpty
@@ -272,5 +322,9 @@ func (s *Service) Update(ctx context.Context, actor uuid.UUID, ip string, values
 		return Document{}, fmt.Errorf("commit: %w", err)
 	}
 	s.opt.Log.Info("instance settings updated", "keys", keys)
+	next, _ := Overlay(base, ov, s.opt.LookupEnv)
+	if err := s.applyLive(next); err != nil {
+		return Document{}, err
+	}
 	return s.document(base, ov), nil
 }

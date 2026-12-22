@@ -20,8 +20,33 @@ type Middleware struct {
 	Tokens         *Tokens // nil refuses every access token
 	Cookies        Cookies
 	TrustedProxies []netip.Prefix
-	Problem        ProblemWriter
-	Log            *slog.Logger
+	// Proxies records the untrusted proxies in front of the server; may be nil.
+	Proxies *ProxyWatch
+	Problem ProblemWriter
+	// ProblemCode is Problem with a stable machine-readable code (one of the
+	// Code constants); nil falls back to Problem.
+	ProblemCode func(w http.ResponseWriter, status int, code, detail string)
+	Log         *slog.Logger
+}
+
+// Codes of the problem documents written by the middleware.
+const (
+	CodeAuthRequired     = "auth_required"
+	CodeSessionExpired   = "session_expired"
+	CodeTokenInvalid     = "token_invalid"
+	CodeTokenExpired     = "token_expired"
+	CodeTokenNotAccepted = "token_not_accepted"
+	CodeTokenScope       = "token_scope"
+	CodeAdminRequired    = "admin_required"
+	CodeCSRF             = "csrf_failed"
+)
+
+func (m *Middleware) problem(w http.ResponseWriter, status int, code, detail string) {
+	if m.ProblemCode != nil {
+		m.ProblemCode(w, status, code, detail)
+		return
+	}
+	m.Problem(w, status, detail)
 }
 
 type requestInfoKey struct{}
@@ -68,6 +93,7 @@ func (m *Middleware) LoadV1Session(next http.Handler) http.Handler {
 func (m *Middleware) loadSession(next http.Handler, allowErvisioCode bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
+		m.Proxies.See(r, m.TrustedProxies)
 		ri := RequestInfo{IP: ClientIP(r, m.TrustedProxies), UserAgent: r.UserAgent()}
 		if bearer, ok := bearerToken(r); ok {
 			// An access token replaces the cookies: the session cookie of
@@ -77,12 +103,15 @@ func (m *Middleware) loadSession(next http.Handler, allowErvisioCode bool) http.
 			case err == nil && (p.Installation != nil || p.UserApp != nil):
 				// App tokens are bounded by a permission set that only the
 				// GitHub-compatible API (/api/v3) and git enforce.
-				m.Problem(w, http.StatusForbidden, "App tokens are accepted by /api/v3 and git only")
+				m.problem(w, http.StatusForbidden, CodeTokenNotAccepted, "App tokens are accepted by /api/v3 and git only")
 			case err == nil:
 				next.ServeHTTP(w, r.WithContext(WithRequestInfo(WithPrincipal(ctx, p), ri)))
+			case errors.Is(err, ErrTokenExpired):
+				w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token", error_description="the access token expired"`)
+				m.problem(w, http.StatusUnauthorized, CodeTokenExpired, "the access token has expired")
 			case errors.Is(err, ErrNoToken):
 				w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
-				m.Problem(w, http.StatusUnauthorized, "invalid or expired access token")
+				m.problem(w, http.StatusUnauthorized, CodeTokenInvalid, "invalid or expired access token")
 			default:
 				m.Log.ErrorContext(ctx, "load access token", "error", err)
 				m.Problem(w, http.StatusServiceUnavailable, "")
@@ -152,7 +181,7 @@ func (m *Middleware) CSRF(next http.Handler) http.Handler {
 		switch r.Header.Get("Sec-Fetch-Site") {
 		case "", "same-origin", "none":
 		default:
-			m.Problem(w, http.StatusForbidden, "cross-site request refused")
+			m.problem(w, http.StatusForbidden, CodeCSRF, "cross-site request refused")
 			return
 		}
 		header := r.Header.Get(CSRFHeader)
@@ -162,7 +191,7 @@ func (m *Middleware) CSRF(next http.Handler) http.Handler {
 			ok = ok && EqualTokens(header, want)
 		}
 		if !ok {
-			m.Problem(w, http.StatusForbidden, "missing or invalid CSRF token")
+			m.problem(w, http.StatusForbidden, CodeCSRF, "missing or invalid CSRF token")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -173,7 +202,11 @@ func (m *Middleware) CSRF(next http.Handler) http.Handler {
 func (m *Middleware) RequireUser(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := PrincipalFrom(r.Context()); !ok {
-			m.Problem(w, http.StatusUnauthorized, "authentication required")
+			code := CodeAuthRequired
+			if RequestInfoFrom(r.Context()).SessionToken != "" {
+				code = CodeSessionExpired
+			}
+			m.problem(w, http.StatusUnauthorized, code, "authentication required")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -185,7 +218,7 @@ func (m *Middleware) RequireUser(next http.Handler) http.Handler {
 func (m *Middleware) RequireAdmin(next http.Handler) http.Handler {
 	return m.RequireUser(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if p, _ := PrincipalFrom(r.Context()); !p.IsAdmin() {
-			m.Problem(w, http.StatusForbidden, "instance admin required")
+			m.problem(w, http.StatusForbidden, CodeAdminRequired, "instance admin required")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -268,18 +301,18 @@ func (m *Middleware) authorizeConnector(w http.ResponseWriter, r *http.Request, 
 
 func (m *Middleware) authorizeToken(w http.ResponseWriter, r *http.Request, next http.Handler, p Principal, scopes []string, accepted bool) {
 	if !accepted {
-		m.Problem(w, http.StatusForbidden, "this operation does not accept access tokens")
+		m.problem(w, http.StatusForbidden, CodeTokenNotAccepted, "this operation does not accept access tokens")
 		return
 	}
 	for _, s := range scopes {
 		if !p.HasScope(s) {
 			w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope", scope="`+strings.Join(scopes, " ")+`"`)
-			m.Problem(w, http.StatusForbidden, "the access token lacks the scope "+s)
+			m.problem(w, http.StatusForbidden, CodeTokenScope, "the access token lacks the scope "+s)
 			return
 		}
 	}
 	if slices.Contains(scopes, ScopeAdmin) && !p.IsAdmin() {
-		m.Problem(w, http.StatusForbidden, "instance admin required")
+		m.problem(w, http.StatusForbidden, CodeAdminRequired, "instance admin required")
 		return
 	}
 	next.ServeHTTP(w, r)

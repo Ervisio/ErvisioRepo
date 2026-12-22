@@ -356,7 +356,7 @@ func (s *Service) issueDeviceToken(ctx context.Context, q *dbgen.Queries, row db
 	if err != nil {
 		return DeviceToken{}, err
 	}
-	ttl := s.maxTTL
+	ttl := s.maxTTL()
 	if ttl <= 0 {
 		ttl = 90 * 24 * time.Hour
 	}

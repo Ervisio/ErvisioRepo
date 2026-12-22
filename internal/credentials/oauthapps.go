@@ -688,7 +688,7 @@ func (s *Service) issueGrantToken(ctx context.Context, q *dbgen.Queries, app OAu
 	}
 	idText := id.String()
 	name += " (OAuth " + idText[len(idText)-8:] + ")"
-	ttl := s.maxTTL
+	ttl := s.maxTTL()
 	if ttl <= 0 {
 		ttl = 90 * 24 * time.Hour
 	}

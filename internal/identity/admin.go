@@ -33,17 +33,19 @@ const (
 
 // AdminUser is an account as listed by the instance admin.
 type AdminUser struct {
-	ID           uuid.UUID
-	Username     string
-	DisplayName  string
-	AvatarURL    string
-	Email        string
-	Role         string
-	IsBot        bool
-	SuspendedAt  *time.Time
-	Has2FA       bool
-	CreatedAt    time.Time
-	LastActivity *time.Time
+	ID          uuid.UUID
+	Username    string
+	DisplayName string
+	AvatarURL   string
+	Email       string
+	// EmailVerified tells whether Email, the primary address, is verified.
+	EmailVerified bool
+	Role          string
+	IsBot         bool
+	SuspendedAt   *time.Time
+	Has2FA        bool
+	CreatedAt     time.Time
+	LastActivity  *time.Time
 }
 
 // AdminUserFilter selects the users of AdminListUsers.
@@ -116,7 +118,7 @@ func (s *Service) AdminListUsers(ctx context.Context, f AdminUserFilter) ([]Admi
 	var total int64
 	for _, r := range rows {
 		total = r.Total
-		out = append(out, AdminUser{ID: r.ID, Username: r.Username, DisplayName: r.DisplayName, AvatarURL: r.AvatarUrl, Email: r.Email,
+		out = append(out, AdminUser{ID: r.ID, Username: r.Username, DisplayName: r.DisplayName, AvatarURL: r.AvatarUrl, Email: r.Email, EmailVerified: r.EmailVerified,
 			Role: r.Role, IsBot: r.IsBot, SuspendedAt: timePtr(r.SuspendedAt), Has2FA: r.Has2fa, CreatedAt: r.CreatedAt.Time,
 			LastActivity: timePtr(r.LastActivity)})
 	}
@@ -153,7 +155,7 @@ func (s *Service) AdminGetUser(ctx context.Context, username string) (AdminUser,
 	if err != nil {
 		return AdminUser{}, fmt.Errorf("get user: %w", err)
 	}
-	return AdminUser{ID: r.ID, Username: r.Username, DisplayName: r.DisplayName, AvatarURL: r.AvatarUrl, Email: r.Email,
+	return AdminUser{ID: r.ID, Username: r.Username, DisplayName: r.DisplayName, AvatarURL: r.AvatarUrl, Email: r.Email, EmailVerified: r.EmailVerified,
 		Role: r.Role, IsBot: r.IsBot, SuspendedAt: timePtr(r.SuspendedAt), Has2FA: r.Has2fa, CreatedAt: r.CreatedAt.Time,
 		LastActivity: timePtr(r.LastActivity)}, nil
 }
@@ -199,7 +201,7 @@ func (s *Service) AdminUpdateUser(ctx context.Context, actor uuid.UUID, username
 				return fmt.Errorf("set role: %w", err)
 			}
 			err := audit.Record(ctx, q, audit.Event{Actor: actor, Action: audit.ActionAdminUserRole, TargetType: "user",
-				TargetID: target, IP: c.IP, Data: map[string]any{"from": u.Role, "to": *in.Role}})
+				TargetID: target, IP: c.IP, Data: map[string]any{"from": u.Role, "to": *in.Role, "cli": actor == uuid.Nil}})
 			if err != nil {
 				return err
 			}
@@ -250,17 +252,13 @@ func revokeAccess(ctx context.Context, q *dbgen.Queries, id uuid.UUID) error {
 
 // AdminReset2FA removes the TOTP, recovery codes and passkeys of an account.
 func (s *Service) AdminReset2FA(ctx context.Context, actor uuid.UUID, username string, c Client) error {
-	return s.tx(ctx, func(q *dbgen.Queries) error {
-		u, err := q.GetUserByUsername(ctx, username)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
-		}
+	var n unlockNotice
+	err := s.tx(ctx, func(q *dbgen.Queries) error {
+		u, err := s.humanAccount(ctx, q, username)
 		if err != nil {
-			return fmt.Errorf("get user: %w", err)
+			return err
 		}
-		if u.IsBot {
-			return ErrBotAccount
-		}
+		n.Account = u.ID.String()
 		if _, err := q.DeleteTOTP(ctx, u.ID); err != nil {
 			return fmt.Errorf("delete totp: %w", err)
 		}
@@ -274,8 +272,13 @@ func (s *Service) AdminReset2FA(ctx context.Context, actor uuid.UUID, username s
 			return fmt.Errorf("delete mfa challenges: %w", err)
 		}
 		return audit.Record(ctx, q, audit.Event{Actor: actor, Action: audit.ActionAdminUser2FAReset, TargetType: "user",
-			TargetID: u.ID.String(), IP: c.IP})
+			TargetID: u.ID.String(), IP: c.IP, Data: recoveryData(actor)})
 	})
+	if err != nil {
+		return err
+	}
+	s.unlocked(n) // wrong codes of the removed factor count no more
+	return s.notifyUnlock(ctx, n)
 }
 
 // AdminListInvites returns a page of invitations and their total.

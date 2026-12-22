@@ -140,8 +140,9 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, ln net.Lis
 		gitTier = tiering.Tier
 		defer tiering.Evictor.Close()
 	}
+	orgMailer := orgs.MailerFor(cfg, dbgen.New(pool), sender, log)
 	jobOpts := []jobs.Option{jobs.WithStorage(storage, log), storageCfg.RelocationJobsOption(storage), identity.JobsOption(mailer),
-		orgs.JobsOption(orgs.MailerFor(cfg, dbgen.New(pool), sender, log))}
+		orgs.JobsOption(orgMailer)}
 	jobOpts = append(jobOpts, releases.JobsOption(dbgen.New(pool), storage, log))
 	if gitTier != nil {
 		jobOpts = append(jobOpts, repos.JobsOption(gitTier, log))
@@ -214,6 +215,10 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, ln net.Lis
 	if err != nil {
 		return err
 	}
+	// The sign-in policy saved in the web admin applies without a restart.
+	mailer.Policy, orgMailer.Policy = ids.Policy, ids.Policy
+	settingsSvc.OnLive(func(c *config.Config) { ids.ApplyPolicy(c.Auth) })
+	go ids.Service.WatchUnlocks(ctx)
 	mfaSvc, err := setupMFA(cfg, pool, ids, log)
 	if err != nil {
 		return err
@@ -226,6 +231,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, ln net.Lis
 	if err != nil {
 		return err
 	}
+	proxyWatch := &auth.ProxyWatch{}
 	if n, err := ids.Service.CountUsers(ctx); err == nil && n == 0 {
 		log.Warn("no accounts yet: the first user to register becomes the instance admin")
 	}
@@ -247,14 +253,14 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, ln net.Lis
 	appsSvc := apps.New(apps.Options{Pool: pool, Webhooks: hooks, AppRegistration: cfg.Security.AppRegistration,
 		Log: log.With("component", "apps")})
 	creds := credentials.New(credentials.Options{Pool: pool, Log: log,
-		TokenMaxTTL: time.Duration(cfg.Auth.TokenMaxTTL), PublicURL: cfg.Server.PublicURL,
+		TokenMaxTTL: time.Duration(cfg.Auth.TokenMaxTTL), Policy: ids.Policy, PublicURL: cfg.Server.PublicURL,
 		AppRegistration: cfg.Security.AppRegistration, MCPEnabled: cfg.MCP.Enabled,
 		MCPDynamicRegistration: cfg.MCP.DynamicRegistration})
 	var git *gitTransports
 	var repoSvc *repos.Service
 	if gitTier != nil {
 		repoSvc = repos.New(repos.Options{Pool: pool, Tier: gitTier, Head: journal.Head, Jobs: runner, Log: log})
-		if git, err = setupGitTransports(cfg, pool, gitTier, repoSvc, journal.TransportHooks(gitTier), ids, creds, proxies, lfsSrv,
+		if git, err = setupGitTransports(cfg, pool, gitTier, repoSvc, journal.TransportHooks(gitTier), ids, creds, proxies, proxyWatch, lfsSrv,
 			actionsJobTokens(actionsSvc), appsSvc, log); err != nil {
 			return err
 		}
@@ -297,7 +303,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, ln net.Lis
 		Avatars:     avatars.New(avatars.Options{Pool: pool, Targets: storage, ServerURL: cfg.Server.PublicURL, Log: log}),
 		Identity:    ids.Service,
 		MFA:         mfaSvc,
-		Orgs:        orgs.New(orgs.Options{Pool: pool, Jobs: runner, Log: log, Config: cfg}),
+		Orgs:        orgs.New(orgs.Options{Pool: pool, Jobs: runner, Log: log, Config: cfg, Policy: ids.Policy}),
 		Audit:       dbgen.New(pool),
 		Credentials: creds,
 		Apps:        appsSvc,
@@ -305,7 +311,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, ln net.Lis
 		Auth: &auth.Middleware{
 			Sessions: ids.Sessions, Tokens: &auth.Tokens{Store: dbgen.New(pool), Jobs: actionsJobTokens(actionsSvc), Apps: appsSvc,
 				Connectors: creds},
-			Cookies: auth.CookiesFor(cfg.Server.PublicURL), TrustedProxies: proxies, Log: log,
+			Cookies: auth.CookiesFor(cfg.Server.PublicURL), TrustedProxies: proxies, Proxies: proxyWatch, Log: log,
 		},
 	}
 	if repoSvc != nil {

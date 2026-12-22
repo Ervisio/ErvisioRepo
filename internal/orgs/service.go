@@ -57,14 +57,13 @@ const (
 
 // Service implements the organization flows.
 type Service struct {
-	pool           *pgxpool.Pool
-	q              *dbgen.Queries
-	jobs           identity.Enqueuer
-	log            *slog.Logger
-	mailOn         bool
-	verifyRequired bool
-	inviteTTL      time.Duration
-	now            func() time.Time
+	pool   *pgxpool.Pool
+	q      *dbgen.Queries
+	jobs   identity.Enqueuer
+	log    *slog.Logger
+	mailOn bool
+	policy *config.AuthPolicy
+	now    func() time.Time
 }
 
 // Options configures a Service.
@@ -73,6 +72,8 @@ type Options struct {
 	Jobs   identity.Enqueuer // nil drops mail jobs (tests)
 	Log    *slog.Logger
 	Config *config.Config
+	// Policy is the [auth] section in force; nil keeps the one of Config.
+	Policy *config.AuthPolicy
 	Now    func() time.Time // defaults to time.Now
 }
 
@@ -86,12 +87,19 @@ func New(o Options) *Service {
 	if now == nil {
 		now = time.Now
 	}
+	policy := o.Policy
+	if policy == nil {
+		policy = config.NewAuthPolicy(o.Config.Auth)
+	}
 	return &Service{
 		pool: o.Pool, q: dbgen.New(o.Pool), jobs: o.Jobs, log: log,
-		mailOn: o.Config.Mail.Enabled, verifyRequired: o.Config.Mail.Enabled && o.Config.Auth.RequireVerifiedEmail,
-		inviteTTL: time.Duration(o.Config.Auth.InviteTTL), now: now,
+		mailOn: o.Config.Mail.Enabled, policy: policy, now: now,
 	}
 }
+
+func (s *Service) verifyRequired() bool { return s.mailOn && s.policy.Get().RequireVerifiedEmail }
+
+func (s *Service) inviteTTL() time.Duration { return time.Duration(s.policy.Get().InviteTTL) }
 
 // MailEnabled reports whether invitations are sent by mail; otherwise their
 // link is returned at creation.

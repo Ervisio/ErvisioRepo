@@ -226,10 +226,11 @@ func (s *Service) BeginWebAuthnLogin(ctx context.Context, token string) (json.Ra
 	if s.wa == nil {
 		return nil, ErrWebAuthnOff
 	}
-	ch, err := s.secondFactor(ctx, token)
+	ch, attempt, err := s.secondFactor(ctx, token)
 	if err != nil {
 		return nil, err
 	}
+	attempt.Cancel() // only the options so far
 	u, err := s.loadUser(ctx, ch.UserID.UUID, false)
 	if err != nil {
 		return nil, err
@@ -256,10 +257,11 @@ func (s *Service) FinishWebAuthnLogin(ctx context.Context, token string, credent
 	if s.wa == nil {
 		return identity.LoginResult{}, ErrWebAuthnOff
 	}
-	ch, err := s.secondFactor(ctx, token)
+	ch, attempt, err := s.secondFactor(ctx, token)
 	if err != nil {
 		return identity.LoginResult{}, err
 	}
+	defer attempt.Cancel()
 	if len(ch.Webauthn) == 0 {
 		return identity.LoginResult{}, ErrChallenge
 	}
@@ -274,7 +276,7 @@ func (s *Service) FinishWebAuthnLogin(ctx context.Context, token string, credent
 	}
 	parsed, err := protocol.ParseCredentialRequestResponseBytes(credential)
 	if err != nil {
-		return identity.LoginResult{}, s.fail(ctx, ch, MethodWebAuthn, c)
+		return identity.LoginResult{}, s.fail(ctx, ch, attempt, MethodWebAuthn, c)
 	}
 	u, err := s.loadUser(ctx, ch.UserID.UUID, false)
 	if err != nil {
@@ -282,13 +284,18 @@ func (s *Service) FinishWebAuthnLogin(ctx context.Context, token string, credent
 	}
 	cred, err := s.wa.ValidateLogin(u, session, parsed)
 	if err != nil || cred.Authenticator.CloneWarning {
-		return identity.LoginResult{}, s.fail(ctx, ch, MethodWebAuthn, c)
+		return identity.LoginResult{}, s.fail(ctx, ch, attempt, MethodWebAuthn, c)
 	}
 	if err := s.touchCredential(ctx, u.id, cred); err != nil {
 		return identity.LoginResult{}, err
 	}
-	return s.finish(ctx, ch, oldToken, c, MethodWebAuthn)
+	return s.finish(ctx, ch, attempt, oldToken, c, MethodWebAuthn)
 }
+
+// passkeyStartsPerHour bounds the passkey ceremonies started from one
+// address. Every opening of the sign-in page starts one, to suggest the
+// passkeys in the name field, so it only stops a flood of challenges.
+const passkeyStartsPerHour = 1200
 
 // BeginPasskeyLogin starts a passwordless sign-in with a discoverable
 // credential. It returns the ceremony token and the options for
@@ -297,7 +304,7 @@ func (s *Service) BeginPasskeyLogin(ctx context.Context, c identity.Client) (str
 	if s.wa == nil {
 		return "", nil, ErrWebAuthnOff
 	}
-	if ok, wait := s.limiter.AllowAction(auth.IPKey("passkey:" + c.IP)); !ok {
+	if ok, wait := s.limiter.AllowRate("passkey:"+auth.AddressGroup(c.IP), passkeyStartsPerHour); !ok {
 		return "", nil, &identity.RateLimitError{RetryAfter: wait}
 	}
 	assertion, session, err := s.wa.BeginDiscoverableLogin(webauthn.WithUserVerification(protocol.VerificationRequired))
@@ -309,14 +316,11 @@ func (s *Service) BeginPasskeyLogin(ctx context.Context, c identity.Client) (str
 
 // FinishPasskeyLogin verifies a passkey assertion and starts the session.
 // A passkey with user verification is two factors in one, so no further
-// step follows.
+// step follows. It cannot be guessed: a good one signs in even while its
+// address or account is locked, only the bad ones are counted.
 func (s *Service) FinishPasskeyLogin(ctx context.Context, token string, credential []byte, oldToken string, c identity.Client) (identity.LoginResult, error) {
 	if s.wa == nil {
 		return identity.LoginResult{}, ErrWebAuthnOff
-	}
-	ipKey := auth.IPKey(c.IP)
-	if wait := s.limiter.LoginWait(ipKey); wait > 0 {
-		return identity.LoginResult{}, &identity.RateLimitError{RetryAfter: wait}
 	}
 	_, session, err := s.takeCeremony(ctx, token, kindPasskey)
 	if err != nil {
@@ -324,8 +328,7 @@ func (s *Service) FinishPasskeyLogin(ctx context.Context, token string, credenti
 	}
 	parsed, err := protocol.ParseCredentialRequestResponseBytes(credential)
 	if err != nil {
-		s.limiter.Fail(ipKey)
-		return identity.LoginResult{}, ErrInvalidPasskey
+		return identity.LoginResult{}, s.rejectPasskey("", c)
 	}
 	var found *waUser
 	handler := func(_, userHandle []byte) (webauthn.User, error) {
@@ -342,17 +345,28 @@ func (s *Service) FinishPasskeyLogin(ctx context.Context, token string, credenti
 	}
 	_, cred, err := s.wa.ValidatePasskeyLogin(handler, session, parsed)
 	if err != nil || found == nil || cred.Authenticator.CloneWarning {
-		s.limiter.Fail(ipKey)
+		name := ""
 		if found != nil {
+			name = found.name
 			s.record(ctx, audit.Event{Actor: found.id, Action: ActionFailed, TargetType: "user",
 				TargetID: found.id.String(), IP: c.IP, Data: map[string]any{"method": "passkey"}})
 		}
-		return identity.LoginResult{}, ErrInvalidPasskey
+		return identity.LoginResult{}, s.rejectPasskey(name, c)
 	}
 	if err := s.touchCredential(ctx, found.id, cred); err != nil {
 		return identity.LoginResult{}, err
 	}
 	return s.ids.StartSession(ctx, found.id, oldToken, c, "passkey")
+}
+
+// rejectPasskey counts a bad passkey response against the client address.
+func (s *Service) rejectPasskey(name string, c identity.Client) error {
+	wait := s.limiter.Reject(auth.AddressKey(auth.ChannelWeb, c.IP), "",
+		auth.Detail{Name: name, Reason: auth.ReasonPasskey, Agent: c.UserAgent})
+	if wait > 0 {
+		return &identity.RateLimitError{RetryAfter: wait}
+	}
+	return ErrInvalidPasskey
 }
 
 // ceremony stores a WebAuthn ceremony (the session data) as a challenge

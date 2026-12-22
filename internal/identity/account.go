@@ -13,7 +13,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Ervisio/ErvisioRepo/internal/audit"
-	"github.com/Ervisio/ErvisioRepo/internal/auth"
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
 )
 
@@ -119,7 +118,7 @@ func (s *Service) ChangePassword(ctx context.Context, userID, keep uuid.UUID, cu
 		return fmt.Errorf("check password: %w", err)
 	}
 	if has {
-		if err := s.VerifyPassword(ctx, userID, current); err != nil {
+		if err := s.VerifyPassword(ctx, userID, current, c); err != nil {
 			return err
 		}
 	}
@@ -140,7 +139,7 @@ func (s *Service) ChangePassword(ctx context.Context, userID, keep uuid.UUID, cu
 	if err != nil {
 		return err
 	}
-	s.limiter.Reset(auth.AccountKey(userID.String()))
+	s.limiter.ClearAccount(userID.String())
 	return nil
 }
 
@@ -303,6 +302,9 @@ func (s *Service) ResendEmailVerification(ctx context.Context, userID, emailID u
 	}
 	if err != nil {
 		return fmt.Errorf("get email: %w", err)
+	}
+	if !s.mailOn {
+		return ErrMailDisabled
 	}
 	if err := s.allowAction(c); err != nil {
 		return err

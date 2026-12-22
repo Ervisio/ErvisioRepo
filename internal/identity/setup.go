@@ -17,6 +17,8 @@ import (
 
 // Stack is the account machinery built from the configuration.
 type Stack struct {
+	// Policy is the [auth] section in force; change it with ApplyPolicy.
+	Policy   *config.AuthPolicy
 	Hasher   *auth.Hasher
 	Sessions *auth.Sessions
 	Limiter  *auth.Limiter
@@ -32,31 +34,46 @@ func HasherParams(a config.Auth) auth.Argon2Params {
 	}
 }
 
+// limiterConfig converts the sign-in protection settings.
+func limiterConfig(a config.Auth) auth.LimiterConfig {
+	return auth.LimiterConfig{
+		Off:                 !a.LoginProtection,
+		FreeFailuresAccount: a.LoginFreeFailuresAccount, FreeFailuresAccountAll: a.LoginFreeFailuresAccountAll,
+		FreeFailuresIP: a.LoginFreeFailuresIP,
+		BackoffBase:    time.Duration(a.LoginBackoffBase), BackoffMax: time.Duration(a.LoginBackoffMax),
+		ActionsPerHour: a.ActionsPerIPPerHour,
+	}
+}
+
 // Setup builds the hasher, sessions, limiter and service. jobs may be nil
 // (mail jobs are dropped).
 func Setup(cfg *config.Config, pool *pgxpool.Pool, jobs Enqueuer, log *slog.Logger, now func() time.Time) (*Stack, error) {
-	a := cfg.Auth
-	h, err := auth.NewHasher(HasherParams(a), a.Argon2MaxConcurrent)
+	h, err := auth.NewHasher(HasherParams(cfg.Auth), cfg.Auth.Argon2MaxConcurrent)
 	if err != nil {
 		return nil, fmt.Errorf("password hasher: %w", err)
 	}
-	ss := &auth.Sessions{Store: dbgen.New(pool), Idle: time.Duration(a.SessionIdleTimeout), MaxAge: time.Duration(a.SessionMaxAge), Now: now}
-	lim := auth.NewLimiter(auth.LimiterConfig{
-		FreeFailuresAccount: a.LoginFreeFailuresAccount, FreeFailuresIP: a.LoginFreeFailuresIP,
-		BackoffBase: time.Duration(a.LoginBackoffBase), BackoffMax: time.Duration(a.LoginBackoffMax),
-		ActionsPerHour: a.ActionsPerIPPerHour,
-	}, now)
-	svc := New(Options{Pool: pool, Hasher: h, Sessions: ss, Limiter: lim, Jobs: jobs, Log: log, Config: cfg, Now: now})
-	return &Stack{Hasher: h, Sessions: ss, Limiter: lim, Service: svc}, nil
+	policy := config.NewAuthPolicy(cfg.Auth)
+	ss := &auth.Sessions{Store: dbgen.New(pool), Now: now, Lifetimes: func() (idle, maxAge time.Duration) {
+		a := policy.Get()
+		return time.Duration(a.SessionIdleTimeout), time.Duration(a.SessionMaxAge)
+	}}
+	lim := auth.NewLimiter(limiterConfig(cfg.Auth), now)
+	svc := New(Options{Pool: pool, Hasher: h, Sessions: ss, Limiter: lim, Jobs: jobs, Log: log, Config: cfg, Policy: policy, Now: now})
+	lim.OnLock(svc.recordLock)
+	return &Stack{Policy: policy, Hasher: h, Sessions: ss, Limiter: lim, Service: svc}, nil
+}
+
+// ApplyPolicy puts the sign-in policy a in force at once: limits, session
+// lifetimes, password rules, two-factor policy and link lifetimes. The
+// password hash parameters and the OIDC providers are read only at start.
+func (s *Stack) ApplyPolicy(a config.Auth) {
+	s.Policy.Set(a)
+	s.Limiter.Configure(limiterConfig(a))
 }
 
 // MailerFor builds the Mailer of the mail and cleanup jobs from cfg.
 func MailerFor(cfg *config.Config, q *dbgen.Queries, s mail.Sender, log *slog.Logger) *Mailer {
-	return &Mailer{
-		Queries: q, Sender: s, PublicURL: cfg.Server.PublicURL,
-		VerifyTTL: time.Duration(cfg.Auth.VerifyTokenTTL), ResetTTL: time.Duration(cfg.Auth.ResetTokenTTL),
-		IdleTTL: time.Duration(cfg.Auth.SessionIdleTimeout), Log: log,
-	}
+	return &Mailer{Queries: q, Sender: s, PublicURL: cfg.Server.PublicURL, Policy: config.NewAuthPolicy(cfg.Auth), Log: log}
 }
 
 // EnqueueFunc adapts a function to Enqueuer.

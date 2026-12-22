@@ -13,9 +13,11 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"golang.org/x/crypto/ssh"
@@ -68,7 +70,8 @@ type Options struct {
 	HostKeys  []ssh.Signer
 	// LFS, when set, serves git-lfs-authenticate and git-lfs-transfer.
 	LFS LFS
-	// Failures slows down clients that fail to authenticate, per IP.
+	// Failures counts the clients that offer no known key, per address, on
+	// the SSH channel. A registered key always signs in.
 	Failures *auth.Limiter
 	// Requests is the hourly git request budget per account; nil disables it.
 	Requests *auth.Limiter
@@ -117,20 +120,34 @@ func New(o Options) (*Server, error) {
 	}
 	s := &Server{o: o, sem: make(chan struct{}, o.MaxConnections), conns: map[net.Conn]struct{}{}}
 	s.base, s.cancel = context.WithCancel(context.Background())
-	s.cfg = &ssh.ServerConfig{
-		PublicKeyCallback: s.publicKey,
-		MaxAuthTries:      6,
-		ServerVersion:     "SSH-2.0-ErvisioRepo",
-	}
+	// Each connection adds its own PublicKeyCallback.
+	s.cfg = &ssh.ServerConfig{MaxAuthTries: maxAuthTries, ServerVersion: "SSH-2.0-ErvisioRepo"}
 	for _, k := range o.HostKeys {
 		s.cfg.AddHostKey(k)
 	}
 	return s, nil
 }
 
-func (s *Server) publicKey(meta ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+// maxAuthTries is how many keys a client may offer on one connection.
+const maxAuthTries = 6
+
+// login is the authentication of one connection.
+type login struct {
+	s  *Server
+	ip string
+	// offered are the unknown keys of this connection, by fingerprint.
+	offered []string
+	last    auth.Detail
+	warned  bool
+}
+
+func (l *login) publicKey(meta ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+	s := l.s
+	fp := ssh.FingerprintSHA256(key)
 	if meta.User() != SSHUser {
-		return nil, fmt.Errorf("unknown user %q", meta.User())
+		user := shortUser(meta.User())
+		l.failed("user:"+meta.User()+" "+fp, auth.Detail{Name: user, Reason: auth.ReasonSSHUser, Agent: string(meta.ClientVersion())})
+		return nil, l.refuse(fmt.Errorf("unknown user %q", user), "git over SSH signs in as user \"git\": use git@<host>.")
 	}
 	ctx, cancel := context.WithTimeout(s.base, 10*time.Second)
 	defer cancel()
@@ -138,8 +155,22 @@ func (s *Server) publicKey(meta ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permi
 	if err != nil {
 		if !errors.Is(err, credentials.ErrUnknownKey) {
 			s.o.Log.ErrorContext(ctx, "git ssh: authenticate key", "error", err)
+			return nil, l.refuse(errors.New("public key not checked"), "the server could not check your key; retry shortly.")
 		}
-		return nil, errors.New("public key not accepted")
+		l.failed(fp, auth.Detail{Name: key.Type() + " " + fp, Reason: auth.ReasonSSHKey, Agent: string(meta.ClientVersion())})
+		refused := errors.New("public key not accepted")
+		if wait := l.locked(); wait > 0 {
+			// Unknown keys wait a little; a registered one that follows on
+			// this connection still signs in.
+			time.Sleep(min(wait, time.Second))
+			return nil, l.refuse(refused, "too many unknown SSH keys from "+l.ip+". The key "+fp+
+				" is not registered on any account: add it in Settings > SSH keys.")
+		}
+		if len(l.offered) >= maxAuthTries {
+			return nil, l.refuse(refused, "none of the keys offered is registered on an account. Add one in Settings > SSH keys, "+
+				"or name the right one with IdentityFile and IdentitiesOnly in ~/.ssh/config.")
+		}
+		return nil, refused
 	}
 	return &ssh.Permissions{Extensions: map[string]string{
 		extUserID:   c.Principal.UserID.String(),
@@ -147,6 +178,51 @@ func (s *Server) publicKey(meta ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permi
 		extRole:     c.Principal.Role,
 		extKeyID:    c.KeyID.String(),
 	}}, nil
+}
+
+// refuse returns err with a message for the client, once per connection.
+func (l *login) refuse(err error, msg string) error {
+	if l.warned {
+		return err
+	}
+	l.warned = true
+	return &ssh.BannerError{Err: err, Message: "Ervisio Repo: " + msg + "\n"}
+}
+
+func (l *login) failed(credential string, d auth.Detail) {
+	l.offered = append(l.offered, credential)
+	l.last = d
+}
+
+func (l *login) locked() time.Duration {
+	if l.s.o.Failures == nil {
+		return 0
+	}
+	return l.s.o.Failures.Wait(auth.AddressKey(auth.ChannelSSH, l.ip))
+}
+
+// reject counts a connection that ended without a known key. The same set
+// of keys counts once per window: that is one client retrying, not guesses.
+func (l *login) reject() {
+	if l.s.o.Failures == nil || len(l.offered) == 0 {
+		return // nothing was offered: a scanner looking at the banner
+	}
+	l.s.o.Failures.Reject(auth.AddressKey(auth.ChannelSSH, l.ip), strings.Join(l.offered, "\n"), l.last)
+}
+
+// shortUser makes a login name sent by a stranger fit for logs. A long one
+// may be a token in the wrong place: only its start is kept.
+func shortUser(u string) string {
+	const limit = 16
+	if len(u) > limit {
+		u = u[:2] + "..."
+	}
+	return strings.Map(func(r rune) rune {
+		if r < ' ' || r == 0x7f || r == utf8.RuneError {
+			return -1
+		}
+		return r
+	}, u)
 }
 
 func principalOf(p *ssh.Permissions) (auth.Principal, uuid.UUID, bool) {
@@ -275,16 +351,13 @@ func remoteIP(c net.Conn) string {
 
 func (s *Server) handleConn(c net.Conn) {
 	ip := remoteIP(c)
-	if s.o.Failures != nil && s.o.Failures.LoginWait(auth.IPKey(ip)) > 0 {
-		return
-	}
 	_ = c.SetDeadline(time.Now().Add(s.o.LoginGraceTime))
-	sconn, chans, reqs, err := ssh.NewServerConn(c, s.cfg)
+	attempt := &login{s: s, ip: ip}
+	cfg := *s.cfg
+	cfg.PublicKeyCallback = attempt.publicKey
+	sconn, chans, reqs, err := ssh.NewServerConn(c, &cfg)
 	if err != nil {
-		var ae *ssh.ServerAuthError
-		if errors.As(err, &ae) && s.o.Failures != nil {
-			s.o.Failures.Fail(auth.IPKey(ip))
-		}
+		attempt.reject()
 		s.o.Log.Debug("git ssh: handshake failed", "remote", ip, "error", err)
 		return
 	}
