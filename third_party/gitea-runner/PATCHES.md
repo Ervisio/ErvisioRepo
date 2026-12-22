@@ -67,6 +67,10 @@ All code changes are marked `Ervisio patch`; new code is in
    host stops the process group of the running step (SIGTERM, SIGKILL after
    five seconds) instead of its shell only, and on Linux also what earlier
    steps left in the background, found by `RUNNER_TRACKING_ID` as on GitHub.
+11. `act/runner/expression.go` (`getEvaluatorInputs`): the `inputs` context of
+   a called workflow comes from `event.inputs` whatever the event, since it
+   sees the event of its caller, and boolean inputs may be booleans, not only
+   the text "true".
 
 ## Updating
 
