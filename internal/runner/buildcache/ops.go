@@ -20,6 +20,7 @@ const (
 	OpProbe  = "probe"
 	OpPlain  = "plain"
 	OpRoom   = "room"
+	OpJobs   = "jobs"
 )
 
 // TaskIn names a job, and its workspace for OpPlace and OpPark.
@@ -94,6 +95,8 @@ func (s *Store) Do(ctx context.Context, op string, in json.RawMessage) (any, err
 		return struct{}{}, s.End(a.Task)
 	case OpProbe:
 		return s.Probe(a.Task)
+	case OpJobs:
+		return s.Jobs(), nil
 	case OpRoom:
 		return Room{Bytes: s.room()}, nil
 	case OpPlain:

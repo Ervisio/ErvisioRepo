@@ -1272,6 +1272,15 @@ func CheckFolder(p string) error {
 	return nil
 }
 
+// Jobs lists the jobs that began and did not end.
+func (s *Store) Jobs() []string {
+	out := []string{}
+	for _, w := range readDirs(filepath.Join(s.root, "w")) {
+		out = append(out, w.Name())
+	}
+	return out
+}
+
 // Plain remembers that a job tries to delete or move the folder of a cache.
 // That fails on a mount: the next ones with its name get none.
 func (s *Store) Plain(task string) error {

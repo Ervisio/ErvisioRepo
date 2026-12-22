@@ -279,7 +279,7 @@ func (e *executor) execute(ctx context.Context, task *runnerv1.Task, rep *report
 		NoSkipCheckout:        true,
 		PresetGitHubContext:   preset,
 		EventJSON:             string(eventJSON),
-		ContainerNamePrefix:   "ERVISIO-ACTIONS-TASK-" + task.GetId(),
+		ContainerNamePrefix:   jobPrefix + task.GetId(),
 		ContainerMaxLifetime:  maxLifetime,
 		CleanWorkdir:          true,
 		DefaultActionInstance: strings.TrimSuffix(task.GetActionsUrl(), "/"),

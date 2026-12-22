@@ -148,7 +148,13 @@ func (c *jobCaches) prepare(ctx context.Context, b cacheBackend) error {
 		return nil
 	}
 	if docker {
-		c.docker.clearMounts(ctx)
+		// First, since the mounts alone keep a full disk from being freed.
+		c.docker.clearJobs(ctx, nil)
+		var jobs []string
+		if err := b.call(ctx, buildcache.OpJobs, nil, &jobs); err != nil {
+			return err
+		}
+		c.docker.clearJobs(ctx, jobs)
 	}
 	if err := c.apply(ctx, b, true); err != nil {
 		return err

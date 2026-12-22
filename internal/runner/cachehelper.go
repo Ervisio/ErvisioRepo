@@ -45,8 +45,10 @@ const (
 	// cache whose id is the value.
 	helperLabel = "dev.ervisio.runner.cache-helper"
 	mountLabel  = "dev.ervisio.runner.cache-mount"
-	helperExe   = "/ervisio-runner"
-	helperRoot  = "/volumes"
+	// jobPrefix starts the names of the containers and volumes of a job.
+	jobPrefix  = "ERVISIO-ACTIONS-TASK-"
+	helperExe  = "/ervisio-runner"
+	helperRoot = "/volumes"
 	// helperRetry is the pause after the cache turned out not to work here.
 	helperRetry = 10 * time.Minute
 )
@@ -355,29 +357,45 @@ func (d *dockerCache) clear(ctx context.Context, cli client.APIClient) error {
 	return nil
 }
 
-// clearMounts removes the mounts left by the jobs of an earlier process.
-func (d *dockerCache) clearMounts(ctx context.Context) {
+// clearJobs removes the containers and volumes left by the jobs of an earlier
+// process: the ones named, and those with a mount. The container of a job
+// whose runner was killed goes on sleeping, or stays paused for ever when that
+// happened while its caches were copied.
+func (d *dockerCache) clearJobs(ctx context.Context, jobs []string) {
 	cli, err := container.GetDockerClient(ctx)
 	if err != nil {
 		return
 	}
 	defer func() { _ = cli.Close() }()
-	list, err := cli.VolumeList(ctx, client.VolumeListOptions{Filters: make(client.Filters).Add("label", mountLabel+"="+d.runner)})
-	if err != nil {
-		return
+	filters := []client.Filters{make(client.Filters).Add("label", mountLabel+"="+d.runner)}
+	for _, id := range jobs {
+		name := make(client.Filters).Add("name", jobPrefix+id)
+		filters = append(filters, name)
+		if list, err := cli.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: name}); err == nil {
+			d.removeJobs(ctx, cli, list.Items)
+		}
 	}
-	for _, v := range list.Items {
-		// The container of a job whose runner was killed goes on sleeping.
-		if used, err := cli.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: make(client.Filters).Add("volume", v.Name)}); err == nil {
-			for _, c := range used.Items {
-				d.log.Info("removing the container of a job left by an earlier process", "container", c.ID)
-				if _, err := cli.ContainerRemove(ctx, c.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true}); err != nil {
-					d.log.Warn("old job container not removed", "container", c.ID, "err", err)
-				}
+	for _, f := range filters {
+		list, err := cli.VolumeList(ctx, client.VolumeListOptions{Filters: f})
+		if err != nil {
+			continue
+		}
+		for _, v := range list.Items {
+			if used, err := cli.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: make(client.Filters).Add("volume", v.Name)}); err == nil {
+				d.removeJobs(ctx, cli, used.Items)
+			}
+			if _, err := cli.VolumeRemove(ctx, v.Name, client.VolumeRemoveOptions{Force: true}); err != nil {
+				d.log.Warn("volume of an old job not removed", "volume", v.Name, "err", err)
 			}
 		}
-		if _, err := cli.VolumeRemove(ctx, v.Name, client.VolumeRemoveOptions{Force: true}); err != nil {
-			d.log.Warn("old build cache mount not removed", "volume", v.Name, "err", err)
+	}
+}
+
+func (d *dockerCache) removeJobs(ctx context.Context, cli client.APIClient, list []dcontainer.Summary) {
+	for _, c := range list {
+		d.log.Info("removing the container of a job left by an earlier process", "container", c.ID)
+		if _, err := cli.ContainerRemove(ctx, c.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true}); err != nil {
+			d.log.Warn("old job container not removed", "container", c.ID, "err", err)
 		}
 	}
 }
@@ -389,7 +407,7 @@ func (d *dockerCache) remove(ctx context.Context) error {
 		return err
 	}
 	defer func() { _ = cli.Close() }()
-	d.clearMounts(ctx)
+	d.clearJobs(ctx, nil)
 	if err := d.clear(ctx, cli); err != nil {
 		return err
 	}
@@ -497,7 +515,7 @@ func (d *dockerCache) mountCache(ctx context.Context, cli client.APIClient, task
 	for i, l := range m.Lower {
 		lower[i] = d.mount + "/" + l
 	}
-	name := "ERVISIO-ACTIONS-TASK-" + task + "-cache-" + m.Tool
+	name := jobPrefix + task + "-cache-" + m.Tool
 	_, err := cli.VolumeCreate(ctx, client.VolumeCreateOptions{Name: name, Driver: "local", Labels: map[string]string{mountLabel: d.runner},
 		DriverOpts: map[string]string{"type": "overlay", "device": "overlay",
 			"o": "lowerdir=" + strings.Join(lower, ":") + ",upperdir=" + d.mount + "/" + m.Upper + ",workdir=" + d.mount + "/" + m.Work + ",index=off" + d.options}})
