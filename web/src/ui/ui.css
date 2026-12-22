@@ -165,6 +165,8 @@ img[data-zoom]:focus-visible { outline: 2px solid var(--hue); outline-offset: 2p
 
 /* Toast */
 .ui-toast-viewport { position: fixed; z-index: 70; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; width: min(360px, calc(100vw - 32px)); margin: 0; padding: 0; list-style: none; outline: none; }
+/* Above the navigation of phones, not over it. */
+@media (max-width: 760px) { .ui-toast-viewport { bottom: calc(66px + env(safe-area-inset-bottom)); } }
 .ui-toast { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 12px 12px 12px 16px; border-radius: var(--r-card); background: var(--float); outline: 1px solid var(--raise); border-left: 4px solid var(--ink3); }
 .ui-toast-ok { border-left-color: var(--ok); }
 .ui-toast-warn { border-left-color: var(--warn); }

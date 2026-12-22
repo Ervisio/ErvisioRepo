@@ -380,6 +380,7 @@ function IssueDetail({ repo, issue }: { repo: Repo; issue: Issue }) {
         <IssueMeta
           repo={repo}
           issue={issue}
+          state={t(`state.${state}`)}
           before={
             <SideBlock title={t("side.state")}>
               <span className="wk-prow-state">

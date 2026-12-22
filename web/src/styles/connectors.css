@@ -8,6 +8,7 @@
 .cn-h { margin: 14px 0 0; font-size: 13px; font-weight: 600; }
 .cn-grant { display: flex; flex-direction: column; gap: 14px; }
 .cn-sec { min-width: 0; margin: 0; padding: 0; border: 0; }
+.cn-sec > .st-row + .st-row { margin-top: 14px; }
 
 .cn-matrix { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .cn-matrix th, .cn-matrix td { padding: 7px 8px; text-align: left; font-weight: 400; vertical-align: middle; }

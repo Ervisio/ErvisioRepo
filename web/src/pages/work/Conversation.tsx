@@ -682,8 +682,9 @@ export function ParticipantsBlock({ repo, issue }: { repo: Repo; issue: Issue })
 }
 
 /** One-line digest of the metadata for the collapsed "Details" row on narrow screens. */
-export function detailsSummary(t: ReturnType<typeof useT>, d: { reviewers?: number; assignees: number; labels: number; milestone?: string }): string {
+export function detailsSummary(t: ReturnType<typeof useT>, d: { state?: string; reviewers?: number; assignees: number; labels: number; milestone?: string }): string {
   const parts = [
+    d.state ?? "",
     d.reviewers ? t("side.sumReviewers", { count: d.reviewers }) : "",
     d.assignees ? t("side.sumAssignees", { count: d.assignees }) : "",
     d.labels ? t("side.sumLabels", { count: d.labels }) : "",
@@ -696,9 +697,11 @@ export function detailsSummary(t: ReturnType<typeof useT>, d: { reviewers?: numb
  * The Properties rows of an issue or pull request (DESIGN 2026-11-17): `before` (state or reviewers),
  * assignees, labels, milestone, `linked`, then opened by, participants and the footer.
  */
-export function IssueMeta({ repo, issue, reviewers, before, linked, openedLabel, menu }: {
+export function IssueMeta({ repo, issue, state, reviewers, before, linked, openedLabel, menu }: {
   repo: Repo;
   issue: Issue;
+  /** Named in the row that folds the properties on phones, where the page says it nowhere else. */
+  state?: string;
   reviewers?: number;
   before?: ReactNode;
   linked?: ReactNode;
@@ -710,7 +713,7 @@ export function IssueMeta({ repo, issue, reviewers, before, linked, openedLabel,
   const update = useUpdateIssue(repo.owner, repo.name, issue.number);
   const fail = { onError: notify.fail };
   return (
-    <SideDetails summary={detailsSummary(t, { reviewers, assignees: issue.assignees.length, labels: issue.labels.length, milestone: issue.milestone?.title })}>
+    <SideDetails summary={detailsSummary(t, { state, reviewers, assignees: issue.assignees.length, labels: issue.labels.length, milestone: issue.milestone?.title })}>
       {before}
       <AssigneesGroup repo={repo} assignees={issue.assignees} busy={update.isPending} onChange={(assignees) => update.mutate({ assignees }, fail)} />
       <LabelsGroup repo={repo} selected={issue.labels} onChange={(labels) => update.mutate({ labels }, fail)} />
