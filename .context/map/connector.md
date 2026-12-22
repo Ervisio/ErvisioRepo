@@ -8,12 +8,15 @@ Invariants:
 - A tool never touches services or the database for data: only /api/v1 through call.do/get/scan, so permissions, coverage and errors stay those of the REST API.
 - The servers are shared between users: a tool reads the caller from the context, never from a closure.
 - Raw text (code, patches, logs) goes out as *output without structuredContent: some clients show only structuredContent when there is one. Data goes out as text plus structuredContent.
-- Every cut has a next: start_line, page, offset, from_line or next_cursor. Patch cursors name the commits.
+- Every cut has a next: start_line, page, offset, from_line or next_cursor. Patch cursors name the commits and a checksum of paths and stat_only.
 - Destructive: HTTP DELETE is refused by ConnectorCheck; what other methods destroy is checked in the handlers with destructiveAllowed (httpapi) and in protection/weaken.go. A new endpoint that deletes, rewrites history or relaxes a rule needs the same check.
 - A connector error whose detail names the "connection" gets the hint to widen it (dispatch.go connectorRefusal).
 Gotchas:
 - oauth_refresh_tokens.family_id and tokens.connector_family_id are the grant id for tokens issued before migration 00660.
 - "Reconnect needed" is computed (no unused refresh token, no pending code), not stored.
+- Rotating or revoking a refresh token locks the grant row first (lockRefreshToken): without it a rotation under way survives the revocation of its family.
+- Redirects of renamed repositories may leave out the query: call.send puts it back, call.scan uses the new path.
+- An image is sent only when its bytes are PNG, JPEG, GIF or WebP: a wrong type makes some clients refuse the conversation.
 - mcp.* settings apply after a restart. The usage shown comes from the audit log, the limit is in memory.
 - wait_run polls every 2 s besides the tasks notification: the end of a job that unblocks no other sends none.
 Related: map/repo-core.md, map/actions.md, map/web.md, docs/MCP-PLAN.md, docs/connectors.md
