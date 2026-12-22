@@ -30,7 +30,6 @@ export const canTriage = (p: Repo["permission"] | undefined) => p === "triage" |
 /** An extra entry merged into the timeline by time (pull request reviews); consecutive events share one block. */
 export type TimelineExtra = { key: string; at: string; kind: "post" | "event"; node: ReactNode };
 
-/** Runs of consecutive events become one indented block between posts. */
 type Item = TimelineExtra & { event?: TimelineEvent };
 
 /** Pushes of one person with nothing in between become one entry, from the first commit to the last. */
@@ -52,6 +51,7 @@ function foldPushes(items: Item[], repo: Repo): TimelineExtra[] {
   return out;
 }
 
+/** Runs of consecutive events become one indented block between posts. */
 function groupEvents(items: TimelineExtra[]): ReactNode[] {
   const out: ReactNode[] = [];
   let run: TimelineExtra[] = [];

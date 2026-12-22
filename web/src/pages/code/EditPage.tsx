@@ -42,9 +42,10 @@ const shortBranch = (name: string) => name.replace(/^refs\/heads\//, "");
 const writable = (repo: Repo, ref: ResolvedRef) => canWrite(repo.permission) && ref.kind === "branch";
 
 function EditExisting({ repo, refName, path }: { repo: Repo; refName: string; path: string }) {
+  const t = useT("code");
   const blob = useBlob(repo.owner, repo.name, refName, path);
   return (
-    <Gate query={blob}>
+    <Gate query={blob} notFound={<EmptyState icon="file" title={t("tree.notFound")} description={t("tree.notFoundHint", { ref: refName })} />}>
       {(b) =>
         !writable(repo, b.ref) || b.binary || b.truncated || b.lfs || b.content === undefined ? (
           <NotAllowed />

@@ -5,7 +5,7 @@ import { ApiError } from "../../api/http.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Markdown } from "../../lib/markdown.tsx";
-import { Button, Dialog, DialogClose, Icon, Menu, MenuItem, MenuSeparator } from "../../ui/index.ts";
+import { Button, Dialog, DialogClose, EmptyState, Icon, Menu, MenuItem, MenuSeparator } from "../../ui/index.ts";
 import { CodeView } from "../../ui/code/CodeView.tsx";
 import { highlight, type Token } from "../../ui/code/highlight.ts";
 import { useNotify } from "../account/common.tsx";
@@ -80,7 +80,9 @@ function BlobBody({ repo, refName, path, view }: { repo: Repo; refName: string; 
         </>
       }
     >
-      <Gate query={blob}>{(b) => <BlobBox repo={repo} blob={b} refName={refName} path={path} view={view} onView={go} />}</Gate>
+      <Gate query={blob} notFound={<EmptyState icon="file" title={t("tree.notFound")} description={t("tree.notFoundHint", { ref: refName })} />}>
+        {(b) => <BlobBox repo={repo} blob={b} refName={refName} path={path} view={view} onView={go} />}
+      </Gate>
     </CodeLayout>
   );
 }

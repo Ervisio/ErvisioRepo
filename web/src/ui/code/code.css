@@ -149,7 +149,6 @@ a.rp-msg:hover { color: var(--ink); text-decoration: underline; }
 .rp-msgbody { margin: 0 10px 10px; }
 
 /* File list, README and file view on soft surfaces (rounds 015 B / 018 A). */
-
 .rp-lc { min-width: 0; gap: 10px; }
 .rp-lcm { flex: 1; min-width: 0; display: flex; gap: 6px; overflow: hidden; white-space: nowrap; }
 .rp-lcm > .ui-person { flex: none; }
@@ -159,7 +158,7 @@ a.rp-msg:hover { color: var(--ink); text-decoration: underline; }
 .rp-lc .rp-hist { height: 28px; padding: 0 8px; gap: 6px; }
 .rp-tbl { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
 .rp-tbl col.rp-c1 { width: 35%; }
-.rp-tbl col.rp-c3 { width: 110px; }
+.rp-tbl col.rp-c3 { width: 132px; }
 .rp-tbl td { height: 40px; padding: 0 12px; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
 .rp-tbl tr { position: relative; }
 .rp-tbl td:first-child { border-radius: 8px 0 0 8px; }
@@ -328,7 +327,7 @@ button.cs-ri { border: 0; cursor: pointer; padding: 0; font: inherit; }
 @media (max-width: 640px) {
   .rp-tbl col.rp-c2, .rp-tbl td.rp-cm { display: none; }
   .rp-tbl col.rp-c1 { width: auto; }
-  .rp-tbl col.rp-c3 { width: 104px; }
+  .rp-tbl col.rp-c3 { width: 124px; }
   .rp-rb { padding: 24px 16px; }
   .rp-doc-b { padding-top: 20px; }
   .rp-doc-l { gap: 16px; }

@@ -22,15 +22,15 @@ export function Appearance() {
           <p role="alert" className="ui-note acc-pad">{prefs.error.message}</p>
         ) : (
           <SettingRow label={t("appearance.theme")} description={t("appearance.themeHint")}>
-              <Select
-                label={t("appearance.theme")}
-                hideLabel
-                value={prefs.data.theme}
-                disabled={save.isPending}
-                onValueChange={(v) => change({ theme: themes.find((x) => x === v) })}
-                options={themes.map((x) => ({ value: x, label: t(`theme.${x}`) }))}
-              />
-            </SettingRow>
+            <Select
+              label={t("appearance.theme")}
+              hideLabel
+              value={prefs.data.theme}
+              disabled={save.isPending}
+              onValueChange={(v) => change({ theme: themes.find((x) => x === v) })}
+              options={themes.map((x) => ({ value: x, label: t(`theme.${x}`) }))}
+            />
+          </SettingRow>
         )}
       </SettingsCard>
     </SettingsSection>

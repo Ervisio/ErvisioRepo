@@ -444,7 +444,7 @@ function PullConversation({ repo, pr, canEdit }: { repo: Repo; pr: PullRequest; 
       kind: "event",
       node: (
         <EventRow icon="pr" tone="merged">
-          {t("ev.merged", { user: pr.mergedBy, commit: shortSha(pr.mergeCommit), base: pr.base.ref })}
+          {pr.mergedBy && <b>{pr.mergedBy}</b>} {t("ev.merged", { commit: shortSha(pr.mergeCommit), base: pr.base.ref })} <When iso={pr.mergedAt} />
         </EventRow>
       ),
     });
