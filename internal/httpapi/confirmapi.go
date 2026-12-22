@@ -58,6 +58,10 @@ var confirmSome = map[string]func(ctx context.Context, s *v1Server, p auth.Princ
 		req, ok := request.(v1gen.SetOrgMemberRoleRequestObject)
 		return ok && req.Body != nil && req.Body.Role == v1gen.OrgRoleOwner
 	},
+	"CreateOrgInvite": func(_ context.Context, _ *v1Server, _ auth.Principal, request any) bool {
+		req, ok := request.(v1gen.CreateOrgInviteRequestObject)
+		return ok && req.Body != nil && req.Body.Role == v1gen.OrgRoleOwner
+	},
 	// Approving gives a program a token of the account.
 	"DecideDeviceAuthorization": func(_ context.Context, _ *v1Server, _ auth.Principal, request any) bool {
 		req, ok := request.(v1gen.DecideDeviceAuthorizationRequestObject)

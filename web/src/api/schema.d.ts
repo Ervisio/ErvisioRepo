@@ -14995,8 +14995,7 @@ export interface components {
              *     reauth_failed, two_factor_required, two_factor_missing,
              *     two_factor_exists, two_factor_no_setup, two_factor_not_set_up,
              *     passkeys_unavailable, passkey_name_invalid,
-             *     confirmation_required, confirmation_failed, token_expired_renew,
-             *     device_name_invalid.
+             *     confirmation_required, token_expired_renew, device_name_invalid.
              * @example invalid_credentials
              */
             code?: string;
