@@ -62,7 +62,7 @@ export function settingsIndex(kind: SettingsKind): SettingsEntry[] {
         account("user", "profile", ["profile.username", "profile.displayName", "profile.avatar", "profile.locale", "details.bio", "details.website", "details.social", "details.timezone", "details.email", "details.orgOrder"]),
         account("info", "emails", ["emails.new"]),
         account("bell", "notifications", ["notif.email"]),
-        account("layers", "appearance", ["appearance.theme", "appearance.accent", "appearance.density", "appearance.width", "appearance.sidebar", "appearance.sidebarReading", "appearance.singleKeys"]),
+        account("layers", "appearance", ["appearance.theme", "appearance.accent", "appearance.density", "appearance.width", "appearance.sidebar", "appearance.sidebarReading", "appearance.splitView", "appearance.singleKeys"]),
         account("shield", "security", ["password.title", "totp.title", "passkeys.title", "recovery.codes"]),
         account("clock", "sessions"),
         account("terminal", "ervisiocode-devices"),

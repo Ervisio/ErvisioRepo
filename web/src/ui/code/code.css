@@ -289,6 +289,7 @@ button.cs-ri { border: 0; cursor: pointer; padding: 0; font: inherit; }
 .rp-sg:first-child { padding-top: 6px; border-top: 0; }
 .rp-sg h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font: 600 14px/20px var(--font); }
 .rp-sg h2 a:hover { color: var(--accent); text-decoration: underline; }
+a > .rp-cnt { display: inline-block; margin-left: 6px; }
 .rp-cnt { min-width: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 999px; background: var(--hover); color: var(--ink2); font-size: 12px; font-weight: 500; line-height: 20px; text-align: center; }
 .rp-sd { margin: 0 0 12px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .rp-sg > .rp-sd:last-child { margin-bottom: 0; }
@@ -445,6 +446,7 @@ button.cs-ri { border: 0; cursor: pointer; padding: 0; font: inherit; }
 /* Editor: path with the file name, then the editor surface and the save dialog. */
 .ed-name { display: inline-flex; align-items: center; height: 34px; padding: 0 12px; border-radius: var(--b-rc); background: var(--surface); font-size: 13px; }
 .ed-name-field { width: 220px; }
+.ed-acts { display: flex; gap: 8px; margin-left: auto; }
 .ed-name-field .ui-input { height: 34px; }
 .rp-opt { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: var(--b-rc); background: var(--bg); font-size: 13.5px; cursor: pointer; }
 .rp-opt input { margin-top: 2px; accent-color: var(--acc-fill); }
@@ -535,7 +537,8 @@ a.cd-sha:hover, .cd-run:hover b { text-decoration: underline; }
 .sr-hit { min-width: 0; padding-bottom: 14px; }
 .sr-hit + .sr-hit { padding-top: 14px; border-top: 1px solid var(--thin); }
 .sr-hh { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; color: var(--ink2); font-size: 13px; }
-.sr-hh .ui-tm { margin-left: auto; }
+.sr-hh .sr-path { min-width: 0; }
+.sr-hh .ui-tm { flex: none; margin-left: auto; }
 .sr-hit .rp-hitlist { padding: 0; border-radius: 0; }
 .rp-hit-tx mark { background: color-mix(in srgb, var(--warn) 32%, transparent); color: var(--ink); border-radius: 3px; padding: 0 1px; }
 
@@ -552,9 +555,11 @@ a.cd-sha:hover, .cd-run:hover b { text-decoration: underline; }
   .rp-tools .ui-btn-ghost { width: var(--ctl); padding: 0; }
   .ed-name-field { width: 100%; }
   .br-tbl th, .br-tbl td { padding-inline: 5px; }
-  .br-name { max-width: 17ch; }
-  .br-act .ui-btn { width: 28px; }
+  .br-name { max-width: 15ch; }
+  .br-tbl:not(.tg-tbl) .br-act .ui-btn { width: 28px; padding: 0; }
   .sr-facets { flex-direction: row; overflow-x: auto; scrollbar-width: none; }
   .sr-facets button { flex: none; }
-  .br-tbl th:nth-child(2), .br-tbl td:nth-child(2), .br-tbl th:nth-child(3), .br-tbl td:nth-child(3) { display: none; }
+  .br-tbl :is(th, td):nth-child(2), .br-tbl:not(.tg-tbl) :is(th, td):nth-child(3) { display: none; }
+  /* The comparison is also in the toolbar. */
+  .br-tbl:not(.tg-tbl) .br-act a { display: none; }
 }

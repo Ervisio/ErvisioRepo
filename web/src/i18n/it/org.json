@@ -125,5 +125,6 @@
   "settings.image.uploaded": "Immagine aggiornata",
   "settings.image.removed": "Immagine rimossa",
   "tab.credentials": "Credenziali Git",
-  "members.sinceDay": "nell'organizzazione dal {date}"
+  "members.sinceDay": "nell'organizzazione dal {date}",
+  "members.count.one": "{count} membro"
 }

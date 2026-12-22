@@ -293,5 +293,7 @@
   "diff.mode.auto": "Automatic",
   "commit.from": "from",
   "commits.list": "Commits",
-  "diff.summary.one": "{files} file changed"
+  "diff.summary.one": "{files} file changed",
+  "state.notFoundHint": "It may have been renamed or deleted, or you do not have access.",
+  "state.allRepos": "All repositories"
 }

@@ -125,5 +125,6 @@
   "settings.image.uploaded": "Image updated",
   "settings.image.removed": "Image removed",
   "tab.credentials": "Git credentials",
-  "members.sinceDay": "member since {date}"
+  "members.sinceDay": "member since {date}",
+  "members.count.one": "{count} member"
 }

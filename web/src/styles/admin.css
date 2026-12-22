@@ -32,6 +32,8 @@
 .ao-tip b { color: var(--ink); font-weight: 600; }
 
 /* Services: icon, name + detail, state in a fixed 128 px column, action in a 104 px column. */
+.as-ph { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.as-pn { max-width: 90ch; margin: 4px 0 12px; }
 .ao-sh { display: flex; align-items: center; gap: 10px; margin: 0 4px 10px; }
 .ao-sh h3 { margin: 0; font-size: 15px; font-weight: 600; }
 .ao-sh .ui-tm { margin-left: auto; }

@@ -177,7 +177,6 @@ function Results({ repo, result, search, lang, dir }: {
             <Link className="sr-path ui-mono" to="/$owner/$name/blob" params={{ owner: repo.owner, name: repo.name }} search={{ ref: result.ref.name, path }}>
               {path}
             </Link>
-            <span className="acc-grow" />
             <span className="ui-tm">{t(ms.length === 1 ? "search.fileMatches.one" : "search.fileMatches.other", { count: ms.length })}</span>
           </div>
           <ul className="rp-hitlist">

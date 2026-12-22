@@ -107,7 +107,7 @@ function RepoBlock({ place }: { place: RepoPlace }) {
         </ShellLink>
         <span className="sh-cur-t">
           <small>
-            {repo?.ownerKind === "org" ? <Link to="/orgs/$org" params={{ org: owner }}>{owner}</Link> : <Link to="/$owner" params={{ owner }}>{owner}</Link>}
+            {repo?.ownerKind === "org" ? <ShellLink to="/orgs/$org" params={{ org: owner }}>{owner}</ShellLink> : <ShellLink to="/$owner" params={{ owner }}>{owner}</ShellLink>}
             {repo && repo.visibility !== "public" && <span>, {t(`visibility.${repo.visibility}`)}</span>}
           </small>
           <ShellLink to="/$owner/$name" params={params} title={`${owner}/${name}`}><b>{name}</b></ShellLink>

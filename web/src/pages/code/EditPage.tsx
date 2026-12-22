@@ -190,11 +190,12 @@ function EditorForm({ repo, branch, dir, existing, refetch }: {
           <span className="ui-note">
             {t("edit.inBranch")} <code className="ui-mono">{branch}</code>
           </span>
-          <span className="acc-grow" />
-          <Button onClick={cancel}>{t("edit.cancel")}</Button>
-          <Button variant="primary" disabled={problem !== undefined || unchanged} onClick={openSave}>
-            {t("edit.save")}
-          </Button>
+          <span className="ed-acts">
+            <Button onClick={cancel}>{t("edit.cancel")}</Button>
+            <Button variant="primary" disabled={problem !== undefined || unchanged} onClick={openSave}>
+              {t("edit.save")}
+            </Button>
+          </span>
         </>
       }
     >

@@ -48,7 +48,12 @@ function SignInToView() {
   if (session.data !== undefined) {
     return (
       <div role="alert">
-        <EmptyState icon="alert" title={t("state.notFound")} />
+        <EmptyState
+          icon="alert"
+          title={t("state.notFound")}
+          description={t("state.notFoundHint")}
+          action={<Link to="/repos" className="ui-btn ui-btn-secondary">{t("state.allRepos")}</Link>}
+        />
       </div>
     );
   }

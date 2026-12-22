@@ -634,11 +634,11 @@ function ReleaseForm({ repo, existing }: { repo: Repo; existing?: Release }) {
 
   return (
     <form className="rel-page" onSubmit={submit}>
-      <div className="rel-lh">
+      <div className="rel-lh rel-lh-form">
         <h2>{existing ? t("form.editTitle", { name: existing.name || existing.tag }) : t("form.newTitle")}</h2>
       </div>
       <div className="rel-ng">
-        <div className="ui-box rel-fm">
+        <div className="rel-fm">
           <Input label={t("field.name")} value={title} onChange={(e) => setTitle(e.target.value)} />
           <div className="ui-field">
             <div className="rel-nh">
@@ -673,11 +673,11 @@ function ReleaseForm({ repo, existing }: { repo: Repo; existing?: Release }) {
           </div>
         </div>
         <aside className="rel-side">
-          <div className="ui-box rel-sb">
+          <div className="rel-sb">
             <Input label={t("field.tag")} hint={tagLocked ? undefined : t("field.tagHint")} mono required disabled={tagLocked} value={tag} onChange={(e) => setTag(e.target.value)} />
             <Input label={t("field.target")} hint={tagLocked ? undefined : t("field.targetHint")} mono disabled={tagLocked} value={target} onChange={(e) => setTarget(e.target.value)} />
           </div>
-          <div className="ui-box rel-sb">
+          <div className="rel-sb">
             <label className="rel-chk">
               <input type="checkbox" checked={prerelease} onChange={(e) => setPrerelease(e.target.checked)} />
               <span>{t("field.prerelease")}<small>{t("field.prereleaseHint")}</small></span>

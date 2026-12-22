@@ -324,6 +324,9 @@ h1, h2, h3 { letter-spacing: -.01em; }
 .oh-meta > span { display: inline-flex; align-items: center; gap: 5px; }
 .oh-meta .ui-icon { width: 14px; height: 14px; }
 .oh-act { display: flex; gap: 8px; flex: none; align-self: flex-start; }
+/* Beside a column the description needs the room more than the size and the sparkline. */
+@container main (max-width: 1400px) { :is(.oh-grid, .px-grid) :is(.rl-spark, .rl-size) { display: none; } }
+.oh-role { display: inline-flex; flex: none; align-items: center; gap: 4px; }
 .oh-grid { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 0 44px; align-items: start; }
 .oh-tab { max-width: 880px; }
 .oh-new { margin-top: 24px; padding: 14px 16px; }

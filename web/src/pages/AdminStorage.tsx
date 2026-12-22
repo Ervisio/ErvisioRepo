@@ -245,14 +245,14 @@ export function AdminStorage() {
       ))}
 
       <section aria-labelledby="as-pol">
-        <h3 id="as-pol" className="ao-h3">{t("storage.policies")}</h3>
-        <p className="ui-note">
-          {t("storage.backup.hint")}{" "}
-          <Button size="sm" variant="ghost" icon="shield" disabled={verify.isPending}
+        <div className="as-ph">
+          <h3 id="as-pol" className="ao-h3">{t("storage.policies")}</h3>
+          <Button size="sm" icon="shield" disabled={verify.isPending}
             onClick={() => verify.mutate(undefined, { onSuccess: (r) => notify.ok(t("storage.verify.started", { n: r.objects })), onError: notify.fail })}>
             {t("storage.verify")}
           </Button>
-        </p>
+        </div>
+        <p className="ui-note as-pn">{t("storage.backup.hint")}</p>
         {s.policies.length === 0 ? (
           <EmptyState icon="layers" title={t("storage.policies.empty")} />
         ) : (

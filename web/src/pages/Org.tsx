@@ -259,7 +259,7 @@ function Teams({ org, canManage }: { org: string; canManage: boolean }) {
                   <div className="st-item-a">
                     <Dialog
                       title={t("teams.membersTitle", { name: tm.name })}
-                      trigger={<Button variant="ghost" icon="users">{t("teams.members", { count: tm.members })}</Button>}
+                      trigger={<Button variant="ghost" icon="users">{t(tm.members === 1 ? "members.count.one" : "teams.members", { count: tm.members })}</Button>}
                     >
                       <TeamMembers org={org} team={tm.name} canManage={canManage} />
                     </Dialog>
@@ -400,7 +400,7 @@ function OrgHead({ org, member }: { org: Org; member: boolean }) {
         {org.description && <p className="oh-desc">{org.description}</p>}
         <p className="oh-meta">
           <span className="ui-mono">@{org.name}</span>
-          {member && members.data && <span><Icon name="users" />{t("members.count", { count: members.data.length })}</span>}
+          {member && members.data && <span><Icon name="users" />{t(members.data.length === 1 ? "members.count.one" : "members.count", { count: members.data.length })}</span>}
           {org.verified && <span className="ui-chip ui-chip-ok"><Icon name="check" />{t("verified")}</span>}
           {member && org.role && <span className="ui-chip">{t(`role.${org.role}`)}</span>}
         </p>
@@ -508,7 +508,7 @@ function Settings({ org }: { org: OrgWithSettings }) {
 
   return (
     <>
-      <SettingsSection title={t("settings.title")}>
+      <SettingsSection title={t("settings.general")}>
         <SettingsCard>
           <SettingRow label={t("settings.image")} description={t("settings.image.hint")}>
             <ImagePicker

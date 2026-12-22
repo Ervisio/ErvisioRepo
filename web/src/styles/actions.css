@@ -356,16 +356,17 @@ a.rel-fn:hover { color: var(--accent); }
 
 /* Form */
 .rel-ng { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
-.rel-fm { display: flex; flex-direction: column; gap: 16px; padding: 16px 18px; }
+.rel-fm { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .rel-nh { display: flex; align-items: center; gap: 8px; }
 .rel-nh label, .rel-lbl { font-size: 13px; font-weight: 600; }
 .rel-seg { margin-left: auto; }
-:root:root .rel-fm .rel-seg { background: var(--bg); }
-:root:root .rel-fm .rel-seg .ui-segi[aria-pressed="true"] { background: var(--raise); }
 .rel-ta { min-height: 220px; font: 13px/1.6 var(--mono); }
-.rel-prev { min-height: 220px; padding: 12px 14px; border-radius: 10px; background: var(--bg); }
+.rel-prev { min-height: 220px; padding: 12px 14px; border-radius: 10px; background: var(--surface); }
 .rel-side { display: flex; flex-direction: column; gap: 12px; }
-.rel-sb { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; }
+.rel-sb { display: flex; flex-direction: column; gap: 14px; }
+.rel-sb + .rel-sb { padding-top: 14px; border-top: 1px solid var(--thin); }
+/* The header already says it; on a phone it only leads back. */
+@container main (min-width: 761px) { .rel-lh-form { display: none; } }
 .rel-chk { display: flex; align-items: flex-start; gap: 10px; font-size: 13.5px; cursor: pointer; }
 .rel-chk input { margin-top: 3px; accent-color: var(--acc-fill); }
 .rel-chk small { display: block; margin-top: 2px; color: var(--ink3); font-size: 12px; }
