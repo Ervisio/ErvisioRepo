@@ -619,6 +619,9 @@ type Querier interface {
 	GetWebAuthnHandle(ctx context.Context, userID uuid.UUID) ([]byte, error)
 	GetWebhook(ctx context.Context, id uuid.UUID) (Webhook, error)
 	GetWebhookDelivery(ctx context.Context, id uuid.UUID) (WebhookDelivery, error)
+	// Whether a credential a push started with was not revoked meanwhile: a
+	// change of what its connection may do deletes it.
+	GitCredentialStands(ctx context.Context, id uuid.UUID) (bool, error)
 	HasRefsPeeled(ctx context.Context, arg HasRefsPeeledParams) (bool, error)
 	// Claims one runner for a manual start, whatever its queue.
 	HoldActionsRunnerWake(ctx context.Context, arg HoldActionsRunnerWakeParams) (ActionsRunner, error)

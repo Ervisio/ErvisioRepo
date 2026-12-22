@@ -51,7 +51,7 @@ func connectorProblem(err error) (problemResponse, bool) {
 	case errors.Is(err, credentials.ErrNotFound):
 		return problemResponse{status: http.StatusNotFound, detail: "connection not found"}, true
 	case errors.Is(err, credentials.ErrAccessDecided):
-		return problemResponse{status: http.StatusConflict, detail: err.Error()}, true
+		return problemResponse{status: http.StatusConflict, code: credentials.CodeAccessRequestClosed, detail: err.Error()}, true
 	}
 	return oauthProblem(err)
 }

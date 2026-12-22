@@ -80,6 +80,13 @@ const (
 	ActionConnectorRefreshReuse     = "connector.refresh_reuse"
 )
 
+// Codes of the errors the web interface translates.
+const (
+	CodeConnectionNameTaken = "connection_name_taken"
+	CodeConnectionExpired   = "connection_expired"
+	CodeAccessRequestClosed = "access_request_closed"
+)
+
 // Errors of the connectors.
 var (
 	ErrConnectorsDisabled   = errors.New("connectors are disabled on this instance")
@@ -673,7 +680,8 @@ func (s *Service) saveGrant(ctx context.Context, q *dbgen.Queries, userID uuid.U
 			return uuid.Nil, err
 		}
 		if g.expiresAt != nil && !g.expiresAt.After(s.now()) {
-			return uuid.Nil, inputErr("this connection has expired: choose how long it works from now on")
+			return uuid.Nil, &AppInputError{Msg: "this connection has expired: choose how long it works from now on",
+				Code: CodeConnectionExpired}
 		}
 		return id, updateGrant(ctx, q, cur, app.ClientID, g, ip)
 	}
@@ -708,7 +716,8 @@ func (s *Service) saveGrant(ctx context.Context, q *dbgen.Queries, userID uuid.U
 }
 
 func errNameTaken(name string) error {
-	return inputErr("this app already has a connection called %q: choose another name", name)
+	return &AppInputError{Msg: fmt.Sprintf("this app already has a connection called %q: choose another name", name),
+		Code: CodeConnectionNameTaken}
 }
 
 // updateGrant writes g over cur, which the caller has locked. The Git

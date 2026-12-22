@@ -635,6 +635,22 @@ func (q *Queries) GetUserConnectorGrant(ctx context.Context, arg GetUserConnecto
 	return i, err
 }
 
+const gitCredentialStands = `-- name: GitCredentialStands :one
+SELECT EXISTS (SELECT 1 FROM connector_git_credentials c
+               JOIN connector_grants g ON g.id = c.grant_id
+               JOIN users u ON u.id = g.user_id
+               WHERE c.id = $1 AND (g.expires_at IS NULL OR g.expires_at > now()) AND u.suspended_at IS NULL)
+`
+
+// Whether a credential a push started with was not revoked meanwhile: a
+// change of what its connection may do deletes it.
+func (q *Queries) GitCredentialStands(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, gitCredentialStands, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const insertAccessRequest = `-- name: InsertAccessRequest :one
 INSERT INTO connector_access_requests (id, grant_id, permissions, repos, destructive, git_access, reason, tool, expires_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)

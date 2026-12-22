@@ -76,6 +76,7 @@ const IssuePage = lazyPage(() => import("./pages/issues/IssuesPages.tsx"), "Issu
 const IssuesPage = lazyPage(() => import("./pages/issues/IssuesPages.tsx"), "IssuesPage");
 const NewIssuePage = lazyPage(() => import("./pages/issues/IssuesPages.tsx"), "NewIssuePage");
 const NotificationsPage = lazyPage(() => import("./pages/notifications/NotificationsPage.tsx"), "NotificationsPage");
+const ConnectorAccess = lazyPage(() => import("./pages/oauth/ConnectorAccess.tsx"), "ConnectorAccess");
 const ConnectorConsent = lazyPage(() => import("./pages/oauth/ConnectorConsent.tsx"), "ConnectorConsent");
 const OrgPage = lazyPage(() => import("./pages/Org.tsx"), "OrgPage");
 const OrgInviteAccept = lazyPage(() => import("./pages/OrgInvite.tsx"), "OrgInviteAccept");
@@ -170,6 +171,8 @@ const runnerApproveRoute = createRoute({
 const oauthAuthorizeRoute = createRoute({ getParentRoute: () => bareRoute, path: "/login/oauth/authorize", component: OAuthAuthorize });
 // AI connector (MCP) consent, where /oauth/authorize sends the browser; the page signs anonymous visitors in itself.
 const connectorConsentRoute = createRoute({ getParentRoute: () => bareRoute, path: "/oauth/consent", component: ConnectorConsent });
+// What an AI connection asks for on top, from the link it gives in the chat; it signs anonymous visitors in itself too.
+const connectorAccessRoute = createRoute({ getParentRoute: () => bareRoute, path: "/oauth/access/$id", component: () => <ConnectorAccess id={connectorAccessRoute.useParams().id} /> });
 const registerRoute = createRoute({ getParentRoute: () => bareRoute, path: "/register", validateSearch: (s: Record<string, unknown>): { invite?: string; next?: string } => ({ invite: str(s.invite), ...nextSearch(s) }), component: () => <Register {...registerRoute.useSearch()} /> });
 const verifyRoute = createRoute({ getParentRoute: () => bareRoute, path: "/verify-email", validateSearch: (s: Record<string, unknown>) => ({ ...tokenSearch(s), ...nextSearch(s) }), component: () => <VerifyEmail {...verifyRoute.useSearch()} /> });
 const forgotRoute = createRoute({ getParentRoute: () => bareRoute, path: "/forgot-password", validateSearch: nextSearch, component: () => <ForgotPassword next={forgotRoute.useSearch().next} /> });
@@ -718,7 +721,7 @@ const catalogRoute = createRoute({ getParentRoute: () => shellRoute, path: "/_ui
 
 export const router = createRouter({
   routeTree: rootRoute.addChildren([
-    bareRoute.addChildren([loginRoute, twoFactorRoute, deviceRoute, runnerApproveRoute, oauthAuthorizeRoute, connectorConsentRoute, registerRoute, verifyRoute, forgotRoute, resetRoute]),
+    bareRoute.addChildren([loginRoute, twoFactorRoute, deviceRoute, runnerApproveRoute, oauthAuthorizeRoute, connectorConsentRoute, connectorAccessRoute, registerRoute, verifyRoute, forgotRoute, resetRoute]),
     codeHubRoute,
     shellRoute.addChildren([homeRoute, adminLayoutRoute.addChildren([adminRoute, adminUsersRoute, adminUserRoute, adminInvitesRoute, adminSettingsIndexRoute, adminSettingsRoute, storageRoute, auditRoute, runnersRoute, connectorsRoute, updatesRoute]), orgsRoute, importRoute, settingsRoute, orgInviteRoute, orgRoute, installAppRoute, reposRoute, exploreRoute, profileRoute,
       repoRoute,

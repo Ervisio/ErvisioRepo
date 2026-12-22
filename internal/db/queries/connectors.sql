@@ -216,6 +216,14 @@ JOIN users u ON u.id = g.user_id
 JOIN namespaces n ON n.id = u.id
 WHERE c.token_hash = $1;
 
+-- name: GitCredentialStands :one
+-- Whether a credential a push started with was not revoked meanwhile: a
+-- change of what its connection may do deletes it.
+SELECT EXISTS (SELECT 1 FROM connector_git_credentials c
+               JOIN connector_grants g ON g.id = c.grant_id
+               JOIN users u ON u.id = g.user_id
+               WHERE c.id = $1 AND (g.expires_at IS NULL OR g.expires_at > now()) AND u.suspended_at IS NULL);
+
 -- name: TouchGitCredential :exec
 UPDATE connector_git_credentials SET last_used_at = now()
 WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute');

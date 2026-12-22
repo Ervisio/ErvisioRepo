@@ -33,6 +33,9 @@ var WorkflowDirs = []string{".github/workflows", ".ervisio/workflows"}
 // merged into the head of a pull request: the server writes the commit.
 const ProtocolUpdateBranch = "update-branch"
 
+// AskHint ends the refusal of a push with what the agent can do.
+const AskHint = "\nThe request_access tool asks the user for it."
+
 const (
 	// maxWorkflowCommits bounds the commits with workflow changes looked at
 	// in one update.
@@ -53,6 +56,16 @@ func (h *Hooks) connector(ctx context.Context, s *githooks.Session, updates []gi
 	if g.Expired() {
 		return "error: the connection has expired", nil
 	}
+	if c := s.Caller.GitCredential; c != nil && h.Engine != nil {
+		// The objects of a large push take their time to come in.
+		ok, err := h.Engine.q.GitCredentialStands(ctx, c.ID)
+		if err != nil {
+			return "", fmt.Errorf("get git credential: %w", err)
+		}
+		if !ok {
+			return "error: the connection was changed, revoked or expired during the push", nil
+		}
+	}
 	if len(updates) > maxConnectorRefs {
 		return fmt.Sprintf("error: a connection may change at most %d branches and tags in one push", maxConnectorRefs), nil
 	}
@@ -66,7 +79,7 @@ func (h *Hooks) connector(ctx context.Context, s *githooks.Session, updates []gi
 	// A tool ends its refusals with a link; git only shows this.
 	hint := ""
 	if push {
-		hint = "\nThe request_access tool asks the user for it."
+		hint = AskHint
 	}
 	if !s.Caller.AllowsDestructive() {
 		msg, err := destroys(ctx, s.RepoPath, env, updates)

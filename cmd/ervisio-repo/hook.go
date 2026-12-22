@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -154,7 +155,7 @@ func (h transportHooks) HookEnv(ctx context.Context, p gittransport.Push) ([]str
 		sess.Close()
 		ctx := context.WithoutCancel(ctx)
 		if err := credentials.RecordGitPush(ctx, h.audit, p.Pusher, credentials.GitPush{Repo: p.Repo.FullName(), IP: p.RemoteIP,
-			Refs: sess.Updated(), Refused: sess.Rejected()}); err != nil {
+			Refs: sess.Updated(), Refused: strings.TrimSuffix(sess.Rejected(), protection.AskHint)}); err != nil {
 			h.log.ErrorContext(ctx, "record push of a connection", "repo", p.Repo.ID, "error", err)
 		}
 	}, nil
