@@ -343,8 +343,13 @@ export function TodoRow({ api, item, open, onOpen, canUp, canDown, onMove, dialo
 
 /** The detail in a dialog: Kanban cards and the organization panel. */
 export function DetailDialog({ api, item, onClose }: { api: LoadedBoard; item: TodoItem; onClose: () => void }) {
+  const close = () => {
+    // The notes are saved when they lose the focus, which Esc alone would not take away.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    onClose();
+  };
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }} title={item.title} className="td-dialog td-dialog-detail">
+    <Dialog open onOpenChange={(open) => { if (!open) close(); }} title={item.title} className="td-dialog td-dialog-detail">
       <TodoDetail api={api} item={item} place="dialog" />
     </Dialog>
   );

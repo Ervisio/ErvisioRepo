@@ -21,6 +21,9 @@ export function SidePanel({ label, head, onClose, children }: { label: string; h
     if (el && !el.previousElementSibling?.checkVisibility()) el.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || layerOpen()) return;
+      // A field that saves when it loses the focus would not do it by going away.
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && el?.contains(active)) active.blur();
       close.current();
     };
     document.addEventListener("keydown", onKey);
