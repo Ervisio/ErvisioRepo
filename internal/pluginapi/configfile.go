@@ -38,8 +38,9 @@ var errReadOnly = errors.New("the configuration file is not writable")
 func (f fileConfig) Write(data []byte) error {
 	dir := filepath.Dir(string(f))
 	mode := os.FileMode(0o640)
-	if st, err := os.Stat(string(f)); err == nil {
-		mode = st.Mode().Perm()
+	old, statErr := os.Stat(string(f))
+	if statErr == nil {
+		mode = old.Mode().Perm()
 	}
 	tmp, err := os.CreateTemp(dir, ".config-*.toml")
 	if err != nil {
@@ -50,6 +51,9 @@ func (f fileConfig) Write(data []byte) error {
 	if _, err := tmp.Write(data); err != nil {
 		_ = tmp.Close()
 		return fmt.Errorf("write config: %w", err)
+	}
+	if statErr == nil {
+		keepOwner(tmp, old)
 	}
 	if err := tmp.Chmod(mode); err != nil {
 		_ = tmp.Close()

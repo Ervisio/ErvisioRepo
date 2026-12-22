@@ -146,6 +146,16 @@ chmod +x update.sh 2>/dev/null || true
 plugin_socket=""
 [[ "$ervisio" == yes ]] && plugin_socket="/run/ervisio-repo/api.sock"
 
+# A reverse proxy in front of the app forwards the address of each visitor;
+# without trusting it they all look like one address and share the sign-in
+# limits. While the app is published on a loopback address, only this machine
+# and its containers can reach it, so every private peer is such a proxy.
+trusted_proxies=""
+case "$bind_address" in
+  127.*|::1|localhost)
+    trusted_proxies='trusted_proxies = ["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"]' ;;
+esac
+
 # The first account you register becomes the instance administrator, so
 # invite-only registration is safe to enable from the start.
 if [[ ! -f config/config.toml ]]; then
@@ -156,7 +166,10 @@ public_url = "$url"
 listen = "0.0.0.0:3400"
 ssh_listen = "0.0.0.0:2222"
 plugin_socket = "$plugin_socket"
-
+${trusted_proxies:+# Reverse proxies whose X-Forwarded-For is trusted. Safe while BIND_ADDRESS in
+# .env is a loopback address; list only your proxy if you change it.
+$trusted_proxies
+}
 [security]
 master_key_file = "/etc/ervisio-repo/master.key"
 registration = "invite"
@@ -182,7 +195,17 @@ TOML
   echo 'Created config/config.toml.'
 else
   echo 'Kept the existing config/config.toml.'
+  # Older versions of this script left the trusted proxies out.
+  if [[ -n "$trusted_proxies" ]] && ! grep -Eq '^[[:space:]]*trusted_proxies[[:space:]]*=' config/config.toml \
+    && grep -Eq '^\[server\][[:space:]]*$' config/config.toml; then
+    awk -v line="$trusted_proxies" '{ print } /^\[server\][[:space:]]*$/ && !done { print line; done = 1 }' \
+      config/config.toml > config/config.toml.new
+    mv -f config/config.toml.new config/config.toml
+    echo 'Added server.trusted_proxies, so that visitors keep their address behind the reverse proxy.'
+  fi
 fi
+[[ -n "$trusted_proxies" ]] || grep -Eq '^[[:space:]]*trusted_proxies[[:space:]]*=' config/config.toml \
+  || echo "Note: behind a reverse proxy, list its address in server.trusted_proxies (config/config.toml)."
 chmod 640 config/config.toml 2>/dev/null || true
 
 # Use the published image; if it cannot be pulled, build it from this checkout

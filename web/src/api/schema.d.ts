@@ -513,6 +513,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/users/{login}/reset-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a one-time link to choose a new password
+         * @description Instance admins only. The link is shown once, to hand over by any
+         *     channel; it replaces the earlier ones and is valid for
+         *     auth.reset_token_ttl. Bot accounts have no password (409).
+         */
+        post: operations["createAdminUserResetLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{login}/verify-email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark the primary address of a user as verified
+         * @description Instance admins only, for instances that do not send email. Commits
+         *     and signature keys with that address are then linked to the account.
+         */
+        post: operations["verifyAdminUserEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sign-in delays in force
+         * @description Instance admins only. The addresses and accounts that must wait
+         *     after repeated failures, on the web, over git HTTPS and over SSH,
+         *     and the reverse proxy the server does not trust, if any. Delays
+         *     live in memory: a restart lifts them.
+         */
+        get: operations["getAdminSignIn"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/sign-in/locks/{lockId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Lift a sign-in delay
+         * @description Instance admins only.
+         */
+        delete: operations["deleteAdminSignInLock"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/invites/{inviteId}": {
         parameters: {
             query?: never;
@@ -566,8 +652,9 @@ export interface paths {
          * Editable instance settings
          * @description Instance admins only. config.toml (or the defaults) is the base; the
          *     web admin stores overrides in the database. A key is locked when
-         *     listed in [settings] locked or set by an EREPO_ variable. Changes
-         *     apply at the next start.
+         *     listed in [settings] locked or set by an EREPO_ variable. The auth.*
+         *     settings apply as soon as they are saved, the others at the next
+         *     start (restartPending).
          */
         get: operations["getInstanceSettings"];
         /**
@@ -764,7 +851,8 @@ export interface paths {
         put?: never;
         /**
          * Send the verification mail again
-         * @description Always accepted, whether or not the address is registered.
+         * @description Accepted whether or not the address is registered; 409
+         *     (mail_disabled) when the instance does not send email.
          */
         post: operations["resendVerification"];
         delete?: never;
@@ -784,7 +872,9 @@ export interface paths {
         put?: never;
         /**
          * Send a password reset link
-         * @description Always accepted, whether or not the address is registered.
+         * @description Accepted whether or not the address is registered; 409
+         *     (mail_disabled) when the instance does not send email: an
+         *     administrator can then create a reset link.
          */
         post: operations["requestPasswordReset"];
         delete?: never;
@@ -803,8 +893,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Set a new password with the token sent by mail
-         * @description Revokes every session of the account.
+         * Set a new password with the token of a reset link
+         * @description Revokes every session of the account and lifts its sign-in delays.
          */
         post: operations["resetPassword"];
         delete?: never;
@@ -11143,6 +11233,8 @@ export interface components {
             isBot: boolean;
             /** @description Primary address */
             email?: string;
+            /** @description The primary address is verified */
+            emailVerified: boolean;
             /** @enum {string} */
             role: "admin" | "user" | "restricted";
             /** Format: date-time */
@@ -11266,6 +11358,66 @@ export interface components {
             /** @enum {string} */
             role?: "admin" | "user" | "restricted";
             suspended?: boolean;
+        };
+        AdminResetLink: {
+            /** @description Address of the page that sets the new password; shown once */
+            url: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        AdminSignIn: {
+            /** @description Repeated failures are slowed down (auth.login_protection) */
+            enabled: boolean;
+            locks: components["schemas"]["SignInLock"][];
+            /** @description Delays in force, also those beyond the ones listed */
+            total: number;
+            untrustedProxy?: components["schemas"]["UntrustedProxy"];
+        };
+        SignInLock: {
+            id: string;
+            /**
+             * @description Web sign-in, git over HTTPS and LFS, git over SSH, or second factor codes
+             * @enum {string}
+             */
+            channel: "web" | "git" | "ssh" | "mfa";
+            /**
+             * @description What waits: a client address, an account from one address, or an
+             *     account from every address.
+             * @enum {string}
+             */
+            kind: "address" | "account" | "account_all";
+            /** @description Client address, or its /64 network for IPv6 */
+            address?: string;
+            /** @description The account that waits, when there is one */
+            username?: string;
+            /**
+             * @description What failed last: an account name (cut when it matches no
+             *     account), the start of a token as shown in token lists, or the
+             *     fingerprint of an SSH key. Never a secret.
+             */
+            name?: string;
+            /** @enum {string} */
+            reason: "password" | "code" | "passkey" | "token" | "job_token" | "app_token" | "lfs_token" | "not_token" | "ssh_key" | "ssh_user";
+            /** @description Client program of the last failure */
+            agent?: string;
+            /** @description Failures counted; they lose weight with time */
+            failures: number;
+            /** Format: date-time */
+            lastFailure: string;
+            /** Format: date-time */
+            until: string;
+        };
+        /**
+         * @description A private address that forwards client addresses (X-Forwarded-For)
+         *     without being in server.trusted_proxies: every visitor behind it
+         *     shares one address, and with it the sign-in limits.
+         */
+        UntrustedProxy: {
+            peer: string;
+            /** @description CIDR to add to server.trusted_proxies */
+            suggested: string;
+            /** Format: date-time */
+            seenAt: string;
         };
         AdminInvite: {
             /** Format: uuid */
@@ -11943,6 +12095,15 @@ export interface components {
              * @enum {string}
              */
             appRegistration?: "everyone" | "org_owners" | "admins";
+            /**
+             * @description The instance sends email. Without it nobody receives verification
+             *     or password reset links: an administrator hands out reset links.
+             */
+            mailEnabled?: boolean;
+            /** @description Shortest password accepted, in characters */
+            passwordMinLength?: number;
+            /** @description Longest password accepted, in UTF-8 bytes */
+            passwordMaxBytes?: number;
         };
         /**
          * @description A login waiting for its second factor. The pending state lives in
@@ -13711,6 +13872,24 @@ export interface components {
             status: number;
             detail?: string;
             instance?: string;
+            /**
+             * @description Stable machine-readable reason, meant for translated messages.
+             *     Present on every sign-in and account error; other errors may
+             *     leave it out. New codes may be added. Sign-in:
+             *     invalid_credentials, otp_invalid, challenge_expired,
+             *     passkey_invalid, account_suspended, email_not_verified,
+             *     rate_limited, auth_required, session_expired, token_invalid,
+             *     token_expired, token_not_accepted, token_scope, admin_required,
+             *     csrf_failed. Accounts: weak_password, username_invalid,
+             *     username_reserved, username_taken, email_invalid, email_taken,
+             *     email_limit, email_primary, email_unverified, link_invalid,
+             *     registration_closed, invite_required, mail_disabled,
+             *     reauth_failed, two_factor_required, two_factor_missing,
+             *     two_factor_exists, two_factor_no_setup, two_factor_not_set_up,
+             *     passkeys_unavailable, passkey_name_invalid.
+             * @example invalid_credentials
+             */
+            code?: string;
         };
         RefsState: {
             /**
@@ -14681,6 +14860,100 @@ export interface operations {
             };
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createAdminUserResetLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                login: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The link */
+            201: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminResetLink"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    verifyAdminUserEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                login: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The updated user */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUser"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getAdminSignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Delays in force, the longest wait first (at most 200) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSignIn"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteAdminSignInLock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lockId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Delay lifted, its failures forgotten */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

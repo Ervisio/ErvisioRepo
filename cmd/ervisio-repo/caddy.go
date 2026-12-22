@@ -7,17 +7,24 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
+	"os"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/Ervisio/ErvisioRepo/internal/caddy"
+	"github.com/Ervisio/ErvisioRepo/internal/config"
+	"github.com/Ervisio/ErvisioRepo/internal/pluginapi"
+	"github.com/Ervisio/ErvisioRepo/internal/sys"
 )
 
 // caddyCmd publishes the server behind Caddy (PLAN §9.4):
 //
 //	ervisio-repo caddy setup  --host git.example.com [--upstream 127.0.0.1:3400]
 //	                          [--container-upstream ervisiorepo-app:3400]
-//	                          [--network ervisiorepo_edge] [--instance <name>] [--dry-run]
+//	                          [--network ervisiorepo_edge] [--instance <name>]
+//	                          [--config <path>] [--dry-run]
 //	ervisio-repo caddy status [--instance <name>]
 //	ervisio-repo caddy remove [--instance <name>] [--dry-run]
 func caddyCmd(ctx context.Context, args []string, stdout, stderr io.Writer) error {
@@ -28,13 +35,14 @@ func caddyCmd(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	fs := flag.NewFlagSet("caddy "+sub, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	instance := fs.String("instance", "", "Caddy to use: \"system\" or a container name (default: first running, supported one)")
-	var host, upstream, cupstream, network *string
+	var host, upstream, cupstream, network, configPath *string
 	var dry *bool
 	if sub == "setup" {
 		host = fs.String("host", "", "public host name, e.g. git.example.com")
 		upstream = fs.String("upstream", "127.0.0.1:3400", "address of the server as seen by Caddy on the host")
 		cupstream = fs.String("container-upstream", "ervisiorepo-app:3400", "address of the server as seen by Caddy in a container")
 		network = fs.String("network", "ervisiorepo_edge", "Docker network joined by a Caddy container")
+		configPath = fs.String("config", defaultConfig, "configuration of the server, where Caddy is added to server.trusted_proxies")
 	}
 	if sub != "status" {
 		dry = fs.Bool("dry-run", false, "show what would change without writing anything")
@@ -60,6 +68,9 @@ func caddyCmd(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		}
 		if sub == "setup" {
 			printSnippet(stdout, *host, *upstream)
+			if err := trustCaddy(ctx, stdout, *configPath, *network, true); err != nil {
+				fmt.Fprintf(stderr, "warning: %v\n", err)
+			}
 		}
 		return caddy.ErrNoCaddy
 	}
@@ -79,9 +90,61 @@ func caddyCmd(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	if err := reportCaddy(stdout, inst, res); err != nil {
 		return err
 	}
+	if res.OK {
+		if err := trustCaddy(ctx, stdout, *configPath, *network, *dry); err != nil {
+			fmt.Fprintf(stderr, "warning: %v\n", err)
+		}
+	}
 	if res.OK && !*dry {
 		fmt.Fprintf(stdout, "Next: set server.public_url = \"https://%s\" in the configuration and restart ervisio-repo.\n", res.Host)
 	}
+	return nil
+}
+
+// trustCaddy adds the addresses Caddy connects from to server.trusted_proxies.
+// Without it every visitor looks like one address and shares the sign-in
+// limits.
+func trustCaddy(ctx context.Context, w io.Writer, path, network string, dry bool) error {
+	want := []string{"127.0.0.1/32", "::1/128"}
+	// The Docker network, for a server or a Caddy running in a container.
+	if out, err := sys.Run(ctx, "docker", "network", "inspect", "--format", "{{range .IPAM.Config}}{{.Subnet}} {{end}}", network); err == nil {
+		for _, f := range strings.Fields(string(out)) {
+			if p, err := netip.ParsePrefix(f); err == nil {
+				want = append(want, p.Masked().String())
+			}
+		}
+	}
+	manual := "add trusted_proxies = [\"" + strings.Join(want, "\", \"") + "\"] under [server] in the configuration of the server"
+	file := pluginapi.FileConfig(path)
+	src, err := file.Read()
+	if errors.Is(err, os.ErrNotExist) {
+		fmt.Fprintf(w, "Next: %s.\n", manual)
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("trusted proxies not set (%s): %w", manual, err)
+	}
+	cfg, err := config.Parse(src, nil)
+	if err != nil {
+		return fmt.Errorf("trusted proxies not set (%s): %w", manual, err)
+	}
+	list := slices.Clone(cfg.Server.TrustedProxies)
+	for _, c := range want {
+		if !slices.Contains(list, c) {
+			list = append(list, c)
+		}
+	}
+	if len(list) == len(cfg.Server.TrustedProxies) {
+		return nil
+	}
+	if dry {
+		fmt.Fprintf(w, "  would set server.trusted_proxies in %s to %s\n", path, strings.Join(list, ", "))
+		return nil
+	}
+	if err := file.Write(pluginapi.SetList(src, "server", "trusted_proxies", list)); err != nil {
+		return fmt.Errorf("trusted proxies not set (%s): %w", manual, err)
+	}
+	fmt.Fprintf(w, "Set server.trusted_proxies in %s to %s: visitors keep their own address behind Caddy.\n", path, strings.Join(list, ", "))
 	return nil
 }
 

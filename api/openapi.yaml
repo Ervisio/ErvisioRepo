@@ -781,6 +781,111 @@ paths:
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
+  /admin/users/{login}/reset-link:
+    post:
+      operationId: createAdminUserResetLink
+      tags: [admin]
+      summary: Create a one-time link to choose a new password
+      description: |
+        Instance admins only. The link is shown once, to hand over by any
+        channel; it replaces the earlier ones and is valid for
+        auth.reset_token_ttl. Bot accounts have no password (409).
+      security:
+        - session: [admin]
+      parameters:
+        - name: login
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "201":
+          description: The link
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminResetLink"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /admin/users/{login}/verify-email:
+    post:
+      operationId: verifyAdminUserEmail
+      tags: [admin]
+      summary: Mark the primary address of a user as verified
+      description: |
+        Instance admins only, for instances that do not send email. Commits
+        and signature keys with that address are then linked to the account.
+      security:
+        - session: [admin]
+      parameters:
+        - name: login
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The updated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUser"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /admin/sign-in:
+    get:
+      operationId: getAdminSignIn
+      tags: [admin]
+      summary: Sign-in delays in force
+      description: |
+        Instance admins only. The addresses and accounts that must wait
+        after repeated failures, on the web, over git HTTPS and over SSH,
+        and the reverse proxy the server does not trust, if any. Delays
+        live in memory: a restart lifts them.
+      security:
+        - session: [admin]
+      responses:
+        "200":
+          description: Delays in force, the longest wait first (at most 200)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSignIn"
+        default:
+          $ref: "#/components/responses/Problem"
+  /admin/sign-in/locks/{lockId}:
+    delete:
+      operationId: deleteAdminSignInLock
+      tags: [admin]
+      summary: Lift a sign-in delay
+      description: Instance admins only.
+      security:
+        - session: [admin]
+      parameters:
+        - name: lockId
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        "204":
+          description: Delay lifted, its failures forgotten
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
   /admin/invites/{inviteId}:
     delete:
       operationId: revokeInvite
@@ -839,8 +944,9 @@ paths:
       description: |
         Instance admins only. config.toml (or the defaults) is the base; the
         web admin stores overrides in the database. A key is locked when
-        listed in [settings] locked or set by an EREPO_ variable. Changes
-        apply at the next start.
+        listed in [settings] locked or set by an EREPO_ variable. The auth.*
+        settings apply as soon as they are saved, the others at the next
+        start (restartPending).
       security:
         - session: [admin]
       responses:
@@ -1098,7 +1204,9 @@ paths:
       operationId: resendVerification
       tags: [auth]
       summary: Send the verification mail again
-      description: Always accepted, whether or not the address is registered.
+      description: |
+        Accepted whether or not the address is registered; 409
+        (mail_disabled) when the instance does not send email.
       security: []
       requestBody:
         required: true
@@ -1120,7 +1228,10 @@ paths:
       operationId: requestPasswordReset
       tags: [auth]
       summary: Send a password reset link
-      description: Always accepted, whether or not the address is registered.
+      description: |
+        Accepted whether or not the address is registered; 409
+        (mail_disabled) when the instance does not send email: an
+        administrator can then create a reset link.
       security: []
       requestBody:
         required: true
@@ -1141,8 +1252,8 @@ paths:
     post:
       operationId: resetPassword
       tags: [auth]
-      summary: Set a new password with the token sent by mail
-      description: Revokes every session of the account.
+      summary: Set a new password with the token of a reset link
+      description: Revokes every session of the account and lifts its sign-in delays.
       security: []
       requestBody:
         required: true
@@ -17769,7 +17880,7 @@ components:
           description: When set, only this address can use the invitation
     AdminUser:
       type: object
-      required: [id, username, displayName, role, has2fa, isBot, createdAt]
+      required: [id, username, displayName, role, has2fa, isBot, emailVerified, createdAt]
       properties:
         id:
           type: string
@@ -17787,6 +17898,9 @@ components:
         email:
           type: string
           description: Primary address
+        emailVerified:
+          type: boolean
+          description: The primary address is verified
         role:
           type: string
           enum: [admin, user, restricted]
@@ -17966,6 +18080,91 @@ components:
           enum: [admin, user, restricted]
         suspended:
           type: boolean
+    AdminResetLink:
+      type: object
+      required: [url, expiresAt]
+      properties:
+        url:
+          type: string
+          description: Address of the page that sets the new password; shown once
+        expiresAt:
+          type: string
+          format: date-time
+    AdminSignIn:
+      type: object
+      required: [enabled, locks, total]
+      properties:
+        enabled:
+          type: boolean
+          description: Repeated failures are slowed down (auth.login_protection)
+        locks:
+          type: array
+          items:
+            $ref: "#/components/schemas/SignInLock"
+        total:
+          type: integer
+          description: Delays in force, also those beyond the ones listed
+        untrustedProxy:
+          $ref: "#/components/schemas/UntrustedProxy"
+    SignInLock:
+      type: object
+      required: [id, channel, kind, reason, failures, lastFailure, until]
+      properties:
+        id:
+          type: string
+        channel:
+          type: string
+          enum: [web, git, ssh, mfa]
+          description: Web sign-in, git over HTTPS and LFS, git over SSH, or second factor codes
+        kind:
+          type: string
+          enum: [address, account, account_all]
+          description: |
+            What waits: a client address, an account from one address, or an
+            account from every address.
+        address:
+          type: string
+          description: Client address, or its /64 network for IPv6
+        username:
+          type: string
+          description: The account that waits, when there is one
+        name:
+          type: string
+          description: |
+            What failed last: an account name (cut when it matches no
+            account), the start of a token as shown in token lists, or the
+            fingerprint of an SSH key. Never a secret.
+        reason:
+          type: string
+          enum: [password, code, passkey, token, job_token, app_token, lfs_token, not_token, ssh_key, ssh_user]
+        agent:
+          type: string
+          description: Client program of the last failure
+        failures:
+          type: integer
+          description: Failures counted; they lose weight with time
+        lastFailure:
+          type: string
+          format: date-time
+        until:
+          type: string
+          format: date-time
+    UntrustedProxy:
+      type: object
+      description: |
+        A private address that forwards client addresses (X-Forwarded-For)
+        without being in server.trusted_proxies: every visitor behind it
+        shares one address, and with it the sign-in limits.
+      required: [peer, suggested, seenAt]
+      properties:
+        peer:
+          type: string
+        suggested:
+          type: string
+          description: CIDR to add to server.trusted_proxies
+        seenAt:
+          type: string
+          format: date-time
     AdminInvite:
       type: object
       required: [id, status, createdAt, expiresAt]
@@ -18994,6 +19193,17 @@ components:
           type: string
           enum: [everyone, org_owners, admins]
           description: Who may register OAuth apps and Apps (security.app_registration)
+        mailEnabled:
+          type: boolean
+          description: |
+            The instance sends email. Without it nobody receives verification
+            or password reset links: an administrator hands out reset links.
+        passwordMinLength:
+          type: integer
+          description: Shortest password accepted, in characters
+        passwordMaxBytes:
+          type: integer
+          description: Longest password accepted, in UTF-8 bytes
     MfaChallenge:
       type: object
       required: [methods, enrollmentRequired, expiresAt]
@@ -21119,6 +21329,24 @@ components:
           type: string
         instance:
           type: string
+        code:
+          type: string
+          description: |
+            Stable machine-readable reason, meant for translated messages.
+            Present on every sign-in and account error; other errors may
+            leave it out. New codes may be added. Sign-in:
+            invalid_credentials, otp_invalid, challenge_expired,
+            passkey_invalid, account_suspended, email_not_verified,
+            rate_limited, auth_required, session_expired, token_invalid,
+            token_expired, token_not_accepted, token_scope, admin_required,
+            csrf_failed. Accounts: weak_password, username_invalid,
+            username_reserved, username_taken, email_invalid, email_taken,
+            email_limit, email_primary, email_unverified, link_invalid,
+            registration_closed, invite_required, mail_disabled,
+            reauth_failed, two_factor_required, two_factor_missing,
+            two_factor_exists, two_factor_no_setup, two_factor_not_set_up,
+            passkeys_unavailable, passkey_name_invalid.
+          example: invalid_credentials
     # --- refs state schemas ---
     RefsState:
       type: object

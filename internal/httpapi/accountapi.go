@@ -58,16 +58,18 @@ func (s *v1Server) account(ctx context.Context) (Account, auth.Principal, *probl
 
 // accountProblem maps account errors to answers.
 func accountProblem(err error) (problemResponse, bool) {
-	switch {
-	case errors.Is(err, identity.ErrInvalidProfile):
-		return badRequest(err.Error()), true
-	case errors.Is(err, identity.ErrNotFound):
+	if errors.Is(err, identity.ErrNotFound) {
 		return problemResponse{status: http.StatusNotFound, detail: "not found"}, true
-	case errors.Is(err, identity.ErrEmailTaken), errors.Is(err, identity.ErrPrimaryEmail),
-		errors.Is(err, identity.ErrUnverifiedMail):
-		return problemResponse{status: http.StatusConflict, detail: err.Error()}, true
-	case errors.Is(err, identity.ErrEmailLimit):
-		return badRequest(err.Error()), true
+	}
+	p, ok := coded(err, []codedError{
+		{identity.ErrInvalidProfile, http.StatusBadRequest, ""},
+		{identity.ErrEmailTaken, http.StatusConflict, codeEmailTaken},
+		{identity.ErrPrimaryEmail, http.StatusConflict, codeEmailPrimary},
+		{identity.ErrUnverifiedMail, http.StatusConflict, codeEmailUnverified},
+		{identity.ErrEmailLimit, http.StatusBadRequest, codeEmailLimit},
+	})
+	if ok {
+		return p, true
 	}
 	return identityProblem(err)
 }

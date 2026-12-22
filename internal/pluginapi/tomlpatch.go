@@ -88,6 +88,12 @@ func isKeyLine(line, key string) bool {
 	return strings.HasPrefix(strings.TrimSpace(rest), "=")
 }
 
+// SetList sets section.key to a list of strings in a TOML file, keeping the
+// rest of it. The items must hold no control character.
+func SetList(src []byte, section, key string, items []string) []byte {
+	return setKey(src, section, key, tomlList(items))
+}
+
 // setKey sets section.key to value (already TOML encoded) keeping the rest
 // of the file, comments included. A trailing comment on the replaced line is
 // dropped, and a multi-line array value is replaced as a whole. A missing key

@@ -113,6 +113,9 @@ func (s *Service) MailEnabled() bool { return s.mailOn }
 // PasswordMinLength is the shortest password accepted, in characters.
 func (s *Service) PasswordMinLength() int { return s.policy.Get().PasswordMinLength }
 
+// LoginProtection reports whether repeated sign-in failures are slowed down.
+func (s *Service) LoginProtection() bool { return s.policy.Get().LoginProtection }
+
 // VerificationRequired reports whether new accounts must verify their email
 // before signing in.
 func (s *Service) VerificationRequired() bool { return s.mailOn && s.policy.Get().RequireVerifiedEmail }

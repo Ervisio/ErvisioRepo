@@ -22,6 +22,10 @@ type AdminIdentity interface {
 	AdminGetUser(ctx context.Context, username string) (identity.AdminUser, error)
 	AdminUpdateUser(ctx context.Context, actor uuid.UUID, username string, in identity.AdminUserUpdate, c identity.Client) (identity.AdminUser, error)
 	AdminReset2FA(ctx context.Context, actor uuid.UUID, username string, c identity.Client) error
+	AdminResetLink(ctx context.Context, actor uuid.UUID, username string, c identity.Client) (identity.ResetLink, error)
+	AdminVerifyEmail(ctx context.Context, actor uuid.UUID, username, address string, c identity.Client) (string, error)
+	AdminListLocks(ctx context.Context) ([]identity.SignInLock, int, error)
+	AdminUnlock(ctx context.Context, actor uuid.UUID, id string, c identity.Client) error
 	AdminListInvites(ctx context.Context, offset, limit int) ([]identity.AdminInvite, int64, error)
 	AdminRevokeInvite(ctx context.Context, actor, id uuid.UUID, c identity.Client) error
 }
@@ -62,7 +66,8 @@ func adminProblem(err error) (problemResponse, bool) {
 	switch {
 	case errors.Is(err, identity.ErrNotFound):
 		return problemResponse{status: http.StatusNotFound, detail: "no such user"}, true
-	case errors.Is(err, identity.ErrSelfChange), errors.Is(err, identity.ErrLastAdmin), errors.Is(err, identity.ErrBotAccount):
+	case errors.Is(err, identity.ErrSelfChange), errors.Is(err, identity.ErrLastAdmin), errors.Is(err, identity.ErrBotAccount),
+		errors.Is(err, identity.ErrNoEmail):
 		return problemResponse{status: http.StatusConflict, detail: err.Error()}, true
 	case errors.Is(err, identity.ErrInvalidRole):
 		return badRequest(err.Error()), true
@@ -77,8 +82,8 @@ func (s *v1Server) adminUserDTO(u identity.AdminUser) v1gen.AdminUser {
 	}
 	out := v1gen.AdminUser{
 		Id: u.ID, Username: u.Username, DisplayName: u.DisplayName, Role: v1gen.AdminUserRole(u.Role),
-		AvatarUrl: nonEmpty(avatar),
-		IsBot:     u.IsBot, SuspendedAt: u.SuspendedAt, Has2fa: u.Has2FA, CreatedAt: u.CreatedAt, LastActivity: u.LastActivity,
+		AvatarUrl: nonEmpty(avatar), EmailVerified: u.EmailVerified,
+		IsBot: u.IsBot, SuspendedAt: u.SuspendedAt, Has2fa: u.Has2FA, CreatedAt: u.CreatedAt, LastActivity: u.LastActivity,
 	}
 	if u.Email != "" {
 		out.Email = &u.Email
@@ -189,6 +194,82 @@ func (s *v1Server) ResetAdminUser2fa(ctx context.Context, req v1gen.ResetAdminUs
 	return v1gen.ResetAdminUser2fa204Response{}, nil
 }
 
+func (s *v1Server) CreateAdminUserResetLink(ctx context.Context, req v1gen.CreateAdminUserResetLinkRequestObject) (v1gen.CreateAdminUserResetLinkResponseObject, error) {
+	a, ok := s.adminIdentity()
+	if !ok {
+		return errAdminUnavailable, nil
+	}
+	noStore := "no-store"
+	l, err := a.AdminResetLink(ctx, principal(ctx).UserID, req.Login, clientOf(ctx))
+	if pr, ok := adminProblem(err); ok {
+		return pr, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return v1gen.CreateAdminUserResetLink201JSONResponse{Body: v1gen.AdminResetLink{Url: l.URL, ExpiresAt: l.ExpiresAt},
+		Headers: v1gen.CreateAdminUserResetLink201ResponseHeaders{CacheControl: &noStore}}, nil
+}
+
+func (s *v1Server) VerifyAdminUserEmail(ctx context.Context, req v1gen.VerifyAdminUserEmailRequestObject) (v1gen.VerifyAdminUserEmailResponseObject, error) {
+	a, ok := s.adminIdentity()
+	if !ok {
+		return errAdminUnavailable, nil
+	}
+	_, err := a.AdminVerifyEmail(ctx, principal(ctx).UserID, req.Login, "", clientOf(ctx))
+	if pr, ok := adminProblem(err); ok {
+		return pr, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	u, err := a.AdminGetUser(ctx, req.Login)
+	if err != nil {
+		return nil, err
+	}
+	return v1gen.VerifyAdminUserEmail200JSONResponse(s.adminUserDTO(u)), nil
+}
+
+func (s *v1Server) GetAdminSignIn(ctx context.Context, _ v1gen.GetAdminSignInRequestObject) (v1gen.GetAdminSignInResponseObject, error) {
+	a, ok := s.adminIdentity()
+	if !ok {
+		return errAdminUnavailable, nil
+	}
+	locks, total, err := a.AdminListLocks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := v1gen.AdminSignIn{Enabled: true, Total: total, Locks: make([]v1gen.SignInLock, 0, len(locks))}
+	if p, ok := s.identity.(signInPolicy); ok {
+		out.Enabled = p.LoginProtection()
+	}
+	for _, l := range locks {
+		out.Locks = append(out.Locks, v1gen.SignInLock{Id: l.ID, Channel: v1gen.SignInLockChannel(l.Channel),
+			Kind: v1gen.SignInLockKind(l.Kind), Address: nonEmpty(l.Address), Username: nonEmpty(l.Username), Name: nonEmpty(l.Name),
+			Reason: v1gen.SignInLockReason(l.Reason), Agent: nonEmpty(l.Agent), Failures: l.Failures,
+			LastFailure: l.LastFailure, Until: l.Until})
+	}
+	if p, ok := s.proxies.Last(); ok {
+		out.UntrustedProxy = &v1gen.UntrustedProxy{Peer: p.Peer, Suggested: p.Suggested, SeenAt: p.SeenAt}
+	}
+	return v1gen.GetAdminSignIn200JSONResponse(out), nil
+}
+
+func (s *v1Server) DeleteAdminSignInLock(ctx context.Context, req v1gen.DeleteAdminSignInLockRequestObject) (v1gen.DeleteAdminSignInLockResponseObject, error) {
+	a, ok := s.adminIdentity()
+	if !ok {
+		return errAdminUnavailable, nil
+	}
+	err := a.AdminUnlock(ctx, principal(ctx).UserID, req.LockId, clientOf(ctx))
+	if errors.Is(err, identity.ErrNotFound) {
+		return problemResponse{status: http.StatusNotFound, detail: "this delay is already over"}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return v1gen.DeleteAdminSignInLock204Response{}, nil
+}
+
 func (s *v1Server) ListAdminInvites(ctx context.Context, req v1gen.ListAdminInvitesRequestObject) (v1gen.ListAdminInvitesResponseObject, error) {
 	a, ok := s.adminIdentity()
 	if !ok {
@@ -291,6 +372,16 @@ func (p problemResponse) VisitListAdminUsersResponse(w http.ResponseWriter) erro
 func (p problemResponse) VisitGetAdminUserResponse(w http.ResponseWriter) error    { return p.write(w) }
 func (p problemResponse) VisitUpdateAdminUserResponse(w http.ResponseWriter) error { return p.write(w) }
 func (p problemResponse) VisitResetAdminUser2faResponse(w http.ResponseWriter) error {
+	return p.write(w)
+}
+func (p problemResponse) VisitCreateAdminUserResetLinkResponse(w http.ResponseWriter) error {
+	return p.write(w)
+}
+func (p problemResponse) VisitVerifyAdminUserEmailResponse(w http.ResponseWriter) error {
+	return p.write(w)
+}
+func (p problemResponse) VisitGetAdminSignInResponse(w http.ResponseWriter) error { return p.write(w) }
+func (p problemResponse) VisitDeleteAdminSignInLockResponse(w http.ResponseWriter) error {
 	return p.write(w)
 }
 func (p problemResponse) VisitListAdminInvitesResponse(w http.ResponseWriter) error {

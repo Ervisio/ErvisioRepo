@@ -2889,6 +2889,93 @@ func (e ResolvedRefKind) Valid() bool {
 	}
 }
 
+// Defines values for SignInLockChannel.
+const (
+	SignInLockChannelGit SignInLockChannel = "git"
+	SignInLockChannelMfa SignInLockChannel = "mfa"
+	SignInLockChannelSsh SignInLockChannel = "ssh"
+	SignInLockChannelWeb SignInLockChannel = "web"
+)
+
+// Valid indicates whether the value is a known member of the SignInLockChannel enum.
+func (e SignInLockChannel) Valid() bool {
+	switch e {
+	case SignInLockChannelGit:
+		return true
+	case SignInLockChannelMfa:
+		return true
+	case SignInLockChannelSsh:
+		return true
+	case SignInLockChannelWeb:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SignInLockKind.
+const (
+	Account    SignInLockKind = "account"
+	AccountAll SignInLockKind = "account_all"
+	Address    SignInLockKind = "address"
+)
+
+// Valid indicates whether the value is a known member of the SignInLockKind enum.
+func (e SignInLockKind) Valid() bool {
+	switch e {
+	case Account:
+		return true
+	case AccountAll:
+		return true
+	case Address:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SignInLockReason.
+const (
+	SignInLockReasonAppToken SignInLockReason = "app_token"
+	SignInLockReasonCode     SignInLockReason = "code"
+	SignInLockReasonJobToken SignInLockReason = "job_token"
+	SignInLockReasonLfsToken SignInLockReason = "lfs_token"
+	SignInLockReasonNotToken SignInLockReason = "not_token"
+	SignInLockReasonPasskey  SignInLockReason = "passkey"
+	SignInLockReasonPassword SignInLockReason = "password"
+	SignInLockReasonSshKey   SignInLockReason = "ssh_key"
+	SignInLockReasonSshUser  SignInLockReason = "ssh_user"
+	SignInLockReasonToken    SignInLockReason = "token"
+)
+
+// Valid indicates whether the value is a known member of the SignInLockReason enum.
+func (e SignInLockReason) Valid() bool {
+	switch e {
+	case SignInLockReasonAppToken:
+		return true
+	case SignInLockReasonCode:
+		return true
+	case SignInLockReasonJobToken:
+		return true
+	case SignInLockReasonLfsToken:
+		return true
+	case SignInLockReasonNotToken:
+		return true
+	case SignInLockReasonPasskey:
+		return true
+	case SignInLockReasonPassword:
+		return true
+	case SignInLockReasonSshKey:
+		return true
+	case SignInLockReasonSshUser:
+		return true
+	case SignInLockReasonToken:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for StorageCheckStepName.
 const (
 	StorageCheckStepNameDelete StorageCheckStepName = "delete"
@@ -4916,6 +5003,14 @@ type AdminOverview struct {
 // AdminOverviewRange defines model for AdminOverview.Range.
 type AdminOverviewRange string
 
+// AdminResetLink defines model for AdminResetLink.
+type AdminResetLink struct {
+	ExpiresAt time.Time `json:"expiresAt"`
+
+	// Url Address of the page that sets the new password; shown once
+	Url string `json:"url"`
+}
+
 // AdminService State of one subsystem; the fields set depend on the id
 type AdminService struct {
 	// Budget Hot cache budget, 0 when unlimited
@@ -4942,6 +5037,21 @@ type AdminServiceId string
 // AdminServiceStatus defines model for AdminService.Status.
 type AdminServiceStatus string
 
+// AdminSignIn defines model for AdminSignIn.
+type AdminSignIn struct {
+	// Enabled Repeated failures are slowed down (auth.login_protection)
+	Enabled bool         `json:"enabled"`
+	Locks   []SignInLock `json:"locks"`
+
+	// Total Delays in force, also those beyond the ones listed
+	Total int `json:"total"`
+
+	// UntrustedProxy A private address that forwards client addresses (X-Forwarded-For)
+	// without being in server.trusted_proxies: every visitor behind it
+	// shares one address, and with it the sign-in limits.
+	UntrustedProxy *UntrustedProxy `json:"untrustedProxy,omitempty"`
+}
+
 // AdminUser defines model for AdminUser.
 type AdminUser struct {
 	// AvatarUrl Profile image URL, omitted when unset
@@ -4950,9 +5060,12 @@ type AdminUser struct {
 	DisplayName string    `json:"displayName"`
 
 	// Email Primary address
-	Email  *string            `json:"email,omitempty"`
-	Has2fa bool               `json:"has2fa"`
-	Id     openapi_types.UUID `json:"id"`
+	Email *string `json:"email,omitempty"`
+
+	// EmailVerified The primary address is verified
+	EmailVerified bool               `json:"emailVerified"`
+	Has2fa        bool               `json:"has2fa"`
+	Id            openapi_types.UUID `json:"id"`
 
 	// IsBot A bot account (login ending in "[bot]"); bots cannot sign in and cannot be changed
 	IsBot bool `json:"isBot"`
@@ -7375,11 +7488,21 @@ type Meta struct {
 	DefaultLayout *MetaDefaultLayout `json:"defaultLayout,omitempty"`
 
 	// InstanceId Stable UUID v7 generated on first start and stored in the settings table
-	InstanceId   openapi_types.UUID `json:"instanceId"`
-	Name         string             `json:"name"`
-	PublicUrl    string             `json:"publicUrl"`
-	Registration MetaRegistration   `json:"registration"`
-	Version      string             `json:"version"`
+	InstanceId openapi_types.UUID `json:"instanceId"`
+
+	// MailEnabled The instance sends email. Without it nobody receives verification
+	// or password reset links: an administrator hands out reset links.
+	MailEnabled *bool  `json:"mailEnabled,omitempty"`
+	Name        string `json:"name"`
+
+	// PasswordMaxBytes Longest password accepted, in UTF-8 bytes
+	PasswordMaxBytes *int `json:"passwordMaxBytes,omitempty"`
+
+	// PasswordMinLength Shortest password accepted, in characters
+	PasswordMinLength *int             `json:"passwordMinLength,omitempty"`
+	PublicUrl         string           `json:"publicUrl"`
+	Registration      MetaRegistration `json:"registration"`
+	Version           string           `json:"version"`
 }
 
 // MetaAppRegistration Who may register OAuth apps and Apps (security.app_registration)
@@ -7921,6 +8044,21 @@ type PrewarmResultState string
 
 // Problem defines model for Problem.
 type Problem struct {
+	// Code Stable machine-readable reason, meant for translated messages.
+	// Present on every sign-in and account error; other errors may
+	// leave it out. New codes may be added. Sign-in:
+	// invalid_credentials, otp_invalid, challenge_expired,
+	// passkey_invalid, account_suspended, email_not_verified,
+	// rate_limited, auth_required, session_expired, token_invalid,
+	// token_expired, token_not_accepted, token_scope, admin_required,
+	// csrf_failed. Accounts: weak_password, username_invalid,
+	// username_reserved, username_taken, email_invalid, email_taken,
+	// email_limit, email_primary, email_unverified, link_invalid,
+	// registration_closed, invite_required, mail_disabled,
+	// reauth_failed, two_factor_required, two_factor_missing,
+	// two_factor_exists, two_factor_no_setup, two_factor_not_set_up,
+	// passkeys_unavailable, passkey_name_invalid.
+	Code     *string `json:"code,omitempty"`
 	Detail   *string `json:"detail,omitempty"`
 	Instance *string `json:"instance,omitempty"`
 	Status   int     `json:"status"`
@@ -8998,6 +9136,47 @@ type SessionInfo struct {
 	UserAgent  string             `json:"userAgent"`
 }
 
+// SignInLock defines model for SignInLock.
+type SignInLock struct {
+	// Address Client address, or its /64 network for IPv6
+	Address *string `json:"address,omitempty"`
+
+	// Agent Client program of the last failure
+	Agent *string `json:"agent,omitempty"`
+
+	// Channel Web sign-in, git over HTTPS and LFS, git over SSH, or second factor codes
+	Channel SignInLockChannel `json:"channel"`
+
+	// Failures Failures counted; they lose weight with time
+	Failures int    `json:"failures"`
+	Id       string `json:"id"`
+
+	// Kind What waits: a client address, an account from one address, or an
+	// account from every address.
+	Kind        SignInLockKind `json:"kind"`
+	LastFailure time.Time      `json:"lastFailure"`
+
+	// Name What failed last: an account name (cut when it matches no
+	// account), the start of a token as shown in token lists, or the
+	// fingerprint of an SSH key. Never a secret.
+	Name   *string          `json:"name,omitempty"`
+	Reason SignInLockReason `json:"reason"`
+	Until  time.Time        `json:"until"`
+
+	// Username The account that waits, when there is one
+	Username *string `json:"username,omitempty"`
+}
+
+// SignInLockChannel Web sign-in, git over HTTPS and LFS, git over SSH, or second factor codes
+type SignInLockChannel string
+
+// SignInLockKind What waits: a client address, an account from one address, or an
+// account from every address.
+type SignInLockKind string
+
+// SignInLockReason defines model for SignInLock.Reason.
+type SignInLockReason string
+
 // SshKey defines model for SshKey.
 type SshKey struct {
 	Bits        *int               `json:"bits,omitempty"`
@@ -9815,6 +9994,17 @@ type TreeEntry struct {
 
 // TreeEntryType defines model for TreeEntry.Type.
 type TreeEntryType string
+
+// UntrustedProxy A private address that forwards client addresses (X-Forwarded-For)
+// without being in server.trusted_proxies: every visitor behind it
+// shares one address, and with it the sign-in limits.
+type UntrustedProxy struct {
+	Peer   string    `json:"peer"`
+	SeenAt time.Time `json:"seenAt"`
+
+	// Suggested CIDR to add to server.trusted_proxies
+	Suggested string `json:"suggested"`
+}
 
 // UpdateStatus defines model for UpdateStatus.
 type UpdateStatus struct {
@@ -11973,6 +12163,12 @@ type ServerInterface interface {
 	// UpdateInstanceSettings Change instance settings
 	// (PUT /admin/settings)
 	UpdateInstanceSettings(w http.ResponseWriter, r *http.Request)
+	// GetAdminSignIn Sign-in delays in force
+	// (GET /admin/sign-in)
+	GetAdminSignIn(w http.ResponseWriter, r *http.Request)
+	// DeleteAdminSignInLock Lift a sign-in delay
+	// (DELETE /admin/sign-in/locks/{lockId})
+	DeleteAdminSignInLock(w http.ResponseWriter, r *http.Request, lockId string)
 	// GetAdminStorage Storage targets, policies, cache usage and permanent warnings
 	// (GET /admin/storage)
 	GetAdminStorage(w http.ResponseWriter, r *http.Request)
@@ -12045,6 +12241,12 @@ type ServerInterface interface {
 	// ResetAdminUser2fa Remove the second factors of a user
 	// (DELETE /admin/users/{login}/2fa)
 	ResetAdminUser2fa(w http.ResponseWriter, r *http.Request, login string)
+	// CreateAdminUserResetLink Create a one-time link to choose a new password
+	// (POST /admin/users/{login}/reset-link)
+	CreateAdminUserResetLink(w http.ResponseWriter, r *http.Request, login string)
+	// VerifyAdminUserEmail Mark the primary address of a user as verified
+	// (POST /admin/users/{login}/verify-email)
+	VerifyAdminUserEmail(w http.ResponseWriter, r *http.Request, login string)
 	// GetAppCatalog Permissions and webhook events an App can ask for
 	// (GET /app-catalog)
 	GetAppCatalog(w http.ResponseWriter, r *http.Request)
@@ -12144,7 +12346,7 @@ type ServerInterface interface {
 	// RequestPasswordReset Send a password reset link
 	// (POST /auth/password/reset)
 	RequestPasswordReset(w http.ResponseWriter, r *http.Request)
-	// ResetPassword Set a new password with the token sent by mail
+	// ResetPassword Set a new password with the token of a reset link
 	// (POST /auth/password/reset/confirm)
 	ResetPassword(w http.ResponseWriter, r *http.Request)
 	// Register Create an account
@@ -13524,6 +13726,18 @@ func (_ Unimplemented) UpdateInstanceSettings(w http.ResponseWriter, r *http.Req
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetAdminSignIn Sign-in delays in force
+// (GET /admin/sign-in)
+func (_ Unimplemented) GetAdminSignIn(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteAdminSignInLock Lift a sign-in delay
+// (DELETE /admin/sign-in/locks/{lockId})
+func (_ Unimplemented) DeleteAdminSignInLock(w http.ResponseWriter, r *http.Request, lockId string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetAdminStorage Storage targets, policies, cache usage and permanent warnings
 // (GET /admin/storage)
 func (_ Unimplemented) GetAdminStorage(w http.ResponseWriter, r *http.Request) {
@@ -13665,6 +13879,18 @@ func (_ Unimplemented) UpdateAdminUser(w http.ResponseWriter, r *http.Request, l
 // ResetAdminUser2fa Remove the second factors of a user
 // (DELETE /admin/users/{login}/2fa)
 func (_ Unimplemented) ResetAdminUser2fa(w http.ResponseWriter, r *http.Request, login string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateAdminUserResetLink Create a one-time link to choose a new password
+// (POST /admin/users/{login}/reset-link)
+func (_ Unimplemented) CreateAdminUserResetLink(w http.ResponseWriter, r *http.Request, login string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// VerifyAdminUserEmail Mark the primary address of a user as verified
+// (POST /admin/users/{login}/verify-email)
+func (_ Unimplemented) VerifyAdminUserEmail(w http.ResponseWriter, r *http.Request, login string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -13866,7 +14092,7 @@ func (_ Unimplemented) RequestPasswordReset(w http.ResponseWriter, r *http.Reque
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ResetPassword Set a new password with the token sent by mail
+// ResetPassword Set a new password with the token of a reset link
 // (POST /auth/password/reset/confirm)
 func (_ Unimplemented) ResetPassword(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -17223,6 +17449,58 @@ func (siw *ServerInterfaceWrapper) UpdateInstanceSettings(w http.ResponseWriter,
 	handler.ServeHTTP(w, r)
 }
 
+// GetAdminSignIn operation middleware
+func (siw *ServerInterfaceWrapper) GetAdminSignIn(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"admin"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAdminSignIn(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteAdminSignInLock operation middleware
+func (siw *ServerInterfaceWrapper) DeleteAdminSignInLock(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "lockId" -------------
+	var lockId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "lockId", chi.URLParam(r, "lockId"), &lockId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "lockId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"admin"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteAdminSignInLock(w, r, lockId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetAdminStorage operation middleware
 func (siw *ServerInterfaceWrapper) GetAdminStorage(w http.ResponseWriter, r *http.Request) {
 
@@ -17947,6 +18225,70 @@ func (siw *ServerInterfaceWrapper) ResetAdminUser2fa(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ResetAdminUser2fa(w, r, login)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateAdminUserResetLink operation middleware
+func (siw *ServerInterfaceWrapper) CreateAdminUserResetLink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "login" -------------
+	var login string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "login", chi.URLParam(r, "login"), &login, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "login", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"admin"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateAdminUserResetLink(w, r, login)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// VerifyAdminUserEmail operation middleware
+func (siw *ServerInterfaceWrapper) VerifyAdminUserEmail(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "login" -------------
+	var login string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "login", chi.URLParam(r, "login"), &login, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "login", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"admin"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.VerifyAdminUserEmail(w, r, login)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -37842,6 +38184,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Delete(options.BaseURL+"/admin/users/{login}/2fa", wrapper.ResetAdminUser2fa)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/users/{login}/reset-link", wrapper.CreateAdminUserResetLink)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/users/{login}/verify-email", wrapper.VerifyAdminUserEmail)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/sign-in", wrapper.GetAdminSignIn)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/admin/sign-in/locks/{lockId}", wrapper.DeleteAdminSignInLock)
+	})
+	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/admin/invites/{inviteId}", wrapper.RevokeInvite)
 	})
 	r.Group(func(r chi.Router) {
@@ -41524,6 +41878,93 @@ func (response UpdateInstanceSettingsdefaultApplicationProblemPlusJSONResponse) 
 	return err
 }
 
+type GetAdminSignInRequestObject struct {
+}
+
+type GetAdminSignInResponseObject interface {
+	VisitGetAdminSignInResponse(w http.ResponseWriter) error
+}
+
+type GetAdminSignIn200JSONResponse AdminSignIn
+
+func (response GetAdminSignIn200JSONResponse) VisitGetAdminSignInResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminSignIndefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetAdminSignIndefaultApplicationProblemPlusJSONResponse) VisitGetAdminSignInResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAdminSignInLockRequestObject struct {
+	LockId string `json:"lockId"`
+}
+
+type DeleteAdminSignInLockResponseObject interface {
+	VisitDeleteAdminSignInLockResponse(w http.ResponseWriter) error
+}
+
+type DeleteAdminSignInLock204Response struct {
+}
+
+func (response DeleteAdminSignInLock204Response) VisitDeleteAdminSignInLockResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteAdminSignInLock404ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteAdminSignInLock404ApplicationProblemPlusJSONResponse) VisitDeleteAdminSignInLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAdminSignInLockdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DeleteAdminSignInLockdefaultApplicationProblemPlusJSONResponse) VisitDeleteAdminSignInLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetAdminStorageRequestObject struct {
 }
 
@@ -42887,6 +43328,154 @@ type ResetAdminUser2fadefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response ResetAdminUser2fadefaultApplicationProblemPlusJSONResponse) VisitResetAdminUser2faResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAdminUserResetLinkRequestObject struct {
+	Login string `json:"login"`
+}
+
+type CreateAdminUserResetLinkResponseObject interface {
+	VisitCreateAdminUserResetLinkResponse(w http.ResponseWriter) error
+}
+
+type CreateAdminUserResetLink201ResponseHeaders struct {
+	CacheControl *string
+}
+
+type CreateAdminUserResetLink201JSONResponse struct {
+	Body    AdminResetLink
+	Headers CreateAdminUserResetLink201ResponseHeaders
+}
+
+func (response CreateAdminUserResetLink201JSONResponse) VisitCreateAdminUserResetLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.CacheControl != nil {
+		w.Header().Set("Cache-Control", fmt.Sprint(*response.Headers.CacheControl))
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAdminUserResetLink404ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response CreateAdminUserResetLink404ApplicationProblemPlusJSONResponse) VisitCreateAdminUserResetLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAdminUserResetLink409ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateAdminUserResetLink409ApplicationProblemPlusJSONResponse) VisitCreateAdminUserResetLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAdminUserResetLinkdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CreateAdminUserResetLinkdefaultApplicationProblemPlusJSONResponse) VisitCreateAdminUserResetLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type VerifyAdminUserEmailRequestObject struct {
+	Login string `json:"login"`
+}
+
+type VerifyAdminUserEmailResponseObject interface {
+	VisitVerifyAdminUserEmailResponse(w http.ResponseWriter) error
+}
+
+type VerifyAdminUserEmail200JSONResponse AdminUser
+
+func (response VerifyAdminUserEmail200JSONResponse) VisitVerifyAdminUserEmailResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type VerifyAdminUserEmail404ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response VerifyAdminUserEmail404ApplicationProblemPlusJSONResponse) VisitVerifyAdminUserEmailResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type VerifyAdminUserEmail409ApplicationProblemPlusJSONResponse Problem
+
+func (response VerifyAdminUserEmail409ApplicationProblemPlusJSONResponse) VisitVerifyAdminUserEmailResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type VerifyAdminUserEmaildefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response VerifyAdminUserEmaildefaultApplicationProblemPlusJSONResponse) VisitVerifyAdminUserEmailResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -79919,6 +80508,12 @@ type StrictServerInterface interface {
 	// UpdateInstanceSettings Change instance settings
 	// (PUT /admin/settings)
 	UpdateInstanceSettings(ctx context.Context, request UpdateInstanceSettingsRequestObject) (UpdateInstanceSettingsResponseObject, error)
+	// GetAdminSignIn Sign-in delays in force
+	// (GET /admin/sign-in)
+	GetAdminSignIn(ctx context.Context, request GetAdminSignInRequestObject) (GetAdminSignInResponseObject, error)
+	// DeleteAdminSignInLock Lift a sign-in delay
+	// (DELETE /admin/sign-in/locks/{lockId})
+	DeleteAdminSignInLock(ctx context.Context, request DeleteAdminSignInLockRequestObject) (DeleteAdminSignInLockResponseObject, error)
 	// GetAdminStorage Storage targets, policies, cache usage and permanent warnings
 	// (GET /admin/storage)
 	GetAdminStorage(ctx context.Context, request GetAdminStorageRequestObject) (GetAdminStorageResponseObject, error)
@@ -79991,6 +80586,12 @@ type StrictServerInterface interface {
 	// ResetAdminUser2fa Remove the second factors of a user
 	// (DELETE /admin/users/{login}/2fa)
 	ResetAdminUser2fa(ctx context.Context, request ResetAdminUser2faRequestObject) (ResetAdminUser2faResponseObject, error)
+	// CreateAdminUserResetLink Create a one-time link to choose a new password
+	// (POST /admin/users/{login}/reset-link)
+	CreateAdminUserResetLink(ctx context.Context, request CreateAdminUserResetLinkRequestObject) (CreateAdminUserResetLinkResponseObject, error)
+	// VerifyAdminUserEmail Mark the primary address of a user as verified
+	// (POST /admin/users/{login}/verify-email)
+	VerifyAdminUserEmail(ctx context.Context, request VerifyAdminUserEmailRequestObject) (VerifyAdminUserEmailResponseObject, error)
 	// GetAppCatalog Permissions and webhook events an App can ask for
 	// (GET /app-catalog)
 	GetAppCatalog(ctx context.Context, request GetAppCatalogRequestObject) (GetAppCatalogResponseObject, error)
@@ -80090,7 +80691,7 @@ type StrictServerInterface interface {
 	// RequestPasswordReset Send a password reset link
 	// (POST /auth/password/reset)
 	RequestPasswordReset(ctx context.Context, request RequestPasswordResetRequestObject) (RequestPasswordResetResponseObject, error)
-	// ResetPassword Set a new password with the token sent by mail
+	// ResetPassword Set a new password with the token of a reset link
 	// (POST /auth/password/reset/confirm)
 	ResetPassword(ctx context.Context, request ResetPasswordRequestObject) (ResetPasswordResponseObject, error)
 	// Register Create an account
@@ -82115,6 +82716,56 @@ func (sh *strictHandler) UpdateInstanceSettings(w http.ResponseWriter, r *http.R
 	}
 }
 
+// GetAdminSignIn operation middleware
+func (sh *strictHandler) GetAdminSignIn(w http.ResponseWriter, r *http.Request) {
+	var request GetAdminSignInRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetAdminSignIn(ctx, request.(GetAdminSignInRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAdminSignIn")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAdminSignInResponseObject); ok {
+		if err := validResponse.VisitGetAdminSignInResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteAdminSignInLock operation middleware
+func (sh *strictHandler) DeleteAdminSignInLock(w http.ResponseWriter, r *http.Request, lockId string) {
+	var request DeleteAdminSignInLockRequestObject
+
+	request.LockId = lockId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteAdminSignInLock(ctx, request.(DeleteAdminSignInLockRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteAdminSignInLock")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteAdminSignInLockResponseObject); ok {
+		if err := validResponse.VisitDeleteAdminSignInLockResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetAdminStorage operation middleware
 func (sh *strictHandler) GetAdminStorage(w http.ResponseWriter, r *http.Request) {
 	var request GetAdminStorageRequestObject
@@ -82774,6 +83425,58 @@ func (sh *strictHandler) ResetAdminUser2fa(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ResetAdminUser2faResponseObject); ok {
 		if err := validResponse.VisitResetAdminUser2faResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateAdminUserResetLink operation middleware
+func (sh *strictHandler) CreateAdminUserResetLink(w http.ResponseWriter, r *http.Request, login string) {
+	var request CreateAdminUserResetLinkRequestObject
+
+	request.Login = login
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateAdminUserResetLink(ctx, request.(CreateAdminUserResetLinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateAdminUserResetLink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateAdminUserResetLinkResponseObject); ok {
+		if err := validResponse.VisitCreateAdminUserResetLinkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// VerifyAdminUserEmail operation middleware
+func (sh *strictHandler) VerifyAdminUserEmail(w http.ResponseWriter, r *http.Request, login string) {
+	var request VerifyAdminUserEmailRequestObject
+
+	request.Login = login
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.VerifyAdminUserEmail(ctx, request.(VerifyAdminUserEmailRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "VerifyAdminUserEmail")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(VerifyAdminUserEmailResponseObject); ok {
+		if err := validResponse.VisitVerifyAdminUserEmailResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -89,6 +89,8 @@ type v1Server struct {
 	jobs     JobsStatus
 	monitor  *monitor.Monitor
 	mailHost string
+	// proxies remembers the untrusted proxies in front of the server.
+	proxies *auth.ProxyWatch
 }
 
 var _ v1gen.StrictServerInterface = (*v1Server)(nil)
@@ -112,5 +114,17 @@ func (s *v1Server) GetMeta(context.Context, v1gen.GetMetaRequestObject) (v1gen.G
 		a := v1gen.MetaAppRegistration(s.meta.AppRegistration)
 		m.AppRegistration = &a
 	}
+	if p, ok := s.identity.(signInPolicy); ok {
+		on, shortest, longest := p.MailEnabled(), p.PasswordMinLength(), auth.MaxPasswordBytes
+		m.MailEnabled, m.PasswordMinLength, m.PasswordMaxBytes = &on, &shortest, &longest
+	}
 	return m, nil
+}
+
+// signInPolicy is the part of the account service that tells the sign-in
+// pages what applies now (satisfied by *identity.Service).
+type signInPolicy interface {
+	MailEnabled() bool
+	PasswordMinLength() int
+	LoginProtection() bool
 }

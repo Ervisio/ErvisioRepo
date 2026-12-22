@@ -34,6 +34,7 @@ type Identity interface {
 // problemResponse is an error answer usable by every operation.
 type problemResponse struct {
 	status     int
+	code       string // stable reason, see problem.go
 	detail     string
 	retryAfter int // seconds, sent as Retry-After when > 0
 }
@@ -42,7 +43,11 @@ func (p problemResponse) write(w http.ResponseWriter) error {
 	if p.retryAfter > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(p.retryAfter))
 	}
-	writeProblem(w, p.status, p.detail)
+	code := p.code
+	if code == "" && p.status == http.StatusUnauthorized {
+		code = auth.CodeAuthRequired
+	}
+	writeProblemCode(w, p.status, code, p.detail)
 	return nil
 }
 
@@ -80,23 +85,42 @@ var errIdentityUnavailable = problemResponse{status: http.StatusServiceUnavailab
 // 500 without details.
 func identityProblem(err error) (problemResponse, bool) {
 	var rl *identity.RateLimitError
-	switch {
-	case errors.As(err, &rl):
-		return problemResponse{status: http.StatusTooManyRequests, detail: rl.Error(),
+	if errors.As(err, &rl) {
+		return problemResponse{status: http.StatusTooManyRequests, code: codeRateLimited, detail: rl.Error(),
 			retryAfter: max(1, int(math.Ceil(rl.RetryAfter.Seconds())))}, true
-	case errors.Is(err, identity.ErrInvalidName), errors.Is(err, identity.ErrReservedName),
-		errors.Is(err, identity.ErrInvalidEmail), errors.Is(err, identity.ErrWeakPassword),
-		errors.Is(err, identity.ErrInvalidToken):
-		return problemResponse{status: http.StatusBadRequest, detail: err.Error()}, true
-	case errors.Is(err, identity.ErrInvalidCredentials):
-		return problemResponse{status: http.StatusUnauthorized, detail: err.Error()}, true
-	case errors.Is(err, identity.ErrRegistrationClosed), errors.Is(err, identity.ErrInviteRequired),
-		errors.Is(err, identity.ErrSuspended), errors.Is(err, identity.ErrEmailNotVerified):
-		return problemResponse{status: http.StatusForbidden, detail: err.Error()}, true
-	case errors.Is(err, identity.ErrUsernameTaken):
-		return problemResponse{status: http.StatusConflict, detail: err.Error()}, true
-	case errors.Is(err, identity.ErrNotFound):
+	}
+	if errors.Is(err, identity.ErrNotFound) {
 		return problemResponse{status: http.StatusUnauthorized, detail: "authentication required"}, true
+	}
+	return coded(err, []codedError{
+		{identity.ErrInvalidName, http.StatusBadRequest, codeUsernameInvalid},
+		{identity.ErrReservedName, http.StatusBadRequest, codeUsernameReserved},
+		{identity.ErrInvalidEmail, http.StatusBadRequest, codeEmailInvalid},
+		{identity.ErrWeakPassword, http.StatusBadRequest, codeWeakPassword},
+		{identity.ErrInvalidToken, http.StatusBadRequest, codeLinkInvalid},
+		{identity.ErrInvalidCredentials, http.StatusUnauthorized, codeInvalidCredentials},
+		{identity.ErrRegistrationClosed, http.StatusForbidden, codeRegistrationClosed},
+		{identity.ErrInviteRequired, http.StatusForbidden, codeInviteRequired},
+		{identity.ErrSuspended, http.StatusForbidden, codeSuspended},
+		{identity.ErrEmailNotVerified, http.StatusForbidden, codeEmailNotVerified},
+		{identity.ErrUsernameTaken, http.StatusConflict, codeUsernameTaken},
+		{identity.ErrMailDisabled, http.StatusConflict, codeMailDisabled},
+	})
+}
+
+// codedError is the answer to one known error.
+type codedError struct {
+	err    error
+	status int
+	code   string
+}
+
+// coded finds err in list; the message of a listed error is safe to show.
+func coded(err error, list []codedError) (problemResponse, bool) {
+	for _, c := range list {
+		if errors.Is(err, c.err) {
+			return problemResponse{status: c.status, code: c.code, detail: err.Error()}, true
+		}
 	}
 	return problemResponse{}, false
 }
