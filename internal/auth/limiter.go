@@ -515,7 +515,8 @@ func (a *Attempt) Fail(d Detail) {
 // from this address are forgotten, here and in the shared counters. Once per
 // window a success also halves what is left of a shared counter: people who
 // mistype behind one address do not add up, while someone guessing cannot wash
-// the counter with accounts of their own.
+// the counter with accounts of their own. For the same reason the shared
+// counters keep the attempts made with a proof.
 func (a *Attempt) Succeed() {
 	a.settle(func(now time.Time, entries []*entry) []Lock {
 		l := a.l
@@ -524,12 +525,11 @@ func (a *Attempt) Succeed() {
 			return nil
 		}
 		pair := entries[i]
-		mine, proofs := l.weight(pair, now), pair.proofsAt(now)
+		mine := l.weight(pair, now)
 		for _, e := range entries {
 			if e == pair {
 				continue
 			}
-			e.proofs, e.provedAt = max(0, e.proofsAt(now)-proofs), now
 			w := max(0, l.weight(e, now)-mine)
 			if w >= 1 && now.Sub(e.credited) >= l.halfLife(e.key) {
 				w /= 2
