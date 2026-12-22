@@ -133,10 +133,10 @@ Gli script sono serviti su `/runner/install.sh` e `/runner/install.ps1` con URL 
 ### Run, log e nuovi tentativi
 
 - **Perché un job aspetta.** Lo dice la pagina del run: nessun runner con le sue etichette (e quale manca), tutti i runner occupati con il posto in coda, runner offline, un gruppo di concorrenza o `max-parallel` con il link al job che lo occupa, oppure un'approvazione. I job finiti mostrano quanto hanno aspettato.
-- **File di workflow non valido.** Un push con un file di workflow illeggibile crea un run fallito con il messaggio e il link alla riga.
+- **File di workflow non valido.** Un push con un file di workflow illeggibile (un errore al suo interno, testo non UTF-8, oltre 512 KiB) crea un run fallito con il messaggio e, quando si conosce, il link alla riga. Gli altri workflow del push partono normalmente.
 - **Rieseguire.** **Riesegui i job falliti** e **Riesegui il job** ripetono solo quei job e quelli che ne dipendono; gli altri restano, con output, artefatti e log. Ogni tentativo si può rileggere dal menu dei tentativi. Un ambiente va approvato di nuovo.
 - **Macchina persa.** Un job il cui runner scompare, o che il runner non riesce ad avviare (Docker fermo, immagine non scaricabile), torna in coda una volta, su un altro runner se c'è. I job con un ambiente, o con `contents: write` o `packages: write`, non vengono mai ripetuti da soli: falliscono e decidi tu. Dopo un riavvio del server i runner hanno il tempo di tornare (il doppio di `actions.runner_offline_after`).
-- **Riepiloghi dei job.** Ciò che i passaggi scrivono in `GITHUB_STEP_SUMMARY` (al massimo 1 MiB per passaggio) compare nella pagina del run, accanto agli artefatti. Serve un runner dalla 1.37.
+- **Riepiloghi dei job.** Ciò che i passaggi scrivono in `GITHUB_STEP_SUMMARY` (al massimo 1 MiB per passaggio e 8 MiB per job) compare nella pagina del run, accanto agli artefatti. Serve un runner dalla 1.37.
 - **Per quanto restano i risultati.** Artefatti dei run non legati a una release: `actions.unreleased_retention` (24 h). Log e riepiloghi dei job di quei run: `actions.log_retention` (90 giorni, 0 li conserva). I run legati a una release (avviati da essa, su un tag o sul suo commit) conservano i log, e gli artefatti per `actions.artifact_retention`. Sono tutte in Admin > Impostazioni > Actions; le modifiche valgono dopo un riavvio.
 
 ### Runner on demand (macchine spente quando sono inattive)

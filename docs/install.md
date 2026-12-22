@@ -133,10 +133,10 @@ The scripts are served at `/runner/install.sh` and `/runner/install.ps1` with th
 ### Runs, logs and retries
 
 - **Why a job waits.** The run page says it: no runner with its labels (and which one is missing), every runner busy with the place in the queue, runners offline, a concurrency group or `max-parallel` with a link to the job that holds it, or an approval. Finished jobs show how long they waited.
-- **Invalid workflow file.** A push with a workflow file that cannot be read creates a failed run with the message and a link to the line.
+- **Invalid workflow file.** A push with a workflow file that cannot be read (a mistake in it, not UTF-8 text, over 512 KiB) creates a failed run with the message and, when it is known, a link to the line. The other workflows of the push start as usual.
 - **Re-run.** **Re-run failed jobs** and **Re-run job** repeat only those jobs and the ones that need them; the others are carried over with their outputs, artifacts and log. Every attempt stays readable from the attempt menu. An environment has to be approved again.
 - **Lost machine.** A job whose runner disappears, or cannot start it (Docker down, image not downloadable), is queued again once, on another runner when there is one. Jobs with an environment, or with `contents: write` or `packages: write`, are never repeated on their own: they fail, and you decide. After a restart of the server the runners get time to come back (twice `actions.runner_offline_after`).
-- **Job summaries.** What the steps write to `GITHUB_STEP_SUMMARY` (at most 1 MiB per step) is shown on the run page, next to the artifacts. It needs a runner from 1.37.
+- **Job summaries.** What the steps write to `GITHUB_STEP_SUMMARY` (at most 1 MiB per step and 8 MiB per job) is shown on the run page, next to the artifacts. It needs a runner from 1.37.
 - **How long results are kept.** Artifacts of runs not tied to a release: `actions.unreleased_retention` (24 h). Job logs and summaries of those runs: `actions.log_retention` (90 days, 0 keeps them). Runs tied to a release (started by it, on a tag, or on its commit) keep their logs, and their artifacts for `actions.artifact_retention`. All of them are in Admin > Settings > Actions; changes apply after a restart.
 
 ### On-demand runners (machines switched off while idle)

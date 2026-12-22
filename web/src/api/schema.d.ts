@@ -7499,7 +7499,8 @@ export interface paths {
         /**
          * Step summaries of a run
          * @description The Markdown the steps wrote to GITHUB_STEP_SUMMARY, in job and step
-         *     order (at most 1 MiB per step). Needs a runner from 1.37.
+         *     order (at most 1 MiB per step and 8 MiB per job). Needs a runner from
+         *     1.37.
          */
         get: operations["listActionsRunSummaries"];
         put?: never;
