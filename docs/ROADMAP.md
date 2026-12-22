@@ -47,7 +47,7 @@ Decisioni prese con l'utente il 2026-12-22, dopo un'analisi in sola lettura del 
 
 ## Binario D: interfaccia e prestazioni
 
-- **Struttura:** tre prototipi con dati veri da confrontare: barra in alto ripulita, barra laterale richiudibile, vista divisa.
+- **Struttura:** barra laterale richiudibile, scelta il 2026-12-22 dopo il confronto fra tre prototipi (barra in alto, barra laterale, vista divisa). Sostituisce la sola barra in alto decisa il 2026-11-10.
 - **Pagina del repo:** README senza riquadro, con schede (README, CHANGELOG, LICENSE, CLAUDE.md, AGENTS.md); elenco file corto; opzione «presentazione» per i repo pubblici.
 - **Home:** widget componibili.
 - **Personalizzazione:** via Foglio e Corsie. Restano densità, larghezza, chiaro, scuro, nero puro e colore d'accento.
@@ -75,7 +75,7 @@ Decisioni prese con l'utente il 2026-12-22, dopo un'analisi in sola lettura del 
 | Release | Contenuto |
 |---|---|
 | 1.37 | Correzioni in tutti i binari: contatori del blocco, connettore corretto e con meno chiamate, sveglia dei runner, prima passata sulla velocità, README senza riquadro, un solo layout |
-| 1.38 | Accesso Git per agenti, profili del connettore, prova extra e sessioni nuove, struttura UI scelta dai prototipi, cache di build per repo |
+| 1.38 | Accesso Git per agenti, profili del connettore, prova extra e sessioni nuove, nuova struttura con barra laterale, cache di build per repo |
 | 1.39 | Home a widget, Ctrl+K completo, flusso in tempo reale, riepilogo del run, scheduler con apprendimento |
 | Dopo | Motore nativo dietro interruttore per repo, gruppi e quote, AI integrata, registro OCI, poi il resto dei binari E e F |
 
