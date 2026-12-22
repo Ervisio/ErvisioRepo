@@ -7,6 +7,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -32,7 +33,7 @@ const (
 	// incrementalKeep is how long the incremental state of a crate stays
 	// after its last build.
 	incrementalKeep = 3 * 24 * time.Hour
-	// maxDepInfo bounds a dependency file that is read.
+	// maxDepInfo bounds what is read of a file.
 	maxDepInfo = 16 << 20
 )
 
@@ -101,7 +102,12 @@ func findCargoTargets(workspace string) []string {
 // keeping or the layout is not one this code knows.
 // folder is the path the job knew it by and workspace the one of its
 // workspace.
-func cleanCargo(root string, use *cargoUse, folder, workspace string, since, now time.Time) (next *cargoUse, kept bool, err error) {
+func cleanCargo(dir string, use *cargoUse, folder, workspace string, since, now time.Time) (next *cargoUse, kept bool, err error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() { _ = root.Close() }()
 	c := &cargoCleaner{root: root, folder: slashes(folder), workspace: slashes(workspace), since: since, now: now,
 		next: &cargoUse{Units: map[string]int64{}}}
 	if use != nil {
@@ -111,7 +117,7 @@ func cleanCargo(root string, use *cargoUse, folder, workspace string, since, now
 	if c.prev == nil {
 		c.prev = map[string]int64{}
 	}
-	if err := c.scan(root); err != nil {
+	if err := c.scan("."); err != nil {
 		return nil, false, err
 	}
 	if err := c.expire(); err != nil {
@@ -122,8 +128,10 @@ func cleanCargo(root string, use *cargoUse, folder, workspace string, since, now
 
 func slashes(p string) string { return strings.TrimSuffix(strings.ReplaceAll(p, `\`, "/"), "/") }
 
+// cargoCleaner works on a folder a job wrote, and maybe still writes: paths
+// are relative to root, which no link leads out of, with slashes.
 type cargoCleaner struct {
-	root string
+	root *os.Root
 	// folder and workspace are paths of the job, not of this process.
 	folder, workspace string
 	since, now        time.Time
@@ -157,22 +165,20 @@ type cargoProfile struct {
 // target triples or nested build folders (cargo llvm-cov); the rest is
 // deleted.
 func (c *cargoCleaner) scan(dir string) error {
-	entries, err := os.ReadDir(dir)
+	entries, err := listIn(c.root, dir)
 	if err != nil {
 		return err
 	}
 	for _, e := range entries {
-		p := filepath.Join(dir, e.Name())
+		p := path.Join(dir, e.Name())
 		switch {
 		case e.Name() == ".rustc_info.json" || e.Name() == "CACHEDIR.TAG":
 			continue
-		case !e.IsDir() || !holdsProfile(p, 3):
-			if err := removeTree(p); err != nil {
-				return err
-			}
-		case isDir(filepath.Join(p, ".fingerprint")):
+		case !e.IsDir() || !c.holdsProfile(p, 3):
+			err = removeIn(c.root, p)
+		case c.isDir(path.Join(p, ".fingerprint")):
 			err = c.flatProfile(p)
-		case nestedLayout(p):
+		case c.nestedLayout(p):
 			err = c.nestedProfile(p)
 		default:
 			err = c.scan(p)
@@ -184,39 +190,35 @@ func (c *cargoCleaner) scan(dir string) error {
 	return nil
 }
 
-func holdsProfile(dir string, depth int) bool {
-	if isDir(filepath.Join(dir, ".fingerprint")) || nestedLayout(dir) {
+func (c *cargoCleaner) isDir(p string) bool {
+	fi, err := c.root.Lstat(p)
+	return err == nil && fi.IsDir()
+}
+
+// list returns the entries of a folder, none when it cannot be read.
+func (c *cargoCleaner) list(dir string) []fs.DirEntry {
+	entries, _ := listIn(c.root, dir)
+	return entries
+}
+
+func (c *cargoCleaner) holdsProfile(dir string, depth int) bool {
+	if c.isDir(path.Join(dir, ".fingerprint")) || c.nestedLayout(dir) {
 		return true
 	}
-	if depth == 0 {
-		return false
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return false
-	}
-	for _, e := range entries {
-		if e.IsDir() && holdsProfile(filepath.Join(dir, e.Name()), depth-1) {
-			return true
-		}
-	}
-	return false
+	return depth > 0 && slices.ContainsFunc(c.list(dir), func(e fs.DirEntry) bool {
+		return e.IsDir() && c.holdsProfile(path.Join(dir, e.Name()), depth-1)
+	})
 }
 
 // nestedLayout reports whether a profile has one folder per unit,
 // build/<package>/<hash>/{fingerprint,out} (-Z build-dir-new-layout).
-func nestedLayout(dir string) bool {
-	pkgs, err := os.ReadDir(filepath.Join(dir, "build"))
-	if err != nil {
-		return false
-	}
-	for _, p := range pkgs {
-		units, err := os.ReadDir(filepath.Join(dir, "build", p.Name()))
-		if err != nil {
+func (c *cargoCleaner) nestedLayout(dir string) bool {
+	for _, p := range c.list(path.Join(dir, "build")) {
+		if !p.IsDir() {
 			continue
 		}
-		for _, u := range units {
-			if isDir(filepath.Join(dir, "build", p.Name(), u.Name(), "fingerprint")) {
+		for _, u := range c.list(path.Join(dir, "build", p.Name())) {
+			if u.IsDir() && c.isDir(path.Join(dir, "build", p.Name(), u.Name(), "fingerprint")) {
 				return true
 			}
 		}
@@ -224,38 +226,27 @@ func nestedLayout(dir string) bool {
 	return false
 }
 
-// keepOnly deletes the entries of dir that are not in names.
-func keepOnly(dir string, names ...string) error {
-	entries, err := os.ReadDir(dir)
+// keepOnly deletes the entries of dir that are not folders in names.
+func (c *cargoCleaner) keepOnly(dir string, names ...string) error {
+	entries, err := listIn(c.root, dir)
 	if err != nil {
 		return err
 	}
-next:
 	for _, e := range entries {
-		for _, n := range names {
-			if e.Name() == n && e.IsDir() {
-				continue next
-			}
+		if e.IsDir() && slices.Contains(names, e.Name()) {
+			continue
 		}
-		if err := removeTree(filepath.Join(dir, e.Name())); err != nil {
+		if err := removeIn(c.root, path.Join(dir, e.Name())); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func readDirs(dir string) []fs.DirEntry {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
-	return entries
-}
-
 // flatProfile cleans .fingerprint/<package>-<hash>, build/<package>-<hash>
 // and deps/<file>-<hash>.*.
 func (c *cargoCleaner) flatProfile(dir string) error {
-	if err := keepOnly(dir, ".fingerprint", "build", "deps", "incremental"); err != nil {
+	if err := c.keepOnly(dir, ".fingerprint", "build", "deps", "incremental"); err != nil {
 		return err
 	}
 	prof := &cargoProfile{dir: dir, flat: true}
@@ -269,28 +260,28 @@ func (c *cargoCleaner) flatProfile(dir string) error {
 		}
 		origin[hash] = ext
 	}
-	for _, e := range readDirs(filepath.Join(dir, "deps")) {
+	for _, e := range c.list(path.Join(dir, "deps")) {
 		if stem, ok := strings.CutSuffix(e.Name(), ".d"); ok && !e.IsDir() {
 			if m := unitRe.FindStringSubmatch(stem); m != nil {
-				note(m[2], filepath.Join(dir, "deps", e.Name()))
+				note(m[2], path.Join(dir, "deps", e.Name()))
 			}
 		}
 	}
-	for _, b := range readDirs(filepath.Join(dir, "build")) {
+	for _, b := range c.list(path.Join(dir, "build")) {
 		m := unitRe.FindStringSubmatch(b.Name())
 		if m == nil || !b.IsDir() {
 			continue
 		}
-		for _, e := range readDirs(filepath.Join(dir, "build", b.Name())) {
+		for _, e := range c.list(path.Join(dir, "build", b.Name())) {
 			if strings.HasSuffix(e.Name(), ".d") && !e.IsDir() {
-				note(m[2], filepath.Join(dir, "build", b.Name(), e.Name()))
+				note(m[2], path.Join(dir, "build", b.Name(), e.Name()))
 			}
 		}
 	}
 	// A package is kept when units of it are known to be third-party and
 	// none is not: the run of a build script says nothing about itself.
 	good, bad := map[string]bool{}, map[string]bool{}
-	prints := readDirs(filepath.Join(dir, ".fingerprint"))
+	prints := c.list(path.Join(dir, ".fingerprint"))
 	for _, f := range prints {
 		if m := unitRe.FindStringSubmatch(f.Name()); m != nil {
 			if ext, ok := origin[m[2]]; ok && ext {
@@ -301,31 +292,31 @@ func (c *cargoCleaner) flatProfile(dir string) error {
 		}
 	}
 	for _, f := range prints {
-		p := filepath.Join(dir, ".fingerprint", f.Name())
+		p := path.Join(dir, ".fingerprint", f.Name())
 		m := unitRe.FindStringSubmatch(f.Name())
 		if m == nil || !f.IsDir() || !good[m[1]] || bad[m[1]] {
-			if err := removeTree(p); err != nil {
+			if err := removeIn(c.root, p); err != nil {
 				return err
 			}
 			continue
 		}
-		c.addUnit(prof, f.Name(), m[2], p, filepath.Join(dir, "build", f.Name()))
+		c.addUnit(prof, f.Name(), m[2], p, path.Join(dir, "build", f.Name()))
 	}
-	return c.pruneIncremental(filepath.Join(dir, "incremental"))
+	return c.pruneIncremental(path.Join(dir, "incremental"))
 }
 
 // nestedProfile cleans build/<package>/<hash>/{fingerprint,out,run}.
 func (c *cargoCleaner) nestedProfile(dir string) error {
-	if err := keepOnly(dir, "build", "incremental"); err != nil {
+	if err := c.keepOnly(dir, "build", "incremental"); err != nil {
 		return err
 	}
 	prof := &cargoProfile{dir: dir}
 	c.profiles = append(c.profiles, prof)
-	for _, pkg := range readDirs(filepath.Join(dir, "build")) {
-		pdir := filepath.Join(dir, "build", pkg.Name())
+	for _, pkg := range c.list(path.Join(dir, "build")) {
+		pdir := path.Join(dir, "build", pkg.Name())
 		good, bad := false, false
-		_ = filepath.WalkDir(pdir, func(p string, d fs.DirEntry, err error) error {
-			if err == nil && !d.IsDir() && strings.HasSuffix(d.Name(), ".d") && filepath.Base(filepath.Dir(p)) != "fingerprint" {
+		_ = fs.WalkDir(c.root.FS(), pdir, func(p string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() && strings.HasSuffix(d.Name(), ".d") && path.Base(path.Dir(p)) != "fingerprint" {
 				if c.thirdParty(p) {
 					good = true
 				} else {
@@ -335,36 +326,40 @@ func (c *cargoCleaner) nestedProfile(dir string) error {
 			return nil
 		})
 		if !pkg.IsDir() || !good || bad {
-			if err := removeTree(pdir); err != nil {
+			if err := removeIn(c.root, pdir); err != nil {
 				return err
 			}
 			continue
 		}
-		for _, u := range readDirs(pdir) {
-			c.addUnit(prof, path.Join(pkg.Name(), u.Name()), u.Name(), filepath.Join(pdir, u.Name(), "fingerprint"), filepath.Join(pdir, u.Name()))
+		for _, u := range c.list(pdir) {
+			if !u.IsDir() {
+				if err := removeIn(c.root, path.Join(pdir, u.Name())); err != nil {
+					return err
+				}
+				continue
+			}
+			c.addUnit(prof, path.Join(pkg.Name(), u.Name()), u.Name(), path.Join(pdir, u.Name(), "fingerprint"), path.Join(pdir, u.Name()))
 		}
 	}
-	return c.pruneIncremental(filepath.Join(dir, "incremental"))
+	return c.pruneIncremental(path.Join(dir, "incremental"))
 }
 
 func (c *cargoCleaner) addUnit(prof *cargoProfile, name, hash, fingerprint string, more ...string) {
-	rel, err := filepath.Rel(c.root, prof.dir)
-	if err != nil {
-		return
-	}
-	u := cargoUnit{key: filepath.ToSlash(rel) + "/" + name, profile: prof, hash: hash, dirs: append([]string{fingerprint}, more...)}
-	for _, e := range readDirs(fingerprint) {
-		if strings.HasPrefix(e.Name(), "doc-") || c.readsWorkspace(filepath.Join(fingerprint, e.Name())) {
-			// Its result is not kept, or depends on files of the repository.
-			u.drop = true
-		}
-		if info, err := e.Info(); err == nil && info.Mode().IsRegular() {
+	u := cargoUnit{key: prof.dir + "/" + name, profile: prof, hash: hash, dirs: append([]string{fingerprint}, more...)}
+	for _, e := range c.list(fingerprint) {
+		p := path.Join(fingerprint, e.Name())
+		// Before readsWorkspace, which is an access too.
+		if info, err := c.root.Lstat(p); err == nil && info.Mode().IsRegular() {
 			if t := info.ModTime(); t.After(u.built) {
 				u.built = t
 			}
 			if t := accessTime(info); t.After(u.read) {
 				u.read = t
 			}
+		}
+		if strings.HasPrefix(e.Name(), "doc-") || c.readsWorkspace(p) {
+			// Its result is not kept, or depends on files of the repository.
+			u.drop = true
 		}
 	}
 	c.units = append(c.units, u)
@@ -373,11 +368,11 @@ func (c *cargoCleaner) addUnit(prof *cargoProfile, name, hash, fingerprint strin
 // readsWorkspace reports whether the fingerprint of a build script names a
 // file of the workspace outside of the build folder.
 func (c *cargoCleaner) readsWorkspace(file string) bool {
-	name := filepath.Base(file)
-	if c.workspace == "" || !strings.HasPrefix(name, "run-build-script") || !strings.HasSuffix(name, ".json") || !regular(file) {
+	name := path.Base(file)
+	if c.workspace == "" || !strings.HasPrefix(name, "run-build-script") || !strings.HasSuffix(name, ".json") {
 		return false
 	}
-	data, err := os.ReadFile(file)
+	data, err := c.read(file)
 	if err != nil {
 		return true
 	}
@@ -416,7 +411,7 @@ func (c *cargoCleaner) expire() error {
 		}
 		if !keep || u.drop {
 			for _, d := range u.dirs {
-				if err := removeTree(d); err != nil {
+				if err := removeIn(c.root, d); err != nil {
 					return err
 				}
 			}
@@ -433,11 +428,11 @@ func (c *cargoCleaner) expire() error {
 			continue
 		}
 		for _, name := range []string{"deps", "build"} {
-			for _, e := range readDirs(filepath.Join(prof.dir, name)) {
+			for _, e := range c.list(path.Join(prof.dir, name)) {
 				if hashes[prof][hashOf(e.Name())] {
 					continue
 				}
-				if err := removeTree(filepath.Join(prof.dir, name, e.Name())); err != nil {
+				if err := removeIn(c.root, path.Join(prof.dir, name, e.Name())); err != nil {
 					return err
 				}
 			}
@@ -457,10 +452,10 @@ func hashOf(name string) string {
 }
 
 func (c *cargoCleaner) pruneIncremental(dir string) error {
-	for _, e := range readDirs(dir) {
-		info, err := e.Info()
+	for _, e := range c.list(dir) {
+		info, err := c.root.Lstat(path.Join(dir, e.Name()))
 		if err != nil || c.now.Sub(info.ModTime()) > incrementalKeep {
-			if err := removeTree(filepath.Join(dir, e.Name())); err != nil {
+			if err := removeIn(c.root, path.Join(dir, e.Name())); err != nil {
 				return err
 			}
 		}
@@ -468,28 +463,32 @@ func (c *cargoCleaner) pruneIncremental(dir string) error {
 	return nil
 }
 
+// read returns a file of the build folder. Anything but a regular file is an
+// error: opening a pipe would wait for ever.
+func (c *cargoCleaner) read(file string) ([]byte, error) {
+	if fi, err := c.root.Lstat(file); err != nil {
+		return nil, err
+	} else if !fi.Mode().IsRegular() {
+		return nil, fs.ErrInvalid
+	}
+	f, err := c.root.Open(file)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return io.ReadAll(io.LimitReader(f, maxDepInfo))
+}
+
 // thirdParty reports whether every source named by a dependency file of
 // rustc comes from a registry, a Git dependency, the toolchain or the build
 // folder itself, and one at least from the first three. Anything else is
 // code of the repository, or unknown.
 func (c *cargoCleaner) thirdParty(file string) bool {
-	f, err := os.Open(file)
+	data, err := c.read(file)
 	if err != nil {
 		return false
 	}
-	defer func() { _ = f.Close() }()
-	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
-		return false
-	}
-	data, err := io.ReadAll(io.LimitReader(f, maxDepInfo))
-	if err != nil {
-		return false
-	}
-	rel, err := filepath.Rel(c.root, file)
-	if err != nil {
-		return false
-	}
-	rel = "/" + filepath.ToSlash(rel)
+	rel := "/" + file
 	found := false
 	for _, line := range strings.Split(string(data), "\n") {
 		// "<output>: <source> <source>...", spaces in names escaped.

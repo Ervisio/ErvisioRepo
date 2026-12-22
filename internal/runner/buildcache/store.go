@@ -423,6 +423,14 @@ func (s *Store) discard(p string) {
 	}
 }
 
+func readDirs(dir string) []fs.DirEntry {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	return entries
+}
+
 func (s *Store) emptyTrash() {
 	for _, d := range readDirs(filepath.Join(s.root, "trash")) {
 		_ = removeTree(filepath.Join(s.root, "trash", d.Name()))
@@ -513,6 +521,9 @@ func (s *Store) Begin(in BeginIn) (*Begun, error) {
 				continue
 			}
 			part := e.Parts[name]
+			if len(part.Dirs) > maxStack {
+				continue
+			}
 			m := Mount{Tool: name, Upper: "w/" + in.Task + "/t/" + name + "/u", Work: "w/" + in.Task + "/t/" + name + "/w"}
 			for _, d := range part.Dirs {
 				m.Lower = append(m.Lower, "r/"+p.Repository+"/d/"+d+"/data")
@@ -740,7 +751,14 @@ func (s *Store) moveOut(ctx context.Context, root *os.Root, rel, dst string) (bo
 	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 		return false, err
 	}
-	return true, move(ctx, at(parent, rel[strings.LastIndexByte(rel, '/')+1:]), dst)
+	if err := move(ctx, at(parent, rel[strings.LastIndexByte(rel, '/')+1:]), dst); err != nil {
+		return false, err
+	}
+	if !isDir(dst) {
+		// Replaced by a link since it was looked at.
+		return false, os.Remove(dst)
+	}
+	return true, nil
 }
 
 // Park puts the build folders aside before a checkout, which deletes the
@@ -1007,13 +1025,8 @@ func (s *Store) collectTools(ctx context.Context, in FinishIn, l *lease) ([]read
 		if !ok || !isDir(dir) {
 			return nil
 		}
-		for _, d := range t.Drop {
-			found, _ := filepath.Glob(filepath.Join(dir, filepath.FromSlash(d)))
-			for _, p := range found {
-				if err := removeTree(p); err != nil {
-					return fmt.Errorf("clean %s: %w", name, err)
-				}
-			}
+		if err := s.cleanTool(t, dir); err != nil {
+			return fmt.Errorf("clean %s: %w", name, err)
 		}
 		if below != nil {
 			var dirs []string
@@ -1030,13 +1043,6 @@ func (s *Store) collectTools(ctx context.Context, in FinishIn, l *lease) ([]read
 		}
 		if size.Bytes < minSave {
 			return nil
-		}
-		if name == "go-build" {
-			// As "go clean -testcache": a job runs its tests, it does not repeat
-			// the result of another one. They may depend on more than the code.
-			if err := os.WriteFile(filepath.Join(dir, "testexpire.txt"), fmt.Appendf(nil, "%d\n", s.now().UnixNano()), 0o666); err != nil { //nolint:gosec // as Go creates it
-				return fmt.Errorf("clean %s: %w", name, err)
-			}
 		}
 		r := ready{id: newID(), name: name, size: size}
 		if err := s.stage(ctx, in.Task, r.id, dir); err != nil {
@@ -1059,6 +1065,43 @@ func (s *Store) collectTools(ctx context.Context, in FinishIn, l *lease) ([]read
 		}
 	}
 	return out, nil
+}
+
+// cleanTool deletes what is not kept of a cache. The job wrote the folder and
+// this may run as root next to the volumes of others: nothing here may follow
+// a link out of it.
+func (s *Store) cleanTool(t Tool, dir string) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	for _, d := range t.Drop {
+		found, _ := fs.Glob(root.FS(), d)
+		for _, p := range found {
+			if err := removeIn(root, p); err != nil {
+				return err
+			}
+		}
+	}
+	if t.Name != "go-build" {
+		return nil
+	}
+	// As "go clean -testcache": a job runs its tests, it does not repeat the
+	// result of another one. They may depend on more than the code.
+	const file = "testexpire.txt"
+	if err := removeIn(root, file); err != nil {
+		return err
+	}
+	f, err := root.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(f, "%d\n", s.now().UnixNano())
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 func (s *Store) stage(ctx context.Context, task, id, from string) error {

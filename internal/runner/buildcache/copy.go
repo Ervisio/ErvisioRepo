@@ -211,6 +211,32 @@ func removeTree(dir string) error {
 	return os.RemoveAll(dir)
 }
 
+// listIn and removeIn work below root on what a job left there: links cannot
+// lead them to other folders.
+
+func listIn(root *os.Root, dir string) ([]fs.DirEntry, error) {
+	f, err := root.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return f.ReadDir(-1)
+}
+
+// removeIn is removeTree below root.
+func removeIn(root *os.Root, p string) error {
+	if root.RemoveAll(p) == nil {
+		return nil
+	}
+	_ = fs.WalkDir(root.FS(), p, func(q string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			_ = root.Chmod(q, 0o700) //nolint:gosec // about to be deleted
+		}
+		return nil
+	})
+	return root.RemoveAll(p)
+}
+
 // move renames a folder, or copies it when dst is on another filesystem.
 func move(ctx context.Context, src, dst string) error {
 	err := os.Rename(src, dst)
