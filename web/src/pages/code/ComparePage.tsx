@@ -43,9 +43,9 @@ function CompareBody({ repo, base, head }: { repo: Repo; base: string; head: str
               diff={c.diff}
               source={{ owner, name, base: c.mergeBase, head: c.head.commit }}
               header={
-                <section className="cd-cmp" aria-label={t("compare.title", { base: c.base.name, head: c.head.name })}>
+                <section className="cd-cmp" aria-label={t("compare.title", { base: c.base.ref, head: c.head.ref })}>
                   <div className="cm-top">
-                    <h2>{t("compare.title", { base: c.base.name, head: c.head.name })}</h2>
+                    <h2>{t("compare.title", { base: c.base.ref, head: c.head.ref })}</h2>
                     <span className="ui-note">{t("compare.summary", { ahead: c.ahead, behind: c.behind })}</span>
                     <span className="acc-grow" />
                     {canWrite(repo.permission) && c.ahead > 0 && c.head.kind === "branch" && (

@@ -48,7 +48,8 @@ export function Account({ section, app, installation, oidcError }: { section?: A
     link: (id, props) => <Link to="/settings" search={instSearch(id)} className={props.className}>{props.children}</Link>,
     go: (id) => void navigate({ to: "/settings", search: instSearch(id) }),
   };
-  const active = section ?? (oidcError ? "linked" : undefined);
+  // An unknown section, from an old or a GitHub address, opens the profile.
+  const active = accountSections.find((x) => x === section) ?? (oidcError ? "linked" : undefined);
   const item = (id: AccountSection | "profile", icon: SettingsNavItem["icon"]): SettingsNavItem => ({ id, icon, label: t(`tab.${id}`) });
   const groups: SettingsNavGroup[] = [
     { title: t("group.personal"), items: [item("profile", "user"), item("emails", "info"), item("notifications", "bell"), item("appearance", "layers")] },

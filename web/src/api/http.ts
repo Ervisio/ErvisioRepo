@@ -60,12 +60,23 @@ export async function request<T = void>(method: string, path: string, body?: unk
   return (await requestWithHeaders<T>(method, path, body)).data;
 }
 
+/**
+ * The CSRF token to echo. The server sets it with its first answer: a change asked before that one has
+ * arrived (the passkey suggestions of the sign-in page) gets a token of its own first.
+ */
+async function currentToken(): Promise<string | undefined> {
+  const token = csrfToken(document.cookie);
+  if (token) return token;
+  await fetch("/api/v1/meta", { credentials: "same-origin" }).catch(() => undefined);
+  return csrfToken(document.cookie);
+}
+
 /** One JSON request as it is, whatever the state of the session. */
-export function sendJSON(method: string, path: string, body?: unknown): Promise<Response> {
+export async function sendJSON(method: string, path: string, body?: unknown): Promise<Response> {
   const headers: Record<string, string> = { Accept: "application/json, application/problem+json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (needsCSRF(method) && typeof document !== "undefined") {
-    const token = csrfToken(document.cookie);
+    const token = await currentToken();
     if (token) headers[CSRF_HEADER] = token;
   }
   return fetch(`/api/v1${path}`, {

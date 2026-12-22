@@ -84,6 +84,16 @@ type jobStep struct {
 
 func (s *jobStep) failed() bool { return s.Conclusion == "failure" || s.Conclusion == "timed_out" }
 
+// title is the name on one line: a step without a name has its whole script.
+func (s *jobStep) title() string {
+	first, _, more := strings.Cut(strings.TrimSpace(s.Name), "\n")
+	first, cut := clip(first, 200)
+	if more || cut {
+		return first + " ..."
+	}
+	return first
+}
+
 // jobDetail is the answer of GET /actions/jobs/{id}.
 type jobDetail struct {
 	Job   runJob    `json:"job"`
@@ -150,7 +160,7 @@ func (c *call) failures(owner, name string, jobs []runJob) []any {
 		var steps []any
 		for _, s := range d.Steps {
 			if s.failed() {
-				steps = append(steps, s.Name)
+				steps = append(steps, s.title())
 			}
 		}
 		if steps != nil {
@@ -380,7 +390,7 @@ func (c *call) oneJobLog(o *output, a args, base string, limit int) error {
 			if st.LogLength > 0 {
 				lines = fmt.Sprintf("lines %d-%d", st.LogIndex+1, st.LogIndex+st.LogLength)
 			}
-			h.line("  %d. %s: %s (%s)", st.Index, st.Name, state, lines)
+			h.line("  %d. %s: %s (%s)", st.Index, st.title(), state, lines)
 		}
 	}
 	if d.Job.LogExpired {

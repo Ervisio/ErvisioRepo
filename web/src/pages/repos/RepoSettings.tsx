@@ -325,11 +325,13 @@ function useGroups(): SettingsNavGroup[] {
   ];
 }
 
-export function RepoSettings({ owner, name, section }: { owner: string; name: string; section?: RepoSettingsSection }) {
+export function RepoSettings({ owner, name, section: wanted }: { owner: string; name: string; section?: RepoSettingsSection }) {
   const t = useT("repos");
   const tc = useT("common");
   const repo = useRepo(owner, name);
   const groups = useGroups();
+  // An unknown section, from an old or a GitHub address, opens the general one.
+  const section = repoSettingsSections.find((x) => x === wanted);
   const title = `${owner}/${name}`;
 
   if (repo.isPending) {
