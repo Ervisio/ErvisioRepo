@@ -6,7 +6,7 @@ import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
 import { BotMark, Button, Dialog, DialogClose, EmptyState, Icon, Input, Select } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
-import { Gate, Pager, RepoFrame, When } from "../code/common.tsx";
+import { Gate, Pager, RepoFrame, shortSha, When } from "../code/common.tsx";
 import { branchOf, duration, StatusIcon } from "./common.tsx";
 
 export type RunsSearch = RunFilter;
@@ -136,12 +136,16 @@ function RunRow({ repo, run: r }: { repo: Repo; run: ActionsRun }) {
         <span className="ax-rr-s">
           <b>{r.workflowName || r.workflowPath}</b> #{r.runNumber}: {t("run.byLine", { event: r.event, actor })} <BotMark login={actor} />
           {r.attempt > 1 && <> · {t("run.attempt", { n: r.attempt })}</>}
+          {r.error && <> · <span className="ax-rr-err">{r.error}</span></>}
           {r.needsApproval && <> <span className="ui-chip ui-chip-warn">{t("run.needsApproval")}</span></>}
           {r.fork && <> <span className="ui-chip">{t("run.fork")}</span></>}
           {r.external && <> <span className="ui-chip ui-chip-acc">{t("run.github")}</span></>}
         </span>
       </span>
-      <span className="ax-rr-ref"><code className="ax-ref">{branchOf(r.ref)}</code></span>
+      <span className="ax-rr-ref">
+        <code className="ax-ref">{branchOf(r.ref)}</code>
+        {r.sha && <Link to="/$owner/$name/commit/$sha" params={{ owner, name, sha: r.sha }} className="ax-sha">{shortSha(r.sha)}</Link>}
+      </span>
       <span className="ax-rr-tm">
         <span className="ui-tm"><When iso={r.createdAt} /></span>
         <span className="ui-tm">{duration(r.startedAt, r.completedAt)}</span>

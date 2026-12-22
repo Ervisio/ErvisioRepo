@@ -6,6 +6,7 @@ import {
   useRunners,
   useSetRunnerLabels,
   useSetRunnerPaused,
+  useSetRunnerPinned,
   useSetRunnerWake,
   useUpdateAllRunners,
   useUpdateRunner,
@@ -77,16 +78,23 @@ const vv = (v: string) => `v${v.replace(/^v/, "")}`;
 
 /** Runners an admin can update now from the instance page. */
 const canUpdate = (r: ActionsRunner) => r.selfUpdate && r.updateAvailable && !r.updatePending && r.status !== "offline";
+/** The ones "Update all" asks: pinned runners are left alone. */
+const inUpdateAll = (r: ActionsRunner) => canUpdate(r) && !r.updatePinned;
 
 /**
- * Update state next to the labels: updating, last failure, or available
- * (older than the server). The built-in runner follows the server image and
- * shows nothing; a runner that cannot update itself says how to update it.
+ * Update state next to the labels: updating, gone while updating, last
+ * failure, or available (older than the server). A runner that cannot update
+ * itself is a state of its own: somebody has to go to its machine (the
+ * command is in the expanded row). The built-in runner follows the server
+ * image and shows nothing.
  */
 function UpdateChip({ runner: r }: { runner: ActionsRunner }) {
   const t = useT("actions");
   const meta = useMeta();
   if (r.name === BUILTIN_RUNNER && r.scope === "instance") return null;
+  if (r.updatePending && r.status === "offline") {
+    return <span className="ui-chip ui-chip-err" title={t("runners.upd.stalledHint", { version: vv(r.updateVersion ?? "") })}>{t("runners.upd.stalled")}</span>;
+  }
   if (r.updatePending) {
     return <span className="ui-chip ui-chip-acc">{t("runners.upd.pending", { version: vv(r.updateVersion ?? "") })}</span>;
   }
@@ -94,9 +102,24 @@ function UpdateChip({ runner: r }: { runner: ActionsRunner }) {
   if (r.updateError) {
     return <span className="ui-chip ui-chip-err" title={r.updateError}>{t("runners.upd.failed")}</span>;
   }
+  if (r.updateMode === "command") return <span className="ui-chip ui-chip-err" title={t("runners.upd.commandHint")}>{t("runners.upd.manual")}</span>;
+  if (r.updateMode === "image") return <span className="ui-chip ui-chip-warn" title={t("runners.upd.imageHint")}>{t("runners.upd.image")}</span>;
   const target = meta.data?.version ? vv(meta.data.version) : "";
-  const hint = r.selfUpdate ? t("runners.upd.availableHint", { version: target }) : t("runners.upd.manualHint");
-  return <span className="ui-chip ui-chip-warn" title={hint}>{t("runners.upd.available")}</span>;
+  return <span className="ui-chip ui-chip-warn" title={t("runners.upd.availableHint", { version: target })}>{t("runners.upd.available")}</span>;
+}
+
+/** What to run on the machine of a runner that cannot update itself. */
+function ManualUpdate({ runner: r }: { runner: ActionsRunner }) {
+  const t = useT("actions");
+  if (!r.updateAvailable) return null;
+  if (r.updateMode === "image") return <p className="ui-note rn-nojob">{t("runners.upd.imageHint")}</p>;
+  if (!r.updateCommand) return null;
+  return (
+    <div className="rn-manual">
+      <Secret label={t("runners.upd.command")} value={r.updateCommand} />
+      <p className="ui-note">{t("runners.upd.commandHint")}</p>
+    </div>
+  );
 }
 
 /** Header button: ask every outdated online runner to update itself. */
@@ -104,7 +127,7 @@ function UpdateAll({ rows }: { rows: ActionsRunner[] }) {
   const t = useT("actions");
   const notify = useNotify();
   const all = useUpdateAllRunners();
-  const n = rows.filter(canUpdate).length;
+  const n = rows.filter(inUpdateAll).length;
   if (n === 0) return null;
   return (
     <Button
@@ -284,6 +307,7 @@ function RunnerTable({ scope, rows }: { scope: ActionsScope; rows: ActionsRunner
                     <span className="rn-labs">
                       {r.ephemeral && <span className="ui-chip ui-chip-acc">{t("runners.ephemeral")}</span>}
                       <UpdateChip runner={r} />
+                      {r.updatePinned && <span className="ui-chip" title={t("runners.upd.pinnedHint")}>{t("runners.upd.pinned")}</span>}
                       <WakeChip runner={r} />
                       <LabelChips runner={r} />
                     </span>
@@ -325,6 +349,7 @@ function RowMenu({ scope, runner: r }: { scope: ActionsScope; runner: ActionsRun
   const del = useDeleteRunner(scope);
   const pause = useSetRunnerPaused(scope);
   const update = useUpdateRunner();
+  const pin = useSetRunnerPinned();
   const wake = useWakeRunner();
   const [wakeOpen, setWakeOpen] = useState(false);
   const [labelsOpen, setLabelsOpen] = useState(false);
@@ -361,6 +386,19 @@ function RowMenu({ scope, runner: r }: { scope: ActionsScope; runner: ActionsRun
             onSelect={() => update.mutate(r.id, { onSuccess: () => notify.ok(t("runners.upd.requested", { name: r.name })), onError: notify.fail })}
           >
             {meta.data?.version ? t("runners.upd.toVersion", { version: vv(meta.data.version) }) : t("runners.upd.action")}
+          </MenuItem>
+        )}
+        {instance && r.updateMode === "self" && (
+          <MenuItem
+            icon="pin"
+            onSelect={() =>
+              pin.mutate(
+                { id: r.id, pinned: !r.updatePinned },
+                { onSuccess: () => notify.ok(t(r.updatePinned ? "runners.upd.unpinnedDone" : "runners.upd.pinnedDone")), onError: notify.fail },
+              )
+            }
+          >
+            {t(r.updatePinned ? "runners.upd.unpin" : "runners.upd.pin")}
           </MenuItem>
         )}
         {instance && (
@@ -505,6 +543,7 @@ function Details({ runner: r }: { runner: ActionsRunner }) {
           </div>
         )}
       </dl>
+      <ManualUpdate runner={r} />
       {r.jobs.length > 0 ? (
         <ul className="rn-jobs" aria-label={t("runners.d.jobs")}>
           {r.jobs.map((j) => <JobRow key={j.id} job={j} />)}

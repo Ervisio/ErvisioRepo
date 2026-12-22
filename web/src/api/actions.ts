@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { qs, repoBase } from "./code.ts";
 import { request } from "./http.ts";
 import type { components } from "./schema";
@@ -13,6 +13,9 @@ export type ActionsStep = S["ActionsStep"];
 export type ActionsJobDetail = S["ActionsJobDetail"];
 export type ActionsLogLine = S["ActionsLogLine"];
 export type ActionsLogPage = S["ActionsLogPage"];
+export type ActionsWait = S["ActionsWait"];
+export type ActionsArtifact = S["ActionsArtifact"];
+export type ActionsSummaryList = S["ActionsSummaryList"];
 export type ActionsSecret = S["ActionsSecret"];
 export type ActionsVariable = S["ActionsVariable"];
 export type ActionsEnvironment = S["ActionsEnvironment"];
@@ -69,11 +72,32 @@ export const useRun = (owner: string, name: string, runId: string) =>
     refetchInterval: (q) => (live(q.state.data) ? 4000 : false),
   });
 
-export const useRunJobs = (owner: string, name: string, runId: string, run?: ActionsRun) =>
+/** Jobs of a run; attempt picks an earlier attempt, which never changes. */
+export const useRunJobs = (owner: string, name: string, runId: string, run?: ActionsRun, attempt?: number) =>
   useQuery({
-    queryKey: ["actions", owner, name, "run", runId, "jobs"],
-    queryFn: () => request<ActionsJob[]>("GET", `${repoBase(owner, name)}/actions/runs/${enc(runId)}/jobs`),
-    refetchInterval: live(run) ? 4000 : false,
+    queryKey: ["actions", owner, name, "run", runId, "jobs", attempt ?? "latest"],
+    queryFn: () => request<ActionsJob[]>("GET", `${runPath(owner, name, runId)}/jobs${qs({ attempt })}`),
+    refetchInterval: live(run) && !attempt ? 4000 : false,
+  });
+
+/** Artifacts of a run as of an attempt, the newest of each name. */
+export const useRunArtifacts = (owner: string, name: string, runId: string, run?: ActionsRun, attempt?: number) =>
+  useQuery({
+    queryKey: ["actions", owner, name, "run", runId, "artifacts", attempt ?? "latest"],
+    queryFn: () => request<ActionsArtifact[]>("GET", `${runPath(owner, name, runId)}/artifacts${qs({ attempt })}`),
+    refetchInterval: live(run) && !attempt ? 10_000 : false,
+    retry: false,
+  });
+export const artifactUrl = (owner: string, name: string, id: number) => `/api/v1${repoBase(owner, name)}/actions/artifacts/${id}/download`;
+export const useDeleteArtifact = (owner: string, name: string) =>
+  useActionsMutation<number, void>(owner, name, (id) => request("DELETE", `${repoBase(owner, name)}/actions/artifacts/${id}`));
+
+/** Markdown the steps wrote to GITHUB_STEP_SUMMARY. */
+export const useRunSummaries = (owner: string, name: string, runId: string, run?: ActionsRun, attempt?: number) =>
+  useQuery({
+    queryKey: ["actions", owner, name, "run", runId, "summaries", attempt ?? "latest"],
+    queryFn: () => request<ActionsSummaryList>("GET", `${runPath(owner, name, runId)}/summaries${qs({ attempt })}`),
+    refetchInterval: live(run) && !attempt ? 10_000 : false,
   });
 
 export const useJob = (owner: string, name: string, jobId: string, running: boolean) =>
@@ -84,8 +108,19 @@ export const useJob = (owner: string, name: string, jobId: string, running: bool
   });
 
 export const jobLogPath = (owner: string, name: string, jobId: string) => `${repoBase(owner, name)}/actions/jobs/${enc(jobId)}/logs`;
-export const fetchLogPage = (owner: string, name: string, jobId: string, from: number) =>
-  request<ActionsLogPage>("GET", `${jobLogPath(owner, name, jobId)}${qs({ from, limit: 1000 })}`);
+/** Rows read by one request: the most the server returns. */
+export const LOG_PAGE = 1000;
+export const fetchLogPage = (owner: string, name: string, jobId: string, from: number, limit = LOG_PAGE) =>
+  request<ActionsLogPage>("GET", `${jobLogPath(owner, name, jobId)}${qs({ from, limit })}`);
+/** Rows of the whole log that contain text; next goes on with a long list of matches. */
+export const useLogSearch = (owner: string, name: string, jobId: string, text: string) =>
+  useInfiniteQuery({
+    queryKey: ["actions", owner, name, "job", jobId, "search", text],
+    queryFn: ({ pageParam }) => request<ActionsLogPage>("GET", `${jobLogPath(owner, name, jobId)}${qs({ q: text, from: pageParam, limit: 500 })}`),
+    initialPageParam: 0,
+    getNextPageParam: (last) => (last.lines.length === 500 ? last.next : undefined),
+    enabled: text !== "",
+  });
 export const logRawUrl = (owner: string, name: string, jobId: string) => `/api/v1${jobLogPath(owner, name, jobId)}/raw`;
 export const logStreamUrl = (owner: string, name: string, jobId: string, from: number) => `/api/v1${jobLogPath(owner, name, jobId)}/stream${qs({ from })}`;
 
@@ -95,8 +130,11 @@ function useActionsMutation<V, R>(owner: string, name: string, fn: (v: V) => Pro
 }
 
 const runPath = (owner: string, name: string, runId: string) => `${repoBase(owner, name)}/actions/runs/${enc(runId)}`;
-export const useRunAction = (owner: string, name: string, runId: string, action: "rerun" | "cancel" | "approve") =>
+export const useRunAction = (owner: string, name: string, runId: string, action: "rerun" | "rerun-failed" | "cancel" | "approve") =>
   useActionsMutation<void, void>(owner, name, () => request("POST", `${runPath(owner, name, runId)}/${action}`));
+/** Repeats one job of the last attempt and the jobs that need it. */
+export const useRerunJob = (owner: string, name: string) =>
+  useActionsMutation<string, void>(owner, name, (jobId) => request("POST", `${repoBase(owner, name)}/actions/jobs/${enc(jobId)}/rerun`));
 
 export const useCancelJob = (owner: string, name: string) =>
   useActionsMutation<string, void>(owner, name, (jobId) => request("POST", `${repoBase(owner, name)}/actions/jobs/${enc(jobId)}/cancel`));
@@ -204,6 +242,15 @@ export function useSetRunnerPaused(s: ActionsScope) {
   return useMutation({
     mutationFn: ({ id, paused }: { id: string; paused: boolean }) => request<ActionsRunner>("PUT", `${scopeBase(s)}/runners/${enc(id)}/paused`, { paused }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["actions-cfg", scopeKey(s), "runners"] }),
+  });
+}
+
+/** Instance only (admin): keep a runner on its version, out of the automatic updates. */
+export function useSetRunnerPinned() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, pinned }: { id: string; pinned: boolean }) => request<ActionsRunner>("PUT", `/admin/actions/runners/${enc(id)}/pinned`, { pinned }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["actions-cfg", "instance", "runners"] }),
   });
 }
 

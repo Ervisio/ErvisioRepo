@@ -1,6 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   useCancelJob,
+  useRerunJob,
   useReviewDeployment,
   useRun,
   useRunAction,
@@ -11,16 +12,21 @@ import {
 import { canWrite } from "../../api/code.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
-import { BotMark, Button, EmptyState, Icon, InitialsAvatar } from "../../ui/index.ts";
+import { BotMark, Button, EmptyState, Icon, InitialsAvatar, Select } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
 import { Gate, RepoFrame, shortSha, When } from "../code/common.tsx";
-import { branchOf, duration, isActive, runState, StatusIcon, StatusPill } from "./common.tsx";
+import { branchOf, duration, isActive, runState, StatusIcon, StatusPill, waited } from "./common.tsx";
 import { JobLog } from "./JobLog.tsx";
+import { RunArtifacts, RunSummaries } from "./RunOutputs.tsx";
+import { HolderLink, WaitText } from "./WaitText.tsx";
 
-export function RunPage({ owner, name, runId, job }: { owner: string; name: string; runId: string; job?: string }) {
+/** What the address of a run selects: a job (or "summary") and an earlier attempt. */
+export type RunSearch = { job?: string; attempt?: number };
+
+export function RunPage({ owner, name, runId, search }: { owner: string; name: string; runId: string; search: RunSearch }) {
   return (
     <RepoFrame owner={owner} name={name} tab="actions" section="act">
-      {(repo) => <RunDetail repo={repo} runId={runId} job={job} />}
+      {(repo) => <RunDetail repo={repo} runId={runId} search={search} />}
     </RepoFrame>
   );
 }
@@ -35,31 +41,41 @@ function pick(jobs: ActionsJob[], id?: string): ActionsJob | undefined {
   );
 }
 
-function RunDetail({ repo, runId, job }: { repo: Repo; runId: string; job?: string }) {
+function RunDetail({ repo, runId, search }: { repo: Repo; runId: string; search: RunSearch }) {
   const t = useT("actions");
   const { owner, name } = repo;
+  const { job } = search;
   const navigate = useNavigate();
   const run = useRun(owner, name, runId);
-  const jobs = useRunJobs(owner, name, runId, run.data);
-  const select = (id: string) => void navigate({ to: "/$owner/$name/actions/runs/$runId", params: { owner, name, runId }, search: { job: id }, replace: true });
+  // The latest attempt has no number in the address: it goes on changing.
+  const attempt = search.attempt && run.data && search.attempt < run.data.attempt ? search.attempt : undefined;
+  const jobs = useRunJobs(owner, name, runId, run.data, attempt);
+  const go = (s: RunSearch) => void navigate({ to: "/$owner/$name/actions/runs/$runId", params: { owner, name, runId }, search: s, replace: true });
+  const select = (id: string) => go({ job: id, attempt });
   const notFound = <EmptyState icon="play" title={t("run.notFound")} action={<Link to="/$owner/$name/actions" params={{ owner, name }}><Button>{t("run.back")}</Button></Link>} />;
 
   return (
     <Gate query={run} notFound={notFound}>
       {(r) => (
         <div className="ax-main">
-          <RunHeader repo={repo} run={r} />
+          <RunHeader repo={repo} run={r} attempt={attempt} onAttempt={(n) => go({ attempt: n < r.attempt ? n : undefined })} />
+          {r.error && <RunError repo={repo} run={r} />}
           <Gate query={jobs}>
             {(list) => {
+              if (r.error && list.length === 0) return null;
               const summary = job === SUMMARY || list.length === 0;
               const sel = summary ? undefined : pick(list, job);
               return (
                 <div className="ax-grid">
                   <JobNav repo={repo} run={r} jobs={list} selected={sel?.id ?? SUMMARY} onSelect={select} />
                   {sel ? (
-                    <JobLog key={sel.id} owner={owner} name={name} job={sel} actions={<JobActions repo={repo} job={sel} />} />
+                    <JobLog key={sel.id} owner={owner} name={name} job={sel} actions={<JobActions repo={repo} job={sel} rerun={!attempt && !isActive(r.status)} />} />
                   ) : (
-                    <RunSummary repo={repo} run={r} jobs={list} onSelect={select} />
+                    <div className="ax-main">
+                      <RunSummary repo={repo} run={r} jobs={list} attempt={attempt} onSelect={select} />
+                      <RunArtifacts repo={repo} run={r} attempt={attempt} />
+                      <RunSummaries repo={repo} run={r} attempt={attempt} />
+                    </div>
                   )}
                 </div>
               );
@@ -74,17 +90,35 @@ function RunDetail({ repo, runId, job }: { repo: Repo; runId: string; job?: stri
 /** Value of the `job` search param that shows the run summary instead of a job. */
 const SUMMARY = "summary";
 
-function RunHeader({ repo, run: r }: { repo: Repo; run: ActionsRun }) {
+/** Why the run failed before any job: the mistake in the workflow file, with a link to its line. */
+function RunError({ repo, run: r }: { repo: Repo; run: ActionsRun }) {
+  const t = useT("actions");
+  return (
+    <div role="alert" className="ax-invalid">
+      <Icon name="alert" />
+      <div>
+        <b>{t("run.invalid")}</b>
+        <p>{r.error}</p>
+        <Link to="/$owner/$name/blob" params={{ owner: repo.owner, name: repo.name }} search={{ ref: r.sha, path: r.workflowPath }} hash={r.errorLine ? `L${r.errorLine}` : undefined}>
+          {r.errorLine ? t("run.invalidLine", { path: r.workflowPath, n: r.errorLine }) : r.workflowPath}
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+function RunHeader({ repo, run: r, attempt, onAttempt }: { repo: Repo; run: ActionsRun; attempt?: number; onAttempt: (n: number) => void }) {
   const t = useT("actions");
   const notify = useNotify();
   const { owner, name } = repo;
   const rerun = useRunAction(owner, name, r.id, "rerun");
+  const rerunFailed = useRunAction(owner, name, r.id, "rerun-failed");
   const cancel = useRunAction(owner, name, r.id, "cancel");
   const approve = useRunAction(owner, name, r.id, "approve");
   const writer = canWrite(repo.permission);
   const act = (m: typeof rerun, done: string) => m.mutate(undefined, { onSuccess: () => notify.ok(done), onError: notify.fail });
   const active = isActive(r.status);
-  const wasFailed = ["failure", "timed_out"].includes(runState(r.status, r.conclusion));
+  const wasFailed = ["failure", "timed_out", "cancelled"].includes(runState(r.status, r.conclusion));
   const actor = r.triggerActor || r.actor;
   const took = duration(r.startedAt, r.completedAt);
 
@@ -101,7 +135,8 @@ function RunHeader({ repo, run: r }: { repo: Repo; run: ActionsRun }) {
           <div className="ax-acts">
             {r.needsApproval && <Button variant="primary" icon="check" disabled={approve.isPending} onClick={() => act(approve, t("run.approved"))}>{t("run.approve")}</Button>}
             {active && !r.needsApproval && <Button className="ax-cancel" icon="x" disabled={cancel.isPending} onClick={() => act(cancel, t("run.cancelled"))}>{t("run.cancel")}</Button>}
-            {!active && <Button variant={wasFailed ? "primary" : "secondary"} icon="play" disabled={rerun.isPending} onClick={() => act(rerun, t("run.rerunDone"))}>{t("run.rerun")}</Button>}
+            {!active && !r.error && <Button icon="play" disabled={rerun.isPending || rerunFailed.isPending} onClick={() => act(rerun, t("run.rerunDone"))}>{t("run.rerun")}</Button>}
+            {!active && !r.error && wasFailed && <Button variant="primary" icon="play" disabled={rerun.isPending || rerunFailed.isPending} title={t("run.rerunFailedHint")} onClick={() => act(rerunFailed, t("run.rerunDone"))}>{t("run.rerunFailed")}</Button>}
           </div>
         )}
       </div>
@@ -115,33 +150,54 @@ function RunHeader({ repo, run: r }: { repo: Repo; run: ActionsRun }) {
         <Link to="/$owner/$name/commit/$sha" params={{ owner, name, sha: r.sha }} className="ax-sha">{shortSha(r.sha)}</Link>
         <span>· <When iso={r.startedAt ?? r.createdAt} /></span>
         {took && <span>· {t("run.took", { duration: took })}</span>}
-        {r.attempt > 1 && <span>· {t("run.attempt", { n: r.attempt })}</span>}
+        {r.attempt > 1 && (
+          <Select
+            label={t("run.attemptPick")}
+            hideLabel
+            className="ax-flt"
+            value={String(attempt ?? r.attempt)}
+            onValueChange={(v) => onAttempt(Number(v))}
+            options={Array.from({ length: r.attempt }, (_, i) => r.attempt - i).map((n) => ({ value: String(n), label: n === r.attempt ? t("run.attemptLatest", { n }) : t("run.attempt", { n }) }))}
+          />
+        )}
       </p>
+      {attempt && <p className="ax-forknote">{t("run.oldAttempt", { n: attempt, last: r.attempt })}</p>}
+      {r.wait && r.status !== "completed" && (
+        <p role="status" className="ax-forknote">
+          {t(r.wait.reason === "approval" ? "run.waitApproval" : "run.waitConcurrency")}
+          {r.wait.holder && <> <HolderLink owner={owner} name={name} holder={r.wait.holder} /></>}
+        </p>
+      )}
       {r.fork && <p className="ax-forknote">{t("run.forkNote")}</p>}
     </header>
   );
 }
 
-/** Cancel the selected job, or review its deployment to an environment. */
-function JobActions({ repo, job }: { repo: Repo; job?: ActionsJob }) {
+/** Cancel the selected job or repeat it, or review its deployment to an environment. */
+function JobActions({ repo, job, rerun }: { repo: Repo; job?: ActionsJob; rerun: boolean }) {
   const t = useT("actions");
   const notify = useNotify();
   const cancel = useCancelJob(repo.owner, repo.name);
   const review = useReviewDeployment(repo.owner, repo.name);
-  if (!job || !canWrite(repo.permission)) return null;
-  const awaiting = job.environment !== "" && job.status === "waiting" && !job.approved;
-  if (!awaiting && !isActive(job.status)) return null;
+  const again = useRerunJob(repo.owner, repo.name);
+  if (!job) return null;
+  const awaiting = job.environment !== "" && job.status === "waiting" && !job.approved && (job.wait?.reason ?? "approval") === "approval";
+  const repeat = rerun && !isActive(job.status) && job.conclusion !== "skipped";
+  const writer = canWrite(repo.permission);
+  if (!job.carriedOver && (!writer || (!awaiting && !repeat && !isActive(job.status)))) return null;
   const opts = (done: string) => ({ onSuccess: () => notify.ok(done), onError: notify.fail });
   return (
-    <div className="ax-jobact" role="group" aria-label={t("job.actions", { job: job.name })}>
-      {awaiting && (
+    <div className={awaiting ? "ax-jobact" : "ax-jobact ax-info"} role="group" aria-label={t("job.actions", { job: job.name })}>
+      {job.carriedOver && <span>{t("job.carriedOver")}</span>}
+      {writer && repeat && <Button size="sm" icon="play" disabled={again.isPending} title={t("job.rerunHint")} onClick={() => again.mutate(job.id, opts(t("run.rerunDone")))}>{t("job.rerun")}</Button>}
+      {writer && awaiting && (
         <>
           <span>{t("job.awaiting", { env: job.environment })}</span>
           <Button size="sm" variant="primary" icon="check" disabled={review.isPending} onClick={() => review.mutate({ jobId: job.id, approve: true }, opts(t("job.approved")))}>{t("job.approve")}</Button>
           <Button size="sm" variant="danger" icon="x" disabled={review.isPending} onClick={() => review.mutate({ jobId: job.id, approve: false }, opts(t("job.rejected")))}>{t("job.reject")}</Button>
         </>
       )}
-      {isActive(job.status) && !job.cancelRequested && (
+      {writer && isActive(job.status) && !job.cancelRequested && (
         <Button size="sm" icon="x" disabled={cancel.isPending} onClick={() => cancel.mutate(job.id, opts(t("job.cancelled")))}>{t("job.cancel")}</Button>
       )}
       {job.cancelRequested && isActive(job.status) && <span className="ui-chip ui-chip-warn">{t("job.cancelling")}</span>}
@@ -161,7 +217,7 @@ function JobNav({ repo, run: r, jobs, selected, onSelect }: { repo: Repo; run: A
       <h3>{t("jobs.title")}</h3>
       {jobs.map((j) => (
         <button key={j.id} type="button" className="ax-ni" aria-current={j.id === selected ? "page" : undefined} onClick={() => onSelect(j.id)}>
-          <StatusIcon status={j.status} conclusion={j.conclusion} bare />
+          <StatusIcon status={j.status} conclusion={j.conclusion} wait={j.wait?.reason} bare />
           <span className="ax-ell">{j.name}</span>
           <span className="ui-tm">{duration(j.startedAt, j.completedAt)}</span>
         </button>
@@ -176,7 +232,7 @@ function JobNav({ repo, run: r, jobs, selected, onSelect }: { repo: Repo; run: A
   );
 }
 
-function RunSummary({ repo, run: r, jobs, onSelect }: { repo: Repo; run: ActionsRun; jobs: ActionsJob[]; onSelect: (id: string) => void }) {
+function RunSummary({ repo, run: r, jobs, attempt, onSelect }: { repo: Repo; run: ActionsRun; jobs: ActionsJob[]; attempt?: number; onSelect: (id: string) => void }) {
   const t = useT("actions");
   const { owner, name } = repo;
   const names = new Map(jobs.map((j) => [j.key, j.name]));
@@ -195,8 +251,12 @@ function RunSummary({ repo, run: r, jobs, onSelect }: { repo: Repo; run: Actions
           <dd><code className="ax-ref">{branchOf(r.ref)}</code></dd>
           <dt>{t("run.commit")}</dt>
           <dd><Link to="/$owner/$name/commit/$sha" params={{ owner, name, sha: r.sha }} className="ui-mono">{shortSha(r.sha)}</Link></dd>
-          <dt>{t("runners.status")}</dt>
-          <dd><StatusPill status={r.status} conclusion={r.conclusion} /></dd>
+          {!attempt && (
+            <>
+              <dt>{t("runners.status")}</dt>
+              <dd><StatusPill status={r.status} conclusion={r.conclusion} /></dd>
+            </>
+          )}
         </dl>
         {jobs.length > 0 && (
           <ul className="ax-sjobs">
@@ -205,11 +265,14 @@ function RunSummary({ repo, run: r, jobs, onSelect }: { repo: Repo; run: Actions
               return (
                 <li key={j.id}>
                   <button type="button" className="ui-li" onClick={() => onSelect(j.id)}>
-                    <StatusIcon status={j.status} conclusion={j.conclusion} bare />
+                    <StatusIcon status={j.status} conclusion={j.conclusion} wait={j.wait?.reason} bare />
                     <span className="ax-ell">{j.name}</span>
+                    {j.carriedOver && <span className="ui-chip">{t("job.carriedChip")}</span>}
+                    {j.retryOf && <span className="ui-chip ui-chip-warn">{t("job.retriedChip")}</span>}
                     {needs && <span className="ui-tm">{t("job.needs", { jobs: needs })}</span>}
-                    <span className="ui-tm ax-push">{duration(j.startedAt, j.completedAt)}</span>
+                    <span className="ui-tm ax-push">{[waited(j) && t("job.waited", { duration: waited(j) }), duration(j.startedAt, j.completedAt)].filter(Boolean).join(" · ")}</span>
                   </button>
+                  {j.wait && j.wait.reason !== "needs" && <p className="ax-why"><WaitText owner={owner} name={name} job={j} short /></p>}
                 </li>
               );
             })}
