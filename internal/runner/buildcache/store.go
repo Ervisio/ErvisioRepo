@@ -26,6 +26,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -44,11 +46,23 @@ const (
 	minSave = 512 << 10
 	// maxRemoved bounds the remembered reasons of removals.
 	maxRemoved = 200
+	// plainKeep is how long a job that does not run any more is remembered as
+	// one that gets no mounts.
+	plainKeep = 60 * 24 * time.Hour
 )
 
 // minFree is the free space of a disk below which caches are given up: a
 // tenth of it, at most 10 GiB.
 func minFree(total int64) int64 { return min(total/10, 10<<30) }
+
+// room is the free space above minFree, any amount where it cannot be told.
+func (s *Store) room() int64 {
+	free, total := diskSpace(s.root)
+	if total == 0 {
+		return math.MaxInt64
+	}
+	return free - minFree(total)
+}
 
 // Reasons why a job started without a cache (Begun.Cold) or an entry was
 // removed.
@@ -118,6 +132,9 @@ type index struct {
 	Entries map[string]*entry  `json:"entries"`
 	Sizes   map[string]Size    `json:"sizes"` // folder of the pool → size
 	Removed map[string]removal `json:"removed"`
+	// Plain are the jobs that get no mounts (Store.Plain), with the time of
+	// their last run.
+	Plain map[string]time.Time `json:"plain,omitempty"`
 	// Off: the server said to forget the repository; the jobs still running
 	// save nothing.
 	Off bool `json:"off,omitempty"`
@@ -204,6 +221,9 @@ func (s *Store) load(repo string) (*index, error) {
 	}
 	if idx.Removed == nil {
 		idx.Removed = map[string]removal{}
+	}
+	if idx.Plain == nil {
+		idx.Plain = map[string]time.Time{}
 	}
 	for id, e := range idx.Entries {
 		// Folders somebody deleted by hand.
@@ -299,7 +319,9 @@ func (idx *index) expire(l Limits, leased map[string]bool, now time.Time) {
 		for id := range idx.Entries {
 			idx.drop(id, ColdCleared, now)
 		}
+		clear(idx.Plain)
 	}
+	maps.DeleteFunc(idx.Plain, func(_ string, at time.Time) bool { return now.Sub(at) > plainKeep })
 	l.Epoch = max(l.Epoch, idx.Limits.Epoch)
 	idx.Limits = l
 	if l.KeepSeconds <= 0 {
@@ -336,6 +358,7 @@ type lease struct {
 	Repository string           `json:"repository"`
 	Epoch      int64            `json:"epoch"`
 	Env        string           `json:"env"`
+	Job        string           `json:"job"`
 	Entries    []string         `json:"entries"`
 	Tools      map[string]*part `json:"tools"`
 	Folders    []leasedFolder   `json:"folders"`
@@ -460,6 +483,8 @@ type Begun struct {
 	Scope string `json:"scope"`
 	Bytes int64  `json:"bytes"`
 	Cold  string `json:"cold"`
+	// Plain: this job gets no mounts, see Store.Plain.
+	Plain bool `json:"plain"`
 }
 
 // Mount are the layers of a cache, newest first, and the folders OverlayFS
@@ -499,7 +524,10 @@ func (s *Store) Begin(in BeginIn) (*Begun, error) {
 	idx.expire(p.Limits, leasedEntries[p.Repository], now)
 
 	out := &Begun{Tools: []Mount{}, Folders: []Folder{}}
-	l := &lease{Repository: p.Repository, Epoch: idx.Limits.Epoch, Env: in.Env, Tools: map[string]*part{}}
+	l := &lease{Repository: p.Repository, Epoch: idx.Limits.Epoch, Env: in.Env, Job: p.Job, Tools: map[string]*part{}}
+	if _, out.Plain = idx.Plain[p.Job]; out.Plain {
+		idx.Plain[p.Job], in.Mounts = now, nil
+	}
 	work := s.work(in.Task)
 	if err := removeTree(work); err != nil {
 		return nil, fmt.Errorf("work folder: %w", err)
@@ -559,7 +587,7 @@ func (s *Store) Begin(in BeginIn) (*Begun, error) {
 			l.Folders = append(l.Folders, leasedFolder{Path: name, Dir: part.Dirs[0], Cargo: part.Cargo})
 			out.Folders = append(out.Folders, Folder{Path: name, Bytes: n})
 		}
-		if free, total := diskSpace(s.root); total > 0 && free-need < minFree(total) {
+		if s.room() < need {
 			// No room for the copy the job works on.
 			l.Folders, out.Folders = nil, []Folder{}
 			out.Cold = ColdSpace
@@ -762,7 +790,8 @@ func (s *Store) moveOut(ctx context.Context, root *os.Root, rel, dst string) (bo
 }
 
 // Park puts the build folders aside before a checkout, which deletes the
-// files that do not belong to the repository; Place brings them back. The
+// files below in.Below that do not belong to the repository; Place brings them
+// back. The
 // ones the job made itself are treated like the ones it was given. Of a
 // folder of Cargo only the third-party part survives, as between two jobs:
 // what an earlier checkout built must not mix with what the next one builds.
@@ -784,14 +813,15 @@ func (s *Store) Park(ctx context.Context, in TaskIn) error {
 		l.Cloned = s.now()
 	}
 	cargo := findCargoTargets(in.Workspace)
+	cleaned := func(rel string) bool { return in.Below == "." || inside(in.Below, rel) }
 	for _, rel := range slices.Concat(cargo, in.Folders) {
-		if CheckFolder(rel) == nil && !slices.ContainsFunc(l.Folders, func(f leasedFolder) bool { return f.Path == rel }) {
+		if CheckFolder(rel) == nil && cleaned(rel) && !slices.ContainsFunc(l.Folders, func(f leasedFolder) bool { return f.Path == rel }) {
 			l.Folders = append(l.Folders, leasedFolder{Path: rel, Cargo: slices.Contains(cargo, rel), Placed: true})
 		}
 	}
 	for i := range l.Folders {
 		f := &l.Folders[i]
-		if !f.Placed || f.Parked {
+		if !f.Placed || f.Parked || !cleaned(f.Path) {
 			continue
 		}
 		dst := s.clone(in.Task, i)
@@ -1242,6 +1272,35 @@ func CheckFolder(p string) error {
 	return nil
 }
 
+// Jobs lists the jobs that began and did not end.
+func (s *Store) Jobs() []string {
+	out := []string{}
+	for _, w := range readDirs(filepath.Join(s.root, "w")) {
+		out = append(out, w.Name())
+	}
+	return out
+}
+
+// Plain remembers that a job tries to delete or move the folder of a cache.
+// That fails on a mount: the next ones with its name get none.
+func (s *Store) Plain(task string) error {
+	l, err := s.leaseOf(task)
+	if err != nil {
+		return err
+	}
+	unlock, err := s.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	idx, err := s.load(l.Repository)
+	if err != nil {
+		return err
+	}
+	idx.Plain[l.Job] = s.now()
+	return s.save(l.Repository, idx)
+}
+
 // End drops the work folder of a job and with it its lease.
 func (s *Store) End(task string) error {
 	if !idRe.MatchString(task) {
@@ -1314,6 +1373,16 @@ func (s *Store) Apply(in ApplyIn) (*Report, error) {
 			s.discard(s.work(w.Name()))
 		}
 	}
+	// The disk is measured with the trash gone; more goes while it is short.
+	// This comes first: on a full disk nothing else works, not even writing
+	// the index, which finds out by itself what is gone (load).
+	s.emptyTrash()
+	for range 1000 {
+		if s.room() >= 0 || !s.giveUpOldest() {
+			break
+		}
+		s.emptyTrash()
+	}
 	for _, id := range s.repos() {
 		if err := s.mergeLayers(id); err != nil {
 			return nil, err
@@ -1321,25 +1390,7 @@ func (s *Store) Apply(in ApplyIn) (*Report, error) {
 	}
 	rep, err := s.enforce(in)
 	s.emptyTrash()
-	if err != nil {
-		return nil, err
-	}
-	// The disk is measured with the trash gone; more goes while it is short.
-	for range 1000 {
-		free, total := diskSpace(s.root)
-		rep.Free, rep.Disk = free, total
-		if total == 0 || free >= minFree(total) || len(rep.Entries) == 0 {
-			break
-		}
-		if !s.giveUpOldest() {
-			break
-		}
-		s.emptyTrash()
-		if rep, err = s.enforce(in); err != nil {
-			return nil, err
-		}
-	}
-	return rep, nil
+	return rep, err
 }
 
 func (s *Store) repos() []string {
@@ -1385,7 +1436,7 @@ func (s *Store) enforce(in ApplyIn) (*Report, error) {
 		idx.evict(idx.Limits.MaxBytes, leasedEntries[id], now)
 		all[id] = idx
 	}
-	_, disk := diskSpace(s.root)
+	free, disk := diskSpace(s.root)
 	limit := in.Limit
 	if limit <= 0 {
 		limit = disk / 100 * in.LimitPercent
@@ -1394,10 +1445,10 @@ func (s *Store) enforce(in ApplyIn) (*Report, error) {
 		s.evictAll(all, max(limit-in.Elsewhere, 1), leasedEntries, now)
 	}
 
-	rep := &Report{Limit: limit, Disk: disk, Entries: []ReportEntry{}}
+	rep := &Report{Limit: limit, Free: free, Disk: disk, Entries: []ReportEntry{}}
 	for id, idx := range all {
 		s.sweep(id, idx, leasedDirs[id])
-		if _, busy := leasedEntries[id]; !busy && len(idx.Entries) == 0 && (idx.Off || len(idx.Removed) == 0) {
+		if _, busy := leasedEntries[id]; !busy && len(idx.Entries) == 0 && (idx.Off || len(idx.Removed)+len(idx.Plain) == 0) {
 			s.discard(s.repo(id))
 			continue
 		}
@@ -1465,7 +1516,8 @@ func (s *Store) giveUpOldest() bool {
 	}
 	all[repo].drop(id, ColdSpace, s.now())
 	s.sweep(repo, all[repo], leasedDirs[repo])
-	return s.save(repo, all[repo]) == nil
+	_ = s.save(repo, all[repo])
+	return true
 }
 
 // report lists the entries of a repository. A layer several entries share

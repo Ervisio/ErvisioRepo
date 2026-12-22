@@ -132,9 +132,9 @@ func (e *executor) execute(ctx context.Context, task *runnerv1.Task, rep *report
 		return fmt.Errorf("plan job: %w", err)
 	}
 	job := wf.GetJob(jobID)
-	names := make([]string, len(job.Steps))
+	names, scripts := make([]string, len(job.Steps)), make([]string, len(job.Steps))
 	for i, s := range job.Steps {
-		names[i] = s.String()
+		names[i], scripts[i] = s.String(), s.Run
 	}
 	rep.SetSteps(names)
 
@@ -232,7 +232,7 @@ func (e *executor) execute(ctx context.Context, task *runnerv1.Task, rep *report
 		maxLifetime = time.Until(dl)
 	}
 
-	cache := e.caches.forJob(ctx, task, hostMode, rep.Logf, rep.BuildCache)
+	cache := e.caches.forJob(ctx, task, hostMode, scripts, rep.Logf, rep.BuildCache)
 	// Whatever way the job ends without its clean-up.
 	defer cache.drop()
 	hooks := &actrunner.Hooks{}
@@ -279,7 +279,7 @@ func (e *executor) execute(ctx context.Context, task *runnerv1.Task, rep *report
 		NoSkipCheckout:        true,
 		PresetGitHubContext:   preset,
 		EventJSON:             string(eventJSON),
-		ContainerNamePrefix:   "ERVISIO-ACTIONS-TASK-" + task.GetId(),
+		ContainerNamePrefix:   jobPrefix + task.GetId(),
 		ContainerMaxLifetime:  maxLifetime,
 		CleanWorkdir:          true,
 		DefaultActionInstance: strings.TrimSuffix(task.GetActionsUrl(), "/"),
@@ -301,6 +301,9 @@ func (e *executor) execute(ctx context.Context, task *runnerv1.Task, rep *report
 	rep.Logf("workflow prepared, running on %s", platformName(platform))
 
 	ctx = common.WithLoggerHook(ctx, rep)
+	if cache != nil {
+		ctx = common.WithLoggerHook(ctx, busyWatch{Hook: rep, cache: cache})
+	}
 	ctx = actrunner.WithJobLoggerFactory(ctx, nullLogger{})
 	execErr := exec(ctx)
 	rep.SetOutputs(job.Outputs)

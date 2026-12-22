@@ -42,6 +42,9 @@ type effects struct {
 	cancel []uuid.UUID
 	// queued: a job became available to runners, whatever path led there.
 	queued bool
+	// left: jobs were available already. A runner that asked while the
+	// transaction held their rows passed over them, and has to ask again.
+	left   bool
 	events bool
 	report bool
 }
@@ -74,6 +77,9 @@ func (s *Service) advance(ctx context.Context, runID uuid.UUID) error {
 			continue
 		}
 		s.apply(ctx, eff)
+		if eff.left && !eff.queued {
+			s.hub.fireTasks()
+		}
 		queue = append(queue, eff.runs...)
 		if eff.report {
 			s.reportRun(ctx, id)
@@ -178,6 +184,7 @@ func (s *Service) advanceOne(ctx context.Context, runID uuid.UUID) (effects, err
 			}
 			eff.report = true
 		}
+		eff.left = slices.ContainsFunc(rows, func(r dbgen.ActionsJob) bool { return r.Status == "queued" })
 		return s.settleRun(ctx, q, run, rows, &eff)
 	})
 	return eff, err

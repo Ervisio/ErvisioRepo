@@ -42,8 +42,10 @@ type Hooks struct {
 	// whose image is here already, or the host. It may add volumes to c.
 	Starting func(ctx context.Context, c *JobEnvironment)
 	// BeforeStep and AfterStep run around the main part of every step, also
-	// those of composite actions; uses is what the step uses, "" for run.
-	BeforeStep, AfterStep func(ctx context.Context, uses string)
+	// those of composite actions; uses is what the step uses, "" for run, and
+	// env its environment with the inputs (INPUT_<NAME>).
+	BeforeStep func(ctx context.Context, uses string, env map[string]string)
+	AfterStep  func(ctx context.Context, uses string)
 	// Ended runs once the steps are done and the container still exists.
 	Ended func(ctx context.Context, failed bool)
 	// Stopped runs once the programs of the job are gone and its workspace
@@ -77,9 +79,9 @@ func (h *Hooks) starting(ctx context.Context, c *JobEnvironment) {
 	}
 }
 
-func (h *Hooks) beforeStep(ctx context.Context, stage stepStage, uses string) {
+func (h *Hooks) beforeStep(ctx context.Context, stage stepStage, uses string, env map[string]string) {
 	if h != nil && h.BeforeStep != nil && stage == stepStageMain {
-		h.BeforeStep(ctx, uses)
+		h.BeforeStep(ctx, uses, env)
 	}
 }
 

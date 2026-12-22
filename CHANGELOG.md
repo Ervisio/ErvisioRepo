@@ -40,7 +40,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 - **Actions > Caches lists what each runner keeps**, with size, last use and the run that saved it. Maintainers delete an entry (`DELETE .../actions/build-cache/{runnerId}/{entry}`) or everything; a runner that is offline does it when it comes back.
 - The top of each job says from which run its build cache came, or why it started without one (`buildCache` in `ActionsJob`). Admin > Runners shows the space used (`buildCache` in `ActionsRunner`).
 - Settings for the space, in Admin > Settings > Actions: `actions.build_cache` (on), `actions.build_cache_repo_size` (20 GiB per repository on each runner) and `actions.build_cache_runner_size` (0: a quarter of the disk). When the disk is nearly full a runner removes more, never what a running job uses. `[build_cache]` in the runner configuration has `enabled` and `max_size`. A runner tries once whether Docker can mount the caches on its disk; where it cannot, jobs go on without and say why.
-- A cache belongs to one repository. Every branch and pull request saves its own and starts from the default or base branch. Pull requests from forks only read, and get nothing while the repository is not public. A cancelled or killed job saves nothing. In a job that starts from a cache the folders of the tools are mounts: a step can empty them, not delete the folder itself (`rm -rf ~/.npm/*`, not `rm -rf ~/.npm`).
+- A cache belongs to one repository. Every branch and pull request saves its own and starts from the default or base branch. Pull requests from forks only read, and get nothing while the repository is not public. A cancelled or killed job saves nothing. A job that deletes, moves or creates the folder of a tool itself (`rm -rf ~/.npm`) runs without the cache of that tool.
 
 ### Changed
 
@@ -84,6 +84,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 - The consent page and the settings offered "Read" for Workflow files, which the server refused.
 - **A push or fetch over HTTPS no longer fails now and then with "transfer closed with outstanding read data remaining".** The end of an answer was cut when Git had finished before the server noticed that its input had ended, more often on a busy machine.
 - Cancelling a job in host mode on Linux and macOS stops the programs it started, not only the shell of the step.
+- In the steps of a reusable workflow `inputs` was always empty, and a boolean input of a workflow started by hand was always false. Both work once the runner is updated.
+- Runs with many short jobs could leave every runner idle for up to 25 seconds with jobs still in the queue: a runner that asked while another job of the run was ending found nothing.
 - A runner could keep alive, in its reports, jobs that were not its own.
 - A cancelled job whose runner disappears ends as cancelled, not as failed, and is not queued again.
 - `container.docker_host` in the runner configuration was ignored.

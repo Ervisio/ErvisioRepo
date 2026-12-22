@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"gitea.com/gitea/runner/act/container"
@@ -44,16 +45,19 @@ const (
 	// cache whose id is the value.
 	helperLabel = "dev.ervisio.runner.cache-helper"
 	mountLabel  = "dev.ervisio.runner.cache-mount"
-	helperExe   = "/ervisio-runner"
-	helperRoot  = "/volumes"
+	// jobPrefix starts the names of the containers and volumes of a job.
+	jobPrefix  = "ERVISIO-ACTIONS-TASK-"
+	helperExe  = "/ervisio-runner"
+	helperRoot = "/volumes"
 	// helperRetry is the pause after the cache turned out not to work here.
 	helperRetry = 10 * time.Minute
 )
 
 // dockerCache is the build cache of the jobs in containers.
 type dockerCache struct {
-	runner string // id of the cache of this runner, in the names of Docker
-	log    *slog.Logger
+	runner    string // id of the cache of this runner, in the names of Docker
+	stateFile string
+	log       *slog.Logger
 
 	mu        sync.Mutex
 	container string // running helper
@@ -64,12 +68,10 @@ type dockerCache struct {
 	facts     map[string]imageFacts
 }
 
-func newDockerCache(stateFile string, log *slog.Logger) (*dockerCache, error) {
-	id, err := cacheID(stateFile)
-	if err != nil {
-		return nil, err
-	}
-	return &dockerCache{runner: id, log: log, facts: map[string]imageFacts{}}, nil
+func newDockerCache(stateFile string, log *slog.Logger) *dockerCache {
+	// Without an id, on a full disk for one, start tries again.
+	id, _ := cacheID(stateFile)
+	return &dockerCache{runner: id, stateFile: stateFile, log: log, facts: map[string]imageFacts{}}
 }
 
 // cacheIDFile holds the id of the cache, next to the state file: a runner
@@ -180,11 +182,38 @@ func (d *dockerCache) ensure(ctx context.Context, cli client.APIClient) (string,
 		return "", d.problem
 	}
 	id, err := d.start(ctx, cli)
+	if diskFull(err) && d.giveUp(ctx, cli) {
+		id, err = d.start(ctx, cli)
+	}
 	if err != nil && ctx.Err() != nil {
 		return "", err
 	}
 	d.container, d.problem, d.checked = id, err, time.Now()
 	return id, err
+}
+
+// giveUp deletes the whole cache, which takes no space, when the helper that
+// would make room cannot start on a full disk. Not under a running job.
+func (d *dockerCache) giveUp(ctx context.Context, cli client.APIClient) bool {
+	if d.runner == "" {
+		return false
+	}
+	if _, err := cli.VolumeInspect(ctx, d.volume(), client.VolumeInspectOptions{}); err != nil {
+		return false
+	}
+	jobs, err := cli.VolumeList(ctx, client.VolumeListOptions{Filters: make(client.Filters).Add("label", mountLabel+"="+d.runner)})
+	if err != nil || len(jobs.Items) > 0 || d.clear(ctx, cli) != nil {
+		return false
+	}
+	_, err = cli.VolumeRemove(ctx, d.volume(), client.VolumeRemoveOptions{Force: true})
+	d.log.Warn("the disk of docker is full: build cache deleted", "volume", d.volume(), "err", err)
+	return err == nil
+}
+
+// diskFull reports whether err comes from a full disk, also through Docker or
+// the helper.
+func diskFull(err error) bool {
+	return err != nil && (errors.Is(err, syscall.ENOSPC) || strings.Contains(err.Error(), "no space left on device"))
 }
 
 // unsupported is a reason why this machine cannot keep a build cache.
@@ -201,6 +230,11 @@ func (d *dockerCache) start(ctx context.Context, cli client.APIClient) (string, 
 	arch := map[string]string{"x86_64": "amd64", "aarch64": "arm64"}[info.Info.Architecture]
 	if info.Info.OSType != "linux" || (arch != "" && arch != runtime.GOARCH) {
 		return "", unsupported{fmt.Errorf("docker runs %s/%s containers, the runner is linux/%s", info.Info.OSType, info.Info.Architecture, runtime.GOARCH)}
+	}
+	if d.runner == "" {
+		if d.runner, err = cacheID(d.stateFile); err != nil {
+			return "", err
+		}
 	}
 	if err := d.clear(ctx, cli); err != nil {
 		return "", err
@@ -287,6 +321,10 @@ func (d *dockerCache) probe(ctx context.Context, cli client.APIClient, helper, i
 	select {
 	case res := <-wait.Result:
 		if res.StatusCode != 0 {
+			var room buildcache.Room
+			if err := d.exec(ctx, cli, helper, buildcache.OpRoom, buildcache.TaskIn{}, &room); err == nil && room.Bytes < 0 {
+				return fmt.Errorf("try the build cache: %w", syscall.ENOSPC)
+			}
 			return unsupported{errors.New("containers cannot write to a cache mounted here")}
 		}
 		return nil
@@ -319,29 +357,45 @@ func (d *dockerCache) clear(ctx context.Context, cli client.APIClient) error {
 	return nil
 }
 
-// clearMounts removes the mounts left by the jobs of an earlier process.
-func (d *dockerCache) clearMounts(ctx context.Context) {
+// clearJobs removes the containers and volumes left by the jobs of an earlier
+// process: the ones named, and those with a mount. The container of a job
+// whose runner was killed goes on sleeping, or stays paused for ever when that
+// happened while its caches were copied.
+func (d *dockerCache) clearJobs(ctx context.Context, jobs []string) {
 	cli, err := container.GetDockerClient(ctx)
 	if err != nil {
 		return
 	}
 	defer func() { _ = cli.Close() }()
-	list, err := cli.VolumeList(ctx, client.VolumeListOptions{Filters: make(client.Filters).Add("label", mountLabel+"="+d.runner)})
-	if err != nil {
-		return
+	filters := []client.Filters{make(client.Filters).Add("label", mountLabel+"="+d.runner)}
+	for _, id := range jobs {
+		name := make(client.Filters).Add("name", jobPrefix+id)
+		filters = append(filters, name)
+		if list, err := cli.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: name}); err == nil {
+			d.removeJobs(ctx, cli, list.Items)
+		}
 	}
-	for _, v := range list.Items {
-		// The container of a job whose runner was killed goes on sleeping.
-		if used, err := cli.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: make(client.Filters).Add("volume", v.Name)}); err == nil {
-			for _, c := range used.Items {
-				d.log.Info("removing the container of a job left by an earlier process", "container", c.ID)
-				if _, err := cli.ContainerRemove(ctx, c.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true}); err != nil {
-					d.log.Warn("old job container not removed", "container", c.ID, "err", err)
-				}
+	for _, f := range filters {
+		list, err := cli.VolumeList(ctx, client.VolumeListOptions{Filters: f})
+		if err != nil {
+			continue
+		}
+		for _, v := range list.Items {
+			if used, err := cli.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: make(client.Filters).Add("volume", v.Name)}); err == nil {
+				d.removeJobs(ctx, cli, used.Items)
+			}
+			if _, err := cli.VolumeRemove(ctx, v.Name, client.VolumeRemoveOptions{Force: true}); err != nil {
+				d.log.Warn("volume of an old job not removed", "volume", v.Name, "err", err)
 			}
 		}
-		if _, err := cli.VolumeRemove(ctx, v.Name, client.VolumeRemoveOptions{Force: true}); err != nil {
-			d.log.Warn("old build cache mount not removed", "volume", v.Name, "err", err)
+	}
+}
+
+func (d *dockerCache) removeJobs(ctx context.Context, cli client.APIClient, list []dcontainer.Summary) {
+	for _, c := range list {
+		d.log.Info("removing the container of a job left by an earlier process", "container", c.ID)
+		if _, err := cli.ContainerRemove(ctx, c.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true}); err != nil {
+			d.log.Warn("old job container not removed", "container", c.ID, "err", err)
 		}
 	}
 }
@@ -353,7 +407,7 @@ func (d *dockerCache) remove(ctx context.Context) error {
 		return err
 	}
 	defer func() { _ = cli.Close() }()
-	d.clearMounts(ctx)
+	d.clearJobs(ctx, nil)
 	if err := d.clear(ctx, cli); err != nil {
 		return err
 	}
@@ -461,7 +515,7 @@ func (d *dockerCache) mountCache(ctx context.Context, cli client.APIClient, task
 	for i, l := range m.Lower {
 		lower[i] = d.mount + "/" + l
 	}
-	name := "ERVISIO-ACTIONS-TASK-" + task + "-cache-" + m.Tool
+	name := jobPrefix + task + "-cache-" + m.Tool
 	_, err := cli.VolumeCreate(ctx, client.VolumeCreateOptions{Name: name, Driver: "local", Labels: map[string]string{mountLabel: d.runner},
 		DriverOpts: map[string]string{"type": "overlay", "device": "overlay",
 			"o": "lowerdir=" + strings.Join(lower, ":") + ",upperdir=" + d.mount + "/" + m.Upper + ",workdir=" + d.mount + "/" + m.Work + ",index=off" + d.options}})
@@ -472,7 +526,8 @@ func (d *dockerCache) mountCache(ctx context.Context, cli client.APIClient, task
 }
 
 // harvest copies a folder of the job container into the work folder of the
-// job. ok is false when the container has no such folder.
+// job, at most limit bytes (0: any) and what room is left on the disk. ok is
+// false when the container has no such folder.
 func (d *dockerCache) harvest(ctx context.Context, cli client.APIClient, job, dir, task, tool string, limit int64) (ok bool, err error) {
 	st, err := cli.ContainerStatPath(ctx, job, client.ContainerStatPathOptions{Path: dir})
 	if err != nil || !st.Stat.Mode.IsDir() {
@@ -487,12 +542,19 @@ func (d *dockerCache) harvest(ctx context.Context, cli client.APIClient, job, di
 	if err != nil {
 		return false, err
 	}
-	var content io.Reader = src.Content
-	if limit > 0 {
-		content = &limitReader{r: content, left: limit}
+	var room buildcache.Room
+	if err := d.call(ctx, buildcache.OpRoom, buildcache.TaskIn{}, &room); err != nil {
+		return false, err
+	}
+	content := &limitReader{r: src.Content, left: room.Bytes, err: errNoRoom}
+	if limit > 0 && limit < room.Bytes {
+		content.left, content.err = limit, errTooLarge
 	}
 	_, err = cli.CopyToContainer(ctx, id, client.CopyToContainerOptions{DestinationPath: path.Join(d.root(), "w", task, "h", tool),
 		Content: content, CopyUIDGID: true})
+	if content.left < 0 {
+		return false, content.err
+	}
 	if err != nil {
 		return false, fmt.Errorf("copy %s: %w", dir, err)
 	}
@@ -503,14 +565,18 @@ func (d *dockerCache) harvest(ctx context.Context, cli client.APIClient, job, di
 type limitReader struct {
 	r    io.Reader
 	left int64
+	err  error
 }
 
-var errTooLarge = errors.New("larger than the limit of the repository")
+var (
+	errTooLarge = errors.New("larger than the limit of the repository")
+	errNoRoom   = errors.New("the disk of the runner is almost full")
+)
 
 func (l *limitReader) Read(p []byte) (int, error) {
 	n, err := l.r.Read(p)
 	if l.left -= int64(n); l.left < 0 {
-		return 0, errTooLarge
+		return 0, l.err
 	}
 	return n, err
 }
@@ -518,9 +584,11 @@ func (l *limitReader) Read(p []byte) (int, error) {
 // imageFacts is what the build cache needs to know of an image.
 type imageFacts struct {
 	env map[string]string
-	// root: its programs run as root, whose home folder is home.
+	// root: its programs run as root, whose home folder is home. Otherwise
+	// they run as user, who may not be able to write what root left.
 	root bool
 	home string
+	user string
 	// system names the distribution and its version.
 	system string
 }
@@ -543,8 +611,7 @@ func (d *dockerCache) imageOf(ctx context.Context, cli client.APIClient, image, 
 					f.env[k] = v
 				}
 			}
-			user, _, _ := strings.Cut(img.Config.User, ":")
-			f.root = user == "" || user == "0" || user == "root"
+			f.setUser(img.Config.User)
 		}
 		if h := f.env["HOME"]; path.IsAbs(h) {
 			f.home = path.Clean(h)
@@ -562,11 +629,20 @@ func (d *dockerCache) imageOf(ctx context.Context, cli client.APIClient, image, 
 	args := strings.Fields(strings.ReplaceAll(options, "=", " "))
 	for i, a := range args {
 		if (a == "--user" || a == "-u") && i+1 < len(args) {
-			user, _, _ := strings.Cut(strings.Trim(args[i+1], `"'`), ":")
-			f.root = user == "0" || user == "root"
+			f.setUser(args[i+1])
+		} else if user, ok := strings.CutPrefix(a, "-u"); ok && user != "" {
+			f.setUser(user)
 		}
 	}
 	return f, nil
+}
+
+func (f *imageFacts) setUser(user string) {
+	user, _, _ = strings.Cut(strings.Trim(user, `"'`), ":")
+	f.root = user == "" || user == "0" || user == "root"
+	if f.user = ""; !f.root {
+		f.user = user
+	}
 }
 
 // systemOf reads the distribution of an image from its os-release.

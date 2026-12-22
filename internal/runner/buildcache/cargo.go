@@ -101,7 +101,8 @@ func findCargoTargets(workspace string) []string {
 // units read after it are in use. kept is false when nothing is worth
 // keeping or the layout is not one this code knows.
 // folder is the path the job knew it by and workspace the one of its
-// workspace.
+// workspace. A folder Cargo did not write there, but the job moved or copied,
+// is not kept: the next job would find it in its way.
 func cleanCargo(dir string, use *cargoUse, folder, workspace string, since, now time.Time) (next *cargoUse, kept bool, err error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -123,7 +124,7 @@ func cleanCargo(dir string, use *cargoUse, folder, workspace string, since, now 
 	if err := c.expire(); err != nil {
 		return nil, false, err
 	}
-	return c.next, len(c.next.Units) > 0, nil
+	return c.next, c.here && len(c.next.Units) > 0, nil
 }
 
 func slashes(p string) string { return strings.TrimSuffix(strings.ReplaceAll(p, `\`, "/"), "/") }
@@ -139,6 +140,8 @@ type cargoCleaner struct {
 	next              *cargoUse
 	units             []cargoUnit
 	profiles          []*cargoProfile
+	// here: something in it was written while it had its present place.
+	here bool
 }
 
 // cargoUnit is a unit of a third-party package.
@@ -498,6 +501,7 @@ func (c *cargoCleaner) thirdParty(file string) bool {
 		}
 		// Where the build folder was when this was written.
 		built := strings.TrimSuffix(unescape(out), rel)
+		c.here = c.here || strings.HasSuffix(built, c.place())
 		for _, src := range splitDeps(list) {
 			src = unescape(src)
 			switch {
@@ -513,6 +517,12 @@ func (c *cargoCleaner) thirdParty(file string) bool {
 		}
 	}
 	return found
+}
+
+// place is the end of the path of the folder: the workspace of a job on the
+// machine itself has another path every time, up to <owner>/<repository>.
+func (c *cargoCleaner) place() string {
+	return strings.TrimPrefix(c.folder, path.Dir(path.Dir(c.workspace)))
 }
 
 func unescape(s string) string {
