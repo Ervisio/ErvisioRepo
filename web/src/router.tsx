@@ -1,5 +1,5 @@
 import { createRootRoute, createRoute, createRouter, Navigate, Outlet, redirect, type AnyRoute } from "@tanstack/react-router";
-import { Suspense, type ComponentType, type ReactNode } from "react";
+import { Suspense, useEffect, type ComponentType, type ReactNode } from "react";
 import { USER_ROLES } from "./api/admin.ts";
 import { isUnauthenticated, useSession } from "./api/identity.ts";
 import { Protected } from "./auth/Protected.tsx";
@@ -89,7 +89,8 @@ const ReleasesPage = lazyPage(() => import("./pages/releases/ReleasesPages.tsx")
 const ExplorePage = lazyPage(() => import("./pages/repos/ExplorePage.tsx"), "ExplorePage");
 const MyReposPage = lazyPage(() => import("./pages/repos/MyReposPage.tsx"), "MyReposPage");
 const ProfilePage = lazyPage(() => import("./pages/repos/ProfilePage.tsx"), "ProfilePage");
-const Palette = lazyPage(() => import("./pages/Palette.tsx"), "Palette");
+const loadPalette = () => import("./pages/Palette.tsx");
+const Palette = lazyPage(loadPalette, "Palette");
 const ForkDialog = lazyPage(() => import("./pages/repos/RepoList.tsx"), "ForkDialog");
 const CreateRepoDialog = lazyPage(() => import("./pages/repos/RepoList.tsx"), "CreateRepoDialog");
 const RepoSettings = lazyPage(() => import("./pages/repos/RepoSettings.tsx"), "RepoSettings");
@@ -201,15 +202,20 @@ const shellDialogs: ShellDialogs = {
 };
 
 // Pages inside the navigation shell.
-const shellRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "shell",
-  component: () => (
+const shellRoute = createRoute({ getParentRoute: () => rootRoute, id: "shell", component: ShellRoute });
+function ShellRoute() {
+  // Ctrl+K has to open at once: its script comes after the page. A failure here must not reach the dialog, which
+  // tries again by itself, so the component is prepared only once the script is there.
+  useEffect(() => {
+    const timer = setTimeout(() => void loadPalette().then(Palette.preload, () => undefined), 2500);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
     <AppShell dialogs={shellDialogs}>
       <Outlet />
     </AppShell>
-  ),
-});
+  );
+}
 const guard = (node: ReactNode, admin = false) => <Protected admin={admin}>{node}</Protected>;
 /** Home, for visitors without an account the public repositories. */
 function HomeRoute() {

@@ -127,7 +127,7 @@ button.as-miss:hover { background: var(--warn-s); }
   .ao-tail li { grid-template-columns: 84px minmax(0, 1fr); }
   .ao-tail li > :nth-child(3), .ao-tail li > :nth-child(4) { display: none; }
   .au-q { width: 100%; margin-left: 0; }
-  .au-r { grid-template-columns: 18px minmax(0, 1fr) 76px 76px; }
+  .au-r { grid-template-columns: 18px minmax(0, 1fr) 62px 62px; gap: 8px; }
   .au-r > :nth-child(n+5) { display: none; }
   .as-fl { grid-template-columns: minmax(0, 1fr); }
   .as-fl-s { justify-content: flex-start; }

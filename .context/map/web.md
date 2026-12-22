@@ -19,7 +19,7 @@ Invariants:
 - Every UI string goes in web/src/i18n/{en,it}/<ns>.json with the same keys. `make check-i18n` (npm run check-i18n in web/) enforces it. Namespaces in use include shell, home, admin, account, org, repos, ui.
 - Colors, radii and fonts come from tokens only (web/src/styles/tokens.css, copied from design/tokens.css; kit styles in web/src/ui/ui.css). No new hex values in pages.
 - Section hue is set by a sec-* class (code, pr, issue, act, pkg). Status colors never use the hue.
-- Shell rules: DESIGN.md decision "Barra laterale (2026-12-22)" supersedes the older ones;
+- Shell rules: DESIGN.md decision "Barra laterale (2026-12-22)" supersedes the older ones.
 - Icons in nav and rail need aria-label; the active item carries aria-current.
 - Verification for this area: npm run build (tsc + vite), npm run lint, npm run typecheck, check-i18n. No new tests.
 Gotchas:
