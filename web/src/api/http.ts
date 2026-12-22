@@ -23,28 +23,33 @@ export class ApiError extends Error {
   }
 }
 
-/** Asks the user to sign in again over the current page; false when they do not (or were never signed in). */
-type SignInAgain = (method: string) => Promise<boolean>;
-let signInAgain: SignInAgain | undefined;
+/** What happens when the session of the signed-in user ends (auth/SessionExpired.tsx). */
+type SessionGuard = {
+  /** The page belongs to somebody who signed in. */
+  signedIn: () => boolean;
+  /** Asks the user to sign in again over the current page; false when they do not. */
+  signInAgain: (method: string) => Promise<boolean>;
+};
+let guard: SessionGuard | undefined;
 
-/** Sets what happens when a request finds the session gone (auth/SessionExpired.tsx). */
-export function onSessionExpired(fn: SignInAgain | undefined) {
-  signInAgain = fn;
+export function guardSession(g: SessionGuard | undefined) {
+  guard = g;
 }
 
-const sessionGone = (e: ApiError) => e.status === 401 && (e.code === "session_expired" || e.code === "auth_required");
-
-/** Runs a request and, when the session ended meanwhile, repeats it once after the user signed in again. */
+/**
+ * Runs a request and, when the session ended meanwhile, repeats it once after the user signed in again.
+ * The server then answers as to a stranger (X-Session: none), often with a 200 with less in it or a 404:
+ * such an answer never reaches the page, which would change and lose what is being written on it.
+ */
 async function fetchWithSession(method: string, path: string, send: () => Promise<Response>): Promise<Response> {
+  const watch = !path.startsWith("/auth/") && guard?.signedIn() ? guard : undefined;
   let res = await send();
-  if (res.ok) return res;
-  let err = await toError(res);
-  if (sessionGone(err) && !path.startsWith("/auth/") && (await signInAgain?.(method))) {
+  if (watch && res.headers.get("X-Session") === "none") {
+    if (!(await watch.signInAgain(method))) throw new ApiError(401, "Unauthorized", undefined, undefined, undefined, "session_expired");
     res = await send();
-    if (res.ok) return res;
-    err = await toError(res);
   }
-  throw err;
+  if (res.ok) return res;
+  throw await toError(res);
 }
 
 /**

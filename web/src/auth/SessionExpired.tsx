@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, onSessionExpired, sendJSON } from "../api/http.ts";
+import { ApiError, guardSession, sendJSON, toError } from "../api/http.ts";
 import type { User } from "../api/identity.ts";
 import { useT } from "../i18n/useT.ts";
 import { SecondFactor } from "../pages/auth/SecondFactor.tsx";
@@ -12,7 +12,9 @@ type Step = "password" | "code";
 /** Same user, asked directly: null while nobody is signed in. */
 async function currentUser(): Promise<User | null> {
   const res = await sendJSON("GET", "/user");
-  return res.ok ? ((await res.json()) as User) : null;
+  if (res.ok) return (await res.json()) as User;
+  if (res.status === 401) return null;
+  throw await toError(res);
 }
 
 /**
@@ -29,6 +31,7 @@ export function SessionExpired() {
   const [notice, setNotice] = useState<string>();
   const waiting = useRef<((again: boolean) => void)[]>([]);
   const dismissed = useRef(false);
+  const probe = useRef<Promise<User | null>>(undefined);
 
   const settle = useCallback((again: boolean) => {
     const all = waiting.current;
@@ -36,25 +39,13 @@ export function SessionExpired() {
     for (const resolve of all) resolve(again);
   }, []);
 
-  useEffect(() => {
-    onSessionExpired((method) => {
-      const known = qc.getQueryData<User>(["user"]);
-      if (!known) return Promise.resolve(false);
-      if (dismissed.current && method === "GET") return Promise.resolve(false);
-      dismissed.current = false;
-      setUser(known);
-      setOpen(true);
-      return new Promise((resolve) => waiting.current.push(resolve));
-    });
-    return () => onSessionExpired(undefined);
-  }, [qc]);
-
-  const signedIn = useCallback((next: User) => {
+  /** Goes on with the page; false when it was somebody else's, and is left. */
+  const signedIn = useCallback((next: User): boolean => {
     const known = qc.getQueryData<User>(["user"]);
     if (known && known.id !== next.id) {
       // Someone else: nothing of this page may be sent in their name.
       window.location.assign("/");
-      return;
+      return false;
     }
     dismissed.current = false;
     qc.setQueryData(["user"], next);
@@ -64,7 +55,29 @@ export function SessionExpired() {
     setNotice(undefined);
     settle(true);
     void qc.invalidateQueries({ predicate: (q) => q.state.error instanceof ApiError && q.state.error.status === 401 });
+    return true;
   }, [qc, settle]);
+
+  useEffect(() => {
+    guardSession({
+      signedIn: () => qc.getQueryData<User>(["user"]) !== undefined,
+      signInAgain: async (method) => {
+        if (dismissed.current && method === "GET") return false;
+        // Asked once for all the requests that failed together. The session may be there after all: started
+        // again in another tab, or the answer was an old one kept by the browser.
+        probe.current ??= currentUser().finally(() => { probe.current = undefined; });
+        const now = await probe.current.catch(() => undefined);
+        const known = qc.getQueryData<User>(["user"]);
+        if (now === undefined || !known) return false; // no answer, or signed out on purpose meanwhile
+        if (now) return signedIn(now);
+        dismissed.current = false;
+        setUser(known);
+        setOpen(true);
+        return new Promise((resolve) => waiting.current.push(resolve));
+      },
+    });
+    return () => guardSession(undefined);
+  }, [qc, signedIn]);
 
   // Signed in from another tab meanwhile (an external provider, for example).
   useEffect(() => {

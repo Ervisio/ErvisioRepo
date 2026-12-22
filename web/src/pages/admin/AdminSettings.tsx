@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 import { useInstanceSettings, useUpdateInstanceSettings, type InstanceSetting, type InstanceSettings } from "../../api/admin.ts";
 import { ApiError } from "../../api/http.ts";
+import { keepsData } from "../../api/keepsData.ts";
 import { useT } from "../../i18n/useT.ts";
 import { shortDuration } from "../../lib/duration.ts";
 import { Badge, Button, EmptyState, Icon, Input, SaveBar, Select, SettingRow, SettingsCard, Toggle, useDraft, type BadgeTone } from "../../ui/index.ts";
@@ -44,7 +45,7 @@ export function AdminSettings({ section }: { section: SettingSection }) {
   const tc = useT("common");
   const query = useInstanceSettings();
   if (query.isPending) return <AdminPane title={t(`section.${section}`)}><p role="status" className="ui-note">{t("settings.loading")}</p></AdminPane>;
-  if (query.isError) {
+  if (query.isError && !keepsData(query)) {
     return (
       <AdminPane title={t(`section.${section}`)}>
         <div role="alert">

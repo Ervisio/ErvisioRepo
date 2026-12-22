@@ -14400,6 +14400,9 @@ components:
         plain http on a non-loopback host the cookie is named erepo_session.
         Requests with an unsafe method must send the X-CSRF-Token header with
         the value of the erepo_csrf cookie (__Host-erepo_csrf on https).
+        Every answer to a caller without an access token carries X-Session:
+        "active" when the session is valid, "none" when the caller was
+        answered as anonymous, also because its session ended.
     token:
       type: http
       scheme: bearer

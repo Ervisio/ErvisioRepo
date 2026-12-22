@@ -136,6 +136,13 @@ func (m *Middleware) loadSession(next http.Handler, allowErvisioCode bool) http.
 				return
 			}
 		}
+		// Tells the web interface when an answer is the one of a stranger: a
+		// public page looks fine, only with less in it, once a session ended.
+		state := "none"
+		if _, ok := PrincipalFrom(ctx); ok {
+			state = "active"
+		}
+		w.Header().Set(SessionHeader, state)
 		if ri.CSRFToken == "" && !ValidTokenFormat(m.Cookies.CSRF(r)) {
 			t, _ := NewToken()
 			m.Cookies.SetCSRF(w, t)

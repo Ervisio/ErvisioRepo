@@ -3,6 +3,7 @@ import { Link, useLocation, useParams } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { canMaintain, isHydrating, useBranches, useHydration, useTags, type CommitUser } from "../../api/code.ts";
 import { ApiError } from "../../api/http.ts";
+import { keepsData } from "../../api/keepsData.ts";
 import { isUnauthenticated, useSession } from "../../api/identity.ts";
 import { repoSize, useRepo, type Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
@@ -165,7 +166,7 @@ export function Gate<T>({ query, notFound, children }: {
     if (isHydrating(query.failureReason)) return <Hydrating />;
     return <p role="status" className="ui-note acc-pad">{tc("state.loading")}</p>;
   }
-  if (query.isError) {
+  if (query.isError && !keepsData(query)) {
     if (notFound !== undefined && query.error instanceof ApiError && query.error.status === 404) return <>{notFound}</>;
     return (
       <div role="alert">
