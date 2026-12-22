@@ -163,7 +163,9 @@ if [ $uninstall -eq 1 ]; then
   fi
   rm -f "$bin"
   if [ -s "$data_dir/build-cache-id" ] && command -v docker >/dev/null 2>&1; then
-    docker volume rm "ervisio-runner-cache-$(cat "$data_dir/build-cache-id")" >/dev/null 2>&1 || true
+    cache_name="ervisio-runner-cache-$(cat "$data_dir/build-cache-id")"
+    docker rm -f "$cache_name" >/dev/null 2>&1 || true
+    docker volume rm "$cache_name" >/dev/null 2>&1 || true
     docker images -q ervisio-runner/cache-helper 2>/dev/null | xargs -r docker rmi -f >/dev/null 2>&1 || true
   fi
   rm -rf "$cfg_dir" "$data_dir"
