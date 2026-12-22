@@ -45,9 +45,9 @@ export function MyReposPage({ view }: { view?: MyReposView }) {
         }
         action={
           <>
-            <Link to="/new/import" className="ui-btn ui-btn-secondary">
+            <Link to="/new/import" className="ui-btn ui-btn-secondary" aria-label={t("create.importShort")} title={t("create.importShort")}>
               <Icon name="download" />
-              {t("create.importShort")}
+              <span className="rl-imp">{t("create.importShort")}</span>
             </Link>
             <CreateRepoDialog />
           </>
