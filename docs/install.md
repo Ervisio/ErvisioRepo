@@ -180,9 +180,50 @@ ervisio-repo caddy remove
 
 - `--dry-run`: print the change without writing.
 - `--instance system|<container>`: choose one when several Caddy instances run.
+- `--config` (default `/etc/ervisio-repo/config.toml`): the server configuration, where the command adds Caddy to `server.trusted_proxies` (see below). When the file is not there it prints the line to add.
 - `--upstream` (default `127.0.0.1:3400`), `--container-upstream` (default `ervisiorepo-app:3400`), `--network` (default `ervisiorepo_edge`): how Caddy reaches the server. A Caddy container is joined to the edge network automatically.
 
 When no usable Caddy is found, the command prints the snippet to paste yourself. Afterwards set `server.public_url` to the new `https://` address and restart the service.
+
+### Trusted proxies
+
+Behind a reverse proxy the server sees the address of the proxy, not the one of the visitor, unless it trusts it: `server.trusted_proxies` lists the networks whose `X-Forwarded-For` header counts. Without it every visitor shares one address, and with it the sign-in limits, so the mistakes of one person slow down everybody.
+
+- `setup.sh` writes it for the Docker stack while `BIND_ADDRESS` is a loopback address (the default). An existing `config.toml` without the setting gets it when you run `./setup.sh` again.
+- New deb and rpm installs trust a proxy on the same machine; `ervisio-repo caddy setup` adds Caddy on the others.
+- With `BIND_ADDRESS` set to another address, list only the address of your proxy: any client in a trusted network can claim to be someone else.
+
+If a proxy on a private address forwards visitors and is not trusted, every administration page shows a warning with a button that adds it. Restart the server afterwards.
+
+## Sign-in protection
+
+After a few wrong passwords the server makes the next attempts wait, longer and longer up to a maximum. **Admin > Authentication** has ready-made choices (Relaxed, Balanced, Strict, Custom, Off), says in words what they do, and applies them, like every setting of that page, as soon as you save. The default, Balanced, allows 5 wrong attempts, then waits 1 second and doubles up to 2 minutes.
+
+- Mistakes are counted per account and address, so a stranger who keeps trying your name does not keep you out from your address; per account from everywhere, with a much higher limit; and per address. IPv6 addresses count by /64 network.
+- The website, Git over HTTPS (Git LFS included) and Git over SSH have separate counts. A valid token, job token, SSH key or passkey never waits, whatever happened from the same address. The same dead token retried by a program counts once per window.
+- Mistakes fade with time, and signing in correctly lowers the count of the address.
+- Second factor codes stay protected also when the protection is off.
+
+**Waiting now**, on the same page, lists the accounts and addresses past their free attempts with what failed last (the start of a token, the fingerprint of an SSH key, the program), and an **Unlock** button. Locks and unlocks are in the audit log. A restart lifts every lock.
+
+In `config.toml`, under `[auth]`: `login_protection`, `login_free_failures_account`, `login_free_failures_account_all`, `login_free_failures_ip`, `login_backoff_base`, `login_backoff_max`.
+
+## Recovering an account
+
+Without email nobody receives reset links. An administrator can open the user in **Admin > Users** and create a **password reset link** to hand over by any channel (it works once, for the time set in `auth.reset_token_ttl`), or mark the email address as verified.
+
+When no administrator can sign in, use the command line on the server, as a user that can read the configuration:
+
+```sh
+ervisio-repo user reset-password <login>                    # prints a one-time link
+ervisio-repo user reset-password <login> --password-stdin   # sets the password read from standard input
+ervisio-repo user unlock <login>                            # or --address <ip>, or --all
+ervisio-repo user reset-2fa <login>                         # removes authenticator app, passkeys and recovery codes
+ervisio-repo user make-admin <login>
+ervisio-repo user verify-email <login> [--email <address>]
+```
+
+Native install: `sudo runuser -u ervisio-repo -- ervisio-repo user ...`. Docker: `docker compose exec app ervisio-repo user ...`. A running server applies the change at once; each one is in the audit log.
 
 ## External storage from the web admin
 

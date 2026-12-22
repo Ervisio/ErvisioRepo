@@ -143,3 +143,11 @@ Related:
 - Card language only for organization repositories (useOrgLanguages never restores a cold repository; the per-repository languages endpoint would).
 - No global issue/PR/run lists: reviews and assigned open the notification views, the runs footer opens the failed runs of the latest failing repository, your pull requests have no "all" link.
 - Omitted (no data or route): storage split by category, commit count of mirrored pushes, activity filter, comment counts and "asked for logs" notes, ToDo priority in rows, documentation and workflow links of the first-steps page.
+
+## Sign-in and sessions (2026-12-22)
+- Steps are components without page chrome: pages/auth/SignInForm.tsx (password, passkey, providers) and SecondFactor.tsx (`frame` prop draws page or dialog). Login.tsx / TwoFactor.tsx are the pages, auth/SessionExpired.tsx (mounted in the root route) the dialog over any page.
+- api/http.ts: a 401 with code session_expired / auth_required outside /auth/ asks `onSessionExpired` (dialog) when a user is cached, then repeats the request once. Protected keeps the page whenever cached user data exists: check `session.data` before `isError`.
+- `useProblemText` translates by `ApiError.code` (`error.<code>` in auth.json); a new server code needs a key in both languages. attempt.tsx: `useAttempt` (busy, error, countdown), `AttemptError`, `usePasswordRule` (from /meta).
+- Links to /login: `useNextHere()` / `nextOf(path)` from auth/next.ts, never by hand. After a sign-in use history.replace.
+- usePasskeyAutofill: conditional mediation in the name field; call its stop function before any other navigator.credentials.get.
+- Admin > Authentication: AuthSettings.tsx (presets, preview, groups), SignInLocks.tsx (locks table, `ProxyWarning` shown by AdminFrame). lib/duration.ts parses and formats durations.

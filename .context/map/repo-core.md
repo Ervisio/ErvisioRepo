@@ -4,7 +4,7 @@ Entry points: cmd/ervisio-repo/main.go:dispatch, internal/sys/sys.go:Run, intern
 Flow (git op): caller → gitstore.Tier.Acquire(ctx, repoID, Read|Write) → Lease with hot bare-repo path (hydrates a cold repo first via gittier) → internal/git.Run/Exec(path, args) → sys.Run (no shell) → lease.Release().
 Flow (event): domain tx → events.Emit(ctx, q.WithTx(tx), ev, payload) writes events_outbox in the same tx → after commit Bus.Kick → River drain job → one events_deliver job per registered Handler for that kind → handler runs (webhooks, auto-merge, notifications).
 Flow (data bytes): service → storage/tier (policy per data type) → blob.Store drivers local/s3/sftp wrapped by retry, crypt, metered; row in storage_objects is inserted only after the primary write is verified.
-CLI subcommands besides serve (main.go usage): migrate up|status, storage, prewarm, restore, recovery-kit export|import, caddy setup|status|remove, version, hook (internal, run by managed git hooks, loads no config).
+CLI subcommands besides serve (main.go usage): migrate up|status, storage, prewarm, restore, user unlock|reset-password|make-admin|verify-email|reset-2fa (usercli.go), recovery-kit export|import, caddy setup|status|remove, version, hook (internal, run by managed git hooks, loads no config).
 Invariants (CLAUDE.md rules 3-5):
 - Processes start only in internal/sys (no shell, argv verbatim, env not inherited beyond Cmd.Env). Git runs only through internal/git, which fixes a clean env (no system/global config) and requires an absolute repo path.
 - The repo path given to internal/git must come from gitstore Tier.Acquire (the only exception to the no-direct-FS rule); never cache the path past Release, eviction may remove it.
@@ -21,4 +21,12 @@ Gotchas:
 - Tests exist but must not be extended or run (CLAUDE.md rule 6); verify with make build, go vet ./..., make lint, make check-generate.
 - Generated code (dbgen, oapi, TS client) is versioned: edit api/openapi.yaml or queries then make generate, never the output.
 - Hook chain (cmd/ervisio-repo/hook.go): events.PushHooks → ghsync.Hooks → protection.Hooks → presence.Hooks (file locks per branch, release on branch delete) → gitjournal.
+Sign-in protection (2026-12-22):
+- internal/auth/limiter.go: counters by Key{Channel web|git|ssh|mfa, Kind address|account|account_all}. Passwords and codes: `Reserve` before hashing (parallel attempts hold places, the others wait), then Fail/Succeed/Cancel. Tokens, SSH keys, passkeys: look up first, `Reject` only on failure (same credential once per window). Weight halves every 4 x max wait. IPv6 by /64. LoginWait/Fail/Reset with string keys remain for the device-code limiters.
+- State is in memory. Admin list/unlock: identity/locks.go (GET /admin/sign-in, DELETE /admin/sign-in/locks/{id}); the CLI reaches the running server with NOTIFY erepo_signin (`WatchUnlocks`).
+- The whole [auth] section is live: config.AuthPolicy holds it, instancesettings.OnLive -> identity.Stack.ApplyPolicy. Read `policy.Get()` at each use, never copy a value at start. Other sections still need a restart (config.Live).
+- `Tokens.Lookup` returns ErrNoToken; `LookupDetail` tells an expired or wrong-audience token (IsKnownToken), which is not a failure to count.
+- auth.ProxyWatch records private peers that send X-Forwarded-For without being trusted (admin warning).
+- Problem documents carry `code` (internal/httpapi/problem.go, auth.Code*): part of the API, translated by the SPA.
+- Next release (not built): extra proof instead of waiting (hook: where Reserve returns a wait), keep me signed in, trusted devices, OIDC provider.
 Related: map/deploy.md (caddy CLI, install), map/runner.md, map/plugin.md
