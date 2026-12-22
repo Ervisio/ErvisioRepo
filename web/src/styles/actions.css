@@ -102,6 +102,8 @@
 .ax-art { font-weight: 500; }
 .ax-exp { min-width: 130px; text-align: right; }
 .ax-md { padding: 12px 16px; overflow-x: auto; }
+.ax-md .rp-md > :first-child { margin-top: 0; }
+.ax-md .rp-md > :last-child { margin-bottom: 0; }
 .ax-dl { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px 12px; margin: 0; padding: 10px 12px; font-size: 13.5px; }
 .ax-dl dt { color: var(--ink3); }
 .ax-dl dd { margin: 0; overflow-wrap: anywhere; }

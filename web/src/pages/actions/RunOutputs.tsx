@@ -3,10 +3,10 @@ import { artifactUrl, useDeleteArtifact, useRunArtifacts, useRunSummaries, type 
 import { canWrite } from "../../api/code.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
-import { Markdown } from "../../lib/markdown.tsx";
 import { Button, ConfirmDialog, Icon } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
 import { formatBytes } from "../code/common.tsx";
+import { Body } from "../work/common.tsx";
 
 const day = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
@@ -71,7 +71,7 @@ export function RunSummaries({ repo, run, attempt }: { repo: Repo; run: ActionsR
             <h2 className="ax-jt">{t("summary.of", { job: j.name })}</h2>
           </div>
           <div className="ui-in ax-md">
-            {j.parts.map((p) => <Markdown key={p.step} source={p.markdown} />)}
+            {j.parts.map((p) => <Body key={p.step} owner={repo.owner} name={repo.name} refName={run.sha} source={p.markdown} />)}
           </div>
         </section>
       ))}

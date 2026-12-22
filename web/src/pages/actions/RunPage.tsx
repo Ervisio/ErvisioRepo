@@ -1,4 +1,6 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
 import {
   useCancelJob,
   useRerunJob,
@@ -50,6 +52,14 @@ function RunDetail({ repo, runId, search }: { repo: Repo; runId: string; search:
   // The latest attempt has no number in the address: it goes on changing.
   const attempt = search.attempt && run.data && search.attempt < run.data.attempt ? search.attempt : undefined;
   const jobs = useRunJobs(owner, name, runId, run.data, attempt);
+  // Polling stops when the run ends: read its last jobs, artifacts and summaries once more.
+  const qc = useQueryClient();
+  const status = run.data?.status;
+  const before = useRef(status);
+  useEffect(() => {
+    if (before.current && before.current !== "completed" && status === "completed") void qc.invalidateQueries({ queryKey: ["actions", owner, name, "run", runId] });
+    before.current = status;
+  }, [qc, owner, name, runId, status]);
   const go = (s: RunSearch) => void navigate({ to: "/$owner/$name/actions/runs/$runId", params: { owner, name, runId }, search: s, replace: true });
   const select = (id: string) => go({ job: id, attempt });
   const notFound = <EmptyState icon="play" title={t("run.notFound")} action={<Link to="/$owner/$name/actions" params={{ owner, name }}><Button>{t("run.back")}</Button></Link>} />;
@@ -69,7 +79,7 @@ function RunDetail({ repo, runId, search }: { repo: Repo; runId: string; search:
                 <div className="ax-grid">
                   <JobNav repo={repo} run={r} jobs={list} selected={sel?.id ?? SUMMARY} onSelect={select} />
                   {sel ? (
-                    <JobLog key={sel.id} owner={owner} name={name} job={sel} tools={!attempt && !isActive(r.status) && <RerunJob repo={repo} job={sel} />} actions={<JobActions repo={repo} job={sel} />} />
+                    <JobLog key={sel.id} owner={owner} name={name} job={sel} attempt={attempt ?? r.attempt} tools={!attempt && !isActive(r.status) && <RerunJob repo={repo} job={sel} />} actions={<JobActions repo={repo} job={sel} />} />
                   ) : (
                     <div className="ax-main">
                       <RunSummary repo={repo} run={r} jobs={list} attempt={attempt} onSelect={select} />
@@ -165,7 +175,7 @@ function RunHeader({ repo, run: r, attempt, onAttempt }: { repo: Repo; run: Acti
       {r.wait && r.status !== "completed" && (
         <p role="status" className="ax-forknote">
           {t(r.wait.reason === "approval" ? "run.waitApproval" : "run.waitConcurrency")}
-          {r.wait.holder && <> <HolderLink owner={owner} name={name} holder={r.wait.holder} /></>}
+          {r.wait.holder && <> {t("wait.holder")} <HolderLink owner={owner} name={name} holder={r.wait.holder} /></>}
         </p>
       )}
       {r.fork && <p className="ax-forknote">{t("run.forkNote")}</p>}

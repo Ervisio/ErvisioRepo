@@ -68,7 +68,7 @@ const hashLine = () => {
   return m ? Number(m[1]) - 1 : undefined;
 };
 
-export function JobLog({ owner, name, job, tools, actions }: { owner: string; name: string; job: ActionsJob; /** Buttons of the header. */ tools?: ReactNode; /** Notes and decisions above the log. */ actions?: ReactNode }) {
+export function JobLog({ owner, name, job, attempt, tools, actions }: { owner: string; name: string; job: ActionsJob; /** Attempt the job is shown in. */ attempt: number; /** Buttons of the header. */ tools?: ReactNode; /** Notes and decisions above the log. */ actions?: ReactNode }) {
   const t = useT("actions");
   const qc = useQueryClient();
   const running = isActive(job.status);
@@ -90,12 +90,17 @@ export function JobLog({ owner, name, job, tools, actions }: { owner: string; na
       stamps,
       target,
       onPick: (index) => {
-        window.history.replaceState(window.history.state, "", `#L${index + 1}`);
+        // The job and the attempt too: the link must hold after a re-run.
+        const url = new URL(window.location.href);
+        url.searchParams.set("job", job.id);
+        url.searchParams.set("attempt", String(attempt));
+        url.hash = `L${index + 1}`;
+        window.history.replaceState(window.history.state, "", url);
         setQuery("");
         setTarget(index);
       },
     }),
-    [stamps, target],
+    [stamps, target, job.id, attempt],
   );
 
   const steps = detail.data?.steps ?? [];
