@@ -1,4 +1,4 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, Navigate, useLocation, useNavigate } from "@tanstack/react-router";
 import { useId, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import {
   useCollaborators,
@@ -290,9 +290,15 @@ function IssueLoader({ repo, number }: { repo: Repo; number: number }) {
   const issue = useIssue(repo.owner, repo.name, number);
   return (
     <Gate query={issue} notFound={<EmptyState icon="issue" title={t("detail.notFound")} />}>
-      {(i) => <IssueDetail repo={repo} issue={i} />}
+      {(i) => (i.pull ? <ToPull repo={repo} number={number} /> : <IssueDetail repo={repo} issue={i} />)}
     </Gate>
   );
+}
+
+/** Issues and pull requests share their numbers: links to comments always say /issues/<n>. */
+function ToPull({ repo, number }: { repo: Repo; number: number }) {
+  const hash = useLocation({ select: (l) => l.hash });
+  return <Navigate to="/$owner/$name/pulls/$number" params={{ owner: repo.owner, name: repo.name, number: String(number) }} hash={hash} replace />;
 }
 
 /** Title block shared by issue and pull request pages: breadcrumb, 30 px title with rename, optional meta row and tabs. */

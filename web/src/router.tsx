@@ -630,14 +630,19 @@ const actionRunRoute = createRoute({
     return <RunPage owner={p.owner} name={p.name} runId={p.runId} job={actionRunRoute.useSearch().job} />;
   },
 });
-/* Addresses written like on GitHub, replaced by the page they stand for (pages/code/GitHubLinks.tsx). */
+/*
+ * Addresses written like on GitHub, replaced by the page they stand for (pages/code/GitHubLinks.tsx). A "$" also
+ * matches nothing, and would then take the address of our own page (/blob?ref=...): the first segment is a
+ * parameter of its own, and rest() puts the two together again.
+ */
+const rest = (p: { first?: string; _splat?: string }) => [p.first, p._splat].filter(Boolean).join("/");
 const refPathRoute = (kind: RefPathKind) => {
   const route: AnyRoute = createRoute({
     getParentRoute: () => shellRoute,
-    path: `/$owner/$name/${kind}/$`,
+    path: `/$owner/$name/${kind}/$first/$`,
     component: function RefPath() {
-      const p = route.useParams() as { owner: string; name: string; _splat?: string };
-      return <RefPathRedirect owner={p.owner} name={p.name} value={p._splat ?? ""} kind={kind} />;
+      const p = route.useParams() as { owner: string; name: string; first: string; _splat?: string };
+      return <RefPathRedirect owner={p.owner} name={p.name} value={rest(p)} kind={kind} />;
     },
   });
   return route;
@@ -651,14 +656,13 @@ const toPull = ({ params, location }: { params: { owner: string; name: string; n
   if (tab === "commits" && sha) throw redirect({ to: "/$owner/$name/commit/$sha", params: { owner, name, sha }, replace: true });
   throw redirect({ to: "/$owner/$name/pulls/$number", params: { owner, name, number }, search: { tab: pullTabOf[tab] }, hash: location.hash, replace: true });
 };
-const ghPullRoute = createRoute({ getParentRoute: () => shellRoute, path: "/$owner/$name/pull/$number", beforeLoad: toPull });
-const ghPullTabRoute = createRoute({ getParentRoute: () => shellRoute, path: "/$owner/$name/pull/$number/$", beforeLoad: toPull });
+const ghPullRoute = createRoute({ getParentRoute: () => shellRoute, path: "/$owner/$name/pull/$number/$", beforeLoad: toPull });
 const ghCompareRoute = createRoute({
   getParentRoute: () => shellRoute,
-  path: "/$owner/$name/compare/$",
+  path: "/$owner/$name/compare/$first/$",
   beforeLoad: ({ params }) => {
-    const { owner, name, _splat = "" } = params;
-    const [a = "", b] = _splat.split(/\.{2,3}/);
+    const { owner, name } = params;
+    const [a = "", b] = rest(params).split(/\.{2,3}/);
     throw redirect({ to: "/$owner/$name/compare", params: { owner, name }, search: b === undefined ? { head: a } : { base: a || undefined, head: b || undefined }, replace: true });
   },
 });
@@ -668,6 +672,14 @@ const ghLatestRoute = createRoute({
   component: function ReleaseLatest() {
     const p = ghLatestRoute.useParams();
     return <LatestRelease owner={p.owner} name={p.name} />;
+  },
+});
+// A tag with slashes written without escapes.
+const ghTagRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: "/$owner/$name/releases/tag/$tag/$first/$",
+  beforeLoad: ({ params: { owner, name, tag, ...more } }) => {
+    throw redirect({ to: "/$owner/$name/releases/tag/$tag", params: { owner, name, tag: `${tag}/${rest(more)}` }, replace: true });
   },
 });
 const ghWorkflowRoute = createRoute({
@@ -730,9 +742,9 @@ export const router = createRouter({
       installationPathRoute,
       appPathRoute,
       ghPullRoute,
-      ghPullTabRoute,
       ghCompareRoute,
       ghLatestRoute,
+      ghTagRoute,
       ghWorkflowRoute,
       ghLabelRoute,
       ...refPathRoutes,

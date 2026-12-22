@@ -1,7 +1,7 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useEditFile, useTreeNames } from "../../api/code.ts";
-import { useSession, useUserProfile, type UserProfile } from "../../api/identity.ts";
+import { useOrg, useSession, useUserProfile, type UserProfile } from "../../api/identity.ts";
 import { ApiError } from "../../api/http.ts";
 import type { ActivityItem } from "../../api/personal.ts";
 import { useContributions, useProfileActivity, useProfilePins, useUserStarred, type ContributionCalendar } from "../../api/profile.ts";
@@ -36,13 +36,15 @@ export function ProfilePage({ username, tab }: { username: string; tab?: Profile
   }
   if (profile.isError) {
     const missing = profile.error instanceof ApiError && profile.error.status === 404;
+    // The API and the webhooks link organizations as /<name>, like GitHub.
+    if (missing) return <OrgOrNothing name={username} />;
     return (
       <Page section="code" title={username}>
         <div role="alert">
           <EmptyState
             icon="alert"
-            title={missing ? t("profile.notFound") : profile.error.message}
-            action={missing ? <Link to="/orgs/$org" params={{ org: username }} className="ui-btn ui-btn-secondary">{t("profile.tryOrg")}</Link> : <Button onClick={() => void profile.refetch()}>{tc("action.retry")}</Button>}
+            title={profile.error.message}
+            action={<Button onClick={() => void profile.refetch()}>{tc("action.retry")}</Button>}
           />
         </div>
       </Page>
@@ -404,6 +406,25 @@ function ActivityCard({ a }: { a: ActivityItem }) {
         <span className="up-card-s">{a.fullName}</span>
       </div>
     </div>
+  );
+}
+
+/** No user has this name: an organization may. */
+function OrgOrNothing({ name }: { name: string }) {
+  const t = useT("repos");
+  const tc = useT("common");
+  const org = useOrg(name);
+  if (org.data) return <Navigate to="/orgs/$org" params={{ org: name }} replace />;
+  return (
+    <Page section="code" title={name}>
+      {org.isPending ? (
+        <p role="status">{tc("state.loading")}</p>
+      ) : (
+        <div role="alert">
+          <EmptyState icon="user" title={t("profile.notFound")} action={<Link to="/explore" className="ui-btn ui-btn-secondary">{t("profile.explore")}</Link>} />
+        </div>
+      )}
+    </Page>
   );
 }
 

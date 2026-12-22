@@ -7177,7 +7177,10 @@ type Issue struct {
 	Milestone  *Milestone `json:"milestone,omitempty"`
 
 	// Number Shared with the pull requests of the repository
-	Number    int64           `json:"number"`
+	Number int64 `json:"number"`
+
+	// Pull True when the number is a pull request: its page is /pulls/{number}
+	Pull      *bool           `json:"pull,omitempty"`
 	Reactions []ReactionGroup `json:"reactions"`
 	State     IssueState      `json:"state"`
 

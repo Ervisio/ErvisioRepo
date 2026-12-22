@@ -197,6 +197,10 @@ func issueDTO(i issues.Issue) v1gen.Issue {
 		m := milestoneDTO(*i.Milestone)
 		out.Milestone = &m
 	}
+	if i.Kind == issues.KindPull {
+		pull := true
+		out.Pull = &pull
+	}
 	return out
 }
 

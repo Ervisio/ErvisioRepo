@@ -12924,6 +12924,8 @@ export interface components {
              * @description Shared with the pull requests of the repository
              */
             number: number;
+            /** @description True when the number is a pull request: its page is /pulls/{number} */
+            pull?: boolean;
             title: string;
             /** @description Markdown */
             body: string;

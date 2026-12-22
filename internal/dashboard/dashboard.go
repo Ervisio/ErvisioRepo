@@ -270,7 +270,7 @@ type Preferences struct {
 }
 
 var (
-	themes  = map[string]bool{"system": true, "light": true, "dark": true, "oled": true, "soft": true}
+	themes = map[string]bool{"system": true, "light": true, "dark": true, "oled": true, "soft": true}
 	// layouts maps the accepted layouts to the stored one: foglio and corsie
 	// were removed in 1.37, clients may still send them.
 	layouts = map[string]string{"": "", "console": "console", "foglio": "console", "corsie": "console"}

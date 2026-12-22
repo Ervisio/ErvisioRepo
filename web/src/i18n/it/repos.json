@@ -176,7 +176,7 @@
   "explore.noMatch": "Nessun repository corrisponde alla ricerca.",
   "explore.count": "{count} repository",
   "profile.notFound": "Nessun utente con questo nome",
-  "profile.tryOrg": "Apri come organizzazione",
+  "profile.explore": "Esplora i repository",
   "profile.edit": "Modifica profilo",
   "profile.joined": "Iscritto il {date}",
   "profile.readmeEdit": "Modifica README",

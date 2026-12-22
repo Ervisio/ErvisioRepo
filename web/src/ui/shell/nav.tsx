@@ -154,6 +154,9 @@ export type ShellContext =
 /** Where the user is: a repository, an organization or the global pages. */
 export function useShellContext(): ShellContext {
   const p = useParams({ strict: false }) as { owner?: string; name?: string; org?: string };
+  // Only the root matches an address without a page, but the parameters of the nearest route stay around.
+  const found = useRouterState({ select: (s) => s.matches.length > 1 });
+  if (!found) return { kind: "global" };
   if (p.owner && p.name) return { kind: "repo", owner: p.owner, name: p.name };
   if (p.org) return { kind: "org", org: p.org };
   return { kind: "global" };

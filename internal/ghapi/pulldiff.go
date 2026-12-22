@@ -1,6 +1,7 @@
 package ghapi
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -11,12 +12,15 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/pulls"
 )
 
-// maxPatchCommits bounds the commits of a pull request served as a patch
+// MaxPatchCommits bounds the commits of a pull request served as a patch
 // series (Accept: application/vnd.github.patch).
-const maxPatchCommits = 250
+const MaxPatchCommits = 250
 
 // errTooLarge is the GitHub answer to a diff or patch over the limits.
 var errTooLarge = errf(http.StatusNotAcceptable, "Sorry, the diff exceeded the maximum number of files or lines")
+
+// ErrDiffTooLarge is returned by PatchText.
+var ErrDiffTooLarge error = errTooLarge
 
 // pullMedia returns "diff" or "patch" when the Accept header asks for the
 // pull request in that format, "" for JSON.
@@ -52,11 +56,16 @@ func (c *call) pullDiff(n int64) error {
 	if d.Truncated {
 		return errTooLarge
 	}
+	return c.writeText(DiffText(d))
+}
+
+// DiffText is d as "git diff" prints it.
+func DiffText(d gitbrowse.Diff) string {
 	var b strings.Builder
 	for _, f := range d.Files {
 		writeFileDiff(&b, f)
 	}
-	return c.writeText(b.String())
+	return b.String()
 }
 
 // pullPatch answers the commits of pull request p as a format-patch
@@ -66,13 +75,23 @@ func (c *call) pullPatch(p pulls.Pull) error {
 	if err != nil {
 		return err
 	}
-	list, more, err := c.s.d.Pulls.ListCommits(c.ctx, c.who, c.owner, c.repo, p.Issue.Number, 0, maxPatchCommits)
+	list, more, err := c.s.d.Pulls.ListCommits(c.ctx, c.who, c.owner, c.repo, p.Issue.Number, 0, MaxPatchCommits)
 	if err != nil {
 		return err
 	}
 	if more {
 		return errTooLarge
 	}
+	body, err := PatchText(c.ctx, c.s.d.Browse, browseRepo(r), list)
+	if err != nil {
+		return err
+	}
+	return c.writeText(body)
+}
+
+// PatchText is commits as "git format-patch" prints them, merge commits
+// left out; ErrDiffTooLarge when a commit is over the diff limits.
+func PatchText(ctx context.Context, browse *gitbrowse.Service, repo gitbrowse.Repo, list []gitbrowse.Commit) (string, error) {
 	var commits []gitbrowse.Commit
 	for _, cm := range list {
 		if len(cm.Parents) <= 1 {
@@ -80,14 +99,13 @@ func (c *call) pullPatch(p pulls.Pull) error {
 		}
 	}
 	var b strings.Builder
-	repo := browseRepo(r)
 	for k, cm := range commits {
-		d, err := c.s.d.Browse.Commit(c.ctx, repo, cm.SHA)
+		d, err := browse.Commit(ctx, repo, cm.SHA)
 		if err != nil {
-			return err
+			return "", fmt.Errorf("read commit: %w", err)
 		}
 		if d.Diff.Truncated {
-			return errTooLarge
+			return "", errTooLarge
 		}
 		subject := "[PATCH] "
 		if len(commits) > 1 {
@@ -106,7 +124,7 @@ func (c *call) pullPatch(p pulls.Pull) error {
 		}
 		b.WriteString("\n")
 	}
-	return c.writeText(b.String())
+	return b.String(), nil
 }
 
 // filePatch is the hunks of f in unified format, as in the "patch" field

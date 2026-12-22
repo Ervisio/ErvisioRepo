@@ -262,7 +262,8 @@ func NewRouter(d Deps) http.Handler {
 		mountDeviceFlow(r, d)
 		mountConnectorOAuth(r, d)
 		mountMCP(r, d, root)
-		r.Handle("/*", spaHandler(d.Web, d.HasIndex))
+		mountWebLinks(r, d)
+		r.Handle("/*", spaHandler(d))
 	})
 	return r
 }

@@ -20265,6 +20265,7 @@ components:
       properties:
         id: {type: string, format: uuid}
         number: {type: integer, format: int64, description: Shared with the pull requests of the repository}
+        pull: {type: boolean, description: "True when the number is a pull request: its page is /pulls/{number}"}
         title: {type: string}
         body: {type: string, description: Markdown}
         state: {type: string, enum: [open, closed]}

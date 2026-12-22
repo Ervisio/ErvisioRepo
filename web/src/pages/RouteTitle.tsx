@@ -60,6 +60,7 @@ function baseTitle(pathname: string, path: string | undefined, org: string | und
   const global = globalPageKey(clean);
   if (global) return clean === "/" ? "" : t(global);
   const [owner = "", name, ...rest] = clean.split("/").filter(Boolean).map(decode);
+  if (owner === "apps" && name) return name;
   return name ? repoTitle(`${owner}/${name}`, rest, path, t) : owner;
 }
 
