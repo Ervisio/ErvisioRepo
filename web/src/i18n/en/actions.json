@@ -482,7 +482,7 @@
   "bc.title": "Build cache",
   "bc.hint": "The runners keep downloaded packages, compiled files and build folders between the jobs of this repository, on their own disk, so that a build only redoes what changed. Workflows need no change.",
   "bc.enabled": "Keep the build cache on the runners",
-  "bc.enabledHint": "Cargo, npm, pnpm, Yarn, Bun, Go, pip, uv, Gradle, ccache and sccache, plus Rust's target folder. Each branch and pull request has its own; pull requests from forks can only read, and get nothing while the repository is not public.",
+  "bc.enabledHint": "Cargo, npm, Yarn, Bun, Go, pip, uv, Gradle, ccache and sccache, plus Rust's target folder. Each branch and pull request has its own; pull requests from forks can only read, and get nothing while the repository is not public.",
   "bc.turnedOn": "Build cache on",
   "bc.turnedOff": "Build cache off: the runners are deleting it",
   "bc.offTitle": "Switch the build cache off?",
