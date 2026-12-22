@@ -146,7 +146,7 @@ Related:
 
 ## Sign-in and sessions (2026-12-22)
 - Steps are components without page chrome: pages/auth/SignInForm.tsx (password, passkey, providers) and SecondFactor.tsx (`frame` prop draws page or dialog). Login.tsx / TwoFactor.tsx are the pages, auth/SessionExpired.tsx (mounted in the root route) the dialog over any page.
-- api/http.ts: a 401 with code session_expired / auth_required outside /auth/ asks `onSessionExpired` (dialog) when a user is cached, then repeats the request once. Protected keeps the page whenever cached user data exists: check `session.data` before `isError`.
+- api/http.ts: /api/v1 marks every cookie or anonymous answer with `X-Session: active|none`. With a user cached, "none" (also on a 200 or 404: a stranger sees less) never reaches the page: `guardSession` opens the dialog and the request is repeated once, or fails as 401 session_expired. A failed refresh keeps the page: `if (q.isError && !keepsData(q))` (api/keepsData.ts), also inside `Gate`, `Async` and `useRepo`. Protected keeps the page whenever cached user data exists: check `session.data` before `isError`.
 - `useProblemText` translates by `ApiError.code` (`error.<code>` in auth.json); a new server code needs a key in both languages. attempt.tsx: `useAttempt` (busy, error, countdown), `AttemptError`, `usePasswordRule` (from /meta).
 - Links to /login: `useNextHere()` / `nextOf(path)` from auth/next.ts, never by hand. After a sign-in use history.replace.
 - usePasskeyAutofill: conditional mediation in the name field; call its stop function before any other navigator.credentials.get.
