@@ -1416,6 +1416,7 @@ type Repo struct {
 	PresenceEnabled        bool
 	RefsSeq                int64
 	RefsUpdatedAt          pgtype.Timestamptz
+	HiddenSections         []string
 }
 
 type RepoCollaborator struct {
@@ -1647,10 +1648,17 @@ type UserPinnedRepo struct {
 }
 
 type UserPreference struct {
-	UserID    uuid.UUID
-	Theme     string
-	Layout    string
-	UpdatedAt pgtype.Timestamptz
+	UserID         uuid.UUID
+	Theme          string
+	Layout         string
+	UpdatedAt      pgtype.Timestamptz
+	Accent         string
+	Density        string
+	Width          string
+	SidebarNav     string
+	SidebarReading string
+	SplitView      bool
+	SingleKeys     bool
 }
 
 type UserProfile struct {

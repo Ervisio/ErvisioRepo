@@ -15159,19 +15159,56 @@ paths:
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
+  /user/repos/runs-state:
+    get:
+      operationId: queryRunsStates
+      tags: [actions]
+      summary: Latest workflow run of several repositories
+      description: |
+        Up to 200 repositories per call, answered in the order asked. The
+        latest run is the newest one that was neither cancelled nor skipped;
+        run is absent when there is none. A repository the caller cannot
+        read, or that does not exist, has error not_found; a renamed or
+        transferred one has error moved and movedTo, its new owner/name.
+      security:
+        - session: [anonymous]
+        - token: [repo:read]
+      parameters:
+        - name: repos
+          in: query
+          required: true
+          description: Comma-separated owner/name list (at most 200).
+          schema:
+            type: string
+            maxLength: 30000
+      responses:
+        "200":
+          description: Latest run of each repository
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunsStateList"
+        "400":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
   /user/events:
     get:
       operationId: streamUserEvents
       tags: [users]
-      summary: Ref updates of the repositories the caller can read (server-sent events)
+      summary: Live changes of what the caller can read (server-sent events)
       description: |
-        Events (`event:` name, `data:` JSON): `refs` (RefsEvent) after every
-        committed ref update of a repository the caller can read, limited to
-        the repos parameter when given. A `: ping` comment every 25 s. Events
-        are not replayed: after a reconnection the client reads the refs
-        state of its repositories. The stream ends when events may have been
-        lost. Served outside the request timeout (not part of the generated
-        Go server).
+        Events (`event:` name, `data:` JSON), the ones asked for with the
+        events parameter: `refs` (RefsEvent) after every committed ref update
+        of a repository the caller can read; `run` (RunEvent) when a workflow
+        run of such a repository is created or changes state; `todo`
+        (TodoEvent) when a Todo list the caller can open changes;
+        `notifications` (an empty object) when the inbox of the caller
+        changes. The repos parameter limits refs, run and the repository
+        lists of todo. A `: ping` comment every 25 s. Events are not
+        replayed: after a reconnection the client reads the state again. The
+        stream ends when events may have been lost. Served outside the
+        request timeout (not part of the generated Go server).
       security:
         - session: []
         - token: [repo:read]
@@ -15180,6 +15217,12 @@ paths:
           in: query
           required: false
           description: Comma-separated owner/name list (at most 200).
+          schema:
+            type: string
+        - name: events
+          in: query
+          required: false
+          description: Comma-separated list of refs, runs, todos and notifications. Default refs. With an access token, todos and notifications need the scope user:read.
           schema:
             type: string
       responses:
@@ -16235,17 +16278,57 @@ components:
         items:
           type: array
           items: {$ref: "#/components/schemas/Repo"}
+    UiAccent:
+      type: string
+      description: Accent colour of the interface
+      enum: [blue, lilac, green, orange, pink]
+      x-enum-varnames: [UiAccentBlue, UiAccentLilac, UiAccentGreen, UiAccentOrange, UiAccentPink]
+    UiDensity:
+      type: string
+      description: Height of rows and controls
+      enum: [comfortable, compact]
+      x-enum-varnames: [UiDensityComfortable, UiDensityCompact]
+    UiWidth:
+      type: string
+      description: centered keeps the pages in a column of 1280 px, full uses the whole window
+      enum: [centered, full]
+      x-enum-varnames: [UiWidthCentered, UiWidthFull]
+    UiSidebarNav:
+      type: string
+      description: The sidebar on normal pages, open or reduced to icons
+      enum: [open, rail]
+      x-enum-varnames: [UiSidebarNavOpen, UiSidebarNavRail]
+    UiSidebarReading:
+      type: string
+      description: The sidebar on pages that need the width (files, diffs, runs); auto opens it on very wide windows only
+      enum: [auto, open, rail]
+      x-enum-varnames: [UiSidebarReadingAuto, UiSidebarReadingOpen, UiSidebarReadingRail]
     UserPreferences:
       type: object
-      required: [theme, layout]
+      required: [theme, layout, accent, density, width, sidebarNav, sidebarReading, splitView, singleKeys]
       properties:
-        theme: {type: string, enum: [system, light, dark, oled, soft]}
-        layout: {type: string, enum: ["", console], description: Empty = the instance default. The console is the only layout since 1.37}
+        theme: {type: string, enum: [system, light, dark, black]}
+        layout: {type: string, enum: ["", console], description: Always empty since 1.38. There is one layout}
+        accent: {$ref: "#/components/schemas/UiAccent"}
+        density: {$ref: "#/components/schemas/UiDensity"}
+        width: {$ref: "#/components/schemas/UiWidth"}
+        sidebarNav: {$ref: "#/components/schemas/UiSidebarNav"}
+        sidebarReading: {$ref: "#/components/schemas/UiSidebarReading"}
+        splitView: {type: boolean, description: Runs and commits show the list and the detail side by side}
+        singleKeys: {type: boolean, description: Shortcuts made of a single letter are on}
     UserPreferencesUpdate:
       type: object
+      description: The fields left out keep their value
       properties:
-        theme: {type: string, enum: [system, light, dark, oled, soft]}
-        layout: {type: string, enum: ["", console, foglio, corsie], description: "foglio and corsie were removed in 1.37: they are accepted and stored as console"}
+        theme: {type: string, enum: [system, light, dark, black, oled, soft], description: "oled and soft were removed in 1.38: they are accepted and stored as black and light"}
+        layout: {type: string, enum: ["", console, foglio, corsie], description: Accepted and ignored since 1.38}
+        accent: {$ref: "#/components/schemas/UiAccent"}
+        density: {$ref: "#/components/schemas/UiDensity"}
+        width: {$ref: "#/components/schemas/UiWidth"}
+        sidebarNav: {$ref: "#/components/schemas/UiSidebarNav"}
+        sidebarReading: {$ref: "#/components/schemas/UiSidebarReading"}
+        splitView: {type: boolean}
+        singleKeys: {type: boolean}
     ActionsJob:
       type: object
       required: [id, runId, key, name, needs, status, conclusion, environment, cancelRequested, approved, runsOn,
@@ -20401,7 +20484,7 @@ components:
     Repo:
       type: object
       required: [id, owner, ownerKind, name, fullName, description, visibility, defaultBranch, storageState,
-        totalSizeBytes, sizes, starsCount, starred, permission, avatarUrl, ownerAvatarUrl, createdAt, updatedAt]
+        totalSizeBytes, sizes, starsCount, starred, permission, avatarUrl, ownerAvatarUrl, hiddenSections, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -20463,6 +20546,8 @@ components:
           description: |
             Todo items not done yet; only set by getRepo, and only when the
             caller can open the repository Todo list (absent otherwise).
+        hiddenSections:
+          $ref: "#/components/schemas/RepoHiddenSections"
         parent:
           $ref: "#/components/schemas/RepoParent"
         upstream:
@@ -20477,6 +20562,18 @@ components:
         updatedAt:
           type: string
           format: date-time
+    RepoSection:
+      type: string
+      enum: [actions, releases, todo, pulls, issues]
+      x-enum-varnames: [RepoSectionActions, RepoSectionReleases, RepoSectionTodo, RepoSectionPulls, RepoSectionIssues]
+    RepoHiddenSections:
+      type: array
+      description: |
+        Sections left out of the navigation of the web interface, for
+        everyone. Nothing is switched off: they keep working at their
+        address, and access rules do not change.
+      maxItems: 5
+      items: {$ref: "#/components/schemas/RepoSection"}
     RepoParent:
       type: object
       description: The local repository a fork was made from; only set by getRepo, and only when the caller can read the parent
@@ -20559,6 +20656,8 @@ components:
           type: string
           maxLength: 255
           description: An existing branch; clones, pull requests and the code view start from it.
+        hiddenSections:
+          $ref: "#/components/schemas/RepoHiddenSections"
     RepoTransfer:
       type: object
       required: [newOwner]
@@ -22557,6 +22656,57 @@ components:
         owner: {type: string}
         name: {type: string}
         seq: {type: integer, format: int64, minimum: 1}
+    RunEvent:
+      type: object
+      description: A workflow run was created or changed state
+      required: [owner, name, runId, status, conclusion]
+      properties:
+        owner: {type: string}
+        name: {type: string}
+        runId: {type: string, format: uuid}
+        status: {type: string, enum: [waiting, pending, queued, in_progress, completed]}
+        conclusion: {type: string, description: Empty unless completed}
+    TodoEvent:
+      type: object
+      description: A Todo list changed. A repository list has owner and name, an organization list has org
+      properties:
+        owner: {type: string}
+        name: {type: string}
+        org: {type: string}
+    RunState:
+      type: object
+      required: [id, runNumber, workflowName, title, status, conclusion, createdAt, updatedAt]
+      properties:
+        id: {type: string, format: uuid}
+        runNumber: {type: integer, format: int64}
+        workflowName: {type: string}
+        title: {type: string}
+        status: {type: string, enum: [waiting, pending, queued, in_progress, completed]}
+        conclusion: {type: string, description: "success, failure, timed_out or action_required; empty unless completed"}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    RunsStateEntry:
+      type: object
+      required: [owner, name]
+      properties:
+        owner: {type: string}
+        name: {type: string}
+        run: {$ref: "#/components/schemas/RunState"}
+        error:
+          type: string
+          enum: [not_found, moved]
+          description: Set when the repository has no answer.
+        movedTo:
+          type: string
+          description: owner/name of a moved repository.
+    RunsStateList:
+      type: object
+      required: [repos]
+      properties:
+        repos:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunsStateEntry"
     PrewarmResult:
       type: object
       required: [state, started]

@@ -2904,6 +2904,33 @@ func (e RepoPermissionRequestPermission) Valid() bool {
 	}
 }
 
+// Defines values for RepoSection.
+const (
+	RepoSectionActions  RepoSection = "actions"
+	RepoSectionIssues   RepoSection = "issues"
+	RepoSectionPulls    RepoSection = "pulls"
+	RepoSectionReleases RepoSection = "releases"
+	RepoSectionTodo     RepoSection = "todo"
+)
+
+// Valid indicates whether the value is a known member of the RepoSection enum.
+func (e RepoSection) Valid() bool {
+	switch e {
+	case RepoSectionActions:
+		return true
+	case RepoSectionIssues:
+		return true
+	case RepoSectionPulls:
+		return true
+	case RepoSectionReleases:
+		return true
+	case RepoSectionTodo:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RepoTieringState.
 const (
 	RepoTieringStateCold      RepoTieringState = "cold"
@@ -2991,6 +3018,51 @@ func (e ResolvedRefKind) Valid() bool {
 	case ResolvedRefKindCommit:
 		return true
 	case ResolvedRefKindTag:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RunStateStatus.
+const (
+	RunStateStatusCompleted  RunStateStatus = "completed"
+	RunStateStatusInProgress RunStateStatus = "in_progress"
+	RunStateStatusPending    RunStateStatus = "pending"
+	RunStateStatusQueued     RunStateStatus = "queued"
+	RunStateStatusWaiting    RunStateStatus = "waiting"
+)
+
+// Valid indicates whether the value is a known member of the RunStateStatus enum.
+func (e RunStateStatus) Valid() bool {
+	switch e {
+	case RunStateStatusCompleted:
+		return true
+	case RunStateStatusInProgress:
+		return true
+	case RunStateStatusPending:
+		return true
+	case RunStateStatusQueued:
+		return true
+	case RunStateStatusWaiting:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RunsStateEntryError.
+const (
+	RunsStateEntryErrorMoved    RunsStateEntryError = "moved"
+	RunsStateEntryErrorNotFound RunsStateEntryError = "not_found"
+)
+
+// Valid indicates whether the value is a known member of the RunsStateEntryError enum.
+func (e RunsStateEntryError) Valid() bool {
+	switch e {
+	case RunsStateEntryErrorMoved:
+		return true
+	case RunsStateEntryErrorNotFound:
 		return true
 	default:
 		return false
@@ -3513,6 +3585,108 @@ func (e TreeFileEntryType) Valid() bool {
 	}
 }
 
+// Defines values for UiAccent.
+const (
+	UiAccentBlue   UiAccent = "blue"
+	UiAccentGreen  UiAccent = "green"
+	UiAccentLilac  UiAccent = "lilac"
+	UiAccentOrange UiAccent = "orange"
+	UiAccentPink   UiAccent = "pink"
+)
+
+// Valid indicates whether the value is a known member of the UiAccent enum.
+func (e UiAccent) Valid() bool {
+	switch e {
+	case UiAccentBlue:
+		return true
+	case UiAccentGreen:
+		return true
+	case UiAccentLilac:
+		return true
+	case UiAccentOrange:
+		return true
+	case UiAccentPink:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UiDensity.
+const (
+	UiDensityComfortable UiDensity = "comfortable"
+	UiDensityCompact     UiDensity = "compact"
+)
+
+// Valid indicates whether the value is a known member of the UiDensity enum.
+func (e UiDensity) Valid() bool {
+	switch e {
+	case UiDensityComfortable:
+		return true
+	case UiDensityCompact:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UiSidebarNav.
+const (
+	UiSidebarNavOpen UiSidebarNav = "open"
+	UiSidebarNavRail UiSidebarNav = "rail"
+)
+
+// Valid indicates whether the value is a known member of the UiSidebarNav enum.
+func (e UiSidebarNav) Valid() bool {
+	switch e {
+	case UiSidebarNavOpen:
+		return true
+	case UiSidebarNavRail:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UiSidebarReading.
+const (
+	UiSidebarReadingAuto UiSidebarReading = "auto"
+	UiSidebarReadingOpen UiSidebarReading = "open"
+	UiSidebarReadingRail UiSidebarReading = "rail"
+)
+
+// Valid indicates whether the value is a known member of the UiSidebarReading enum.
+func (e UiSidebarReading) Valid() bool {
+	switch e {
+	case UiSidebarReadingAuto:
+		return true
+	case UiSidebarReadingOpen:
+		return true
+	case UiSidebarReadingRail:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UiWidth.
+const (
+	UiWidthCentered UiWidth = "centered"
+	UiWidthFull     UiWidth = "full"
+)
+
+// Valid indicates whether the value is a known member of the UiWidth enum.
+func (e UiWidth) Valid() bool {
+	switch e {
+	case UiWidthCentered:
+		return true
+	case UiWidthFull:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UpdateStatusDeploy.
 const (
 	UpdateStatusDeployDocker UpdateStatusDeploy = "docker"
@@ -3713,23 +3887,20 @@ func (e UserPreferencesLayout) Valid() bool {
 
 // Defines values for UserPreferencesTheme.
 const (
+	UserPreferencesThemeBlack  UserPreferencesTheme = "black"
 	UserPreferencesThemeDark   UserPreferencesTheme = "dark"
 	UserPreferencesThemeLight  UserPreferencesTheme = "light"
-	UserPreferencesThemeOled   UserPreferencesTheme = "oled"
-	UserPreferencesThemeSoft   UserPreferencesTheme = "soft"
 	UserPreferencesThemeSystem UserPreferencesTheme = "system"
 )
 
 // Valid indicates whether the value is a known member of the UserPreferencesTheme enum.
 func (e UserPreferencesTheme) Valid() bool {
 	switch e {
+	case UserPreferencesThemeBlack:
+		return true
 	case UserPreferencesThemeDark:
 		return true
 	case UserPreferencesThemeLight:
-		return true
-	case UserPreferencesThemeOled:
-		return true
-	case UserPreferencesThemeSoft:
 		return true
 	case UserPreferencesThemeSystem:
 		return true
@@ -3764,6 +3935,7 @@ func (e UserPreferencesUpdateLayout) Valid() bool {
 
 // Defines values for UserPreferencesUpdateTheme.
 const (
+	UserPreferencesUpdateThemeBlack  UserPreferencesUpdateTheme = "black"
 	UserPreferencesUpdateThemeDark   UserPreferencesUpdateTheme = "dark"
 	UserPreferencesUpdateThemeLight  UserPreferencesUpdateTheme = "light"
 	UserPreferencesUpdateThemeOled   UserPreferencesUpdateTheme = "oled"
@@ -3774,6 +3946,8 @@ const (
 // Valid indicates whether the value is a known member of the UserPreferencesUpdateTheme enum.
 func (e UserPreferencesUpdateTheme) Valid() bool {
 	switch e {
+	case UserPreferencesUpdateThemeBlack:
+		return true
 	case UserPreferencesUpdateThemeDark:
 		return true
 	case UserPreferencesUpdateThemeLight:
@@ -9247,8 +9421,13 @@ type Repo struct {
 	Description   string    `json:"description"`
 
 	// FullName owner/name
-	FullName string             `json:"fullName"`
-	Id       openapi_types.UUID `json:"id"`
+	FullName string `json:"fullName"`
+
+	// HiddenSections Sections left out of the navigation of the web interface, for
+	// everyone. Nothing is switched off: they keep working at their
+	// address, and access rules do not change.
+	HiddenSections RepoHiddenSections `json:"hiddenSections"`
+	Id             openapi_types.UUID `json:"id"`
 
 	// Import The import of a repository while it is pending or running, or when it failed in the last 3 days; only set by getRepo
 	Import *RepoImportRef `json:"import,omitempty"`
@@ -9337,6 +9516,11 @@ type RepoCreate struct {
 	Visibility      *Visibility `json:"visibility,omitempty"`
 }
 
+// RepoHiddenSections Sections left out of the navigation of the web interface, for
+// everyone. Nothing is switched off: they keep working at their
+// address, and access rules do not change.
+type RepoHiddenSections = []RepoSection
+
 // RepoImportRef The import of a repository while it is pending or running, or when it failed in the last 3 days; only set by getRepo
 type RepoImportRef struct {
 	FinishedAt *time.Time          `json:"finishedAt,omitempty"`
@@ -9372,6 +9556,9 @@ type RepoPermissionRequest struct {
 
 // RepoPermissionRequestPermission defines model for RepoPermissionRequest.Permission.
 type RepoPermissionRequestPermission string
+
+// RepoSection defines model for RepoSection.
+type RepoSection string
 
 // RepoSizes Recorded logical payload bytes of the repository by kind, computed on each request like
 // totalSizeBytes (their sum). The repository size is git + lfs; the rest is data the
@@ -9439,10 +9626,15 @@ type RepoTransfer struct {
 // RepoUpdate defines model for RepoUpdate.
 type RepoUpdate struct {
 	// DefaultBranch An existing branch; clones, pull requests and the code view start from it.
-	DefaultBranch *string     `json:"defaultBranch,omitempty"`
-	Description   *string     `json:"description,omitempty"`
-	Name          *string     `json:"name,omitempty"`
-	Visibility    *Visibility `json:"visibility,omitempty"`
+	DefaultBranch *string `json:"defaultBranch,omitempty"`
+	Description   *string `json:"description,omitempty"`
+
+	// HiddenSections Sections left out of the navigation of the web interface, for
+	// everyone. Nothing is switched off: they keep working at their
+	// address, and access rules do not change.
+	HiddenSections *RepoHiddenSections `json:"hiddenSections,omitempty"`
+	Name           *string             `json:"name,omitempty"`
+	Visibility     *Visibility         `json:"visibility,omitempty"`
 }
 
 // RepoUpstream defines model for RepoUpstream.
@@ -9523,6 +9715,42 @@ type ResolvedRef struct {
 
 // ResolvedRefKind defines model for ResolvedRef.Kind.
 type ResolvedRefKind string
+
+// RunState defines model for RunState.
+type RunState struct {
+	// Conclusion success, failure, timed_out or action_required; empty unless completed
+	Conclusion   string             `json:"conclusion"`
+	CreatedAt    time.Time          `json:"createdAt"`
+	Id           openapi_types.UUID `json:"id"`
+	RunNumber    int64              `json:"runNumber"`
+	Status       RunStateStatus     `json:"status"`
+	Title        string             `json:"title"`
+	UpdatedAt    time.Time          `json:"updatedAt"`
+	WorkflowName string             `json:"workflowName"`
+}
+
+// RunStateStatus defines model for RunState.Status.
+type RunStateStatus string
+
+// RunsStateEntry defines model for RunsStateEntry.
+type RunsStateEntry struct {
+	// Error Set when the repository has no answer.
+	Error *RunsStateEntryError `json:"error,omitempty"`
+
+	// MovedTo owner/name of a moved repository.
+	MovedTo *string   `json:"movedTo,omitempty"`
+	Name    string    `json:"name"`
+	Owner   string    `json:"owner"`
+	Run     *RunState `json:"run,omitempty"`
+}
+
+// RunsStateEntryError Set when the repository has no answer.
+type RunsStateEntryError string
+
+// RunsStateList defines model for RunsStateList.
+type RunsStateList struct {
+	Repos []RunsStateEntry `json:"repos"`
+}
 
 // SecurityStatus defines model for SecurityStatus.
 type SecurityStatus struct {
@@ -10473,6 +10701,21 @@ type TreeFileList struct {
 	Total int `json:"total"`
 }
 
+// UiAccent Accent colour of the interface
+type UiAccent string
+
+// UiDensity Height of rows and controls
+type UiDensity string
+
+// UiSidebarNav The sidebar on normal pages, open or reduced to icons
+type UiSidebarNav string
+
+// UiSidebarReading The sidebar on pages that need the width (files, diffs, runs); auto opens it on very wide windows only
+type UiSidebarReading string
+
+// UiWidth centered keeps the pages in a column of 1280 px, full uses the whole window
+type UiWidth string
+
 // UntrustedProxy A private address that forwards client addresses (X-Forwarded-For)
 // without being in server.trusted_proxies: every visitor behind it
 // shares one address, and with it the sign-in limits.
@@ -10675,28 +10918,68 @@ type UserIssueList struct {
 
 // UserPreferences defines model for UserPreferences.
 type UserPreferences struct {
-	// Layout Empty = the instance default. The console is the only layout since 1.37
+	// Accent Accent colour of the interface
+	Accent UiAccent `json:"accent"`
+
+	// Density Height of rows and controls
+	Density UiDensity `json:"density"`
+
+	// Layout Always empty since 1.38. There is one layout
 	Layout UserPreferencesLayout `json:"layout"`
-	Theme  UserPreferencesTheme  `json:"theme"`
+
+	// SidebarNav The sidebar on normal pages, open or reduced to icons
+	SidebarNav UiSidebarNav `json:"sidebarNav"`
+
+	// SidebarReading The sidebar on pages that need the width (files, diffs, runs); auto opens it on very wide windows only
+	SidebarReading UiSidebarReading `json:"sidebarReading"`
+
+	// SingleKeys Shortcuts made of a single letter are on
+	SingleKeys bool `json:"singleKeys"`
+
+	// SplitView Runs and commits show the list and the detail side by side
+	SplitView bool                 `json:"splitView"`
+	Theme     UserPreferencesTheme `json:"theme"`
+
+	// Width centered keeps the pages in a column of 1280 px, full uses the whole window
+	Width UiWidth `json:"width"`
 }
 
-// UserPreferencesLayout Empty = the instance default. The console is the only layout since 1.37
+// UserPreferencesLayout Always empty since 1.38. There is one layout
 type UserPreferencesLayout string
 
 // UserPreferencesTheme defines model for UserPreferences.Theme.
 type UserPreferencesTheme string
 
-// UserPreferencesUpdate defines model for UserPreferencesUpdate.
+// UserPreferencesUpdate The fields left out keep their value
 type UserPreferencesUpdate struct {
-	// Layout foglio and corsie were removed in 1.37: they are accepted and stored as console
+	// Accent Accent colour of the interface
+	Accent *UiAccent `json:"accent,omitempty"`
+
+	// Density Height of rows and controls
+	Density *UiDensity `json:"density,omitempty"`
+
+	// Layout Accepted and ignored since 1.38
 	Layout *UserPreferencesUpdateLayout `json:"layout,omitempty"`
-	Theme  *UserPreferencesUpdateTheme  `json:"theme,omitempty"`
+
+	// SidebarNav The sidebar on normal pages, open or reduced to icons
+	SidebarNav *UiSidebarNav `json:"sidebarNav,omitempty"`
+
+	// SidebarReading The sidebar on pages that need the width (files, diffs, runs); auto opens it on very wide windows only
+	SidebarReading *UiSidebarReading `json:"sidebarReading,omitempty"`
+	SingleKeys     *bool             `json:"singleKeys,omitempty"`
+	SplitView      *bool             `json:"splitView,omitempty"`
+
+	// Theme oled and soft were removed in 1.38: they are accepted and stored as black and light
+	Theme *UserPreferencesUpdateTheme `json:"theme,omitempty"`
+
+	// Width centered keeps the pages in a column of 1280 px, full uses the whole window
+	Width *UiWidth `json:"width,omitempty"`
 }
 
-// UserPreferencesUpdateLayout foglio and corsie were removed in 1.37: they are accepted and stored as console
+// UserPreferencesUpdateLayout Accepted and ignored since 1.38
 type UserPreferencesUpdateLayout string
 
-// UserPreferencesUpdateTheme defines model for UserPreferencesUpdate.Theme.
+// UserPreferencesUpdateTheme oled and soft were removed in 1.38: they are accepted and stored as black and light
 type UserPreferencesUpdateTheme string
 
 // UserProfile defines model for UserProfile.
@@ -12073,6 +12356,12 @@ type GetOAuthConsentParams struct {
 type ListMyReposParams struct {
 	Offset *PageOffset `form:"offset,omitempty" json:"offset,omitempty"`
 	Limit  *PageLimit  `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// QueryRunsStatesParams defines parameters for QueryRunsStates.
+type QueryRunsStatesParams struct {
+	// Repos Comma-separated owner/name list (at most 200).
+	Repos string `form:"repos" json:"repos"`
 }
 
 // ListMyTodosParams defines parameters for ListMyTodos.
@@ -14168,6 +14457,9 @@ type ServerInterface interface {
 	// QueryRefsStates Refs state of several repositories
 	// (POST /user/repos/refs-state)
 	QueryRefsStates(w http.ResponseWriter, r *http.Request)
+	// QueryRunsStates Latest workflow run of several repositories
+	// (GET /user/repos/runs-state)
+	QueryRunsStates(w http.ResponseWriter, r *http.Request, params QueryRunsStatesParams)
 	// GetSecurity Second factors of the signed-in user
 	// (GET /user/security)
 	GetSecurity(w http.ResponseWriter, r *http.Request)
@@ -17162,6 +17454,12 @@ func (_ Unimplemented) CreateUserRepo(w http.ResponseWriter, r *http.Request) {
 // QueryRefsStates Refs state of several repositories
 // (POST /user/repos/refs-state)
 func (_ Unimplemented) QueryRefsStates(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// QueryRunsStates Latest workflow run of several repositories
+// (GET /user/repos/runs-state)
+func (_ Unimplemented) QueryRunsStates(w http.ResponseWriter, r *http.Request, params QueryRunsStatesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -39463,6 +39761,47 @@ func (siw *ServerInterfaceWrapper) QueryRefsStates(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// QueryRunsStates operation middleware
+func (siw *ServerInterfaceWrapper) QueryRunsStates(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"anonymous"})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:read"})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params QueryRunsStatesParams
+
+	// ------------- Required query parameter "repos" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "repos", r.URL.Query(), &params.Repos, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "repos"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "repos", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.QueryRunsStates(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetSecurity operation middleware
 func (siw *ServerInterfaceWrapper) GetSecurity(w http.ResponseWriter, r *http.Request) {
 
@@ -41860,6 +42199,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/user/repos/refs-state", wrapper.QueryRefsStates)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/user/repos/runs-state", wrapper.QueryRunsStates)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/repos/{owner}/{name}/prewarm", wrapper.PrewarmRepo)
@@ -83248,6 +83590,61 @@ func (response QueryRefsStatesdefaultApplicationProblemPlusJSONResponse) VisitQu
 	return err
 }
 
+type QueryRunsStatesRequestObject struct {
+	Params QueryRunsStatesParams
+}
+
+type QueryRunsStatesResponseObject interface {
+	VisitQueryRunsStatesResponse(w http.ResponseWriter) error
+}
+
+type QueryRunsStates200JSONResponse RunsStateList
+
+func (response QueryRunsStates200JSONResponse) VisitQueryRunsStatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QueryRunsStates400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response QueryRunsStates400ApplicationProblemPlusJSONResponse) VisitQueryRunsStatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QueryRunsStatesdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response QueryRunsStatesdefaultApplicationProblemPlusJSONResponse) VisitQueryRunsStatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetSecurityRequestObject struct {
 }
 
@@ -86384,6 +86781,9 @@ type StrictServerInterface interface {
 	// QueryRefsStates Refs state of several repositories
 	// (POST /user/repos/refs-state)
 	QueryRefsStates(ctx context.Context, request QueryRefsStatesRequestObject) (QueryRefsStatesResponseObject, error)
+	// QueryRunsStates Latest workflow run of several repositories
+	// (GET /user/repos/runs-state)
+	QueryRunsStates(ctx context.Context, request QueryRunsStatesRequestObject) (QueryRunsStatesResponseObject, error)
 	// GetSecurity Second factors of the signed-in user
 	// (GET /user/security)
 	GetSecurity(ctx context.Context, request GetSecurityRequestObject) (GetSecurityResponseObject, error)
@@ -100562,6 +100962,32 @@ func (sh *strictHandler) QueryRefsStates(w http.ResponseWriter, r *http.Request)
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(QueryRefsStatesResponseObject); ok {
 		if err := validResponse.VisitQueryRefsStatesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// QueryRunsStates operation middleware
+func (sh *strictHandler) QueryRunsStates(w http.ResponseWriter, r *http.Request, params QueryRunsStatesParams) {
+	var request QueryRunsStatesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.QueryRunsStates(ctx, request.(QueryRunsStatesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "QueryRunsStates")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(QueryRunsStatesResponseObject); ok {
+		if err := validResponse.VisitQueryRunsStatesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

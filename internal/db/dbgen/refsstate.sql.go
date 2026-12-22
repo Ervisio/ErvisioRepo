@@ -74,6 +74,17 @@ func (q *Queries) HasRefsPeeled(ctx context.Context, arg HasRefsPeeledParams) (b
 	return column_1, err
 }
 
+const listenLive = `-- name: ListenLive :exec
+LISTEN erepo_live
+`
+
+// Workflow runs, Todo lists and inboxes that changed (triggers of migration
+// 00722), for the same event streams.
+func (q *Queries) ListenLive(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, listenLive)
+	return err
+}
+
 const listenRefs = `-- name: ListenRefs :exec
 LISTEN erepo_refs
 `

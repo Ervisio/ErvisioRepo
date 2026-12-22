@@ -929,6 +929,9 @@ type Querier interface {
 	// ---- labels ----
 	ListLabels(ctx context.Context, repoID uuid.UUID) ([]Label, error)
 	ListLabelsByNames(ctx context.Context, arg ListLabelsByNamesParams) ([]Label, error)
+	// The newest run of each repository that was neither cancelled nor skipped.
+	// The caller has checked that the viewer can read the repositories.
+	ListLatestActionsRuns(ctx context.Context, repoIds []uuid.UUID) ([]ListLatestActionsRunsRow, error)
 	ListLiveActionsCodeBuildBuilds(ctx context.Context) ([]ListLiveActionsCodeBuildBuildsRow, error)
 	// Presences heard from since sqlc.arg(since), with their users.
 	ListLivePresence(ctx context.Context, arg ListLivePresenceParams) ([]ListLivePresenceRow, error)
@@ -1137,6 +1140,9 @@ type Querier interface {
 	ListenActionsLogs(ctx context.Context) error
 	// Runners long-polling FetchTask wait on this channel.
 	ListenActionsTasks(ctx context.Context) error
+	// Workflow runs, Todo lists and inboxes that changed (triggers of migration
+	// 00722), for the same event streams.
+	ListenLive(ctx context.Context) error
 	// Presence streams of every instance wait on this channel.
 	ListenPresence(ctx context.Context) error
 	// The refs event streams of every instance wait on this channel.
@@ -1563,6 +1569,8 @@ type Querier interface {
 	UpsertStorageObject(ctx context.Context, arg UpsertStorageObjectParams) (StorageObject, error)
 	UpsertTeamMember(ctx context.Context, arg UpsertTeamMemberParams) error
 	UpsertThreadSubscription(ctx context.Context, arg UpsertThreadSubscriptionParams) (ThreadSubscription, error)
+	// A NULL argument keeps the value (the default of the column for a new row),
+	// so two tabs that change different preferences do not undo each other.
 	UpsertUserPreferences(ctx context.Context, arg UpsertUserPreferencesParams) (UserPreference, error)
 	UpsertUserProfileDetails(ctx context.Context, arg UpsertUserProfileDetailsParams) error
 	UseOAuthCode(ctx context.Context, codeHash []byte) error

@@ -83,6 +83,8 @@ type Repo struct {
 	// owner, set only by MarkOwnerAvatars. Both are empty when unset.
 	AvatarURL      string
 	OwnerAvatarURL string
+	// HiddenSections are left out of the navigation of the web interface.
+	HiddenSections []string
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 	// Permission is the caller's effective permission (at least PermRead).
@@ -181,7 +183,7 @@ func repoFrom(r dbgen.Repo, owner, kind string, p authz.Permission) Repo {
 	return Repo{ID: r.ID, OwnerID: r.OwnerID, Owner: owner, OwnerKind: kind, Name: r.Name, Description: r.Description,
 		Visibility: authz.Visibility(r.Visibility), DefaultBranch: r.DefaultBranch, StorageState: r.StorageState,
 		SizeBytes: r.SizeBytes, StarsCount: int(r.StarsCount), AvatarURL: r.AvatarUrl, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time, Permission: p,
-		RefsSeq: r.RefsSeq, RefsUpdatedAt: r.RefsUpdatedAt.Time}
+		HiddenSections: r.HiddenSections, RefsSeq: r.RefsSeq, RefsUpdatedAt: r.RefsUpdatedAt.Time}
 }
 
 // Facts loads what the permission of who on repo depends on.
@@ -622,6 +624,28 @@ type UpdateInput struct {
 	Description   *string
 	Visibility    *string
 	DefaultBranch *string
+	// HiddenSections replaces the list (see Sections).
+	HiddenSections *[]string
+}
+
+// Sections are the parts of a repository the navigation can leave out, in
+// the order of the navigation. The code cannot be hidden.
+var Sections = []string{"actions", "releases", "todo", "pulls", "issues"}
+
+// checkSections returns want in the order of Sections, without repetitions.
+func checkSections(want []string) ([]string, error) {
+	for _, w := range want {
+		if !slices.Contains(Sections, w) {
+			return nil, invalid("hiddenSections may list %s", strings.Join(Sections, ", "))
+		}
+	}
+	out := make([]string, 0, len(want))
+	for _, sec := range Sections {
+		if slices.Contains(want, sec) {
+			out = append(out, sec)
+		}
+	}
+	return out, nil
 }
 
 // checkUpdate validates in for r and the permission of caller who on r.
@@ -639,6 +663,11 @@ func checkUpdate(who auth.Principal, r Repo, in UpdateInput) error {
 	}
 	if in.Visibility != nil {
 		if _, err := parseVisibility(*in.Visibility); err != nil {
+			return err
+		}
+	}
+	if in.HiddenSections != nil {
+		if _, err := checkSections(*in.HiddenSections); err != nil {
 			return err
 		}
 	}
@@ -683,6 +712,13 @@ func (s *Service) Update(ctx context.Context, who auth.Principal, owner, name st
 		if in.Visibility != nil {
 			row.Visibility, changed = *in.Visibility, append(changed, "visibility")
 		}
+		if in.HiddenSections != nil {
+			sections, err := checkSections(*in.HiddenSections)
+			if err != nil {
+				return err
+			}
+			row.HiddenSections, changed = sections, append(changed, "hidden_sections")
+		}
 		org := orgOf(r.OwnerKind, r.OwnerID)
 		if in.Name != nil && *in.Name != r.Name {
 			if err := s.move(ctx, q, r, r.OwnerID, *in.Name); err != nil {
@@ -695,7 +731,7 @@ func (s *Service) Update(ctx context.Context, who auth.Principal, owner, name st
 		}
 		if len(changed) > 0 {
 			if err := q.UpdateRepo(ctx, dbgen.UpdateRepoParams{ID: r.ID, Description: row.Description,
-				Visibility: row.Visibility, DefaultBranch: row.DefaultBranch}); err != nil {
+				Visibility: row.Visibility, DefaultBranch: row.DefaultBranch, HiddenSections: row.HiddenSections}); err != nil {
 				return fmt.Errorf("update repo: %w", err)
 			}
 			if err := audit.Record(ctx, q, event(who, audit.ActionRepoUpdated, r.ID, org, c,

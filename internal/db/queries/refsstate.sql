@@ -15,6 +15,11 @@ SELECT pg_notify('erepo_refs', sqlc.arg(payload)::text);
 -- The refs event streams of every instance wait on this channel.
 LISTEN erepo_refs;
 
+-- name: ListenLive :exec
+-- Workflow runs, Todo lists and inboxes that changed (triggers of migration
+-- 00722), for the same event streams.
+LISTEN erepo_live;
+
 -- name: GetRefsPeeled :one
 SELECT peeled FROM git_refs_peeled WHERE repo_id = sqlc.arg(repo_id) AND seq = sqlc.arg(seq);
 

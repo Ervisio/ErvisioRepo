@@ -9081,6 +9081,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/user/repos/runs-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Latest workflow run of several repositories
+         * @description Up to 200 repositories per call, answered in the order asked. The
+         *     latest run is the newest one that was neither cancelled nor skipped;
+         *     run is absent when there is none. A repository the caller cannot
+         *     read, or that does not exist, has error not_found; a renamed or
+         *     transferred one has error moved and movedTo, its new owner/name.
+         */
+        get: operations["queryRunsStates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/user/events": {
         parameters: {
             query?: never;
@@ -9089,14 +9113,18 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Ref updates of the repositories the caller can read (server-sent events)
-         * @description Events (`event:` name, `data:` JSON): `refs` (RefsEvent) after every
-         *     committed ref update of a repository the caller can read, limited to
-         *     the repos parameter when given. A `: ping` comment every 25 s. Events
-         *     are not replayed: after a reconnection the client reads the refs
-         *     state of its repositories. The stream ends when events may have been
-         *     lost. Served outside the request timeout (not part of the generated
-         *     Go server).
+         * Live changes of what the caller can read (server-sent events)
+         * @description Events (`event:` name, `data:` JSON), the ones asked for with the
+         *     events parameter: `refs` (RefsEvent) after every committed ref update
+         *     of a repository the caller can read; `run` (RunEvent) when a workflow
+         *     run of such a repository is created or changes state; `todo`
+         *     (TodoEvent) when a Todo list the caller can open changes;
+         *     `notifications` (an empty object) when the inbox of the caller
+         *     changes. The repos parameter limits refs, run and the repository
+         *     lists of todo. A `: ping` comment every 25 s. Events are not
+         *     replayed: after a reconnection the client reads the state again. The
+         *     stream ends when events may have been lost. Served outside the
+         *     request timeout (not part of the generated Go server).
          */
         get: operations["streamUserEvents"];
         put?: never;
@@ -9552,23 +9580,68 @@ export interface components {
             totalCount: number;
             items: components["schemas"]["Repo"][];
         };
+        /**
+         * @description Accent colour of the interface
+         * @enum {string}
+         */
+        UiAccent: "blue" | "lilac" | "green" | "orange" | "pink";
+        /**
+         * @description Height of rows and controls
+         * @enum {string}
+         */
+        UiDensity: "comfortable" | "compact";
+        /**
+         * @description centered keeps the pages in a column of 1280 px, full uses the whole window
+         * @enum {string}
+         */
+        UiWidth: "centered" | "full";
+        /**
+         * @description The sidebar on normal pages, open or reduced to icons
+         * @enum {string}
+         */
+        UiSidebarNav: "open" | "rail";
+        /**
+         * @description The sidebar on pages that need the width (files, diffs, runs); auto opens it on very wide windows only
+         * @enum {string}
+         */
+        UiSidebarReading: "auto" | "open" | "rail";
         UserPreferences: {
             /** @enum {string} */
-            theme: "system" | "light" | "dark" | "oled" | "soft";
+            theme: "system" | "light" | "dark" | "black";
             /**
-             * @description Empty = the instance default. The console is the only layout since 1.37
+             * @description Always empty since 1.38. There is one layout
              * @enum {string}
              */
             layout: "" | "console";
+            accent: components["schemas"]["UiAccent"];
+            density: components["schemas"]["UiDensity"];
+            width: components["schemas"]["UiWidth"];
+            sidebarNav: components["schemas"]["UiSidebarNav"];
+            sidebarReading: components["schemas"]["UiSidebarReading"];
+            /** @description Runs and commits show the list and the detail side by side */
+            splitView: boolean;
+            /** @description Shortcuts made of a single letter are on */
+            singleKeys: boolean;
         };
+        /** @description The fields left out keep their value */
         UserPreferencesUpdate: {
-            /** @enum {string} */
-            theme?: "system" | "light" | "dark" | "oled" | "soft";
             /**
-             * @description foglio and corsie were removed in 1.37: they are accepted and stored as console
+             * @description oled and soft were removed in 1.38: they are accepted and stored as black and light
+             * @enum {string}
+             */
+            theme?: "system" | "light" | "dark" | "black" | "oled" | "soft";
+            /**
+             * @description Accepted and ignored since 1.38
              * @enum {string}
              */
             layout?: "" | "console" | "foglio" | "corsie";
+            accent?: components["schemas"]["UiAccent"];
+            density?: components["schemas"]["UiDensity"];
+            width?: components["schemas"]["UiWidth"];
+            sidebarNav?: components["schemas"]["UiSidebarNav"];
+            sidebarReading?: components["schemas"]["UiSidebarReading"];
+            splitView?: boolean;
+            singleKeys?: boolean;
         };
         ActionsJob: {
             /** Format: uuid */
@@ -12930,6 +13003,7 @@ export interface components {
              *     caller can open the repository Todo list (absent otherwise).
              */
             openTodoCount?: number;
+            hiddenSections: components["schemas"]["RepoHiddenSections"];
             parent?: components["schemas"]["RepoParent"];
             upstream?: components["schemas"]["RepoUpstreamRef"];
             import?: components["schemas"]["RepoImportRef"];
@@ -12939,6 +13013,14 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        /** @enum {string} */
+        RepoSection: "actions" | "releases" | "todo" | "pulls" | "issues";
+        /**
+         * @description Sections left out of the navigation of the web interface, for
+         *     everyone. Nothing is switched off: they keep working at their
+         *     address, and access rules do not change.
+         */
+        RepoHiddenSections: components["schemas"]["RepoSection"][];
         /** @description The local repository a fork was made from; only set by getRepo, and only when the caller can read the parent */
         RepoParent: {
             owner: string;
@@ -12993,6 +13075,7 @@ export interface components {
             visibility?: components["schemas"]["Visibility"];
             /** @description An existing branch; clones, pull requests and the code view start from it. */
             defaultBranch?: string;
+            hiddenSections?: components["schemas"]["RepoHiddenSections"];
         };
         RepoTransfer: {
             newOwner: string;
@@ -14711,6 +14794,54 @@ export interface components {
             name: string;
             /** Format: int64 */
             seq: number;
+        };
+        /** @description A workflow run was created or changed state */
+        RunEvent: {
+            owner: string;
+            name: string;
+            /** Format: uuid */
+            runId: string;
+            /** @enum {string} */
+            status: "waiting" | "pending" | "queued" | "in_progress" | "completed";
+            /** @description Empty unless completed */
+            conclusion: string;
+        };
+        /** @description A Todo list changed. A repository list has owner and name, an organization list has org */
+        TodoEvent: {
+            owner?: string;
+            name?: string;
+            org?: string;
+        };
+        RunState: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            runNumber: number;
+            workflowName: string;
+            title: string;
+            /** @enum {string} */
+            status: "waiting" | "pending" | "queued" | "in_progress" | "completed";
+            /** @description success, failure, timed_out or action_required; empty unless completed */
+            conclusion: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        RunsStateEntry: {
+            owner: string;
+            name: string;
+            run?: components["schemas"]["RunState"];
+            /**
+             * @description Set when the repository has no answer.
+             * @enum {string}
+             */
+            error?: "not_found" | "moved";
+            /** @description owner/name of a moved repository. */
+            movedTo?: string;
+        };
+        RunsStateList: {
+            repos: components["schemas"]["RunsStateEntry"][];
         };
         PrewarmResult: {
             /**
@@ -29915,11 +30046,38 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    queryRunsStates: {
+        parameters: {
+            query: {
+                /** @description Comma-separated owner/name list (at most 200). */
+                repos: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Latest run of each repository */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunsStateList"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     streamUserEvents: {
         parameters: {
             query?: {
                 /** @description Comma-separated owner/name list (at most 200). */
                 repos?: string;
+                /** @description Comma-separated list of refs, runs, todos and notifications. Default refs. With an access token, todos and notifications need the scope user:read. */
+                events?: string;
             };
             header?: never;
             path?: never;
