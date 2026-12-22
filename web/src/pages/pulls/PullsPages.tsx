@@ -30,14 +30,15 @@ import {
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
 import { useTabRow } from "../../ui/shell/useTabRow.ts";
-import { Button, Dialog, DialogClose, EmptyState, Icon, Input, Menu, MenuItem, MenuLabel, Person, personKey, Select, shownUser, type IconName, type PersonAccount } from "../../ui/index.ts";
+import { Button, Dialog, DialogClose, EmptyState, Icon, Input, Menu, MenuItem, MenuLabel, Person, personKey, SearchField, Select, shownUser, type IconName, type PersonAccount } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
 import { CommitRow } from "../code/HistoryPages.tsx";
 import { CopyButton, Gate, Pager, RepoFrame, shortSha, When } from "../code/common.tsx";
 import { DetailLayout, WorkHeader } from "../issues/IssuesPages.tsx";
-import { Body, CommentBox, Composer, EventRow, FilterChip, IconTrigger, LabelChip, ListFrame, ListSearch, RowGroups, SideBlock, StateIcon, StatePill, StatusBox, WorkRow, type WorkState } from "../work/common.tsx";
+import { Body, CommentBox, Composer, EventRow, FilterChip, IconTrigger, LabelChip, ListFrame, RowGroups, SideBlock, StateIcon, StatePill, StatusBox, WorkRow, type WorkState } from "../work/common.tsx";
 import { canTriage, Conversation, IssueMeta, type TimelineExtra } from "../work/Conversation.tsx";
 import { PullFiles } from "./PullFiles.tsx";
+import { repoPath, useStepList } from "../../ui/shell/steps.ts";
 
 export type PullSearch = {
   state?: "closed" | "merged" | "all";
@@ -57,7 +58,7 @@ export const pullState = (p: PullRequest): WorkState => (p.state === "merged" ? 
 
 export function PullsPage({ owner, name, search }: { owner: string; name: string; search: PullSearch }) {
   return (
-    <RepoFrame owner={owner} name={name} tab="pulls" section="pr" head={false}>
+    <RepoFrame owner={owner} name={name} tab="pulls" section="pr">
       {(repo) => <PullList repo={repo} search={search} />}
     </RepoFrame>
   );
@@ -99,34 +100,31 @@ function PullList({ repo, search }: { repo: Repo; search: PullSearch }) {
     { id: "closed", icon: "x", search: { state: "closed" } },
   ];
   const current = views.find((v) => search.state === v.search.state && search.author === v.search.author && search.reviewRequested === v.search.reviewRequested);
-  const plain = current?.id === "open" && !search.q && !search.base;
 
+  useStepList(list.data?.items.map((i) => repoPath(repo.owner, repo.name, "pulls", String(i.issue.number))));
   return (
     <ListFrame
       viewsLabel={t("filters.views")}
       views={views.map((v) => (
         <Link
           key={v.id}
-          className="wk-vw-a"
+          className="ui-segi"
           to="/$owner/$name/pulls"
           params={{ owner, name }}
           search={{ ...v.search, base: search.base }}
           aria-current={current === v ? "page" : undefined}
         >
-          <Icon name={v.icon} className={v.id === "merged" ? "ui-st-merged" : undefined} />
           {t(`view.${v.id}`)}
-          {v.id === "open" && !!repo.openPullsCount && <span className="wk-vw-c">{repo.openPullsCount}</span>}
+          {v.id === "open" && !!repo.openPullsCount && <span className="ui-n">{repo.openPullsCount}</span>}
         </Link>
       ))}
-      title={current ? t(`view.${current.id}`) : t("list.aria")}
-      count={plain && repo.openPullsCount !== undefined ? t("list.count", { count: repo.openPullsCount }) : undefined}
+      search={<SearchField value={search.q ?? ""} label={t("list.search")} placeholder={t("list.searchPlaceholder")} onChange={(q) => go({ q: q || undefined })} />}
       actions={
         me &&
         canWrite(repo.permission) && <NewPullDialog repo={repo} branches={branchNames} open={search.compare === true} onOpenChange={(o) => go({ compare: o ? true : undefined })} />
       }
-      toolbar={
+      filters={
         <>
-          <ListSearch key={search.q ?? ""} label={t("list.search")} placeholder={t("list.searchPlaceholder")} initial={search.q ?? ""} onSearch={(q) => go({ q: q || undefined })} />
           <FilterChip label={t("list.base")} value={search.base}>
             <MenuItem icon={!search.base ? "check" : undefined} onSelect={() => go({ base: undefined })}>
               {t("filters.anyBase")}
@@ -172,7 +170,7 @@ function PullRow({ repo, pr }: { repo: Repo; pr: PullRequest }) {
       icon={<StateIcon kind="pull" state={state} label={t(`state.${state}`)} />}
       number={i.number}
       link={
-        <Link className="wk-ir-t" to="/$owner/$name/pulls/$number" params={{ owner: repo.owner, name: repo.name, number: String(i.number) }}>
+        <Link className="ui-rw-n ui-rw-n2" to="/$owner/$name/pulls/$number" params={{ owner: repo.owner, name: repo.name, number: String(i.number) }}>
           {i.title}
         </Link>
       }
@@ -185,6 +183,8 @@ function PullRow({ repo, pr }: { repo: Repo; pr: PullRequest }) {
           {!pr.draft && pr.state === "open" && pr.requestedReviewers.length > 0 && <span className="ui-chip ui-chip-rev">{t("row.reviewRequested")}</span>}
         </>
       }
+      author={i.author || t("ghost")}
+      date={i.createdAt}
       side={
         i.commentCount > 0 && (
           <span className="wk-cnt" aria-label={t("row.comments", { count: i.commentCount })}>
@@ -273,7 +273,7 @@ function NewPullDialog({ repo, branches, open, onOpenChange }: { repo: Repo; bra
 
 export function PullPage({ owner, name, number, tab, page }: { owner: string; name: string; number: number; tab?: PullTab; page?: number }) {
   return (
-    <RepoFrame owner={owner} name={name} tab="pulls" section="pr" head={false}>
+    <RepoFrame owner={owner} name={name} tab="pulls" section="pr">
       {(repo) => <PullLoader repo={repo} number={number} tab={tab} page={page ?? 1} />}
     </RepoFrame>
   );
@@ -928,7 +928,7 @@ function PullCommits({ repo, pr, page }: { repo: Repo; pr: PullRequest; page: nu
           <EmptyState icon="commit" title={t("commits.empty")} />
         ) : (
           <>
-            <ul className="rp-list ui-box wk-commits">
+            <ul className="ui-rows">
               {res.items.map((c) => (
                 <CommitRow key={c.sha} repo={repo} c={c} />
               ))}

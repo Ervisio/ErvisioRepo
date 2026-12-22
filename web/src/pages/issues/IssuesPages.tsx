@@ -1,5 +1,5 @@
 import { Link, Navigate, useLocation, useNavigate } from "@tanstack/react-router";
-import { useId, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { useId, useState, type FormEvent, type ReactNode } from "react";
 import {
   useCollaborators,
   useCreateIssue,
@@ -21,11 +21,12 @@ import { useLinkedPulls } from "../../api/pulls.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
 import { usePageTitle } from "../../ui/shell/title.ts";
-import { Button, ConfirmDialog, EmptyState, Icon, InitialsAvatar, Input, MenuItem, MenuLabel, MenuSeparator, type IconName } from "../../ui/index.ts";
+import { Button, ConfirmDialog, EmptyState, Icon, InitialsAvatar, Input, MenuItem, MenuLabel, MenuSeparator, SearchField, type IconName } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
 import { Gate, Pager, RepoFrame } from "../code/common.tsx";
-import { Composer, FilterChip, IconTrigger, LabelChip, ListFrame, ListSearch, RowGroups, SideBlock, StateIcon, WorkRow, type WorkState } from "../work/common.tsx";
+import { Composer, FilterChip, IconTrigger, LabelChip, ListFrame, RowGroups, SideBlock, StateIcon, WorkRow, type WorkState } from "../work/common.tsx";
 import { AssigneesMenu, canTriage, Conversation, IssueMeta, LabelsMenu, LockMenuItems, MilestoneMenu } from "../work/Conversation.tsx";
+import { repoPath, useStepList } from "../../ui/shell/steps.ts";
 
 export type IssueSearch = {
   state?: "closed" | "all";
@@ -45,7 +46,7 @@ const issueState = (i: Issue): WorkState => (i.state === "closed" ? "closed" : "
 /** Open, closed or all issues of a repository: saved views, filter chips, rows grouped by milestone. */
 export function IssuesPage({ owner, name, search }: { owner: string; name: string; search: IssueSearch }) {
   return (
-    <RepoFrame owner={owner} name={name} tab="issues" section="issue" head={false}>
+    <RepoFrame owner={owner} name={name} tab="issues" section="issue">
       {(repo) => <IssueList repo={repo} search={search} />}
     </RepoFrame>
   );
@@ -55,7 +56,8 @@ type IssueView = { id: "open" | "assigned" | "created" | "mentioned" | "closed";
 
 /** Groups list items by milestone, items without one last; `flat` keeps a single untitled group. */
 export function byMilestone<T>(items: T[], ms: (x: T) => Milestone | null | undefined, none: string, flat: boolean): { key: string; title?: ReactNode; items: T[] }[] {
-  if (flat) return [{ key: "all", items }];
+  // Without milestones there is nothing to tell apart.
+  if (flat || items.every((x) => !ms(x))) return [{ key: "all", items }];
   const groups = new Map<string, { key: string; title: ReactNode; items: T[] }>();
   for (const x of items) {
     const m = ms(x);
@@ -109,7 +111,6 @@ function IssueList({ repo, search }: { repo: Repo; search: IssueSearch }) {
   const isView = (v: IssueView) =>
     search.state === v.search.state && search.assignee === v.search.assignee && search.author === v.search.author && search.mentioned === v.search.mentioned;
   const current = views.find(isView);
-  const plain = current?.id === "open" && !search.q && !search.labels && !search.milestone;
   const picked = filter.labels ?? [];
   const toggleLabel = (l: string) => {
     const next = picked.includes(l) ? picked.filter((x) => x !== l) : [...picked, l];
@@ -117,6 +118,7 @@ function IssueList({ repo, search }: { repo: Repo; search: IssueSearch }) {
   };
   const assignees = Array.from(new Set([...(me ? [me] : []), ...(people.data ?? []).map((p) => p.username)]));
 
+  useStepList(list.data?.items.map((i) => repoPath(repo.owner, repo.name, "issues", String(i.number))));
   return (
     <ListFrame
       viewsLabel={t("filters.views")}
@@ -125,36 +127,28 @@ function IssueList({ repo, search }: { repo: Repo; search: IssueSearch }) {
           {views.map((v) => (
             <Link
               key={v.id}
-              className="wk-vw-a"
+              className="ui-segi"
               to="/$owner/$name/issues"
               params={{ owner, name }}
               search={{ ...v.search, labels: search.labels, milestone: search.milestone, group: search.group }}
               aria-current={current === v ? "page" : undefined}
             >
-              <Icon name={v.icon} />
               {t(`view.${v.id}`)}
-              {v.id === "open" && !!repo.openIssuesCount && <span className="wk-vw-c">{repo.openIssuesCount}</span>}
-            </Link>
-          ))}
-          {(labels.data ?? []).length > 0 && <h3 className="wk-vw-h">{t("filters.labels")}</h3>}
-          {(labels.data ?? []).map((l) => (
-            <Link
-              key={l.id}
-              className="wk-vw-a wk-vw-lab"
-              to="/$owner/$name/issues"
-              params={{ owner, name }}
-              search={{ ...search, page: undefined, labels: toggleLabel(l.name) }}
-              aria-current={picked.includes(l.name) ? "true" : undefined}
-            >
-              <i className="wk-vw-dot" style={{ "--c": `#${l.color.replace(/^#/, "")}` } as CSSProperties} aria-hidden="true" />
-              {l.name}
+              {v.id === "open" && !!repo.openIssuesCount && <span className="ui-n">{repo.openIssuesCount}</span>}
             </Link>
           ))}
         </>
       }
-      title={current ? t(`view.${current.id}`) : t("list.aria")}
-      count={plain && repo.openIssuesCount !== undefined ? t("list.count", { count: repo.openIssuesCount }) : undefined}
+      search={<SearchField value={search.q ?? ""} label={t("list.search")} placeholder={t("list.searchPlaceholder")} onChange={(q) => go({ q: q || undefined })} />}
       actions={
+        me && (
+          <Link to="/$owner/$name/issues/new" params={{ owner, name }} className="ui-btn ui-btn-primary">
+            <Icon name="plus" />
+            {t("list.new")}
+          </Link>
+        )
+      }
+      filters={
         <>
           <FilterChip label={t("list.milestone")} value={search.milestone}>
             <MenuItem icon={!search.milestone ? "check" : undefined} onSelect={() => go({ milestone: undefined })}>
@@ -166,18 +160,6 @@ function IssueList({ repo, search }: { repo: Repo; search: IssueSearch }) {
               </MenuItem>
             ))}
           </FilterChip>
-          {me && (
-            <Link to="/$owner/$name/issues/new" params={{ owner, name }}>
-              <Button variant="primary" icon="plus">
-                {t("list.new")}
-              </Button>
-            </Link>
-          )}
-        </>
-      }
-      toolbar={
-        <>
-          <ListSearch key={search.q ?? ""} label={t("list.search")} placeholder={t("list.searchPlaceholder")} initial={search.q ?? ""} onSearch={(q) => go({ q: q || undefined })} />
           <FilterChip label={t("list.label")} value={picked.length ? picked.join(", ") : undefined}>
             {(labels.data ?? []).length === 0 && <MenuLabel>{t("filters.noLabels")}</MenuLabel>}
             {(labels.data ?? []).map((l) => (
@@ -242,13 +224,15 @@ function IssueRow({ repo, issue: i }: { repo: Repo; issue: Issue }) {
       icon={<StateIcon kind="issue" state={state} label={t(`state.${state}`)} />}
       number={i.number}
       link={
-        <Link className="wk-ir-t" to="/$owner/$name/issues/$number" params={{ owner: repo.owner, name: repo.name, number: String(i.number) }}>
+        <Link className="ui-rw-n ui-rw-n2" to="/$owner/$name/issues/$number" params={{ owner: repo.owner, name: repo.name, number: String(i.number) }}>
           {i.title}
         </Link>
       }
       tags={i.labels.map((l) => (
         <LabelChip key={l.id} label={l} />
       ))}
+      author={i.author || t("ghost")}
+      date={i.createdAt}
       side={
         i.commentCount > 0 && (
           <span className="wk-cnt" aria-label={t("row.comments", { count: i.commentCount })}>
@@ -280,7 +264,7 @@ export function People({ users }: { users: string[] }) {
 
 export function IssuePage({ owner, name, number }: { owner: string; name: string; number: number }) {
   return (
-    <RepoFrame owner={owner} name={name} tab="issues" section="issue" head={false}>
+    <RepoFrame owner={owner} name={name} tab="issues" section="issue">
       {(repo) => <IssueLoader repo={repo} number={number} />}
     </RepoFrame>
   );
@@ -320,18 +304,9 @@ export function WorkHeader({ kind, repo, title, number, canEdit, onRename, savin
   usePageTitle(`${title} · ${ts(kind === "issues" ? "title.issue" : "title.pull")} #${number} · ${repo.fullName}`);
   return (
     <header className="wk-dh">
-      <nav className="wk-bc" aria-label={t("detail.crumb")}>
-        <Link to={kind === "issues" ? "/$owner/$name/issues" : "/$owner/$name/pulls"} params={{ owner: repo.owner, name: repo.name }}>
-          {t(`crumb.${kind}`)}
-        </Link>
-        <span aria-hidden="true">/</span>
-        <span className="ui-mono" aria-current="page">
-          #{number}
-        </span>
-      </nav>
       {draft === undefined ? (
         <div className="wk-dh-title">
-          <h2>{title}</h2>
+          <h2>{title} <span className="wk-dh-n">#{number}</span></h2>
           {canEdit && <IconTrigger icon="edit" label={t("detail.editTitle")} onClick={() => setDraft(title)} />}
         </div>
       ) : (
@@ -491,7 +466,7 @@ function LinkedPullsBlock({ repo, issue }: { repo: Repo; issue: Issue }) {
 
 export function NewIssuePage({ owner, name }: { owner: string; name: string }) {
   return (
-    <RepoFrame owner={owner} name={name} tab="issues" section="issue" head={false}>
+    <RepoFrame owner={owner} name={name} tab="issues" section="issue">
       {(repo) => <NewIssue repo={repo} />}
     </RepoFrame>
   );
@@ -625,13 +600,6 @@ function IssueForm({ repo, template }: { repo: Repo; template?: IssueTemplate })
         className="wk-cps-new"
         before={
           <>
-            <nav className="wk-bc" aria-label={t("detail.crumb")}>
-              <Link to="/$owner/$name/issues" params={{ owner: repo.owner, name: repo.name }}>
-                {repo.name}
-              </Link>
-              <span aria-hidden="true">/</span>
-              <span aria-current="page">{t("list.new")}</span>
-            </nav>
             <label htmlFor={titleId} className="wk-sr">
               {t("new.title")}
             </label>

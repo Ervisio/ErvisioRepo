@@ -5,7 +5,7 @@ import { isUnconfirmed } from "../../api/http.ts";
 import { isUnauthenticated, useSession } from "../../api/identity.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Badge, Button, EmptyState } from "../../ui/index.ts";
-import { Avatar } from "../../ui/shell/ConsoleShell.tsx";
+import { Avatar } from "../../ui/Avatar.tsx";
 import { formatDate } from "../account/common.tsx";
 import { AuthFrame } from "../auth/AuthFrame.tsx";
 import { AppLogo } from "./common.tsx";

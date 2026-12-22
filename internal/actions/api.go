@@ -127,6 +127,9 @@ type RunFilter struct {
 	Status   string // a status or a conclusion
 	Ref      string // full ref or branch name
 	Sha      string
+	// Query finds text in the title, the workflow name or the ref, the
+	// start of the sha, or a run number ("#46").
+	Query string
 	// Actor is the user name (or bot name) that caused the run.
 	Actor string
 	// CreatedFrom and CreatedTo bound the creation time [from, to).
@@ -341,21 +344,21 @@ func (s *Service) ListRuns(ctx context.Context, who auth.Principal, owner, name 
 	if ref != "" && !strings.HasPrefix(ref, "refs/") {
 		ref = "refs/heads/" + ref
 	}
-	from, to := tsArg(f.CreatedFrom), tsArg(f.CreatedTo)
+	from, to, query := tsArg(f.CreatedFrom), tsArg(f.CreatedTo), strings.TrimSpace(f.Query)
 	keys, err := s.q.ListActionsRunKeys(ctx, dbgen.ListActionsRunKeysParams{RepoID: repo.ID, WorkflowPath: wf, Event: f.Event,
-		Status: f.Status, Ref: ref, Sha: f.Sha, Actor: f.Actor, CreatedFrom: from, CreatedTo: to, WithExternal: f.External,
+		Status: f.Status, Ref: ref, Sha: f.Sha, Query: query, Actor: f.Actor, CreatedFrom: from, CreatedTo: to, WithExternal: f.External,
 		Lim: int32(per), Off: int32((page - 1) * per)}) // #nosec G115 -- per <= 100, page <= 2^20
 	if err != nil {
 		return nil, 0, fmt.Errorf("list runs: %w", err)
 	}
 	total, err := s.q.CountActionsRuns(ctx, dbgen.CountActionsRunsParams{RepoID: repo.ID, WorkflowPath: wf, Event: f.Event,
-		Status: f.Status, Ref: ref, Sha: f.Sha, Actor: f.Actor, CreatedFrom: from, CreatedTo: to})
+		Status: f.Status, Ref: ref, Sha: f.Sha, Query: query, Actor: f.Actor, CreatedFrom: from, CreatedTo: to})
 	if err != nil {
 		return nil, 0, fmt.Errorf("count runs: %w", err)
 	}
 	if f.External {
 		n, err := s.q.CountActionsExternalRuns(ctx, dbgen.CountActionsExternalRunsParams{RepoID: repo.ID, WorkflowPath: wf,
-			Event: f.Event, Status: f.Status, Ref: ref, Sha: f.Sha, Actor: f.Actor, CreatedFrom: from, CreatedTo: to})
+			Event: f.Event, Status: f.Status, Ref: ref, Sha: f.Sha, Query: query, Actor: f.Actor, CreatedFrom: from, CreatedTo: to})
 		if err != nil {
 			return nil, 0, fmt.Errorf("count external runs: %w", err)
 		}

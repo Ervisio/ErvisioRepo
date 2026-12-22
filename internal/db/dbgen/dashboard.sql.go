@@ -114,7 +114,7 @@ func (q *Queries) CountUserPins(ctx context.Context, userID uuid.UUID) (int64, e
 }
 
 const exploreRepos = `-- name: ExploreRepos :many
-SELECT r.id, r.owner_id, r.name, r.name_lower, r.description, r.visibility, r.default_branch, r.storage_state, r.state_changed_at, r.pinned, r.size_bytes, r.last_access_at, r.manifest_seq, r.created_by, r.created_at, r.updated_at, r.journal_dirty_since, r.pushes_since_maintenance, r.stars_count, r.avatar_url, r.presence_enabled, r.refs_seq, r.refs_updated_at, n.name AS owner_name, n.kind AS owner_kind
+SELECT r.id, r.owner_id, r.name, r.name_lower, r.description, r.visibility, r.default_branch, r.storage_state, r.state_changed_at, r.pinned, r.size_bytes, r.last_access_at, r.manifest_seq, r.created_by, r.created_at, r.updated_at, r.journal_dirty_since, r.pushes_since_maintenance, r.stars_count, r.avatar_url, r.presence_enabled, r.refs_seq, r.refs_updated_at, r.hidden_sections, n.name AS owner_name, n.kind AS owner_kind
 FROM repos r
 JOIN namespaces n ON n.id = r.owner_id
 WHERE r.visibility = 'public'
@@ -182,6 +182,7 @@ func (q *Queries) ExploreRepos(ctx context.Context, arg ExploreReposParams) ([]E
 			&i.Repo.PresenceEnabled,
 			&i.Repo.RefsSeq,
 			&i.Repo.RefsUpdatedAt,
+			&i.Repo.HiddenSections,
 			&i.OwnerName,
 			&i.OwnerKind,
 		); err != nil {
@@ -196,7 +197,7 @@ func (q *Queries) ExploreRepos(ctx context.Context, arg ExploreReposParams) ([]E
 }
 
 const getUserPreferences = `-- name: GetUserPreferences :one
-SELECT user_id, theme, layout, updated_at FROM user_preferences WHERE user_id = $1
+SELECT user_id, theme, layout, updated_at, accent, density, width, sidebar_nav, sidebar_reading, split_view, single_keys FROM user_preferences WHERE user_id = $1
 `
 
 func (q *Queries) GetUserPreferences(ctx context.Context, userID uuid.UUID) (UserPreference, error) {
@@ -207,6 +208,13 @@ func (q *Queries) GetUserPreferences(ctx context.Context, userID uuid.UUID) (Use
 		&i.Theme,
 		&i.Layout,
 		&i.UpdatedAt,
+		&i.Accent,
+		&i.Density,
+		&i.Width,
+		&i.SidebarNav,
+		&i.SidebarReading,
+		&i.SplitView,
+		&i.SingleKeys,
 	)
 	return i, err
 }
@@ -240,6 +248,61 @@ func (q *Queries) InsertActivityEvent(ctx context.Context, arg InsertActivityEve
 		arg.CreatedAt,
 	)
 	return err
+}
+
+const listLatestActionsRuns = `-- name: ListLatestActionsRuns :many
+SELECT a.repo_id, a.id, a.run_number, a.workflow_name, a.title, a.status, a.conclusion, a.created_at, a.updated_at
+FROM unnest($1::uuid[]) AS q (repo_id)
+CROSS JOIN LATERAL (
+    SELECT x.id, x.repo_id, x.workflow_path, x.workflow_name, x.workflow, x.event, x.event_action, x.ref, x.sha, x.title, x.run_number, x.attempt, x.status, x.conclusion, x.actor_id, x.trigger_actor_id, x.event_payload, x.concurrency_group, x.concurrency_cancel, x.head_repo_id, x.fork, x.needs_approval, x.approved_by, x.started_at, x.completed_at, x.created_at, x.updated_at, x.system_actor, x.event_key, x.error, x.error_line, x.report_due_at, x.reported FROM actions_runs x
+    WHERE x.repo_id = q.repo_id AND x.conclusion NOT IN ('cancelled', 'skipped')
+    ORDER BY x.created_at DESC, x.id DESC
+    LIMIT 1
+) a
+`
+
+type ListLatestActionsRunsRow struct {
+	RepoID       uuid.UUID
+	ID           uuid.UUID
+	RunNumber    int64
+	WorkflowName string
+	Title        string
+	Status       string
+	Conclusion   string
+	CreatedAt    pgtype.Timestamptz
+	UpdatedAt    pgtype.Timestamptz
+}
+
+// The newest run of each repository that was neither cancelled nor skipped.
+// The caller has checked that the viewer can read the repositories.
+func (q *Queries) ListLatestActionsRuns(ctx context.Context, repoIds []uuid.UUID) ([]ListLatestActionsRunsRow, error) {
+	rows, err := q.db.Query(ctx, listLatestActionsRuns, repoIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLatestActionsRunsRow{}
+	for rows.Next() {
+		var i ListLatestActionsRunsRow
+		if err := rows.Scan(
+			&i.RepoID,
+			&i.ID,
+			&i.RunNumber,
+			&i.WorkflowName,
+			&i.Title,
+			&i.Status,
+			&i.Conclusion,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listUserActionsRuns = `-- name: ListUserActionsRuns :many
@@ -516,7 +579,7 @@ func (q *Queries) ListUserIssues(ctx context.Context, arg ListUserIssuesParams) 
 }
 
 const listUserPins = `-- name: ListUserPins :many
-SELECT r.id, r.owner_id, r.name, r.name_lower, r.description, r.visibility, r.default_branch, r.storage_state, r.state_changed_at, r.pinned, r.size_bytes, r.last_access_at, r.manifest_seq, r.created_by, r.created_at, r.updated_at, r.journal_dirty_since, r.pushes_since_maintenance, r.stars_count, r.avatar_url, r.presence_enabled, r.refs_seq, r.refs_updated_at, n.name AS owner_name, n.kind AS owner_kind
+SELECT r.id, r.owner_id, r.name, r.name_lower, r.description, r.visibility, r.default_branch, r.storage_state, r.state_changed_at, r.pinned, r.size_bytes, r.last_access_at, r.manifest_seq, r.created_by, r.created_at, r.updated_at, r.journal_dirty_since, r.pushes_since_maintenance, r.stars_count, r.avatar_url, r.presence_enabled, r.refs_seq, r.refs_updated_at, r.hidden_sections, n.name AS owner_name, n.kind AS owner_kind
 FROM user_pinned_repos p
 JOIN repos r ON r.id = p.repo_id
 JOIN namespaces n ON n.id = r.owner_id
@@ -571,6 +634,7 @@ func (q *Queries) ListUserPins(ctx context.Context, arg ListUserPinsParams) ([]L
 			&i.Repo.PresenceEnabled,
 			&i.Repo.RefsSeq,
 			&i.Repo.RefsUpdatedAt,
+			&i.Repo.HiddenSections,
 			&i.OwnerName,
 			&i.OwnerKind,
 		); err != nil {
@@ -626,26 +690,63 @@ func (q *Queries) UnpinRepo(ctx context.Context, arg UnpinRepoParams) error {
 }
 
 const upsertUserPreferences = `-- name: UpsertUserPreferences :one
-INSERT INTO user_preferences (user_id, theme, layout)
-VALUES ($1, $2, $3)
-ON CONFLICT (user_id) DO UPDATE SET theme = EXCLUDED.theme, layout = EXCLUDED.layout, updated_at = now()
-RETURNING user_id, theme, layout, updated_at
+INSERT INTO user_preferences AS p (user_id, theme, accent, density, width, sidebar_nav, sidebar_reading, split_view, single_keys)
+VALUES ($1, COALESCE($2::text, 'system'), COALESCE($3::text, 'blue'),
+        COALESCE($4::text, 'comfortable'), COALESCE($5::text, 'centered'),
+        COALESCE($6::text, 'open'), COALESCE($7::text, 'auto'),
+        COALESCE($8::boolean, false), COALESCE($9::boolean, true))
+ON CONFLICT (user_id) DO UPDATE SET
+    theme = COALESCE($2::text, p.theme),
+    accent = COALESCE($3::text, p.accent),
+    density = COALESCE($4::text, p.density),
+    width = COALESCE($5::text, p.width),
+    sidebar_nav = COALESCE($6::text, p.sidebar_nav),
+    sidebar_reading = COALESCE($7::text, p.sidebar_reading),
+    split_view = COALESCE($8::boolean, p.split_view),
+    single_keys = COALESCE($9::boolean, p.single_keys),
+    updated_at = now()
+RETURNING user_id, theme, layout, updated_at, accent, density, width, sidebar_nav, sidebar_reading, split_view, single_keys
 `
 
 type UpsertUserPreferencesParams struct {
-	UserID uuid.UUID
-	Theme  string
-	Layout string
+	UserID         uuid.UUID
+	Theme          pgtype.Text
+	Accent         pgtype.Text
+	Density        pgtype.Text
+	Width          pgtype.Text
+	SidebarNav     pgtype.Text
+	SidebarReading pgtype.Text
+	SplitView      pgtype.Bool
+	SingleKeys     pgtype.Bool
 }
 
+// A NULL argument keeps the value (the default of the column for a new row),
+// so two tabs that change different preferences do not undo each other.
 func (q *Queries) UpsertUserPreferences(ctx context.Context, arg UpsertUserPreferencesParams) (UserPreference, error) {
-	row := q.db.QueryRow(ctx, upsertUserPreferences, arg.UserID, arg.Theme, arg.Layout)
+	row := q.db.QueryRow(ctx, upsertUserPreferences,
+		arg.UserID,
+		arg.Theme,
+		arg.Accent,
+		arg.Density,
+		arg.Width,
+		arg.SidebarNav,
+		arg.SidebarReading,
+		arg.SplitView,
+		arg.SingleKeys,
+	)
 	var i UserPreference
 	err := row.Scan(
 		&i.UserID,
 		&i.Theme,
 		&i.Layout,
 		&i.UpdatedAt,
+		&i.Accent,
+		&i.Density,
+		&i.Width,
+		&i.SidebarNav,
+		&i.SidebarReading,
+		&i.SplitView,
+		&i.SingleKeys,
 	)
 	return i, err
 }

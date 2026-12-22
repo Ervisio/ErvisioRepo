@@ -11,7 +11,7 @@ import {
   type TrustedDevice,
 } from "../../api/identity.ts";
 import { useT } from "../../i18n/useT.ts";
-import { relativeTime } from "../../lib/duration.ts";
+import { relative } from "../../lib/relative.ts";
 import { parseUserAgent } from "../../lib/userAgent.ts";
 import { Badge, Button, Card, ConfirmDialog, Dialog, DialogClose, Icon, Input } from "../../ui/index.ts";
 import { Async, formatDate, useNotify } from "./common.tsx";
@@ -42,7 +42,7 @@ function SignedIn() {
 
   const facts = (s: SessionInfo) => [
     s.ip,
-    s.current || justNow(s.lastSeenAt) ? t("sessions.now") : t("sessions.active", { when: relativeTime(new Date(s.lastSeenAt)) }),
+    s.current || justNow(s.lastSeenAt) ? t("sessions.now") : t("sessions.active", { when: relative(new Date(s.lastSeenAt)) }),
     t("sessions.since", { date: formatDate(s.createdAt) }),
     s.remembered === false ? t("sessions.temporary") : "",
   ];
@@ -100,7 +100,7 @@ function Trusted() {
   const describe = useDevice();
   const [asking, setAsking] = useState(false);
 
-  const facts = (d: TrustedDevice) => [d.ip, t("trusted.used", { when: relativeTime(new Date(d.lastUsedAt)) }), t("trusted.until", { date: formatDate(d.expiresAt) })];
+  const facts = (d: TrustedDevice) => [d.ip, t("trusted.used", { when: relative(new Date(d.lastUsedAt)) }), t("trusted.until", { date: formatDate(d.expiresAt) })];
   return (
     <Card
       title={t("trusted.title")}

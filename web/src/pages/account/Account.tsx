@@ -3,7 +3,7 @@ import { useSession } from "../../api/identity.ts";
 import { canRegisterApps } from "../../api/oauth.ts";
 import { useMeta } from "../../api/useMeta.ts";
 import { useT } from "../../i18n/useT.ts";
-import { Avatar } from "../../ui/shell/ConsoleShell.tsx";
+import { Avatar } from "../../ui/Avatar.tsx";
 import { Page, SettingsLayout, type SettingsNavGroup, type SettingsNavItem } from "../../ui/index.ts";
 import { Appearance } from "./Appearance.tsx";
 import { Emails } from "./Emails.tsx";
@@ -22,6 +22,7 @@ import { AuthorizedApps } from "../oauth/AuthorizedApps.tsx";
 import { OAuthAppsSection, type AppsNav, type AppTarget } from "../oauth/OAuthApps.tsx";
 import { AppsSection, type AppsNav as GhAppsNav, type AppTarget as GhAppTarget } from "../apps/Apps.tsx";
 import { InstalledApps, type InstalledNav } from "../apps/Installed.tsx";
+import { optionsOf } from "../settingsIndex.ts";
 
 export const accountSections = ["emails", "notifications", "appearance", "security", "sessions", "ervisiocode-devices", "tokens", "keys", "credentials", "linked", "applications", "ai-connections", "installations", "apps", "oauth-apps"] as const;
 export type AccountSection = (typeof accountSections)[number];
@@ -59,6 +60,7 @@ export function Account({ section, app, installation, oidcError }: { section?: A
   return (
     <Page section="issue" title={t("title")} quiet>
       <SettingsLayout
+        options={optionsOf("account")}
         label={t("tabs")}
         header={{
           avatar: <Avatar user={user} />,

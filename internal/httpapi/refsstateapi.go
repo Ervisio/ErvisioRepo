@@ -3,16 +3,12 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/Ervisio/ErvisioRepo/internal/auth"
 	"github.com/Ervisio/ErvisioRepo/internal/httpapi/v1gen"
 	"github.com/Ervisio/ErvisioRepo/internal/repos"
 )
@@ -25,10 +21,6 @@ type Prewarm interface {
 // Limits of the refs state endpoints.
 const (
 	maxRefsStateRepos = 200
-	refsPingInterval  = 25 * time.Second
-	// refsAccessTTL is how long a stream trusts a read permission it
-	// checked before sending an event of that repository.
-	refsAccessTTL = time.Minute
 )
 
 // refsStateResponse is answered by problemResponse and movedResponse.
@@ -148,115 +140,4 @@ func (s *v1Server) PrewarmRepo(ctx context.Context, req v1gen.PrewarmRepoRequest
 		}
 	}
 	return v1gen.PrewarmRepo202JSONResponse{State: v1gen.PrewarmResultState(state), Started: started}, nil
-}
-
-// mountUserEvents mounts the refs event stream outside the request
-// timeout. It accepts sessions and access tokens (repo:read).
-func mountUserEvents(r chi.Router, d Deps) {
-	r.With(d.Auth.LoadSession).Get("/api/v1/user/events", func(w http.ResponseWriter, req *http.Request) {
-		streamUserEvents(w, req, d)
-	})
-}
-
-// refsEventDTO is the RefsEvent schema, which no generated operation
-// references.
-type refsEventDTO struct {
-	ID    uuid.UUID `json:"id"`
-	Owner string    `json:"owner"`
-	Name  string    `json:"name"`
-	Seq   int64     `json:"seq"`
-}
-
-// streamUserEvents sends a refs event for every committed ref update of a
-// repository the caller can read (and listed in ?repos=, when given), with
-// a ping comment every refsPingInterval.
-func streamUserEvents(w http.ResponseWriter, req *http.Request, d Deps) {
-	if d.RefEvents == nil || d.Repos == nil {
-		writeProblem(w, http.StatusServiceUnavailable, "events are not available")
-		return
-	}
-	p, ok := streamPrincipal(w, req, auth.ScopeReadRepo)
-	if !ok {
-		return
-	}
-	if p.UserID == uuid.Nil {
-		writeProblem(w, http.StatusUnauthorized, "sign in required")
-		return
-	}
-	ctx := req.Context()
-	var only map[uuid.UUID]bool
-	if list := req.URL.Query().Get("repos"); list != "" {
-		names := strings.Split(list, ",")
-		if len(names) > maxRefsStateRepos {
-			writeProblem(w, http.StatusBadRequest, "repos lists more than "+strconv.Itoa(maxRefsStateRepos)+" repositories")
-			return
-		}
-		only = map[uuid.UUID]bool{}
-		for _, full := range names {
-			owner, name, ok := strings.Cut(strings.TrimSpace(full), "/")
-			if !ok || owner == "" || name == "" {
-				writeProblem(w, http.StatusBadRequest, "repos must be a comma-separated owner/name list")
-				return
-			}
-			// Repositories the caller cannot see are left out silently.
-			if r, err := d.Repos.Get(ctx, p, owner, name); err == nil {
-				only[r.ID] = true
-			}
-		}
-	}
-	sub := d.RefEvents.Subscribe()
-	defer sub.Close()
-	rc := http.NewResponseController(w)
-	h := w.Header()
-	h.Set("Content-Type", "text/event-stream")
-	h.Set("Cache-Control", "no-store")
-	h.Set("X-Accel-Buffering", "no")
-	w.WriteHeader(http.StatusOK)
-	if _, err := io.WriteString(w, ": ok\n\n"); err != nil || rc.Flush() != nil {
-		return
-	}
-	type access struct {
-		repo repos.Repo
-		ok   bool
-		at   time.Time
-	}
-	seen := map[uuid.UUID]access{}
-	readable := func(id uuid.UUID) (repos.Repo, bool) {
-		if a, ok := seen[id]; ok && time.Since(a.at) < refsAccessTTL {
-			return a.repo, a.ok
-		}
-		r, err := d.Repos.GetByID(ctx, p, id)
-		a := access{repo: r, ok: err == nil, at: time.Now()}
-		if len(seen) >= 4096 {
-			clear(seen)
-		}
-		seen[id] = a
-		return a.repo, a.ok
-	}
-	ping := time.NewTicker(refsPingInterval)
-	defer ping.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case ev, ok := <-sub.Events():
-			if !ok {
-				return // events may have been lost: the client reconnects
-			}
-			if only != nil && !only[ev.RepoID] {
-				continue
-			}
-			r, ok := readable(ev.RepoID)
-			if !ok {
-				continue
-			}
-			if writeSSE(w, "refs", refsEventDTO{ID: ev.RepoID, Owner: r.Owner, Name: r.Name, Seq: ev.Seq}) != nil || rc.Flush() != nil {
-				return
-			}
-		case <-ping.C:
-			if _, err := io.WriteString(w, ": ping\n\n"); err != nil || rc.Flush() != nil {
-				return
-			}
-		}
-	}
 }

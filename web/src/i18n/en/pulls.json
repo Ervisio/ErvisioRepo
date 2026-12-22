@@ -166,7 +166,6 @@
   "view.open": "Open",
   "view.merged": "Merged",
   "view.closed": "Closed",
-  "list.count": "{count} pull requests",
   "row.reviewRequested": "Review requested",
   "detail.mergedInto": "merged into",
   "detail.wantsInto": "wants to merge into",
@@ -188,5 +187,6 @@
   "checks.loading": "Loading checks",
   "checks.empty": "No checks",
   "checks.emptyHint": "Commit {sha} has no statuses or check runs.",
-  "checks.summary": "{passed} of {total} checks passed"
+  "checks.summary": "{passed} of {total} checks passed",
+  "ghost": "deleted user"
 }

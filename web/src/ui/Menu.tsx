@@ -1,13 +1,24 @@
 import * as RMenu from "@radix-ui/react-dropdown-menu";
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { Icon, type IconName } from "./Icon.tsx";
 
-export function Menu({ trigger, children, align = "start", className, label }: { trigger: ReactNode; children: ReactNode; align?: "start" | "end"; className?: string; label?: string }) {
+/** On phones the menu is a sheet at the bottom of the screen (shell.css). `side`: right for the menus of the rail. */
+export function Menu({ trigger, children, align = "start", side, className, label }: { trigger: ReactNode; children: ReactNode; align?: "start" | "end"; side?: "right"; className?: string; label?: string }) {
+  // A touch opens the menu when it begins, and the sheet may come up under the finger: the click that ends the touch
+  // must not choose what is there. Only a press that began inside the menu, or the keyboard, chooses.
+  const pressed = useRef(false);
   return (
-    <RMenu.Root>
+    <RMenu.Root onOpenChange={() => { pressed.current = false; }}>
       <RMenu.Trigger asChild>{trigger}</RMenu.Trigger>
       <RMenu.Portal>
-        <RMenu.Content className={className ? `ui-pop ${className}` : "ui-pop"} align={align} sideOffset={6} aria-label={label}>
+        <RMenu.Content className={className ? `ui-pop ui-menu ${className}` : "ui-pop ui-menu"} align={align} side={side} sideOffset={side ? 10 : 6} collisionPadding={8} aria-label={label}
+          onPointerDownCapture={() => { pressed.current = true; }}
+          onClickCapture={(e) => {
+            if (e.detail === 0 || pressed.current) return;
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+        >
           {children}
         </RMenu.Content>
       </RMenu.Portal>

@@ -5,14 +5,14 @@ import { ApiError } from "../../api/http.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Markdown } from "../../lib/markdown.tsx";
-import { Button, Dialog, DialogClose, EmptyState, Icon, Menu, MenuItem, MenuSeparator } from "../../ui/index.ts";
+import { Button, Dialog, DialogClose, EmptyState, Icon, Menu, MenuItem } from "../../ui/index.ts";
 import { CodeView } from "../../ui/code/CodeView.tsx";
 import { highlight, type Token } from "../../ui/code/highlight.ts";
 import { useNotify } from "../account/common.tsx";
 import { CommitFields, emptyTarget, targetBody } from "./CommitForm.tsx";
-import { AuthorName, CopyButton, Crumb, dirOf, formatBytes, Gate, RepoFrame, shortSha, When } from "./common.tsx";
+import { AuthorName, CopyButton, dirOf, formatBytes, Gate, RepoFrame, shortSha, When } from "./common.tsx";
 import { CodeLayout } from "./FileTree.tsx";
-import { LastCommit } from "./TreePage.tsx";
+import { LastCommit, LastCommitWait } from "./TreePage.tsx";
 import { isMarkdown, useInAppLinks, useMarkdownContext } from "./Readme.tsx";
 import { isSVG, type MediaKind } from "../../ui/code/media.ts";
 import { MediaView } from "../../ui/code/MediaView.tsx";
@@ -22,7 +22,7 @@ export type BlobMode = "code" | "blame" | "preview";
 /** One file: source, blame, Markdown or media; raw and download links. */
 export function BlobPage({ owner, name, refName, path, view }: { owner: string; name: string; refName?: string; path: string; view?: BlobMode }) {
   return (
-    <RepoFrame owner={owner} name={name} tab="code" head={false}>
+    <RepoFrame owner={owner} name={name} tab="code">
       {(repo) => <BlobBody repo={repo} refName={refName || repo.defaultBranch} path={path} view={view ?? (hasPreview(path) ? "preview" : "code")} />}
     </RepoFrame>
   );
@@ -75,13 +75,15 @@ function BlobBody({ repo, refName, path, view }: { repo: Repo; refName: string; 
       onPickRef={(ref) => void navigate({ to: "/$owner/$name/blob", params: { owner, name }, search: { ref, path, view } })}
       top={
         <>
-          <Crumb owner={owner} name={name} refName={refName} path={path} />
+          <h2 className="cx-name">{path.split("/").pop()}</h2>
           <CopyButton value={path} label={t("blob.copyPath")} />
+          {blob.data && <BlobTools repo={repo} blob={blob.data} refName={refName} path={path} view={view} onView={go} />}
         </>
       }
     >
+      <FileCommit repo={repo} refName={refName} path={path} />
       <Gate query={blob} notFound={<EmptyState icon="file" title={t("tree.notFound")} description={t("tree.notFoundHint", { ref: refName })} />}>
-        {(b) => <BlobBox repo={repo} blob={b} refName={refName} path={path} view={view} onView={go} />}
+        {(b) => <BlobView repo={repo} blob={b} refName={refName} path={path} view={view} />}
       </Gate>
     </CodeLayout>
   );
@@ -91,12 +93,12 @@ function BlobBody({ repo, refName, path, view }: { repo: Repo; refName: string; 
 function FileCommit({ repo, refName, path }: { repo: Repo; refName: string; path: string }) {
   const log = useCommits(repo.owner, repo.name, refName, path, 0);
   const c = log.data?.commits[0];
-  if (!c) return null;
-  return <LastCommit repo={repo} commit={{ sha: c.sha, summary: c.summary, author: c.author.name, authorUser: c.author.user, date: c.author.date }} refName={refName} path={path} />;
+  if (!c) return log.isPending ? <LastCommitWait /> : null;
+  return <LastCommit repo={repo} commit={{ sha: c.sha, summary: c.summary, author: c.author.name, authorUser: c.author.user, date: c.author.date }} />;
 }
 
-/** Surface with the latest commit, then the code area: toolbar (view, meta, Raw, copy, download, edit, more) over the content. */
-function BlobBox({ repo, blob: b, refName, path, view, onView }: { repo: Repo; blob: BlobFile; refName: string; path: string; view: BlobMode; onView: (v: BlobMode) => void }) {
+/** What can be done with a file, beside its name: view, Raw, copy, download, edit, history, delete. */
+function BlobTools({ repo, blob: b, refName, path, view, onView }: { repo: Repo; blob: BlobFile; refName: string; path: string; view: BlobMode; onView: (v: BlobMode) => void }) {
   const t = useT("code");
   const { owner, name } = repo;
   const [deleting, setDeleting] = useState(false);
@@ -110,10 +112,7 @@ function BlobBox({ repo, blob: b, refName, path, view, onView }: { repo: Repo; b
   const showSource = text && !media;
   const meta = [showSource && !b.lfs ? t("blob.lines", { count: splitLines(b.content ?? "").length }) : "", formatBytes(b.lfs?.size ?? b.size)].filter(Boolean).join(" · ");
   return (
-    <div className="ui-box rp-blob">
-      <FileCommit repo={repo} refName={refName} path={path} />
-      <div className="cx-code">
-        <div className="cx-tb">
+    <>
           {showSource && (
             <div className="ui-seg" role="group" aria-label={t("blob.viewLabel")}>
               {(hasPreview(path) ? (["preview", "code", "blame"] as const) : (["code", "blame"] as const)).map((m) => (
@@ -124,8 +123,8 @@ function BlobBox({ repo, blob: b, refName, path, view, onView }: { repo: Repo; b
             </div>
           )}
           {!media && <span className="cx-meta">{meta}</span>}
-          <span className="acc-grow" />
-          <a className="ui-btn ui-btn-ghost" href={raw} target="_blank" rel="noopener">
+          <span className="ui-grow" />
+          <a className="ui-btn ui-btn-ghost cx-raw" href={raw} target="_blank" rel="noopener">
             {t("blob.raw")}
           </a>
           {showSource && b.content !== undefined && <CopyButton value={b.content} label={t("blob.copyContent")} />}
@@ -137,34 +136,37 @@ function BlobBox({ repo, blob: b, refName, path, view, onView }: { repo: Repo; b
               <Icon name="edit" />
             </Link>
           )}
-          <Menu align="end" label={t("blob.more")} trigger={<Button icon="dots" variant="ghost" className="rp-ib" aria-label={t("blob.more")} title={t("blob.more")} />}>
-            <MenuItem asChild>
-              <Link to="/$owner/$name/commits" params={{ owner, name }} search={{ ref: refName, path }}>
-                <Icon name="clock" />
-                {t("tree.history")}
-              </Link>
-            </MenuItem>
-            {writable && (
-              <>
-                <MenuSeparator />
-                <MenuItem danger icon="trash" onSelect={() => setDeleting(true)}>
-                  {t("blob.delete")}
-                </MenuItem>
-              </>
-            )}
-          </Menu>
-        </div>
-        {media ? (
-          <MediaPreview key={preview} kind={media} blob={b} src={preview} download={download} />
-        ) : showSource && !b.lfs && view === "preview" && isSVG(path) ? (
-          <div className="cx-media-stage">
-            <MediaView key={b.ref.commit + b.path} kind="svg" path={b.path} src={rawUrl(owner, name, b.ref.commit, b.path)} download={raw} />
-          </div>
-        ) : (
-          <BlobContent repo={repo} blob={b} refName={refName} view={view} />
-        )}
-      </div>
+          <Link className="ui-btn ui-btn-ghost rp-ib" to="/$owner/$name/commits" params={{ owner, name }} search={{ ref: refName, path }} aria-label={t("tree.history")} title={t("tree.history")}>
+            <Icon name="clock" />
+          </Link>
+          {writable && (
+            <Menu align="end" label={t("blob.more")} trigger={<Button icon="dots" variant="ghost" className="rp-ib" aria-label={t("blob.more")} title={t("blob.more")} />}>
+              <MenuItem danger icon="trash" onSelect={() => setDeleting(true)}>
+                {t("blob.delete")}
+              </MenuItem>
+            </Menu>
+          )}
       {writable && <DeleteFile repo={repo} blob={b} branch={b.ref.name.replace(/^refs\/heads\//, "")} open={deleting} onOpenChange={setDeleting} />}
+    </>
+  );
+}
+
+function BlobView({ repo, blob: b, refName, path, view }: { repo: Repo; blob: BlobFile; refName: string; path: string; view: BlobMode }) {
+  const { owner, name } = repo;
+  const media = mediaKind(b);
+  const raw = rawUrl(owner, name, refName, path);
+  const preview = rawUrl(owner, name, b.ref.commit, b.path, { preview: true });
+  return (
+    <div className="cx-code">
+      {media ? (
+        <MediaPreview key={preview} kind={media} blob={b} src={preview} download={b.lfs ? preview : raw} />
+      ) : b.content !== undefined && !b.binary && !b.lfs && view === "preview" && isSVG(path) ? (
+        <div className="cx-media-stage">
+          <MediaView key={b.ref.commit + b.path} kind="svg" path={b.path} src={rawUrl(owner, name, b.ref.commit, b.path)} download={raw} />
+        </div>
+      ) : (
+        <BlobContent repo={repo} blob={b} refName={refName} view={view} />
+      )}
     </div>
   );
 }

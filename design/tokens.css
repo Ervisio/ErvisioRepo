@@ -1,12 +1,10 @@
 /* ErvisioRepo: design tokens.
    Names: plugin SDK 0.3 contract (docs/sdk.md, Styling section).
-   Default palette = GitHub dark / GitHub light (data-theme). The two opt-in palettes oled and soft are the
-   classic palette, switched on with data-palette="classic" on <html> (see ui/shell/layout.ts).
-   Classic values: verified against ErvisioLogs/web/src/index.css for --bg --surface --sunk --ink --ink2 --ink3
-   --ok --err --h-log; --warn --info, the other --h-* and all -s tints are reconstructed.
-   --bd, --edge and --field are kit tokens: classic keeps today's borderless look, GitHub draws 1px --line. */
+   The preferences of the user set data-theme (light, dark, black), data-accent, data-density and data-width on
+   <html> (ui/shell/prefs.ts).
+   --bd, --edge and --field are kit tokens: the 1px ring of cards and menus, the border of grouped rows, fields. */
 
-/* Not colours: global to every palette. */
+/* Not colours: the same in every theme. */
 :root {
   --font: "Figtree", system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, monospace;
@@ -22,9 +20,49 @@
   --b-r: 14px;
   --b-rc: 10px;
   --b-gap: 20px;
+
+  --r-ctl: 6px;
+  --r-card: 8px;
+  --r-sheet: 12px;
+
+  /* Density (1.38): height of list rows (and the padding of the ones with two lines), of controls, body text. Side
+     padding and column of the pages. */
+  --row: 44px;
+  --row-pad: 10px;
+  --ctl: 34px;
+  --fs: 14.5px;
+  --gut: 32px;
+  --pagew: 1280px;
+}
+:root[data-density="compact"] { --row: 34px; --row-pad: 5px; --ctl: 30px; --fs: 13.5px; }
+:root[data-width="full"] { --pagew: none; }
+@media (max-width: 760px) {
+  :root, :root[data-density="compact"] { --row: 52px; --row-pad: 10px; --ctl: 40px; --gut: 16px; --pagew: none; }
 }
 
-/* GitHub dark (default), all layouts. */
+/* The standalone Code workspace stays dark in every theme. */
+:root {
+  --code-canvas: #191919;
+  --code-sidebar: #202020;
+  --code-raised: #242424;
+  --code-hover: #2d2d2d;
+  --code-line: #393939;
+  --code-control-line: #737373;
+  --code-text: #ececec;
+  --code-muted: #ababab;
+  --code-focus: #64b5ff;
+  --code-action: #1f6feb;
+  --code-on-action: #ffffff;
+  --code-success: #3ddc97;
+  --code-warning: #ffd166;
+  --code-error: #ff6b81;
+  --code-scrim: rgb(0 0 0 / .6);
+  --code-rail: 288px;
+  --code-column: 768px;
+}
+
+/* Themes (1.38): dark is the base, light and black change it. The accent comes last, with a text colour and a
+   fill for each theme; every pair is checked for contrast. */
 :root {
   color-scheme: dark;
   --bg: #0d1117;  --page: #0d1117;
@@ -32,39 +70,38 @@
   --sunk: #151b23;
   --raise: #212830;  --hover: #212830;
   --card: #151b23;
+  --float: #1a212a;       /* menus, dialogs and everything that floats */
   --line: #3d444d;
+  --thin: #262d36;        /* separators between rows */
   --ink: #f0f6fc;
-  --ink2: #9198a1;
-  --ink3: #88909a;
+  --ink2: #a3abb5;
+  --ink3: #8b949e;
 
   --accent: #4493f8;
   --acc-fill: #1f6feb;
-  --acc-text: #4493f8;
+  --acc-text: var(--accent);
   --on-accent: #ffffff;
-  --sel: rgba(56, 139, 253, .15);
+  --sel: color-mix(in srgb, var(--accent) 15%, transparent);  /* selected row */
+  --shadow: 0 12px 34px rgba(1, 4, 9, .55);
 
   /* kit: 1px ring on cards/inputs/menus, border of grouped rows, field fill (inputs sit on --bg) */
   --bd: var(--line);
   --edge: var(--line);
   --field: var(--bg);
 
-  --h-ov: #4493f8;   --h-ov-s: rgba(68, 147, 248, .15);
+  --h-ov: var(--accent); --h-ov-s: color-mix(in srgb, var(--accent) 15%, transparent);
   --h-term: #f0883e; --h-term-s: rgba(240, 136, 62, .15);
-  --h-file: #4493f8; --h-file-s: rgba(68, 147, 248, .15);
+  --h-file: var(--accent); --h-file-s: color-mix(in srgb, var(--accent) 15%, transparent);
   --h-log: #d29922;  --h-log-s: rgba(210, 153, 34, .15);
-  --h-svc: #ab7df8;  --h-svc-s: rgba(171, 125, 248, .15);
+  --h-svc: #b592fa;  --h-svc-s: rgba(181, 146, 250, .15);
   --h-sw: #d29922;   --h-sw-s: rgba(210, 153, 34, .15);
   --h-usr: #3fb950;  --h-usr-s: rgba(63, 185, 80, .15);
   --h-plg: #3fb950;  --h-plg-s: rgba(63, 185, 80, .15);
 
-  --ok: #3fb950;   --ok-s: rgba(63, 185, 80, .15);
+  --ok: #3fb950;   --ok-s: rgba(63, 185, 80, .14);
   --warn: #d29922; --warn-s: rgba(210, 153, 34, .15);
-  --err: #f85149;  --err-s: rgba(248, 81, 73, .15);
+  --err: #ff6a62;  --err-s: rgba(248, 81, 73, .13);
   --info: #4493f8; --info-s: rgba(68, 147, 248, .15);
-
-  --r-ctl: 6px;
-  --r-card: 8px;
-  --r-sheet: 12px;
 
   /* Filled state pills (open, merged/done, closed) with white text: --ok misses contrast behind text. */
   --st-open: #238636;
@@ -81,152 +118,69 @@
   --syn-com: #9198a1;
 }
 
-/* GitHub light. */
 :root[data-theme="light"] {
   color-scheme: light;
   --bg: #ffffff;  --page: #ffffff;
   --surface: #f6f8fa;  --surf: #f6f8fa;
   --sunk: #f6f8fa;
-  --raise: #eff2f5;  --hover: #eff2f5;
+  --raise: #eaeef2;  --hover: #eaeef2;
   --card: #f6f8fa;
+  --float: #ffffff;
   --line: #d1d9e0;
+  --thin: #e4e9ee;
   --ink: #1f2328;
-  --ink2: #59636e;
-  --ink3: #656d76;
+  --ink2: #525b65;
+  --ink3: #616a73;
 
-  --st-open: #1f883d;
+  --st-open: #1a7f37;
   --st-merged: #8250df;
   --st-closed: #cf222e;
 
   --accent: #0969da;
   --acc-fill: #0969da;
-  --acc-text: #0969da;
-  --on-accent: #ffffff;
-  --sel: #ddf4ff;
+  --sel: color-mix(in srgb, var(--accent) 9%, transparent);
+  --shadow: 0 12px 34px rgba(31, 35, 40, .18);
 
-  --h-ov: #0969da;   --h-ov-s: rgba(9, 105, 218, .10);
+  --h-ov-s: color-mix(in srgb, var(--accent) 10%, transparent);
   --h-term: #bc4c00; --h-term-s: rgba(188, 76, 0, .10);
-  --h-file: #0969da; --h-file-s: rgba(9, 105, 218, .10);
-  --h-log: #9a6700;  --h-log-s: rgba(154, 103, 0, .10);
-  --h-svc: #8250df;  --h-svc-s: rgba(130, 80, 223, .10);
-  --h-sw: #9a6700;   --h-sw-s: rgba(154, 103, 0, .10);
-  --h-usr: #1a7f37;  --h-usr-s: rgba(26, 127, 55, .10);
-  --h-plg: #1a7f37;  --h-plg-s: rgba(26, 127, 55, .10);
+  --h-file-s: color-mix(in srgb, var(--accent) 10%, transparent);
+  --h-log: #8a5c00;  --h-log-s: rgba(154, 103, 0, .10);
+  --h-svc: #7a45d6;  --h-svc-s: rgba(130, 80, 223, .10);
+  --h-sw: #8a5c00;   --h-sw-s: rgba(154, 103, 0, .10);
+  --h-usr: #187533;  --h-usr-s: rgba(26, 127, 55, .10);
+  --h-plg: #187533;  --h-plg-s: rgba(26, 127, 55, .10);
 
-  --ok: #187833;   --ok-s: rgba(26, 127, 55, .10);
-  --warn: #8f5f00; --warn-s: rgba(154, 103, 0, .10);
-  --err: #d1242f;  --err-s: rgba(209, 36, 47, .10);
+  --ok: #187533;   --ok-s: rgba(26, 127, 55, .11);
+  --warn: #8a5c00; --warn-s: rgba(154, 103, 0, .11);
+  --err: #c21f2b;  --err-s: rgba(209, 36, 47, .09);
   --info: #0969da; --info-s: rgba(9, 105, 218, .10);
 
   --syn-kw: #cf222e; --syn-fn: #8250df; --syn-str: #0a3069;
   --syn-num: #0550ae; --syn-type: #953800; --syn-com: #59636e;
 }
 
-/* Classic dark = OLED (unchanged values). Also resets the GitHub-only kit tokens. */
-:root[data-palette="classic"] {
-  color-scheme: dark;
-  /* superfici OLED */
-  --bg: #000000;
-  --surface: #0e0e10;
-  --sunk: #18181b;
-  --raise: #222226;          /* ErvisioRepo: hover/elemento attivo dentro --sunk */
+/* Pure black, for OLED screens. */
+:root[data-theme="black"] {
+  --bg: #000000;  --page: #000000;
+  --surface: #0e0e10;  --surf: #0e0e10;
+  --sunk: #0e0e10;
+  --raise: #1f1f23;  --hover: #1f1f23;
+  --card: #0e0e10;
+  --float: #131316;
+  --line: #37373d;
+  --thin: #212125;
   --ink: #f4f4f6;
   --ink2: #b0b0ba;
-  --ink3: #8f8f9a;
-
-  --bd: transparent;
-  --edge: var(--sunk);
-  --field: var(--sunk);
-
-  /* hue di sezione del core */
-  --h-ov: #9db4ff;   --h-ov-s: rgba(157, 180, 255, .14);
-  --h-term: #4fd6be; --h-term-s: rgba(79, 214, 190, .14);
-  --h-file: #64b5ff; --h-file-s: rgba(100, 181, 255, .14);
-  --h-log: #ffb547;  --h-log-s: rgba(255, 181, 71, .14);
-  --h-svc: #b49cff;  --h-svc-s: rgba(180, 156, 255, .14);
-  --h-sw: #ff9a6b;   --h-sw-s: rgba(255, 154, 107, .14);
-  --h-usr: #ff8ac4;  --h-usr-s: rgba(255, 138, 196, .14);
-  --h-plg: #c6e36a;  --h-plg-s: rgba(198, 227, 106, .14);
-
-  /* stato */
-  --ok: #3ddc97;   --ok-s: rgba(61, 220, 151, .13);
-  --warn: #ffd166; --warn-s: rgba(255, 209, 102, .13);
-  --err: #ff6b81;  --err-s: rgba(255, 107, 129, .13);
-  --info: #6cb6ff; --info-s: rgba(108, 182, 255, .13);
-
-  /* raggi del core */
-  --r-ctl: 12px;   /* campi, pulsanti, righe, chip */
-  --r-card: 18px;  /* card, blocchi codice */
-  --r-sheet: 20px; /* pannello contenuti, dialog */
-
-  /* sintassi (Shiki genera il tema da questi) */
-  --syn-kw: #ff8ac4;
-  --syn-fn: #64b5ff;
-  --syn-str: #c6e36a;
-  --syn-num: #ffb547;
-  --syn-type: #4fd6be;
-  --syn-com: #8f8f9a;
+  --ink3: #93939e;
+  --shadow: 0 0 0 1px #2b2b30, 0 12px 34px #000;
+  --syn-com: #93939e;
 }
 
-/* Classic light = soft. */
-:root[data-palette="classic"][data-theme="light"] {
-  color-scheme: light;
-  --bg: #ececef;
-  --surface: #f7f7f9;
-  --sunk: #ffffff;
-  --raise: #ededf1;
-  --ink: #16161a;
-  --ink2: #50505b;
-  --ink3: #6b6b76;
-  --h-ov: #3d5bd6;   --h-ov-s: rgba(61, 91, 214, .10);
-  --h-term: #0b7d6b; --h-term-s: rgba(11, 125, 107, .10);
-  --h-file: #1468c2; --h-file-s: rgba(20, 104, 194, .10);
-  --h-log: #a85f00;  --h-log-s: rgba(168, 95, 0, .10);
-  --h-svc: #6a45d8;  --h-svc-s: rgba(106, 69, 216, .10);
-  --h-sw: #b4501c;   --h-sw-s: rgba(180, 80, 28, .10);
-  --h-usr: #b8327a;  --h-usr-s: rgba(184, 50, 122, .10);
-  --h-plg: #5c7a00;  --h-plg-s: rgba(92, 122, 0, .10);
-  --ok: #0f7a50;   --ok-s: rgba(15, 122, 80, .10);
-  --warn: #8a6100; --warn-s: rgba(138, 97, 0, .10);
-  --err: #c42d4a;  --err-s: rgba(196, 45, 74, .10);
-  --info: #1468c2; --info-s: rgba(20, 104, 194, .10);
-  --syn-kw: #b8327a; --syn-fn: #1468c2; --syn-str: #5c7a00;
-  --syn-num: #a85f00; --syn-type: #0b7d6b; --syn-com: #6b6b76;
-}
-
-/* Console (Variant Studio round 001, variant B), classic palette only: flat page under one top bar. The core
-   surfaces are remapped so the kit (cards, inputs, menus) follows the Console palette without its own rules. */
-:root[data-palette="classic"][data-layout="console"] {
-  --accent: #7c8cff;
-  --acc-fill: var(--accent);
-  --acc-text: color-mix(in srgb, var(--accent) 80%, #fff);
-  --sel: color-mix(in srgb, var(--accent) 18%, transparent);
-  --on-accent: #0b0c14;
-  --page: #0a0b10;
-  --surf: #111218;
-  --card: rgba(255, 255, 255, .035);
-  --hover: rgba(255, 255, 255, .06);
-  --line: rgba(255, 255, 255, .07);
-  --bg: var(--page);
-  --surface: var(--surf);
-  --sunk: rgba(255, 255, 255, .045);
-  --raise: var(--hover);
-  --ink: #eef0f6;
-  --ink2: #b6b9c6;
-  --ink3: #8d91a2;
-}
-:root[data-palette="classic"][data-layout="console"][data-theme="light"] {
-  --acc-fill: color-mix(in srgb, var(--accent) 64%, #000);
-  --acc-text: color-mix(in srgb, var(--accent) 62%, #000);
-  --sel: color-mix(in srgb, var(--accent) 14%, transparent);
-  --on-accent: #fff;
-  --page: #f3f4f8;
-  --surf: #fff;
-  --card: rgba(20, 24, 40, .035);
-  --hover: rgba(20, 24, 40, .06);
-  --line: rgba(20, 24, 40, .09);
-  --sunk: rgba(20, 24, 40, .04);
-  --ink: #14161d;
-  --ink2: #474b59;
-  --ink3: #5b5f6e;
-}
+:root[data-accent="lilac"] { --accent: #a3a2ff; --acc-fill: #625dde; }
+:root[data-accent="green"] { --accent: #3fb950; --acc-fill: #1a7f37; }
+:root[data-accent="orange"] { --accent: #f0883e; --acc-fill: #bc4c00; }
+:root[data-accent="pink"] { --accent: #f778ba; --acc-fill: #bf3989; }
+:root[data-theme="light"][data-accent="lilac"] { --accent: #5a54d1; --acc-fill: #5a54d1; }
+:root[data-theme="light"][data-accent="green"] { --accent: #1a7f37; --acc-fill: #1a7f37; }
+:root[data-theme="light"][data-accent="orange"] { --accent: #b84a00; --acc-fill: #b84a00; }
+:root[data-theme="light"][data-accent="pink"] { --accent: #b83482; --acc-fill: #b83482; }

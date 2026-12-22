@@ -20,10 +20,6 @@
   "reason.subscribed": "Watching",
   "reason.comment": "Comment",
   "reason.state_change": "State change",
-  "subject.issue": "Issue",
-  "subject.pull_request": "Pull request",
-  "subject.release": "Release",
-  "subject.commit": "Commit",
   "view.unread": "Inbox",
   "view.review": "Review",
   "view.assigned": "Assigned",
@@ -34,7 +30,6 @@
   "loading": "Loading…",
   "loadError": "Could not load the notifications.",
   "preview": "Preview",
-  "pick": "Pick a notification to see it here.",
   "state.open": "Open",
   "state.closed": "Closed",
   "state.merged": "Merged",
@@ -47,5 +42,7 @@
   "empty.assigned": "Nothing assigned to you",
   "notice.title": "Your account",
   "notice.token": "The access token \"{name}\" expires {when}. After that the programs that use it can no longer sign in.",
-  "notice.tokens": "All tokens"
+  "notice.tokens": "All tokens",
+  "noMatch": "No notification matches",
+  "retry": "Try again"
 }

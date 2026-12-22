@@ -39,7 +39,7 @@ export function OrgInviteAccept({ token }: { token?: string }) {
 
   return (
     <Page section="pr" title={t("accept.title")}>
-      <Card title={t("accept.title")}>
+      <Card>
         <div className="acc-form">
           <p>{t("accept.body")}</p>
           {error && <p className="auth-error" role="alert">{error}</p>}

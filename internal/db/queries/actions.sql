@@ -265,6 +265,10 @@ WHERE repo_id = @repo_id
   AND (@status::text = '' OR status = @status::text OR conclusion = @status::text)
   AND (@ref::text = '' OR ref = @ref::text)
   AND (@sha::text = '' OR sha = @sha::text)
+  AND (@query::text = '' OR strpos(lower(title), lower(@query::text)) > 0
+       OR strpos(lower(workflow_name), lower(@query::text)) > 0
+       OR strpos(lower(regexp_replace(ref, '^refs/[a-z]+/', '')), lower(@query::text)) > 0
+       OR starts_with(sha, lower(@query::text)) OR '#' || run_number = @query::text)
   AND (@actor::text = '' OR lower(system_actor) = lower(@actor::text)
        OR actor_id = (SELECT n.id FROM namespaces n WHERE n.name_lower = lower(@actor::text)))
   AND (sqlc.narg('created_from')::timestamptz IS NULL OR created_at >= sqlc.narg('created_from')::timestamptz)
@@ -792,6 +796,10 @@ SELECT id, external, created_at FROM (
       AND (@status::text = '' OR r.status = @status::text OR r.conclusion = @status::text)
       AND (@ref::text = '' OR r.ref = @ref::text)
       AND (@sha::text = '' OR r.sha = @sha::text)
+      AND (@query::text = '' OR strpos(lower(r.title), lower(@query::text)) > 0
+           OR strpos(lower(r.workflow_name), lower(@query::text)) > 0
+           OR strpos(lower(regexp_replace(r.ref, '^refs/[a-z]+/', '')), lower(@query::text)) > 0
+           OR starts_with(r.sha, lower(@query::text)) OR '#' || r.run_number = @query::text)
       AND (@actor::text = '' OR lower(r.system_actor) = lower(@actor::text)
            OR r.actor_id = (SELECT n.id FROM namespaces n WHERE n.name_lower = lower(@actor::text)))
       AND (sqlc.narg('created_from')::timestamptz IS NULL OR r.created_at >= sqlc.narg('created_from')::timestamptz)
@@ -804,6 +812,10 @@ SELECT id, external, created_at FROM (
       AND (@status::text = '' OR x.status = @status::text OR x.conclusion = @status::text)
       AND (@ref::text = '' OR x.ref = @ref::text)
       AND (@sha::text = '' OR x.sha = @sha::text)
+      AND (@query::text = '' OR strpos(lower(x.title), lower(@query::text)) > 0
+           OR strpos(lower(x.workflow_name), lower(@query::text)) > 0
+           OR strpos(lower(regexp_replace(x.ref, '^refs/[a-z]+/', '')), lower(@query::text)) > 0
+           OR starts_with(x.sha, lower(@query::text)) OR '#' || x.run_number = @query::text)
       AND (@actor::text = '' OR lower(x.actor_login) = lower(@actor::text))
       AND (sqlc.narg('created_from')::timestamptz IS NULL OR x.created_at >= sqlc.narg('created_from')::timestamptz)
       AND (sqlc.narg('created_to')::timestamptz IS NULL OR x.created_at < sqlc.narg('created_to')::timestamptz)
@@ -825,6 +837,10 @@ WHERE repo_id = @repo_id
   AND (@status::text = '' OR status = @status::text OR conclusion = @status::text)
   AND (@ref::text = '' OR ref = @ref::text)
   AND (@sha::text = '' OR sha = @sha::text)
+  AND (@query::text = '' OR strpos(lower(title), lower(@query::text)) > 0
+       OR strpos(lower(workflow_name), lower(@query::text)) > 0
+       OR strpos(lower(regexp_replace(ref, '^refs/[a-z]+/', '')), lower(@query::text)) > 0
+       OR starts_with(sha, lower(@query::text)) OR '#' || run_number = @query::text)
   AND (@actor::text = '' OR lower(actor_login) = lower(@actor::text))
   AND (sqlc.narg('created_from')::timestamptz IS NULL OR created_at >= sqlc.narg('created_from')::timestamptz)
   AND (sqlc.narg('created_to')::timestamptz IS NULL OR created_at < sqlc.narg('created_to')::timestamptz);

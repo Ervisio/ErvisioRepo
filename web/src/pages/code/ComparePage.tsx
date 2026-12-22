@@ -10,7 +10,7 @@ import { CommitRow } from "./HistoryPages.tsx";
 /** Commits and diff between two refs (three-dot: changes on head since the merge base). */
 export function ComparePage({ owner, name, base, head }: { owner: string; name: string; base?: string; head?: string }) {
   return (
-    <RepoFrame owner={owner} name={name} tab="branches" head={false}>
+    <RepoFrame owner={owner} name={name} tab="branches">
       {(repo) => <CompareBody repo={repo} base={base || repo.defaultBranch} head={head ?? ""} />}
     </RepoFrame>
   );
@@ -58,7 +58,7 @@ function CompareBody({ repo, base, head }: { repo: Repo; base: string; head: str
                   {c.commits.length === 0 ? (
                     <p className="ui-note acc-pad">{t("compare.identical")}</p>
                   ) : (
-                    <ul className="rp-list">
+                    <ul className="ui-rows">
                       {c.commits.map((x) => (
                         <CommitRow key={x.sha} repo={repo} c={x} />
                       ))}

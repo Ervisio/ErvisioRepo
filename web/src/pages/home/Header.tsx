@@ -152,7 +152,7 @@ function Finder({ repos, pins }: { repos?: Repo[]; pins?: Repo[] }) {
           onBlur={() => setOpen(false)}
           onKeyDown={onKey}
         />
-        {count !== undefined && <small>{t(count === 1 ? "find.count.one" : "find.count.other", { count: count >= 100 ? "100+" : count })}</small>}
+        {count !== undefined && <small>{t(count === 1 ? "find.count.one" : "find.count.other", { count })}</small>}
       </label>
       <ul id={id} role="listbox" aria-label={t("find.results")} className="hp-results" hidden={!shown || results.length === 0}>
         {results.map((r, i) => (

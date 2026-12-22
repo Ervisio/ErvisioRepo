@@ -1,32 +1,39 @@
-import { Link, useParams, useRouterState } from "@tanstack/react-router";
-import type { ReactNode } from "react";
-import { useSession } from "../../api/identity.ts";
-import { useNextHere } from "../../auth/next.ts";
+import { useParams, useRouterState, useSearch } from "@tanstack/react-router";
+import type { ComponentProps, ReactNode } from "react";
 import type { IconName } from "../Icon.tsx";
+import { ShellLink } from "./ShellLink.tsx";
 
 // Single source of navigation data. Labels are keys of the "shell" namespace.
 
 export type Section = "code" | "pr" | "issue" | "act" | "pkg";
 
-type GlobalTo = "/" | "/code" | "/explore" | "/repos" | "/orgs" | "/notifications" | "/todo" | "/settings" | "/login" | "/new/import";
+type GlobalTo = "/" | "/code" | "/explore" | "/repos" | "/orgs" | "/notifications" | "/todo" | "/new/import";
 type AdminTo = "/admin" | "/admin/users" | "/admin/settings" | "/admin/storage" | "/admin/runners" | "/admin/connectors" | "/admin/updates" | "/admin/audit";
 
-export type NavItem = { to: GlobalTo | AdminTo; icon: IconName; labelKey: string; section?: Section };
+/** `shortKey`: the label where the room is little (the foot of the sidebar). */
+export type NavItem = { to: GlobalTo | AdminTo; icon: IconName; labelKey: string; shortKey?: string };
 
 export const homeItem: NavItem = { to: "/", icon: "home", labelKey: "nav.home" };
-export const exploreItem: NavItem = { to: "/explore", icon: "search", labelKey: "nav.explore", section: "code" };
-export const reposItem: NavItem = { to: "/repos", icon: "book", labelKey: "nav.repos", section: "code" };
-const codeHubItem: NavItem = { to: "/code", icon: "code", labelKey: "nav.ervisioCode", section: "code" };
-export const orgsItem: NavItem = { to: "/orgs", icon: "users", labelKey: "nav.orgs", section: "pr" };
-export const inboxItem: NavItem = { to: "/notifications", icon: "bell", labelKey: "nav.notifications", section: "issue" };
+export const inboxItem: NavItem = { to: "/notifications", icon: "bell", labelKey: "nav.notifications" };
 /** My ToDo: items assigned to me across the lists I can open. */
-export const todoItem: NavItem = { to: "/todo", icon: "todo", labelKey: "nav.todo", section: "issue" };
-export const accountItem: NavItem = { to: "/settings", icon: "gear", labelKey: "nav.account", section: "issue" };
-const signInItem: NavItem = { to: "/login", icon: "lock", labelKey: "nav.signIn", section: "issue" };
+export const todoItem: NavItem = { to: "/todo", icon: "todo", labelKey: "nav.todo" };
+export const reposItem: NavItem = { to: "/repos", icon: "book", labelKey: "nav.allRepos" };
+export const exploreItem: NavItem = { to: "/explore", icon: "globe", labelKey: "nav.explore" };
+export const orgsItem: NavItem = { to: "/orgs", icon: "users", labelKey: "nav.orgs" };
+const codeHubItem: NavItem = { to: "/code", icon: "terminal", labelKey: "nav.ervisioCode" };
+// One entry for the whole admin block: its pages have the settings menu.
+const adminItem: NavItem = { to: "/admin", icon: "shield", labelKey: "group.admin", shortKey: "nav.admin" };
 /** Import a repository from another Git server: in the New menu, beside New repository. */
-export const importItem: NavItem = { to: "/new/import", icon: "download", labelKey: "new.import", section: "code" };
-// One entry for the whole admin block: the admin frame has its own sub-navigation.
-const adminItem: NavItem = { to: "/admin", icon: "shield", labelKey: "group.admin", section: "act" };
+export const importItem: NavItem = { to: "/new/import", icon: "download", labelKey: "new.import" };
+
+/** The pages a signed-in user reaches from everywhere: the top of the sidebar, without "All repositories". */
+export const mainItems: readonly NavItem[] = [homeItem, inboxItem, todoItem];
+/** The foot of the sidebar. */
+export const siteItems = (admin: boolean): readonly NavItem[] => [exploreItem, orgsItem, codeHubItem, ...(admin ? [adminItem] : [])];
+
+/** The name of an entry with its open items: "ToDo, 4 open". */
+export const withCount = (t: (key: string, params?: Record<string, string | number>) => string, name: string, count: number) =>
+  t(count === 1 ? "section.openOne" : "section.open", { name, count });
 
 /** Administration channels of the Console, shown to instance admins only. */
 export const adminItems: readonly NavItem[] = [
@@ -39,13 +46,6 @@ export const adminItems: readonly NavItem[] = [
   { to: "/admin/updates", icon: "download", labelKey: "nav.updates" },
   { to: "/admin/audit", icon: "clock", labelKey: "nav.audit" },
 ];
-
-/** Global pages, listed in the site menu. */
-export function useNavItems(): readonly NavItem[] {
-  const user = useSession().data;
-  if (!user) return [homeItem, exploreItem, signInItem];
-  return [homeItem, reposItem, codeHubItem, exploreItem, orgsItem, inboxItem, todoItem, ...(user.role === "admin" ? [adminItem] : []), accountItem];
-}
 
 /* Repository context. `sub` is the first path segment after /owner/name that makes the item active. */
 type RepoTo =
@@ -60,52 +60,48 @@ type RepoTo =
   | "/$owner/$name/actions"
   | "/$owner/$name/todo"
   | "/$owner/$name/settings";
-export type RepoNavItem = { to: RepoTo; sub: string; icon: IconName; labelKey: string; section: Section };
-export type NavGroup<T> = { titleKey: string; items: T[] };
+export type RepoNavItem = { to: RepoTo; sub: string; icon: IconName; labelKey: string; shortKey?: string };
 
-/** `hasTodo`: the caller can open the shared ToDo list of the repository. */
-export function repoGroups(canAdmin: boolean, hasTodo = false): NavGroup<RepoNavItem>[] {
-  return [
-    {
-      titleKey: "group.code",
-      items: [
-        { to: "/$owner/$name", sub: "", icon: "code", labelKey: "repo.code", section: "code" },
-        { to: "/$owner/$name/commits", sub: "commits", icon: "commit", labelKey: "repo.commits", section: "code" },
-        { to: "/$owner/$name/branches", sub: "branches", icon: "branch", labelKey: "repo.branches", section: "code" },
-        { to: "/$owner/$name/tags", sub: "tags", icon: "tag", labelKey: "repo.tags", section: "code" },
-        { to: "/$owner/$name/releases", sub: "releases", icon: "pkg", labelKey: "repo.releases", section: "pkg" },
-        { to: "/$owner/$name/search", sub: "search", icon: "search", labelKey: "repo.search", section: "code" },
-      ],
-    },
-    {
-      titleKey: "group.collab",
-      items: [
-        { to: "/$owner/$name/issues", sub: "issues", icon: "issue", labelKey: "repo.issues", section: "issue" },
-        { to: "/$owner/$name/pulls", sub: "pulls", icon: "pr", labelKey: "repo.pulls", section: "pr" },
-        ...(hasTodo ? [{ to: "/$owner/$name/todo", sub: "todo", icon: "todo", labelKey: "repo.todo", section: "issue" } as RepoNavItem] : []),
-      ],
-    },
-    { titleKey: "group.automation", items: [{ to: "/$owner/$name/actions", sub: "actions", icon: "play", labelKey: "repo.actions", section: "act" }] },
-    ...(canAdmin ? [{ titleKey: "group.manage", items: [{ to: "/$owner/$name/settings", sub: "settings", icon: "gear", labelKey: "repo.settings", section: "issue" }] }] as NavGroup<RepoNavItem>[] : []),
-  ];
-}
+const repoMain: readonly RepoNavItem[] = [
+  { to: "/$owner/$name", sub: "", icon: "code", labelKey: "repo.code" },
+  { to: "/$owner/$name/actions", sub: "actions", icon: "play", labelKey: "repo.actions" },
+  { to: "/$owner/$name/releases", sub: "releases", icon: "pkg", labelKey: "repo.releases" },
+  { to: "/$owner/$name/todo", sub: "todo", icon: "todo", labelKey: "repo.todo" },
+  { to: "/$owner/$name/pulls", sub: "pulls", icon: "pr", labelKey: "repo.pulls", shortKey: "repo.pullsShort" },
+  { to: "/$owner/$name/issues", sub: "issues", icon: "issue", labelKey: "repo.issues" },
+];
+/** The pages under the code: small links in the open sidebar, a menu elsewhere. */
+const repoCode: readonly RepoNavItem[] = [
+  { to: "/$owner/$name/commits", sub: "commits", icon: "commit", labelKey: "repo.commits" },
+  { to: "/$owner/$name/branches", sub: "branches", icon: "branch", labelKey: "repo.branches" },
+  { to: "/$owner/$name/tags", sub: "tags", icon: "tag", labelKey: "repo.tags" },
+  { to: "/$owner/$name/search", sub: "search", icon: "search", labelKey: "repo.search", shortKey: "repo.searchShort" },
+];
+const repoSettings: RepoNavItem = { to: "/$owner/$name/settings", sub: "settings", icon: "gear", labelKey: "repo.settings" };
 
-const repoPrimary = ["", "issues", "pulls", "todo", "actions", "releases"];
+/** What the navigation needs to know about a repository; undefined fields are not known yet. */
+export type RepoNavFacts = { hiddenSections?: readonly string[]; openTodoCount?: number; permission?: string };
+export type RepoNav = { main: RepoNavItem[]; hidden: RepoNavItem[]; code: readonly RepoNavItem[]; settings?: RepoNavItem };
 
-/** Repository pages split for the Console top bar: the main tabs, the rest under "More", and Settings last. */
-export function repoTabs(canAdmin: boolean, hasTodo = false): { main: RepoNavItem[]; more: RepoNavItem[]; settings?: RepoNavItem } {
-  const all = repoGroups(canAdmin, hasTodo).flatMap((g) => g.items);
+/**
+ * The sections of a repository: the ones in the navigation, the ones an admin left out of it, the pages under the
+ * code, and the settings. The ToDo section only for people who can open the list (its count is there only for them).
+ */
+export function repoNav(repo: RepoNavFacts | undefined, instanceAdmin = false): RepoNav {
+  const all = repoMain.filter((i) => i.sub !== "todo" || repo?.openTodoCount !== undefined);
+  const isHidden = (i: RepoNavItem) => !!repo?.hiddenSections?.includes(i.sub);
   return {
-    main: repoPrimary.map((sub) => all.find((i) => i.sub === sub)).filter((i): i is RepoNavItem => !!i),
-    more: all.filter((i) => !repoPrimary.includes(i.sub) && i.sub !== "settings"),
-    settings: all.find((i) => i.sub === "settings"),
+    main: all.filter((i) => !isHidden(i)),
+    hidden: all.filter(isHidden),
+    code: repoCode,
+    settings: instanceAdmin || repo?.permission === "admin" ? repoSettings : undefined,
   };
 }
 
 const globalPages: [prefix: string, labelKey: string][] = [
   ["/notifications", "nav.notifications"],
   ["/todo", "nav.todo"],
-  ["/repos", "nav.repos"],
+  ["/repos", "nav.allRepos"],
   ["/explore", "nav.explore"],
   ["/orgs", "nav.orgs"],
   ["/settings", "user.settings"],
@@ -113,33 +109,62 @@ const globalPages: [prefix: string, labelKey: string][] = [
   ["/new/import", "nav.import"],
 ];
 
-/** Label key of a global page for the Console breadcrumb; undefined when the page has none (profiles, catalog). */
+/** Label key of a global page; undefined when the page has none (profiles, catalog). */
 export function globalPageKey(pathname: string): string | undefined {
-  if (pathname === "/") return "nav.dashboard";
+  if (pathname === "/") return "nav.home";
   if (pathname === "/code" || pathname === "/code/") return codeHubItem.labelKey;
   return globalPages.find(([p]) => pathname === p || pathname.startsWith(`${p}/`))?.[1];
 }
 
-/** Sub-page key of a repository path: "" for code pages. */
+const segments = (pathname: string) => pathname.split("/").filter(Boolean);
+const repoSubs = [...repoMain, ...repoCode, repoSettings].map((i) => i.sub);
+
+/** Section of a repository path: "" for the code and the pages of files. A commit and a comparison belong to the commits. */
 export function repoSub(pathname: string): string {
-  const seg = pathname.split("/").filter(Boolean)[2] ?? "";
-  return ["issues", "pulls", "todo", "commits", "branches", "tags", "releases", "search", "actions", "settings"].includes(seg) ? seg : "";
+  const seg = segments(pathname)[2] ?? "";
+  if (seg === "commit" || seg === "compare") return "commits";
+  return repoSubs.includes(seg) ? seg : "";
+}
+
+/**
+ * Pages that need the width: a folder, a file, a commit, a comparison, a run, the changes of a pull request. They
+ * have a sidebar preference of their own and ignore the centred column. `split`: the lists of runs and commits show
+ * the open item beside them.
+ */
+export function readingPage(ctx: ShellContext, pathname: string, search: { path?: unknown; tab?: unknown }, split: boolean): boolean {
+  if (ctx.kind !== "repo") return false;
+  const [, , sub = "", kind = ""] = segments(pathname);
+  if (sub === "") return !!search.path;
+  if (["blob", "edit", "new", "commit", "compare", "tree", "blame"].includes(sub)) return true;
+  if (sub === "actions") return kind === "runs" || (split && !kind);
+  if (sub === "commits") return split;
+  return sub === "pulls" && !!kind && search.tab === "files";
+}
+
+export type SettingsKind = "repo" | "org" | "account" | "admin";
+
+/** The settings a page belongs to: their sections take the place of the navigation in the sidebar. */
+export function settingsKind(ctx: ShellContext, pathname: string, search: { tab?: unknown }): SettingsKind | undefined {
+  if (ctx.kind === "repo") return repoSub(pathname) === "settings" ? "repo" : undefined;
+  if (ctx.kind === "org") return typeof search.tab === "string" && isOrgSettingsTab(search.tab) ? "org" : undefined;
+  const [first] = segments(pathname);
+  return first === "settings" ? "account" : first === "admin" ? "admin" : undefined;
 }
 
 /* Organization context: the org page tabs, opened with ?tab=. */
 export type OrgTab = "repos" | "members" | "teams" | "invites" | "hooks" | "secrets" | "variables" | "runners" | "oauth-apps" | "apps" | "installations" | "credentials" | "settings";
-export type OrgNavItem = { tab: OrgTab; icon: IconName; section: Section };
+export type OrgNavItem = { tab: OrgTab; icon: IconName };
 
 /** Outsiders (signed out or non-members) only see the public repositories. */
 export function orgTabs(canManage: boolean, isOwner: boolean, member: boolean): OrgNavItem[] {
-  if (!member) return [{ tab: "repos", icon: "book", section: "code" }];
+  if (!member) return [{ tab: "repos", icon: "book" }];
   return [
-    { tab: "repos", icon: "book", section: "code" },
-    { tab: "members", icon: "users", section: "pr" },
-    { tab: "teams", icon: "users", section: "pr" },
-    ...(canManage ? [{ tab: "invites" as const, icon: "plus" as const, section: "pr" as const }] : []),
+    { tab: "repos", icon: "book" },
+    { tab: "members", icon: "users" },
+    { tab: "teams", icon: "layers" },
+    ...(canManage ? [{ tab: "invites" as const, icon: "mail" as const }] : []),
     // Webhooks, remote credentials, secrets, variables, runners, Apps and OAuth apps live under Settings, in its own sub-navigation.
-    ...(isOwner ? [{ tab: "settings" as const, icon: "gear" as const, section: "issue" as const }] : []),
+    ...(isOwner ? [{ tab: "settings" as const, icon: "gear" as const }] : []),
   ];
 }
 
@@ -149,10 +174,11 @@ export const isOrgSettingsTab = (tab: string): tab is OrgSettingsTab => (orgSett
 
 export type ShellContext =
   | { kind: "global" }
+  | { kind: "profile"; owner: string }
   | { kind: "repo"; owner: string; name: string }
   | { kind: "org"; org: string };
 
-/** Where the user is: a repository, an organization or the global pages. */
+/** Where the user is: a repository, an organization, the profile of somebody or the global pages. */
 export function useShellContext(): ShellContext {
   const p = useParams({ strict: false }) as { owner?: string; name?: string; org?: string };
   // Only the root matches an address without a page, but the parameters of the nearest route stay around.
@@ -160,30 +186,20 @@ export function useShellContext(): ShellContext {
   if (!found) return { kind: "global" };
   if (p.owner && p.name) return { kind: "repo", owner: p.owner, name: p.name };
   if (p.org) return { kind: "org", org: p.org };
+  if (p.owner) return { kind: "profile", owner: p.owner };
   return { kind: "global" };
 }
 
 export const usePathname = () => useRouterState({ select: (s) => s.location.pathname });
 
-export function NavLink({ item, label, className, iconOnly, children }: {
-  item: NavItem;
-  label: string;
-  className: string;
-  iconOnly?: boolean;
-  children?: ReactNode;
-}) {
-  const nextHere = useNextHere();
-  return (
-    <Link
-      to={item.to}
-      search={item.to === "/login" ? nextHere : undefined}
-      className={item.section ? `${className} sec-${item.section}` : className}
-      aria-label={iconOnly ? label : undefined}
-      title={iconOnly ? label : undefined}
-      activeProps={{ "aria-current": "page" }}
-      activeOptions={{ exact: item.to === "/" || item.to === "/code" || item === adminItems[0] }}
-    >
-      {children}
-    </Link>
-  );
+/** Search parameters of the page, whatever its route. */
+export const usePageSearch = () => useSearch({ strict: false }) as { tab?: string; path?: string; ref?: string; section?: string };
+
+/** True for the entry the page belongs to. The list of organizations is not the page of one. */
+const isOpen = (item: NavItem, pathname: string) =>
+  pathname === item.to || (item.to !== "/" && item.to !== "/orgs" && pathname.startsWith(`${item.to}/`));
+
+/** A link to a global page, marked when it is the open one. */
+export function NavLink({ item, ...rest }: { item: NavItem; children: ReactNode } & Omit<ComponentProps<"a">, "href" | "ref">) {
+  return <ShellLink to={item.to} current={isOpen(item, usePathname()) ? "page" : undefined} {...rest} />;
 }

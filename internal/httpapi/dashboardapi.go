@@ -215,16 +215,11 @@ func (s *v1Server) UpdateUserPreferences(ctx context.Context, req v1gen.UpdateUs
 	if req.Body == nil {
 		return badRequest("a request body is required"), nil
 	}
-	var theme, layout *string
-	if req.Body.Theme != nil {
-		t := string(*req.Body.Theme)
-		theme = &t
-	}
-	if req.Body.Layout != nil {
-		l := string(*req.Body.Layout)
-		layout = &l
-	}
-	p, err := s.dashboard.UpdatePreferences(ctx, principal(ctx), theme, layout)
+	b := req.Body
+	// layout is accepted and ignored: there is one since 1.38.
+	p, err := s.dashboard.UpdatePreferences(ctx, principal(ctx), dashboard.PreferencesUpdate{Theme: optName(b.Theme),
+		Accent: optName(b.Accent), Density: optName(b.Density), Width: optName(b.Width), SidebarNav: optName(b.SidebarNav),
+		SidebarReading: optName(b.SidebarReading), SplitView: b.SplitView, SingleKeys: b.SingleKeys})
 	if err != nil {
 		return dashFail[v1gen.UpdateUserPreferencesResponseObject](err)
 	}
@@ -232,7 +227,18 @@ func (s *v1Server) UpdateUserPreferences(ctx context.Context, req v1gen.UpdateUs
 }
 
 func prefsDTO(p dashboard.Preferences) v1gen.UserPreferences {
-	return v1gen.UserPreferences{Theme: v1gen.UserPreferencesTheme(p.Theme), Layout: v1gen.UserPreferencesLayout(p.Layout)}
+	return v1gen.UserPreferences{Theme: v1gen.UserPreferencesTheme(p.Theme), Accent: v1gen.UiAccent(p.Accent),
+		Density: v1gen.UiDensity(p.Density), Width: v1gen.UiWidth(p.Width), SidebarNav: v1gen.UiSidebarNav(p.SidebarNav),
+		SidebarReading: v1gen.UiSidebarReading(p.SidebarReading), SplitView: p.SplitView, SingleKeys: p.SingleKeys}
+}
+
+// optName turns an optional enum value into an optional string.
+func optName[E ~string](v *E) *string {
+	if v == nil {
+		return nil
+	}
+	s := string(*v)
+	return &s
 }
 
 var unauthenticated = problemResponse{status: http.StatusUnauthorized, detail: dashboard.ErrUnauthenticated.Error()}

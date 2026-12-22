@@ -1,6 +1,7 @@
-import { createRootRoute, createRoute, createRouter, Outlet, redirect, type AnyRoute } from "@tanstack/react-router";
-import { Suspense, type ComponentType, type ReactNode } from "react";
+import { createRootRoute, createRoute, createRouter, Navigate, Outlet, redirect, type AnyRoute } from "@tanstack/react-router";
+import { Suspense, useEffect, type ComponentType, type ReactNode } from "react";
 import { USER_ROLES } from "./api/admin.ts";
+import { isUnauthenticated, useSession } from "./api/identity.ts";
 import { Protected } from "./auth/Protected.tsx";
 import { ConfirmIdentity } from "./auth/ConfirmIdentity.tsx";
 import { SessionExpired } from "./auth/SessionExpired.tsx";
@@ -24,7 +25,7 @@ import type { ProfileTab } from "./pages/repos/ProfilePage.tsx";
 import type { RepoSettingsSection } from "./pages/repos/RepoSettings.tsx";
 import type { TodoSearch } from "./pages/todo/TodoPage.tsx";
 import { AppShell } from "./ui/shell/AppShell.tsx";
-import type { ShellDialogs } from "./ui/shell/ConsoleShell.tsx";
+import type { ShellDialogs } from "./ui/shell/context.ts";
 import type { OrgTab } from "./ui/shell/nav.tsx";
 import { ToastProvider } from "./ui/Toast.tsx";
 
@@ -90,6 +91,9 @@ const ReleasesPage = lazyPage(() => import("./pages/releases/ReleasesPages.tsx")
 const ExplorePage = lazyPage(() => import("./pages/repos/ExplorePage.tsx"), "ExplorePage");
 const MyReposPage = lazyPage(() => import("./pages/repos/MyReposPage.tsx"), "MyReposPage");
 const ProfilePage = lazyPage(() => import("./pages/repos/ProfilePage.tsx"), "ProfilePage");
+const loadPalette = () => import("./pages/Palette.tsx");
+const Palette = lazyPage(loadPalette, "Palette");
+const ForkDialog = lazyPage(() => import("./pages/repos/RepoList.tsx"), "ForkDialog");
 const CreateRepoDialog = lazyPage(() => import("./pages/repos/RepoList.tsx"), "CreateRepoDialog");
 const RepoSettings = lazyPage(() => import("./pages/repos/RepoSettings.tsx"), "RepoSettings");
 const MyTodoPage = lazyPage(() => import("./pages/todo/MyTodoPage.tsx"), "MyTodoPage");
@@ -193,20 +197,38 @@ function onOpen<P extends { open: boolean; onOpenChange: (open: boolean) => void
     );
   };
 }
-const shellDialogs: ShellDialogs = { NewRepo: onOpen(CreateRepoDialog), NewOrg: onOpen(CreateOrgDialog), NewTodo: onOpen(QuickAddTodo), GoToFile: onOpen(GoToFile) };
+const shellDialogs: ShellDialogs = {
+  NewRepo: onOpen(CreateRepoDialog),
+  NewOrg: onOpen(CreateOrgDialog),
+  NewTodo: onOpen(QuickAddTodo),
+  GoToFile: onOpen(GoToFile),
+  Palette: onOpen(Palette),
+  Fork: ({ repo, open, onOpenChange }) => (open ? <DialogBoundary onClose={() => onOpenChange(false)}><Suspense fallback={null}><ForkDialog repo={repo} open onOpenChange={onOpenChange} /></Suspense></DialogBoundary> : null),
+};
 
 // Pages inside the navigation shell.
-const shellRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "shell",
-  component: () => (
+const shellRoute = createRoute({ getParentRoute: () => rootRoute, id: "shell", component: ShellRoute });
+function ShellRoute() {
+  // Ctrl+K has to open at once: its script comes after the page. A failure here must not reach the dialog, which
+  // tries again by itself, so the component is prepared only once the script is there.
+  useEffect(() => {
+    const timer = setTimeout(() => void loadPalette().then(Palette.preload, () => undefined), 2500);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
     <AppShell dialogs={shellDialogs}>
       <Outlet />
     </AppShell>
-  ),
-});
+  );
+}
 const guard = (node: ReactNode, admin = false) => <Protected admin={admin}>{node}</Protected>;
-const homeRoute = createRoute({ getParentRoute: () => shellRoute, path: "/", component: () => guard(<Home />) });
+/** Home, for visitors without an account the public repositories. */
+function HomeRoute() {
+  const session = useSession();
+  if (!session.data && session.isError && isUnauthenticated(session.error)) return <Navigate to="/explore" replace />;
+  return guard(<Home />);
+}
+const homeRoute = createRoute({ getParentRoute: () => shellRoute, path: "/", component: HomeRoute });
 const codeHubRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/code",
@@ -615,7 +637,7 @@ const updatesRoute = createRoute({ getParentRoute: () => adminLayoutRoute, path:
 const actionsRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: "/$owner/$name/actions",
-  validateSearch: (s: Record<string, unknown>): RunsSearch => ({ workflow: str(s.workflow), event: str(s.event), status: str(s.status), branch: str(s.branch), page: num(s.page) }),
+  validateSearch: (s: Record<string, unknown>): RunsSearch => ({ workflow: str(s.workflow), event: str(s.event), status: str(s.status), branch: str(s.branch), q: str(s.q), page: num(s.page), start: bool(s.start) }),
   component: function Actions() {
     const p = actionsRoute.useParams();
     return <RunsPage owner={p.owner} name={p.name} search={actionsRoute.useSearch()} />;
@@ -773,6 +795,9 @@ export const router = createRouter({
   defaultPendingComponent: RoutePending,
   // Pointing at a link, or touching it, starts the download of its page script.
   defaultPreload: "intent",
+  // The page scrolls inside the shell: a new page starts at the top, Back returns to where one was.
+  scrollRestoration: true,
+  scrollToTopSelectors: ["#main"],
 });
 
 /** The page scripts of each route, loaded before the route is shown; a route whose component is a page itself needs no entry. */

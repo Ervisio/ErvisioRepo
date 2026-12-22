@@ -84,7 +84,7 @@
 .cn-log-more { grid-column: 1 / -1; margin-top: -4px; color: var(--ink2); font-size: 12px; white-space: pre-line; }
 .cn-log-repo { color: var(--ink2); }
 .cn-log-ev { grid-column: 1 / 4; color: var(--ink2); }
-@media (max-width: 640px) {
+@container main (max-width: 640px) {
   .cn-item { flex-wrap: wrap; }
   .cn-item > .cn-acts { width: 100%; flex-wrap: wrap; }
   .cn-log li { grid-template-columns: minmax(0, 1fr) auto; }

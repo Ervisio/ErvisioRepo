@@ -168,10 +168,11 @@ export const useTodoPeople = (scope: TodoScope | undefined, enabled = true) =>
     staleTime: 60_000,
   });
 
-export const useMyTodos = (state: "open" | "done", enabled = true) =>
+export const useMyTodos = (state: "open" | "done", enabled = true, poll: number | false = false) =>
   useQuery({
     queryKey: ["todo", "mine", state],
     enabled,
+    refetchInterval: poll,
     queryFn: () => request<MyTodoList>("GET", `/user/todos?state=${state}`),
     retry: false,
   });

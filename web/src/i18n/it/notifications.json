@@ -20,10 +20,6 @@
   "reason.subscribed": "Seguita",
   "reason.comment": "Commento",
   "reason.state_change": "Cambio di stato",
-  "subject.issue": "Issue",
-  "subject.pull_request": "Pull request",
-  "subject.release": "Release",
-  "subject.commit": "Commit",
   "view.unread": "In arrivo",
   "view.review": "Review",
   "view.assigned": "Assegnate",
@@ -34,7 +30,6 @@
   "loading": "Caricamento…",
   "loadError": "Impossibile caricare le notifiche.",
   "preview": "Anteprima",
-  "pick": "Scegli una notifica per vederla qui.",
   "state.open": "Aperta",
   "state.closed": "Chiusa",
   "state.merged": "Unita",
@@ -47,5 +42,7 @@
   "empty.assigned": "Nulla assegnato a te",
   "notice.title": "Il tuo account",
   "notice.token": "Il token di accesso \"{name}\" scade {when}. Dopo, i programmi che lo usano non potranno più accedere.",
-  "notice.tokens": "Tutti i token"
+  "notice.tokens": "Tutti i token",
+  "noMatch": "Nessuna notifica corrisponde",
+  "retry": "Riprova"
 }

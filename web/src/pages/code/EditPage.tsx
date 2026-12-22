@@ -19,7 +19,7 @@ import { CodeLayout } from "./FileTree.tsx";
 /** Web editor: `edit` changes the file at `path`, `new` creates a file inside directory `path`. */
 export function EditPage({ owner, name, refName, path = "", mode }: { owner: string; name: string; refName?: string; path?: string; mode: "edit" | "new" }) {
   return (
-    <RepoFrame owner={owner} name={name} tab="code" head={false}>
+    <RepoFrame owner={owner} name={name} tab="code">
       {(repo) =>
         mode === "edit" ? (
           <EditExisting repo={repo} refName={refName || repo.defaultBranch} path={path} />
@@ -58,8 +58,16 @@ function EditExisting({ repo, refName, path }: { repo: Repo; refName: string; pa
 }
 
 function EditNew({ repo, refName, dir }: { repo: Repo; refName: string; dir: string }) {
+  const t = useT("code");
   const tree = useTreeNames(repo.owner, repo.name, refName, dir);
-  return <Gate query={tree}>{(tr) => (writable(repo, tr.ref) ? <EditorForm repo={repo} branch={shortBranch(tr.ref.name)} dir={dir} /> : <NotAllowed />)}</Gate>;
+  // The default branch has no root folder: the repository is empty, and this is its first file. Once known it stays
+  // so: the column of files asks again, and the editor must not go away with the question.
+  const [first, setFirst] = useState(false);
+  const missing = tree.error instanceof ApiError && tree.error.status === 404;
+  if (missing && !first && refName === repo.defaultBranch && dir === "" && canWrite(repo.permission)) setFirst(true);
+  if (first) return <EditorForm repo={repo} branch={refName} dir="" />;
+  const notFound = <EmptyState icon="folder" title={t("tree.notFound")} description={t("tree.notFoundHint", { ref: refName })} />;
+  return <Gate query={tree} notFound={notFound}>{(tr) => (writable(repo, tr.ref) ? <EditorForm repo={repo} branch={shortBranch(tr.ref.name)} dir={dir} /> : <NotAllowed />)}</Gate>;
 }
 
 /** Problem with a new file name, or undefined when it is acceptable. */
@@ -182,15 +190,16 @@ function EditorForm({ repo, branch, dir, existing, refetch }: {
           <span className="ui-note">
             {t("edit.inBranch")} <code className="ui-mono">{branch}</code>
           </span>
-          <span className="acc-grow" />
-          <Button onClick={cancel}>{t("edit.cancel")}</Button>
-          <Button variant="primary" disabled={problem !== undefined || unchanged} onClick={openSave}>
-            {t("edit.save")}
-          </Button>
+          <span className="ed-acts">
+            <Button onClick={cancel}>{t("edit.cancel")}</Button>
+            <Button variant="primary" disabled={problem !== undefined || unchanged} onClick={openSave}>
+              {t("edit.save")}
+            </Button>
+          </span>
         </>
       }
     >
-      <div className="ui-box">
+      <div>
         <div className="cx-code">
           <div className="cx-tb">
             <div className="ui-seg" role="group" aria-label={t("edit.viewLabel")}>

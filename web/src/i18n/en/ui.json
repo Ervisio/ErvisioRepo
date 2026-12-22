@@ -119,5 +119,8 @@
   "pageError.offlineBody": "The server did not answer. Check the connection and try again.",
   "pageError.dialogBody": "The connection failed, or a new version was installed while this tab was open. Save what you are writing, then reload.",
   "pageError.retry": "Try again",
-  "pageError.reload": "Reload the page"
+  "pageError.reload": "Reload the page",
+  "settings.results": "Settings found",
+  "settings.general": "General",
+  "panel.close": "Close (Esc)"
 }

@@ -2,7 +2,9 @@
 // (repos.refs_seq) and delivers them to the event streams of every
 // instance over the Postgres channel erepo_refs. Clients that mirror a
 // repository poll the counter or follow the stream instead of running
-// git fetch.
+// git fetch. The same streams carry the changes of workflow runs, Todo
+// lists and inboxes, which triggers (migration 00722) announce on the
+// channel erepo_live.
 package refevents
 
 import (
@@ -10,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -19,12 +22,40 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
 )
 
-// Event is a committed ref update.
+// Kinds of events.
+const (
+	KindRefs  = ""      // a committed ref update: RepoID, Seq, Owner, Name
+	KindRun   = "run"   // a workflow run was created or changed state: RepoID, RunID, Status, Conclusion
+	KindTodo  = "todo"  // a Todo list changed: RepoID or OrgID
+	KindInbox = "inbox" // the notifications of UserID changed
+)
+
+// Event is a committed change; the fields that are set depend on Kind.
 type Event struct {
-	RepoID uuid.UUID `json:"r"`
-	Seq    int64     `json:"s"`
-	Owner  string    `json:"o"`
-	Name   string    `json:"n"`
+	Kind       string    `json:"k,omitzero"`
+	RepoID     uuid.UUID `json:"r"`
+	Seq        int64     `json:"s,omitzero"`
+	Owner      string    `json:"o,omitzero"`
+	Name       string    `json:"n,omitzero"`
+	OrgID      uuid.UUID `json:"g,omitzero"`
+	UserID     uuid.UUID `json:"u,omitzero"`
+	RunID      uuid.UUID `json:"i,omitzero"`
+	Status     string    `json:"t,omitzero"`
+	Conclusion string    `json:"c,omitzero"`
+}
+
+// valid reports whether the event says what it is about.
+func (e Event) valid() bool {
+	switch e.Kind {
+	case KindRefs, KindRun:
+		return e.RepoID != uuid.Nil
+	case KindTodo:
+		return e.RepoID != uuid.Nil || e.OrgID != uuid.Nil
+	case KindInbox:
+		return e.UserID != uuid.Nil
+	default:
+		return false // written by a newer server
+	}
 }
 
 // Bump counts a committed ref update of repo and notifies the streams.
@@ -75,12 +106,13 @@ func NewHub(pool *pgxpool.Pool, log *slog.Logger) *Hub {
 	return &Hub{pool: pool, log: log, subs: map[*Subscription]struct{}{}}
 }
 
-// Subscription receives every event; the caller filters what its client
-// may see. Events is closed when events may have been lost (slow stream,
+// Subscription receives every event of its kinds; the caller filters what
+// its client may see. Events is closed when events may have been lost (slow stream,
 // listener reconnected): the client reconnects and re-reads the state.
 type Subscription struct {
-	ch  chan Event
-	hub *Hub
+	ch    chan Event
+	kinds []string
+	hub   *Hub
 }
 
 // Events returns the event channel.
@@ -93,9 +125,9 @@ func (s *Subscription) Close() {
 	s.hub.dropLocked(s)
 }
 
-// Subscribe opens a subscription.
-func (h *Hub) Subscribe() *Subscription {
-	s := &Subscription{ch: make(chan Event, subBuffer), hub: h}
+// Subscribe opens a subscription to the events of the given kinds.
+func (h *Hub) Subscribe(kinds ...string) *Subscription {
+	s := &Subscription{ch: make(chan Event, subBuffer), kinds: kinds, hub: h}
 	h.mu.Lock()
 	h.subs[s] = struct{}{}
 	h.mu.Unlock()
@@ -113,6 +145,9 @@ func (h *Hub) publish(ev Event) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for s := range h.subs {
+		if !slices.Contains(s.kinds, ev.Kind) {
+			continue
+		}
 		select {
 		case s.ch <- ev:
 		default:
@@ -129,7 +164,7 @@ func (h *Hub) closeAll() {
 	}
 }
 
-// Run listens on the channel until ctx ends.
+// Run listens on the channels until ctx ends.
 func (h *Hub) Run(ctx context.Context) {
 	first := true
 	for ctx.Err() == nil {
@@ -158,8 +193,12 @@ func (h *Hub) listenOnce(ctx context.Context, first *bool) error {
 		defer cancel()
 		_ = conn.Close(cctx)
 	}()
-	if err := dbgen.New(conn).ListenRefs(ctx); err != nil {
+	q := dbgen.New(conn)
+	if err := q.ListenRefs(ctx); err != nil {
 		return fmt.Errorf("listen: %w", err)
+	}
+	if err := q.ListenLive(ctx); err != nil {
+		return fmt.Errorf("listen live: %w", err)
 	}
 	if !*first {
 		h.closeAll()
@@ -171,8 +210,8 @@ func (h *Hub) listenOnce(ctx context.Context, first *bool) error {
 			return fmt.Errorf("wait: %w", err)
 		}
 		var ev Event
-		if err := json.Unmarshal([]byte(n.Payload), &ev); err != nil || ev.RepoID == uuid.Nil {
-			h.log.Warn("refs events: bad notification")
+		if err := json.Unmarshal([]byte(n.Payload), &ev); err != nil || !ev.valid() {
+			h.log.Warn("events: bad notification", "channel", n.Channel)
 			continue
 		}
 		h.publish(ev)

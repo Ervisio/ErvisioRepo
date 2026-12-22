@@ -3,6 +3,7 @@
 // code-hub.css is the exception: only the /code surface uses it, and it is loaded with that page.
 import "./styles/tokens.css";
 import "./styles/app.css";
+import "./styles/shell.css";
 import "./styles/auth.css";
 import "./ui/ui.css";
 import "./ui/code/code.css";
@@ -21,10 +22,10 @@ import { loadMessages } from "./i18n/useT.ts";
 import { releaseChanged } from "./lib/lazyPage.tsx";
 import { router } from "./router.tsx";
 import { initCspNonce } from "./ui/nonce.ts";
-import { initTheme } from "./ui/shell/theme.ts";
+import { initPrefs } from "./ui/shell/prefs.ts";
 
 initCspNonce();
-initTheme();
+initPrefs();
 document.documentElement.lang = currentLocale();
 
 // The messages of one language and the script of the first page load side by side, before the first render: a

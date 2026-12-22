@@ -4,6 +4,7 @@ import { useRun, type ActionsRun } from "../api/actions.ts";
 import { useT } from "../i18n/useT.ts";
 import { adminItems, globalPageKey } from "../ui/shell/nav.tsx";
 import { setBaseTitle, usePageTitle } from "../ui/shell/title.ts";
+import { useTrailName } from "../ui/shell/trail.ts";
 
 type Translate = (key: string) => string;
 
@@ -92,6 +93,7 @@ const markOf = (run: ActionsRun) => (run.status === "completed" ? marks[run.conc
 function RunTitle({ owner, name, runId }: { owner: string; name: string; runId: string }) {
   const run = useRun(owner, name, runId).data;
   const what = run && (run.title && run.title !== run.workflowName ? `${run.title} · ${run.workflowName}` : run.workflowName);
+  useTrailName(run && `${run.workflowName || run.workflowPath} #${run.runNumber}`);
   usePageTitle(run ? `${[markOf(run), what, `#${run.runNumber}`].filter(Boolean).join(" ")} · ${owner}/${name}` : undefined);
   return null;
 }

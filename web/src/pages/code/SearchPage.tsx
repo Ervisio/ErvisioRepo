@@ -11,7 +11,7 @@ export type CodeSearchParams = { q?: string; ref?: string; path?: string; regexp
 /** In-repository code search (git grep on one ref). */
 export function SearchPage({ owner, name, params }: { owner: string; name: string; params: CodeSearchParams }) {
   return (
-    <RepoFrame owner={owner} name={name} tab="search" head={false}>
+    <RepoFrame owner={owner} name={name} tab="search">
       {(repo) => <SearchBody repo={repo} params={params} />}
     </RepoFrame>
   );
@@ -171,13 +171,12 @@ function Results({ repo, result, search, lang, dir }: {
         <b>{t("search.count", { matches, files: groups.length })}</b>
       </p>
       {groups.map(([path, ms]) => (
-        <section key={path} className="ui-box sr-hit" aria-label={path}>
-          <div className="ui-box-h">
+        <section key={path} className="sr-hit" aria-label={path}>
+          <div className="sr-hh">
             <Icon name="file" />
             <Link className="sr-path ui-mono" to="/$owner/$name/blob" params={{ owner: repo.owner, name: repo.name }} search={{ ref: result.ref.name, path }}>
               {path}
             </Link>
-            <span className="acc-grow" />
             <span className="ui-tm">{t(ms.length === 1 ? "search.fileMatches.one" : "search.fileMatches.other", { count: ms.length })}</span>
           </div>
           <ul className="rp-hitlist">

@@ -34,4 +34,8 @@ Sign-in protection (2026-12-22):
 - Sensitive operations: httpapi/confirmapi.go lists them by operationId (confirmAlways, confirmSome). Add a new one there; only MethodSession is asked. ChangePassword and the second factor endpoints check it themselves because they also take a password or code. 403 `confirmation_required`; the SPA answers in auth/ConfirmIdentity.tsx and repeats the request (api/http.ts guardSensitive). AI connections ask for the destructive switch only: a switch that gives Git access belongs in the same two checks (DecideConnectorConsent, UpdateConnection).
 - Access tokens about to expire: credentials/expiry.go (hourly job, columns expiry_notice*, mail token_expiring); GET /user/notices derives the notices from the tokens, NotificationCount.accountNotices feeds the bell.
 - Next (not built): OIDC provider, approval from ErvisioAuth, QR sign-in, providers from Admin.
+Interface data (1.38):
+- /user/events (internal/httpapi/userevents.go) sends `refs` only unless the client asks with `events=refs,runs,todos,notifications`; with a token todos and notifications need user:read. A stream ends after 30 minutes so rights are checked again; EventSource reconnects by itself. internal/refevents listens on erepo_refs and erepo_live; the triggers of migration 00722 notify ids, never contents, and each event is checked against what the reader may see.
+- GET /user/repos/runs-state (runsstateapi.go): latest run that counts (not cancelled or skipped) of up to 200 repositories, anonymous allowed, same not_found/moved answers as refs-state.
+- repos.hidden_sections only changes the navigation: endpoints and permissions of a hidden section are the same.
 Related: map/deploy.md (caddy CLI, install), map/runner.md, map/plugin.md

@@ -1,3 +1,4 @@
+import type { RunFilter } from "../../api/actions.ts";
 import { Icon, type IconName } from "../../ui/index.ts";
 import { useT } from "../../i18n/useT.ts";
 
@@ -33,7 +34,7 @@ const icons: Record<RunState, IconName> = {
   in_progress: "play",
   waiting: "lock",
   blocked: "lock",
-  cancelled: "x",
+  cancelled: "skip",
   skipped: "skip",
   queued: "clock",
   pending: "clock",
@@ -100,5 +101,13 @@ export function waited(j: { queuedAt?: string | null; startedAt?: string | null;
   if (!j.queuedAt || !j.startedAt || j.carriedOver) return "";
   return Date.parse(j.startedAt) - Date.parse(j.queuedAt) < 2000 ? "" : duration(j.queuedAt, j.startedAt);
 }
+
+/** What started a run, in words where the name of the event is a word of the machine. */
+export const eventName = (t: (key: string) => string, event: string) => (["workflow_dispatch", "schedule", "pull_request"].includes(event) ? t(`event.${event}`) : event);
+
+/** The filters of the list of runs of each repository, for the page of a run that shows the list beside it. */
+const lastFilter = new Map<string, RunFilter>();
+export const keepRunFilter = (repo: string, filter: RunFilter) => void lastFilter.set(repo, filter);
+export const lastRunFilter = (repo: string): RunFilter => lastFilter.get(repo) ?? {};
 
 export const branchOf = (ref: string) => ref.replace(/^refs\/(heads|tags)\//, "");

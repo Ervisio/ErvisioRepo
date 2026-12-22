@@ -166,7 +166,6 @@
   "view.open": "Aperte",
   "view.merged": "Unite",
   "view.closed": "Chiuse",
-  "list.count": "{count} pull request",
   "row.reviewRequested": "Review richiesta",
   "detail.mergedInto": "ha unito in",
   "detail.wantsInto": "vuole unire in",
@@ -188,5 +187,6 @@
   "checks.loading": "Caricamento dei controlli",
   "checks.empty": "Nessun controllo",
   "checks.emptyHint": "Il commit {sha} non ha stati né controlli.",
-  "checks.summary": "{passed} controlli su {total} superati"
+  "checks.summary": "{passed} controlli su {total} superati",
+  "ghost": "utente eliminato"
 }

@@ -9,6 +9,7 @@ import { Icon, Page, SettingsLayout, SettingsSection, type SettingsLinkProps, ty
 import { usePathname } from "../../ui/shell/nav.tsx";
 import { generalSections } from "./settingsCatalog.ts";
 import { ProxyWarning } from "./SignInLocks.tsx";
+import { optionsOf } from "../settingsIndex.ts";
 
 /** Sub-navigation id of a pathname under /admin. Auth and email have their own entries; the other setting sections share "settings". */
 function activeId(pathname: string): string {
@@ -81,6 +82,7 @@ export function AdminFrame() {
   return (
     <Page section="act" title={t("frame.title")} quiet>
       <SettingsLayout
+        options={optionsOf("admin")}
         label={t("frame.nav")}
         groups={groups}
         active={active}
@@ -88,8 +90,8 @@ export function AdminFrame() {
         wide
         header={{
           avatar: <span className="st-ph-ic" aria-hidden="true"><Icon name="gear" /></span>,
-          name: t("frame.title"),
-          label: meta ? `${hostOf(meta.publicUrl)} · v${meta.version}` : t("frame.subtitle"),
+          name: meta ? hostOf(meta.publicUrl) : t("frame.title"),
+          label: meta ? `v${meta.version.replace(/^v/, "")}` : t("frame.subtitle"),
         }}
       >
         <ProxyWarning />

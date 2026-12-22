@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
-// Window-scroll virtualization with a fixed row height. Code and diff views keep the
-// page as the vertical scroller (DESIGN.md: code scrolls only horizontally inside its
-// card), so every list measures its own position against the viewport. One shared
+// Virtualization with a fixed row height. Code and diff views keep the page (#main) as
+// the vertical scroller (DESIGN.md: code scrolls only horizontally inside its card), so
+// every list measures its own position against the viewport. One shared
 // scroll/resize listener batches all lists in a single animation frame.
 
 const listeners = new Set<() => void>();
@@ -68,9 +68,10 @@ export function useVirtualRows(count: number, rowHeight: number) {
   return { ref, start, end, height: count * rowHeight };
 }
 
-/** Scrolls the window so that row `index` of the list under `el` is near the top. */
+/** Scrolls the page so that row `index` of the list under `el` is near the top. */
 export function scrollToRow(el: HTMLElement | null, index: number, rowHeight: number) {
-  if (!el) return;
-  const top = el.getBoundingClientRect().top + window.scrollY + index * rowHeight - 120;
-  window.scrollTo({ top: Math.max(0, top) });
+  const main = document.getElementById("main");
+  if (!el || !main) return;
+  const top = el.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop + index * rowHeight - 120;
+  main.scrollTo({ top: Math.max(0, top) });
 }

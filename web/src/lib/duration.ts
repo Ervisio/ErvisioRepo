@@ -33,21 +33,3 @@ export function formatSeconds(seconds: number, unitDisplay: "short" | "long" = "
   }
   return out.length > 0 ? out.join(" ") : new Intl.NumberFormat(currentLocale(), { style: "unit", unit: "second", unitDisplay }).format(0);
 }
-
-const steps: [Intl.RelativeTimeFormatUnit, number][] = [
-  ["year", 365 * 86400],
-  ["month", 30 * 86400],
-  ["week", 7 * 86400],
-  ["day", 86400],
-  ["hour", 3600],
-  ["minute", 60],
-];
-let rtf: Intl.RelativeTimeFormat | undefined;
-
-/** An instant as seen from now: "3 days ago", "in 2 hours". */
-export function relativeTime(d: Date): string {
-  rtf ??= new Intl.RelativeTimeFormat(currentLocale(), { numeric: "auto" });
-  const s = (d.getTime() - Date.now()) / 1000;
-  for (const [unit, secs] of steps) if (Math.abs(s) >= secs) return rtf.format(Math.round(s / secs), unit);
-  return rtf.format(Math.round(s), "second");
-}

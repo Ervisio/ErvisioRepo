@@ -1,4 +1,4 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { CACHES_PER_PAGE, useCaches, useDeleteCache, useDeleteCaches, type ActionsCache, type CacheSort } from "../../api/actions.ts";
 import { canMaintain } from "../../api/code.ts";
@@ -9,11 +9,10 @@ import { useNotify } from "../account/common.tsx";
 import { formatBytes, Gate, Pager, RepoFrame, When } from "../code/common.tsx";
 import { RunnerCaches } from "./BuildCache.tsx";
 import { branchOf } from "./common.tsx";
-import { WorkflowNav, type RunsSearch } from "./RunsPage.tsx";
 
 const sorts: CacheSort[] = ["lastUsed", "created", "size"];
 
-/** Actions > Caches (GitHub style): the workflow sidebar and the cache list of the repository. */
+/** Actions > Caches, from the toolbar of the runs. */
 export function CachesPage({ owner, name }: { owner: string; name: string }) {
   return (
     <RepoFrame owner={owner} name={name} tab="actions" section="act">
@@ -24,34 +23,28 @@ export function CachesPage({ owner, name }: { owner: string; name: string }) {
 
 function CachesView({ repo }: { repo: Repo }) {
   const t = useT("actions");
-  const navigate = useNavigate();
-  const go = (patch: Partial<RunsSearch>) => void navigate({ to: "/$owner/$name/actions", params: { owner: repo.owner, name: repo.name }, search: patch });
   return (
-    <div className="ax-layout">
-      <WorkflowNav repo={repo} search={{}} go={go} page="caches" />
-      <div className="ax-main">
-        <div className="ax-lh">
-          <h2 className="ax-h2">{t("caches.title")}</h2>
-          {repo.permission === "admin" && (
-            <Link className="ui-btn ui-btn-secondary ui-btn-sm" to="/$owner/$name/settings" params={{ owner: repo.owner, name: repo.name }} search={{ section: "build-cache" }}>
-              <Icon name="gear" />
-              {t("bc.settingsLink")}
-            </Link>
-          )}
-        </div>
-        {canMaintain(repo.permission) ? (
-          <>
-            <h3 className="ax-jt">{t("bc.list.title")}</h3>
-            <p className="ui-note">{t("bc.list.hint")}</p>
-            <RunnerCaches owner={repo.owner} name={repo.name} />
-            <h3 className="ax-jt ax-second">{t("caches.stored")}</h3>
-            <p className="ui-note">{t("caches.hint")}</p>
-            <Caches owner={repo.owner} name={repo.name} />
-          </>
-        ) : (
-          <EmptyState icon="lock" title={t("caches.forbidden")} />
-        )}
-      </div>
+    <div className="ax-main">
+      {canMaintain(repo.permission) ? (
+        <>
+          <div className="ax-lh">
+            <h2 className="ax-jt">{t("bc.list.title")}</h2>
+            {repo.permission === "admin" && (
+              <Link className="ui-btn ui-btn-secondary ui-btn-sm" to="/$owner/$name/settings" params={{ owner: repo.owner, name: repo.name }} search={{ section: "build-cache" }}>
+                <Icon name="gear" />
+                {t("bc.settingsLink")}
+              </Link>
+            )}
+          </div>
+          <p className="ui-note">{t("bc.list.hint")}</p>
+          <RunnerCaches owner={repo.owner} name={repo.name} />
+          <h2 className="ax-jt ax-second">{t("caches.stored")}</h2>
+          <p className="ui-note">{t("caches.hint")}</p>
+          <Caches owner={repo.owner} name={repo.name} />
+        </>
+      ) : (
+        <EmptyState icon="lock" title={t("caches.forbidden")} />
+      )}
     </div>
   );
 }

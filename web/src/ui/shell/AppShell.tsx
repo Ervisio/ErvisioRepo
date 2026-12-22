@@ -2,25 +2,23 @@ import type { ReactNode } from "react";
 import { HoverCardProvider } from "../HoverCard.tsx";
 import { LightboxProvider } from "../Lightbox.tsx";
 import { ToastProvider } from "../Toast.tsx";
-import { ConsoleShell, type ShellDialogs } from "./ConsoleShell.tsx";
+import type { ShellDialogs } from "./context.ts";
 import { QuickTodoProvider } from "./QuickTodo.tsx";
-import { SearchPaletteProvider } from "./SearchPalette.tsx";
+import { Shell } from "./Shell.tsx";
 import { useAppearance } from "./useAppearance.ts";
 
 /** The navigation shell with the providers every page relies on. */
-export function AppShell({ children, dialogs }: { children: ReactNode; dialogs?: ShellDialogs }) {
+export function AppShell({ children, dialogs }: { children: ReactNode; dialogs: ShellDialogs }) {
   useAppearance();
   return (
     <ToastProvider>
-      <SearchPaletteProvider>
-        <LightboxProvider>
-          <HoverCardProvider>
-            <QuickTodoProvider Dialog={dialogs?.NewTodo}>
-              <ConsoleShell dialogs={dialogs}>{children}</ConsoleShell>
-            </QuickTodoProvider>
-          </HoverCardProvider>
-        </LightboxProvider>
-      </SearchPaletteProvider>
+      <LightboxProvider>
+        <HoverCardProvider>
+          <QuickTodoProvider Dialog={dialogs.NewTodo}>
+            <Shell dialogs={dialogs}>{children}</Shell>
+          </QuickTodoProvider>
+        </HoverCardProvider>
+      </LightboxProvider>
     </ToastProvider>
   );
 }
