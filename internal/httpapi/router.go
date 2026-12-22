@@ -403,6 +403,7 @@ func mountV1(r chi.Router, d Deps) {
 	srv.statuses = d.Statuses
 	srv.actions = d.Actions
 	srv.caches = d.ActionsCaches
+	srv.artifacts = d.ActionsArtifacts
 	srv.dashboard = d.Dashboard
 	srv.settings = d.Settings
 	srv.storageCfg = d.StorageCfg

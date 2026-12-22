@@ -41,12 +41,16 @@ const icons: Record<RunState, IconName> = {
 
 export const isActive = (status: string) => status !== "completed";
 
+/** Name of a state; "waiting" depends on what the job waits for. */
+const stateKey = (s: RunState, wait?: string) => (s === "waiting" && wait && wait !== "approval" ? "state.held" : `state.${s}`);
+
 /** Icon only, with an accessible name; `bare` drops the round tinted background. */
-export function StatusIcon({ status, conclusion, bare }: { status: string; conclusion: string; bare?: boolean }) {
+export function StatusIcon({ status, conclusion, wait, bare }: { status: string; conclusion: string; wait?: string; bare?: boolean }) {
   const t = useT("actions");
   const s = runState(status, conclusion);
+  const label = t(stateKey(s, wait));
   return (
-    <span className={`ax-si ax-${tones[s]}${bare ? " ax-bare" : ""}`} role="img" aria-label={t(`state.${s}`)} title={t(`state.${s}`)}>
+    <span className={`ax-si ax-${tones[s]}${bare ? " ax-bare" : ""}`} role="img" aria-label={label} title={label}>
       {bare && s === "in_progress" ? <span className="ax-spin" aria-hidden="true" /> : <Icon name={icons[s]} />}
     </span>
   );
@@ -75,6 +79,12 @@ export function duration(start?: string | null, end?: string | null, now = Date.
   const m = Math.floor(s / 60);
   if (m < 60) return `${m}m ${String(s % 60).padStart(2, "0")}s`;
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+}
+
+/** Time a job waited between the end of the jobs it needs and its start; "" under two seconds. */
+export function waited(j: { queuedAt?: string | null; startedAt?: string | null; carriedOver?: boolean }): string {
+  if (!j.queuedAt || !j.startedAt || j.carriedOver) return "";
+  return Date.parse(j.startedAt) - Date.parse(j.queuedAt) < 2000 ? "" : duration(j.queuedAt, j.startedAt);
 }
 
 export const branchOf = (ref: string) => ref.replace(/^refs\/(heads|tags)\//, "");

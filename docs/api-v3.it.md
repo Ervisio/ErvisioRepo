@@ -198,7 +198,7 @@ dal percorso del workflow; al suo posto funziona anche il nome del file.
 | `GET .../actions/runs/{id}`, `.../attempts/{n}` | sì | |
 | `GET .../actions/runs/{id}/jobs`, `.../attempts/{n}/jobs` | sì | Con gli step (`number` da 1). I job in attesa dei loro `needs` sono `pending`. |
 | `POST .../actions/runs/{id}/rerun`, `/cancel` | sì | `rerun` richiede un'esecuzione conclusa, `cancel` una in corso (altrimenti `409`). |
-| `POST .../actions/runs/{id}/rerun-failed-jobs` | no | `422`: si può rieseguire solo l'intera esecuzione. |
+| `POST .../actions/runs/{id}/rerun-failed-jobs`, `POST .../actions/jobs/{id}/rerun` | sì | Un nuovo tentativo con quei job e quelli che ne dipendono; gli altri restano com'erano. L'esecuzione deve essere conclusa, il job del suo ultimo tentativo. |
 | `DELETE .../actions/runs/{id}` | no | Le esecuzioni non si possono eliminare. |
 | `GET .../actions/runs/{id}/logs` | sì | Zip dell'ultimo tentativo: `<n>_<job>.txt` e `<job>/<step>_<nome>.txt`, come GitHub. Servito direttamente (senza redirect). |
 | `GET .../actions/jobs/{id}`, `GET .../actions/jobs/{id}/logs` | sì | Il log è testo semplice, servito direttamente. |
@@ -343,7 +343,7 @@ nell'ambiente. In un clone il cui remote punta all'host, `-R` non serve.
 | `gh label create`, `edit`, `delete`, `clone` | sì | REST. |
 | `gh api <percorso REST>` (anche `--paginate`), `gh api graphql` | sì | |
 | `gh search repos`, `issues`, `prs`, `code` | parziale | REST `/search/*`; `issues`, `prs` e `code` richiedono `--repo`. `gh search commits` non è disponibile. |
-| `gh run list`, `view` (anche `--log`), `watch`, `rerun`, `cancel`, `download` | sì | REST `/actions/*`. `rerun --failed` è rifiutato (`422`). Le esecuzioni importate da GitHub mostrano solo il link a GitHub. |
+| `gh run list`, `view` (anche `--log`), `watch`, `rerun`, `cancel`, `download` | sì | REST `/actions/*`. `rerun --failed` e `rerun --job` ripetono solo quei job e quelli che ne dipendono. Le esecuzioni importate da GitHub mostrano solo il link a GitHub. |
 | `gh workflow list`, `view`, `run` | sì | `enable`/`disable` non sono disponibili. |
 | `gh secret list`, `set`, `delete`; `gh variable list`, `get`, `set`, `delete` | sì | Solo a livello di repository. |
 | `gh gist`, `gh codespace`, `gh project` | no | Non implementati. |

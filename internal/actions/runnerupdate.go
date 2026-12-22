@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/google/uuid"
@@ -31,6 +32,27 @@ const (
 	maxUpdateError = 300
 	// ActionRunnerUpdate is the audit action of an update request.
 	ActionRunnerUpdate = "actions.runner_update"
+	// ActionRunnerPinned and ActionRunnerUnpinned are the audit actions of
+	// the version pin.
+	ActionRunnerPinned   = "actions.runner_pinned"
+	ActionRunnerUnpinned = "actions.runner_unpinned"
+	// selfUpdateSince is the first runner version that can update itself.
+	selfUpdateSince = "1.16.0"
+	// updateSettle is how long an update may take before the runner that
+	// asked for it counts as gone.
+	updateSettle = 10 * time.Minute
+)
+
+// How a runner gets a new version (Runner.UpdateMode).
+const (
+	// UpdateSelf: on request, or automatically, it replaces its own binary.
+	UpdateSelf = "self"
+	// UpdateByCommand: somebody has to run Runner.UpdateCommand on its machine.
+	UpdateByCommand = "command"
+	// UpdateByImage: it runs in a container and follows its image.
+	UpdateByImage = "image"
+	// UpdateNone: ephemeral, or the built-in runner of the server.
+	UpdateNone = "none"
 )
 
 // parseVersion reads "x.y.z" (optional "v" prefix, no pre-release).
@@ -139,14 +161,135 @@ func (r *RunnerService) failedUpdate(ctx context.Context, rn dbgen.ActionsRunner
 	return rn
 }
 
+// updateMode is how rn gets a new version, with the command to run on its
+// machine for UpdateByCommand.
+func (s *Service) updateMode(rn dbgen.ActionsRunner) (mode, command string) {
+	switch {
+	case rn.Ephemeral || isBuiltinRunner(rn):
+		return UpdateNone, ""
+	case rn.SelfUpdate:
+		return UpdateSelf, ""
+	case olderVersion(rn.Version, selfUpdateSince):
+		if runnerOS(rn) == "windows" {
+			return UpdateByCommand, "irm " + s.public + "/runner/install.ps1 | iex"
+		}
+		return UpdateByCommand, "curl -fsSL " + s.public + "/runner/install.sh | sudo sh -s -- --upgrade"
+	}
+	return UpdateByImage, ""
+}
+
+// runnerOS is the operating system of the last resource report, "" when the
+// runner sent none.
+func runnerOS(rn dbgen.ActionsRunner) string {
+	if m := runnerMetrics(rn); m != nil {
+		return strings.ToLower(m.OS)
+	}
+	return ""
+}
+
 // updateFields fills the update state of a runner shown to users.
-func updateFields(out *Runner, rn dbgen.ActionsRunner) {
+func (s *Service) updateFields(out *Runner, rn dbgen.ActionsRunner) {
 	target := serverVersion()
 	out.UpdateAvailable = target != "" && olderVersion(rn.Version, target)
 	out.UpdatePending = rn.UpdateVersion != ""
 	out.UpdateVersion = rn.UpdateVersion
 	out.UpdateError = rn.UpdateError
 	out.SelfUpdate = canSelfUpdate(rn)
+	out.UpdatePinned = rn.UpdatePinned
+	out.UpdateMode, out.UpdateCommand = s.updateMode(rn)
+}
+
+// online reports whether a runner polled recently.
+func (s *Service) online(rn dbgen.ActionsRunner) bool {
+	return rn.Online && rn.LastSeenAt.Valid && s.now().Sub(rn.LastSeenAt.Time) < s.offlineAfter()
+}
+
+// SetRunnerPinned keeps an instance runner on its version, or lets it
+// follow the server again.
+func (s *Service) SetRunnerPinned(ctx context.Context, who auth.Principal, sc Scope, id uuid.UUID, pinned bool, ip string) (Runner, error) {
+	if _, err := s.scopedRunner(ctx, sc, id); err != nil {
+		return Runner{}, err
+	}
+	action := ActionRunnerUnpinned
+	if pinned {
+		action = ActionRunnerPinned
+	}
+	var rn dbgen.ActionsRunner
+	err := s.tx(ctx, func(q *dbgen.Queries) error {
+		var err error
+		if rn, err = q.SetActionsRunnerPinned(ctx, dbgen.SetActionsRunnerPinnedParams{Pinned: pinned, ID: id}); err != nil {
+			return fmt.Errorf("pin runner: %w", err)
+		}
+		return audit.Record(ctx, q, audit.Event{Actor: who.UserID, Action: action, TargetType: "actions_runner",
+			TargetID: id.String(), IP: ip, OrgID: sc.auditOrg(),
+			Data: map[string]any{"name": rn.Name, "scope": sc.label, "version": rn.Version}})
+	})
+	if isNoRows(err) {
+		return Runner{}, ErrNotFound
+	}
+	if err != nil {
+		return Runner{}, err
+	}
+	s.log.Info("actions runner version pinned", "runner_id", id, "pinned", pinned, "by", who.Username)
+	list, err := s.runnersFrom(ctx, who, []dbgen.ActionsRunner{rn})
+	if err != nil {
+		return Runner{}, err
+	}
+	return list[0], nil
+}
+
+// autoUpdateRunners asks one idle instance runner to update to the version
+// of the server (actions.runner_auto_update). The next one follows only
+// after this one is back on the new version, so a bad release stops at the
+// first runner. Left out: pinned runners, runners on which this version
+// already failed, and Windows runners, whose restart depends on the
+// scheduled task and stays a decision of the admin.
+func (s *Service) autoUpdateRunners(ctx context.Context, now time.Time) error {
+	target := serverVersion()
+	if target == "" || !s.cfg.RunnerAutoUpdate {
+		return nil
+	}
+	rows, err := s.q.ListActionsRunners(ctx, dbgen.ListActionsRunnersParams{Scope: "instance"})
+	if err != nil {
+		return fmt.Errorf("list runners: %w", err)
+	}
+	var candidates []dbgen.ActionsRunner
+	var ids []uuid.UUID
+	for _, rn := range rows {
+		if rn.UpdateVersion == target {
+			asked := rn.UpdateRequestedAt.Time
+			if s.online(rn) || now.Sub(asked) < updateSettle || !rn.LastSeenAt.Time.Before(asked) {
+				// Updating, or it left with the update and never came back.
+				s.log.Debug("runner updates wait for a runner", "runner_id", rn.ID, "name", rn.Name, "version", target)
+				return nil
+			}
+			continue
+		}
+		if s.online(rn) && canSelfUpdate(rn) && olderVersion(rn.Version, target) && !rn.UpdatePinned &&
+			rn.UpdateFailedVersion != target && runnerOS(rn) != "windows" {
+			candidates = append(candidates, rn)
+			ids = append(ids, rn.ID)
+		}
+	}
+	if len(candidates) == 0 {
+		return nil
+	}
+	jobs, err := s.q.ListRunningActionsJobsOfRunners(ctx, ids)
+	if err != nil {
+		return fmt.Errorf("runner jobs: %w", err)
+	}
+	busy := map[uuid.UUID]bool{}
+	for _, j := range jobs {
+		busy[j.RunnerID.UUID] = true
+	}
+	for _, rn := range candidates {
+		if busy[rn.ID] {
+			continue
+		}
+		_, err := s.requestUpdate(ctx, system, Scope{kind: "instance", label: "instance"}, rn, target, "")
+		return err
+	}
+	return nil
 }
 
 // RequestRunnerUpdate asks a runner registered at sc to update itself to
@@ -178,7 +321,7 @@ func (s *Service) RequestRunnerUpdate(ctx context.Context, who auth.Principal, s
 }
 
 // RequestRunnerUpdates asks every online, outdated runner of sc that can
-// update itself to update; it returns how many were asked and the target.
+// update itself and is not pinned to update; it returns how many were asked and the target.
 func (s *Service) RequestRunnerUpdates(ctx context.Context, who auth.Principal, sc Scope, ip string) (int, string, error) {
 	if err := runnerScopeOK(sc); err != nil {
 		return 0, "", err
@@ -194,8 +337,8 @@ func (s *Service) RequestRunnerUpdates(ctx context.Context, who auth.Principal, 
 	}
 	n := 0
 	for _, rn := range rows {
-		online := rn.Online && rn.LastSeenAt.Valid && s.now().Sub(rn.LastSeenAt.Time) < s.offlineAfter()
-		if !online || !canSelfUpdate(rn) || !olderVersion(rn.Version, target) || rn.UpdateVersion == target {
+		if !s.online(rn) || !canSelfUpdate(rn) || !olderVersion(rn.Version, target) || rn.UpdateVersion == target ||
+			rn.UpdatePinned {
 			continue
 		}
 		if _, err := s.requestUpdate(ctx, who, sc, rn, target, ip); err != nil {
@@ -215,7 +358,8 @@ func (s *Service) requestUpdate(ctx context.Context, who auth.Principal, sc Scop
 		}
 		return audit.Record(ctx, q, audit.Event{Actor: who.UserID, Action: ActionRunnerUpdate, TargetType: "actions_runner",
 			TargetID: rn.ID.String(), IP: ip, OrgID: sc.auditOrg(),
-			Data: map[string]any{"name": rn.Name, "scope": sc.label, "from": from, "to": target}})
+			Data: map[string]any{"name": rn.Name, "scope": sc.label, "from": from, "to": target,
+				"automatic": who.UserID == uuid.Nil}})
 	})
 	if isNoRows(err) {
 		return rn, ErrNotFound

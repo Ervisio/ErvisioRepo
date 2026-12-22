@@ -249,6 +249,66 @@ func (e ActionsRunnerStatus) Valid() bool {
 	}
 }
 
+// Defines values for ActionsRunnerUpdateMode.
+const (
+	ActionsRunnerUpdateModeCommand ActionsRunnerUpdateMode = "command"
+	ActionsRunnerUpdateModeImage   ActionsRunnerUpdateMode = "image"
+	ActionsRunnerUpdateModeNone    ActionsRunnerUpdateMode = "none"
+	ActionsRunnerUpdateModeSelf    ActionsRunnerUpdateMode = "self"
+)
+
+// Valid indicates whether the value is a known member of the ActionsRunnerUpdateMode enum.
+func (e ActionsRunnerUpdateMode) Valid() bool {
+	switch e {
+	case ActionsRunnerUpdateModeCommand:
+		return true
+	case ActionsRunnerUpdateModeImage:
+		return true
+	case ActionsRunnerUpdateModeNone:
+		return true
+	case ActionsRunnerUpdateModeSelf:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ActionsWaitReason.
+const (
+	ActionsWaitReasonApproval    ActionsWaitReason = "approval"
+	ActionsWaitReasonBusy        ActionsWaitReason = "busy"
+	ActionsWaitReasonConcurrency ActionsWaitReason = "concurrency"
+	ActionsWaitReasonMaxParallel ActionsWaitReason = "max_parallel"
+	ActionsWaitReasonNeeds       ActionsWaitReason = "needs"
+	ActionsWaitReasonNoRunner    ActionsWaitReason = "no_runner"
+	ActionsWaitReasonOffline     ActionsWaitReason = "offline"
+	ActionsWaitReasonStarting    ActionsWaitReason = "starting"
+)
+
+// Valid indicates whether the value is a known member of the ActionsWaitReason enum.
+func (e ActionsWaitReason) Valid() bool {
+	switch e {
+	case ActionsWaitReasonApproval:
+		return true
+	case ActionsWaitReasonBusy:
+		return true
+	case ActionsWaitReasonConcurrency:
+		return true
+	case ActionsWaitReasonMaxParallel:
+		return true
+	case ActionsWaitReasonNeeds:
+		return true
+	case ActionsWaitReasonNoRunner:
+		return true
+	case ActionsWaitReasonOffline:
+		return true
+	case ActionsWaitReasonStarting:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ActivityItemKind.
 const (
 	ActivityItemKindComment     ActivityItemKind = "comment"
@@ -4295,6 +4355,21 @@ type AccessTokenCreateScopes string
 // a commit author resolved there) without a local account.
 type AccountSource string
 
+// ActionsArtifact defines model for ActionsArtifact.
+type ActionsArtifact struct {
+	// Attempt Run attempt that uploaded it
+	Attempt   int       `json:"attempt"`
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Digest sha256:<hex> of the content
+	Digest    string    `json:"digest"`
+	Expired   bool      `json:"expired"`
+	ExpiresAt time.Time `json:"expiresAt"`
+	Id        int64     `json:"id"`
+	Name      string    `json:"name"`
+	SizeBytes int64     `json:"sizeBytes"`
+}
+
 // ActionsCache A complete actions/cache entry
 type ActionsCache struct {
 	CreatedAt time.Time `json:"createdAt"`
@@ -4558,10 +4633,13 @@ type ActionsGitHubSecretName struct {
 // ActionsJob defines model for ActionsJob.
 type ActionsJob struct {
 	// Approved The deployment to environment was approved
-	Approved        bool       `json:"approved"`
-	Caller          string     `json:"caller"`
-	CancelRequested bool       `json:"cancelRequested"`
-	CompletedAt     *time.Time `json:"completedAt,omitempty"`
+	Approved        bool   `json:"approved"`
+	Caller          string `json:"caller"`
+	CancelRequested bool   `json:"cancelRequested"`
+
+	// CarriedOver A partial re-run kept this job, finished, from an earlier attempt
+	CarriedOver *bool      `json:"carriedOver,omitempty"`
+	CompletedAt *time.Time `json:"completedAt,omitempty"`
 
 	// Conclusion success, failure, cancelled, skipped or timed_out; empty unless completed
 	Conclusion  string             `json:"conclusion"`
@@ -4569,11 +4647,18 @@ type ActionsJob struct {
 	Id          openapi_types.UUID `json:"id"`
 	Key         string             `json:"key"`
 
-	// LogExpired The log was deleted because the run is not tied to a release (actions.unreleased_retention)
+	// LogExpired The log was deleted because the run is not tied to a release (actions.log_retention)
 	LogExpired bool     `json:"logExpired"`
 	LogLength  int64    `json:"logLength"`
 	Name       string   `json:"name"`
 	Needs      []string `json:"needs"`
+
+	// QueuedAt When the jobs it needs were done
+	QueuedAt *time.Time `json:"queuedAt,omitempty"`
+
+	// RetryOf The job this one repeats: its runner was lost, so it was queued
+	// again automatically. Its log can still be read.
+	RetryOf *openapi_types.UUID `json:"retryOf,omitempty"`
 
 	// Reusable The job calls a reusable workflow; its jobs follow with caller set
 	Reusable bool               `json:"reusable"`
@@ -4585,6 +4670,9 @@ type ActionsJob struct {
 	StartedAt *time.Time       `json:"startedAt,omitempty"`
 	Status    ActionsJobStatus `json:"status"`
 	Url       string           `json:"url"`
+
+	// Wait Why a job, or a run, has not started
+	Wait *ActionsWait `json:"wait,omitempty"`
 }
 
 // ActionsJobStatus defines model for ActionsJob.Status.
@@ -4629,10 +4717,16 @@ type ActionsRun struct {
 	CompletedAt *time.Time `json:"completedAt,omitempty"`
 
 	// Conclusion Empty unless completed
-	Conclusion  string    `json:"conclusion"`
-	CreatedAt   time.Time `json:"createdAt"`
-	Event       string    `json:"event"`
-	EventAction string    `json:"eventAction"`
+	Conclusion string    `json:"conclusion"`
+	CreatedAt  time.Time `json:"createdAt"`
+
+	// Error Why the run failed before it had any job, e.g. an invalid workflow file
+	Error *string `json:"error,omitempty"`
+
+	// ErrorLine The line of the workflow file the error is about
+	ErrorLine   *int   `json:"errorLine,omitempty"`
+	Event       string `json:"event"`
+	EventAction string `json:"eventAction"`
 
 	// External A read-only run imported from GitHub (no jobs or logs here; see htmlUrl)
 	External *bool `json:"external,omitempty"`
@@ -4652,9 +4746,12 @@ type ActionsRun struct {
 	UpdatedAt     time.Time          `json:"updatedAt"`
 
 	// Url Web page of the run
-	Url          string `json:"url"`
-	WorkflowName string `json:"workflowName"`
-	WorkflowPath string `json:"workflowPath"`
+	Url string `json:"url"`
+
+	// Wait Why a job, or a run, has not started
+	Wait         *ActionsWait `json:"wait,omitempty"`
+	WorkflowName string       `json:"workflowName"`
+	WorkflowPath string       `json:"workflowPath"`
 }
 
 // ActionsRunStatus defines model for ActionsRun.Status.
@@ -4725,11 +4822,23 @@ type ActionsRunner struct {
 	// UpdateAvailable The runner runs an older version than the server
 	UpdateAvailable bool `json:"updateAvailable"`
 
+	// UpdateCommand Command that updates the runner on its machine
+	UpdateCommand *string `json:"updateCommand,omitempty"`
+
 	// UpdateError Why the last requested update failed
 	UpdateError *string `json:"updateError,omitempty"`
 
+	// UpdateMode How the runner gets a new version: self (it replaces its own
+	// binary), command (updateCommand must be run on its machine),
+	// image (it runs in a container and follows its image) or none
+	// (built-in or ephemeral).
+	UpdateMode ActionsRunnerUpdateMode `json:"updateMode"`
+
 	// UpdatePending An update to updateVersion was requested and the runner has not reported it yet
 	UpdatePending bool `json:"updatePending"`
+
+	// UpdatePinned Left out of the automatic updates
+	UpdatePinned bool `json:"updatePinned"`
 
 	// UpdateVersion Target version of the pending update
 	UpdateVersion *string `json:"updateVersion,omitempty"`
@@ -4743,6 +4852,12 @@ type ActionsRunner struct {
 // ActionsRunnerStatus offline (silent), paused, idle (no job), online (running jobs
 // below capacity) or busy (every slot taken).
 type ActionsRunnerStatus string
+
+// ActionsRunnerUpdateMode How the runner gets a new version: self (it replaces its own
+// binary), command (updateCommand must be run on its machine),
+// image (it runs in a container and follows its image) or none
+// (built-in or ephemeral).
+type ActionsRunnerUpdateMode string
 
 // ActionsRunnerDevice defines model for ActionsRunnerDevice.
 type ActionsRunnerDevice struct {
@@ -4859,6 +4974,11 @@ type ActionsRunnerPause struct {
 	Paused bool `json:"paused"`
 }
 
+// ActionsRunnerPinned defines model for ActionsRunnerPinned.
+type ActionsRunnerPinned struct {
+	Pinned bool `json:"pinned"`
+}
+
 // ActionsRunnerUpdateAll defines model for ActionsRunnerUpdateAll.
 type ActionsRunnerUpdateAll struct {
 	// Requested Runners asked to update
@@ -4936,6 +5056,23 @@ type ActionsStep struct {
 	Status    string     `json:"status"`
 }
 
+// ActionsStepSummary defines model for ActionsStepSummary.
+type ActionsStepSummary struct {
+	JobId     openapi_types.UUID `json:"jobId"`
+	JobName   string             `json:"jobName"`
+	Markdown  string             `json:"markdown"`
+	StepIndex int                `json:"stepIndex"`
+	StepName  string             `json:"stepName"`
+}
+
+// ActionsSummaryList defines model for ActionsSummaryList.
+type ActionsSummaryList struct {
+	Summaries []ActionsStepSummary `json:"summaries"`
+
+	// Truncated Some summaries were left out because of their size
+	Truncated bool `json:"truncated"`
+}
+
 // ActionsVariable defines model for ActionsVariable.
 type ActionsVariable struct {
 	CreatedAt   time.Time `json:"createdAt"`
@@ -4949,6 +5086,39 @@ type ActionsVariable struct {
 // ActionsVariablePut defines model for ActionsVariablePut.
 type ActionsVariablePut struct {
 	Value string `json:"value"`
+}
+
+// ActionsWait Why a job, or a run, has not started
+type ActionsWait struct {
+	Holder        *ActionsWaitHolder `json:"holder,omitempty"`
+	MissingLabels *[]string          `json:"missingLabels,omitempty"`
+
+	// Position Place in the queue of the runners that can take it, from 1
+	Position *int `json:"position,omitempty"`
+
+	// Reason needs (the jobs it needs are not done), approval, concurrency
+	// (holder has its group), max_parallel (its matrix is at its limit),
+	// no_runner (no runner has missingLabels), offline (the runners with
+	// its labels are offline or paused), busy (they are full, see
+	// position) or starting (a runner is free or being started).
+	Reason ActionsWaitReason `json:"reason"`
+	Since  *time.Time        `json:"since,omitempty"`
+}
+
+// ActionsWaitReason needs (the jobs it needs are not done), approval, concurrency
+// (holder has its group), max_parallel (its matrix is at its limit),
+// no_runner (no runner has missingLabels), offline (the runners with
+// its labels are offline or paused), busy (they are full, see
+// position) or starting (a runner is free or being started).
+type ActionsWaitReason string
+
+// ActionsWaitHolder defines model for ActionsWaitHolder.
+type ActionsWaitHolder struct {
+	JobId        *openapi_types.UUID `json:"jobId,omitempty"`
+	JobName      *string             `json:"jobName,omitempty"`
+	RunId        openapi_types.UUID  `json:"runId"`
+	RunNumber    int64               `json:"runNumber"`
+	WorkflowName string              `json:"workflowName"`
 }
 
 // ActionsWorkflow defines model for ActionsWorkflow.
@@ -10647,6 +10817,9 @@ type WebhookUpdate struct {
 	Url    *string        `json:"url,omitempty"`
 }
 
+// ActionsArtifactId defines model for ActionsArtifactId.
+type ActionsArtifactId = int64
+
 // ActionsAttempt defines model for ActionsAttempt.
 type ActionsAttempt = int
 
@@ -10673,6 +10846,9 @@ type ActionsLogFrom = int64
 
 // ActionsLogLimit defines model for ActionsLogLimit.
 type ActionsLogLimit = int
+
+// ActionsLogQuery defines model for ActionsLogQuery.
+type ActionsLogQuery = string
 
 // ActionsPage defines model for ActionsPage.
 type ActionsPage = int
@@ -11071,6 +11247,9 @@ type GetActionsJobLogParams struct {
 	// From First log row index
 	From  *ActionsLogFrom  `form:"from,omitempty" json:"from,omitempty"`
 	Limit *ActionsLogLimit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Q Text the rows must contain, whatever the case
+	Q *ActionsLogQuery `form:"q,omitempty" json:"q,omitempty"`
 }
 
 // ListActionsRunsParams defines parameters for ListActionsRuns.
@@ -11089,8 +11268,20 @@ type ListActionsRunsParams struct {
 	PerPage *ActionsPerPage   `form:"perPage,omitempty" json:"perPage,omitempty"`
 }
 
+// ListActionsRunArtifactsParams defines parameters for ListActionsRunArtifacts.
+type ListActionsRunArtifactsParams struct {
+	// Attempt Run attempt (default the latest)
+	Attempt *ActionsAttempt `form:"attempt,omitempty" json:"attempt,omitempty"`
+}
+
 // ListActionsRunJobsParams defines parameters for ListActionsRunJobs.
 type ListActionsRunJobsParams struct {
+	// Attempt Run attempt (default the latest)
+	Attempt *ActionsAttempt `form:"attempt,omitempty" json:"attempt,omitempty"`
+}
+
+// ListActionsRunSummariesParams defines parameters for ListActionsRunSummaries.
+type ListActionsRunSummariesParams struct {
 	// Attempt Run attempt (default the latest)
 	Attempt *ActionsAttempt `form:"attempt,omitempty" json:"attempt,omitempty"`
 }
@@ -11866,6 +12057,9 @@ type SetInstanceActionsRunnerLabelsJSONRequestBody = ActionsRunnerLabels
 // SetInstanceActionsRunnerPausedJSONRequestBody defines body for SetInstanceActionsRunnerPaused for application/json ContentType.
 type SetInstanceActionsRunnerPausedJSONRequestBody = ActionsRunnerPause
 
+// SetInstanceActionsRunnerPinnedJSONRequestBody defines body for SetInstanceActionsRunnerPinned for application/json ContentType.
+type SetInstanceActionsRunnerPinnedJSONRequestBody = ActionsRunnerPinned
+
 // SetInstanceActionsRunnerWakeJSONRequestBody defines body for SetInstanceActionsRunnerWake for application/json ContentType.
 type SetInstanceActionsRunnerWakeJSONRequestBody = ActionsRunnerWakeSettings
 
@@ -12481,6 +12675,9 @@ type ServerInterface interface {
 	// SetInstanceActionsRunnerPaused Pause or resume a self-hosted runner
 	// (PUT /admin/actions/runners/{runnerId}/paused)
 	SetInstanceActionsRunnerPaused(w http.ResponseWriter, r *http.Request, runnerId ActionsRunnerId)
+	// SetInstanceActionsRunnerPinned Keep a runner on its version
+	// (PUT /admin/actions/runners/{runnerId}/pinned)
+	SetInstanceActionsRunnerPinned(w http.ResponseWriter, r *http.Request, runnerId ActionsRunnerId)
 	// UpdateInstanceActionsRunner Update a self-hosted runner to the server version
 	// (POST /admin/actions/runners/{runnerId}/update)
 	UpdateInstanceActionsRunner(w http.ResponseWriter, r *http.Request, runnerId ActionsRunnerId)
@@ -13030,6 +13227,12 @@ type ServerInterface interface {
 	// UpdateRepo Change the settings of a repository
 	// (PATCH /repos/{owner}/{name})
 	UpdateRepo(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
+	// DeleteActionsArtifact Delete an artifact
+	// (DELETE /repos/{owner}/{name}/actions/artifacts/{artifactId})
+	DeleteActionsArtifact(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, artifactId ActionsArtifactId)
+	// DownloadActionsArtifact Download an artifact
+	// (GET /repos/{owner}/{name}/actions/artifacts/{artifactId}/download)
+	DownloadActionsArtifact(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, artifactId ActionsArtifactId)
 	// DeleteRepoActionsCaches Delete build cache entries by key and ref, or all of them
 	// (DELETE /repos/{owner}/{name}/actions/caches)
 	DeleteRepoActionsCaches(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params DeleteRepoActionsCachesParams)
@@ -13066,6 +13269,9 @@ type ServerInterface interface {
 	// GetActionsJobLog A page of the log of a job
 	// (GET /repos/{owner}/{name}/actions/jobs/{jobId}/logs)
 	GetActionsJobLog(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, jobId ActionsJobId, params GetActionsJobLogParams)
+	// RerunActionsJob Repeat one job of a completed run
+	// (POST /repos/{owner}/{name}/actions/jobs/{jobId}/rerun)
+	RerunActionsJob(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, jobId ActionsJobId)
 	// ListRepoActionsRunners Self-hosted runners
 	// (GET /repos/{owner}/{name}/actions/runners)
 	ListRepoActionsRunners(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName)
@@ -13087,6 +13293,9 @@ type ServerInterface interface {
 	// ApproveActionsRun Approve a run waiting for approval
 	// (POST /repos/{owner}/{name}/actions/runs/{runId}/approve)
 	ApproveActionsRun(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, runId ActionsRunId)
+	// ListActionsRunArtifacts Artifacts of a run
+	// (GET /repos/{owner}/{name}/actions/runs/{runId}/artifacts)
+	ListActionsRunArtifacts(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, runId ActionsRunId, params ListActionsRunArtifactsParams)
 	// CancelActionsRun Cancel a run that is not completed
 	// (POST /repos/{owner}/{name}/actions/runs/{runId}/cancel)
 	CancelActionsRun(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, runId ActionsRunId)
@@ -13096,6 +13305,12 @@ type ServerInterface interface {
 	// RerunActionsRun Start a new attempt of a completed run
 	// (POST /repos/{owner}/{name}/actions/runs/{runId}/rerun)
 	RerunActionsRun(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, runId ActionsRunId)
+	// RerunFailedActionsRunJobs Repeat the jobs of a completed run that did not succeed
+	// (POST /repos/{owner}/{name}/actions/runs/{runId}/rerun-failed)
+	RerunFailedActionsRunJobs(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, runId ActionsRunId)
+	// ListActionsRunSummaries Step summaries of a run
+	// (GET /repos/{owner}/{name}/actions/runs/{runId}/summaries)
+	ListActionsRunSummaries(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, runId ActionsRunId, params ListActionsRunSummariesParams)
 	// WaitActionsRun Wait for a run to end
 	// (GET /repos/{owner}/{name}/actions/runs/{runId}/wait)
 	WaitActionsRun(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, runId ActionsRunId, params WaitActionsRunParams)
@@ -14023,6 +14238,12 @@ func (_ Unimplemented) SetInstanceActionsRunnerLabels(w http.ResponseWriter, r *
 // SetInstanceActionsRunnerPaused Pause or resume a self-hosted runner
 // (PUT /admin/actions/runners/{runnerId}/paused)
 func (_ Unimplemented) SetInstanceActionsRunnerPaused(w http.ResponseWriter, r *http.Request, runnerId ActionsRunnerId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SetInstanceActionsRunnerPinned Keep a runner on its version
+// (PUT /admin/actions/runners/{runnerId}/pinned)
+func (_ Unimplemented) SetInstanceActionsRunnerPinned(w http.ResponseWriter, r *http.Request, runnerId ActionsRunnerId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -15124,6 +15345,18 @@ func (_ Unimplemented) UpdateRepo(w http.ResponseWriter, r *http.Request, owner 
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// DeleteActionsArtifact Delete an artifact
+// (DELETE /repos/{owner}/{name}/actions/artifacts/{artifactId})
+func (_ Unimplemented) DeleteActionsArtifact(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, artifactId ActionsArtifactId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DownloadActionsArtifact Download an artifact
+// (GET /repos/{owner}/{name}/actions/artifacts/{artifactId}/download)
+func (_ Unimplemented) DownloadActionsArtifact(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, artifactId ActionsArtifactId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // DeleteRepoActionsCaches Delete build cache entries by key and ref, or all of them
 // (DELETE /repos/{owner}/{name}/actions/caches)
 func (_ Unimplemented) DeleteRepoActionsCaches(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params DeleteRepoActionsCachesParams) {
@@ -15196,6 +15429,12 @@ func (_ Unimplemented) GetActionsJobLog(w http.ResponseWriter, r *http.Request, 
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// RerunActionsJob Repeat one job of a completed run
+// (POST /repos/{owner}/{name}/actions/jobs/{jobId}/rerun)
+func (_ Unimplemented) RerunActionsJob(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, jobId ActionsJobId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // ListRepoActionsRunners Self-hosted runners
 // (GET /repos/{owner}/{name}/actions/runners)
 func (_ Unimplemented) ListRepoActionsRunners(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
@@ -15238,6 +15477,12 @@ func (_ Unimplemented) ApproveActionsRun(w http.ResponseWriter, r *http.Request,
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListActionsRunArtifacts Artifacts of a run
+// (GET /repos/{owner}/{name}/actions/runs/{runId}/artifacts)
+func (_ Unimplemented) ListActionsRunArtifacts(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, runId ActionsRunId, params ListActionsRunArtifactsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // CancelActionsRun Cancel a run that is not completed
 // (POST /repos/{owner}/{name}/actions/runs/{runId}/cancel)
 func (_ Unimplemented) CancelActionsRun(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, runId ActionsRunId) {
@@ -15253,6 +15498,18 @@ func (_ Unimplemented) ListActionsRunJobs(w http.ResponseWriter, r *http.Request
 // RerunActionsRun Start a new attempt of a completed run
 // (POST /repos/{owner}/{name}/actions/runs/{runId}/rerun)
 func (_ Unimplemented) RerunActionsRun(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, runId ActionsRunId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RerunFailedActionsRunJobs Repeat the jobs of a completed run that did not succeed
+// (POST /repos/{owner}/{name}/actions/runs/{runId}/rerun-failed)
+func (_ Unimplemented) RerunFailedActionsRunJobs(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, runId ActionsRunId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListActionsRunSummaries Step summaries of a run
+// (GET /repos/{owner}/{name}/actions/runs/{runId}/summaries)
+func (_ Unimplemented) ListActionsRunSummaries(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, runId ActionsRunId, params ListActionsRunSummariesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -17309,6 +17566,40 @@ func (siw *ServerInterfaceWrapper) SetInstanceActionsRunnerPaused(w http.Respons
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SetInstanceActionsRunnerPaused(w, r, runnerId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetInstanceActionsRunnerPinned operation middleware
+func (siw *ServerInterfaceWrapper) SetInstanceActionsRunnerPinned(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "runnerId" -------------
+	var runnerId ActionsRunnerId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "runnerId", chi.URLParam(r, "runnerId"), &runnerId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "runnerId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"admin"})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"admin"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetInstanceActionsRunnerPinned(w, r, runnerId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -23568,6 +23859,110 @@ func (siw *ServerInterfaceWrapper) UpdateRepo(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// DeleteActionsArtifact operation middleware
+func (siw *ServerInterfaceWrapper) DeleteActionsArtifact(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "artifactId" -------------
+	var artifactId ActionsArtifactId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "artifactId", chi.URLParam(r, "artifactId"), &artifactId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "artifactId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"actions:write"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteActionsArtifact(w, r, owner, name, artifactId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DownloadActionsArtifact operation middleware
+func (siw *ServerInterfaceWrapper) DownloadActionsArtifact(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "artifactId" -------------
+	var artifactId ActionsArtifactId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "artifactId", chi.URLParam(r, "artifactId"), &artifactId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "artifactId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"anonymous"})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:read"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DownloadActionsArtifact(w, r, owner, name, artifactId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeleteRepoActionsCaches operation middleware
 func (siw *ServerInterfaceWrapper) DeleteRepoActionsCaches(w http.ResponseWriter, r *http.Request) {
 
@@ -24288,8 +24683,73 @@ func (siw *ServerInterfaceWrapper) GetActionsJobLog(w http.ResponseWriter, r *ht
 		return
 	}
 
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetActionsJobLog(w, r, owner, name, jobId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RerunActionsJob operation middleware
+func (siw *ServerInterfaceWrapper) RerunActionsJob(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "jobId" -------------
+	var jobId ActionsJobId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "jobId", chi.URLParam(r, "jobId"), &jobId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "jobId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"actions:write"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RerunActionsJob(w, r, owner, name, jobId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -24730,6 +25190,74 @@ func (siw *ServerInterfaceWrapper) ApproveActionsRun(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// ListActionsRunArtifacts operation middleware
+func (siw *ServerInterfaceWrapper) ListActionsRunArtifacts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "runId" -------------
+	var runId ActionsRunId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "runId", chi.URLParam(r, "runId"), &runId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "runId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"anonymous"})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:read"})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListActionsRunArtifactsParams
+
+	// ------------- Optional query parameter "attempt" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "attempt", r.URL.Query(), &params.Attempt, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "attempt"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "attempt", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListActionsRunArtifacts(w, r, owner, name, runId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // CancelActionsRun operation middleware
 func (siw *ServerInterfaceWrapper) CancelActionsRun(w http.ResponseWriter, r *http.Request) {
 
@@ -24893,6 +25421,126 @@ func (siw *ServerInterfaceWrapper) RerunActionsRun(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RerunActionsRun(w, r, owner, name, runId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RerunFailedActionsRunJobs operation middleware
+func (siw *ServerInterfaceWrapper) RerunFailedActionsRunJobs(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "runId" -------------
+	var runId ActionsRunId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "runId", chi.URLParam(r, "runId"), &runId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "runId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"actions:write"})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RerunFailedActionsRunJobs(w, r, owner, name, runId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListActionsRunSummaries operation middleware
+func (siw *ServerInterfaceWrapper) ListActionsRunSummaries(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner RepoOwner
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", chi.URLParam(r, "owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name RepoName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "runId" -------------
+	var runId ActionsRunId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "runId", chi.URLParam(r, "runId"), &runId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "runId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{"anonymous"})
+
+	ctx = context.WithValue(ctx, TokenScopes, []string{"repo:read"})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListActionsRunSummariesParams
+
+	// ------------- Optional query parameter "attempt" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "attempt", r.URL.Query(), &params.Attempt, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "attempt"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "attempt", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListActionsRunSummaries(w, r, owner, name, runId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -40737,16 +41385,34 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/repos/{owner}/{name}/actions/runs/{runId}/rerun", wrapper.RerunActionsRun)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/repos/{owner}/{name}/actions/runs/{runId}/rerun-failed", wrapper.RerunFailedActionsRunJobs)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/repos/{owner}/{name}/actions/runs/{runId}/artifacts", wrapper.ListActionsRunArtifacts)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/repos/{owner}/{name}/actions/runs/{runId}/summaries", wrapper.ListActionsRunSummaries)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/repos/{owner}/{name}/actions/runs/{runId}/cancel", wrapper.CancelActionsRun)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/repos/{owner}/{name}/actions/runs/{runId}/approve", wrapper.ApproveActionsRun)
 	})
 	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/repos/{owner}/{name}/actions/artifacts/{artifactId}", wrapper.DeleteActionsArtifact)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/repos/{owner}/{name}/actions/artifacts/{artifactId}/download", wrapper.DownloadActionsArtifact)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/repos/{owner}/{name}/actions/jobs/{jobId}", wrapper.GetActionsJob)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/repos/{owner}/{name}/actions/jobs/{jobId}/cancel", wrapper.CancelActionsJob)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/repos/{owner}/{name}/actions/jobs/{jobId}/rerun", wrapper.RerunActionsJob)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/repos/{owner}/{name}/actions/jobs/{jobId}/deployment", wrapper.ReviewActionsDeployment)
@@ -40852,6 +41518,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/actions/runners/{runnerId}/update", wrapper.UpdateInstanceActionsRunner)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/actions/runners/{runnerId}/pinned", wrapper.SetInstanceActionsRunnerPinned)
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/admin/actions/runners/{runnerId}/wake", wrapper.DeleteInstanceActionsRunnerWake)
@@ -42126,6 +42795,109 @@ type SetInstanceActionsRunnerPauseddefaultApplicationProblemPlusJSONResponse str
 }
 
 func (response SetInstanceActionsRunnerPauseddefaultApplicationProblemPlusJSONResponse) VisitSetInstanceActionsRunnerPausedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetInstanceActionsRunnerPinnedRequestObject struct {
+	RunnerId ActionsRunnerId `json:"runnerId"`
+	Body     *SetInstanceActionsRunnerPinnedJSONRequestBody
+}
+
+type SetInstanceActionsRunnerPinnedResponseObject interface {
+	VisitSetInstanceActionsRunnerPinnedResponse(w http.ResponseWriter) error
+}
+
+type SetInstanceActionsRunnerPinned200JSONResponse ActionsRunner
+
+func (response SetInstanceActionsRunnerPinned200JSONResponse) VisitSetInstanceActionsRunnerPinnedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetInstanceActionsRunnerPinned400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response SetInstanceActionsRunnerPinned400ApplicationProblemPlusJSONResponse) VisitSetInstanceActionsRunnerPinnedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetInstanceActionsRunnerPinned403ApplicationProblemPlusJSONResponse Problem
+
+func (response SetInstanceActionsRunnerPinned403ApplicationProblemPlusJSONResponse) VisitSetInstanceActionsRunnerPinnedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetInstanceActionsRunnerPinned404ApplicationProblemPlusJSONResponse Problem
+
+func (response SetInstanceActionsRunnerPinned404ApplicationProblemPlusJSONResponse) VisitSetInstanceActionsRunnerPinnedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetInstanceActionsRunnerPinned503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response SetInstanceActionsRunnerPinned503ApplicationProblemPlusJSONResponse) VisitSetInstanceActionsRunnerPinnedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetInstanceActionsRunnerPinneddefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SetInstanceActionsRunnerPinneddefaultApplicationProblemPlusJSONResponse) VisitSetInstanceActionsRunnerPinnedResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -55530,6 +56302,202 @@ func (response UpdateRepodefaultApplicationProblemPlusJSONResponse) VisitUpdateR
 	return err
 }
 
+type DeleteActionsArtifactRequestObject struct {
+	Owner      RepoOwner         `json:"owner"`
+	Name       RepoName          `json:"name"`
+	ArtifactId ActionsArtifactId `json:"artifactId"`
+}
+
+type DeleteActionsArtifactResponseObject interface {
+	VisitDeleteActionsArtifactResponse(w http.ResponseWriter) error
+}
+
+type DeleteActionsArtifact204Response struct {
+}
+
+func (response DeleteActionsArtifact204Response) VisitDeleteActionsArtifactResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteActionsArtifact307ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteActionsArtifact307ApplicationProblemPlusJSONResponse) VisitDeleteActionsArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(307)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteActionsArtifact403ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteActionsArtifact403ApplicationProblemPlusJSONResponse) VisitDeleteActionsArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteActionsArtifact404ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteActionsArtifact404ApplicationProblemPlusJSONResponse) VisitDeleteActionsArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteActionsArtifact503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteActionsArtifact503ApplicationProblemPlusJSONResponse) VisitDeleteActionsArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteActionsArtifactdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DeleteActionsArtifactdefaultApplicationProblemPlusJSONResponse) VisitDeleteActionsArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DownloadActionsArtifactRequestObject struct {
+	Owner      RepoOwner         `json:"owner"`
+	Name       RepoName          `json:"name"`
+	ArtifactId ActionsArtifactId `json:"artifactId"`
+}
+
+type DownloadActionsArtifactResponseObject interface {
+	VisitDownloadActionsArtifactResponse(w http.ResponseWriter) error
+}
+
+type DownloadActionsArtifact302ResponseHeaders struct {
+	Location *string
+}
+
+type DownloadActionsArtifact302Response struct {
+	Headers DownloadActionsArtifact302ResponseHeaders
+}
+
+func (response DownloadActionsArtifact302Response) VisitDownloadActionsArtifactResponse(w http.ResponseWriter) error {
+	if response.Headers.Location != nil {
+		w.Header().Set("Location", fmt.Sprint(*response.Headers.Location))
+	}
+	w.WriteHeader(302)
+	return nil
+}
+
+type DownloadActionsArtifact307ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response DownloadActionsArtifact307ApplicationProblemPlusJSONResponse) VisitDownloadActionsArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(307)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DownloadActionsArtifact404ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response DownloadActionsArtifact404ApplicationProblemPlusJSONResponse) VisitDownloadActionsArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DownloadActionsArtifact503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response DownloadActionsArtifact503ApplicationProblemPlusJSONResponse) VisitDownloadActionsArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DownloadActionsArtifactdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DownloadActionsArtifactdefaultApplicationProblemPlusJSONResponse) VisitDownloadActionsArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeleteRepoActionsCachesRequestObject struct {
 	Owner  RepoOwner `json:"owner"`
 	Name   RepoName  `json:"name"`
@@ -56861,6 +57829,141 @@ func (response GetActionsJobLogdefaultApplicationProblemPlusJSONResponse) VisitG
 	return err
 }
 
+type RerunActionsJobRequestObject struct {
+	Owner RepoOwner    `json:"owner"`
+	Name  RepoName     `json:"name"`
+	JobId ActionsJobId `json:"jobId"`
+}
+
+type RerunActionsJobResponseObject interface {
+	VisitRerunActionsJobResponse(w http.ResponseWriter) error
+}
+
+type RerunActionsJob201JSONResponse ActionsRun
+
+func (response RerunActionsJob201JSONResponse) VisitRerunActionsJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RerunActionsJob307ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response RerunActionsJob307ApplicationProblemPlusJSONResponse) VisitRerunActionsJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(307)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RerunActionsJob400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response RerunActionsJob400ApplicationProblemPlusJSONResponse) VisitRerunActionsJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RerunActionsJob403ApplicationProblemPlusJSONResponse Problem
+
+func (response RerunActionsJob403ApplicationProblemPlusJSONResponse) VisitRerunActionsJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RerunActionsJob404ApplicationProblemPlusJSONResponse Problem
+
+func (response RerunActionsJob404ApplicationProblemPlusJSONResponse) VisitRerunActionsJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RerunActionsJob409ApplicationProblemPlusJSONResponse Problem
+
+func (response RerunActionsJob409ApplicationProblemPlusJSONResponse) VisitRerunActionsJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RerunActionsJob503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response RerunActionsJob503ApplicationProblemPlusJSONResponse) VisitRerunActionsJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RerunActionsJobdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response RerunActionsJobdefaultApplicationProblemPlusJSONResponse) VisitRerunActionsJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListRepoActionsRunnersRequestObject struct {
 	Owner RepoOwner `json:"owner"`
 	Name  RepoName  `json:"name"`
@@ -57597,6 +58700,114 @@ func (response ApproveActionsRundefaultApplicationProblemPlusJSONResponse) Visit
 	return err
 }
 
+type ListActionsRunArtifactsRequestObject struct {
+	Owner  RepoOwner    `json:"owner"`
+	Name   RepoName     `json:"name"`
+	RunId  ActionsRunId `json:"runId"`
+	Params ListActionsRunArtifactsParams
+}
+
+type ListActionsRunArtifactsResponseObject interface {
+	VisitListActionsRunArtifactsResponse(w http.ResponseWriter) error
+}
+
+type ListActionsRunArtifacts200JSONResponse []ActionsArtifact
+
+func (response ListActionsRunArtifacts200JSONResponse) VisitListActionsRunArtifactsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListActionsRunArtifacts307ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response ListActionsRunArtifacts307ApplicationProblemPlusJSONResponse) VisitListActionsRunArtifactsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(307)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListActionsRunArtifacts400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListActionsRunArtifacts400ApplicationProblemPlusJSONResponse) VisitListActionsRunArtifactsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListActionsRunArtifacts404ApplicationProblemPlusJSONResponse Problem
+
+func (response ListActionsRunArtifacts404ApplicationProblemPlusJSONResponse) VisitListActionsRunArtifactsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListActionsRunArtifacts503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response ListActionsRunArtifacts503ApplicationProblemPlusJSONResponse) VisitListActionsRunArtifactsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListActionsRunArtifactsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListActionsRunArtifactsdefaultApplicationProblemPlusJSONResponse) VisitListActionsRunArtifactsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CancelActionsRunRequestObject struct {
 	Owner RepoOwner    `json:"owner"`
 	Name  RepoName     `json:"name"`
@@ -57930,6 +59141,249 @@ type RerunActionsRundefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response RerunActionsRundefaultApplicationProblemPlusJSONResponse) VisitRerunActionsRunResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RerunFailedActionsRunJobsRequestObject struct {
+	Owner RepoOwner    `json:"owner"`
+	Name  RepoName     `json:"name"`
+	RunId ActionsRunId `json:"runId"`
+}
+
+type RerunFailedActionsRunJobsResponseObject interface {
+	VisitRerunFailedActionsRunJobsResponse(w http.ResponseWriter) error
+}
+
+type RerunFailedActionsRunJobs201JSONResponse ActionsRun
+
+func (response RerunFailedActionsRunJobs201JSONResponse) VisitRerunFailedActionsRunJobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RerunFailedActionsRunJobs307ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response RerunFailedActionsRunJobs307ApplicationProblemPlusJSONResponse) VisitRerunFailedActionsRunJobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(307)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RerunFailedActionsRunJobs400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response RerunFailedActionsRunJobs400ApplicationProblemPlusJSONResponse) VisitRerunFailedActionsRunJobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RerunFailedActionsRunJobs403ApplicationProblemPlusJSONResponse Problem
+
+func (response RerunFailedActionsRunJobs403ApplicationProblemPlusJSONResponse) VisitRerunFailedActionsRunJobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RerunFailedActionsRunJobs404ApplicationProblemPlusJSONResponse Problem
+
+func (response RerunFailedActionsRunJobs404ApplicationProblemPlusJSONResponse) VisitRerunFailedActionsRunJobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RerunFailedActionsRunJobs409ApplicationProblemPlusJSONResponse Problem
+
+func (response RerunFailedActionsRunJobs409ApplicationProblemPlusJSONResponse) VisitRerunFailedActionsRunJobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RerunFailedActionsRunJobs503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response RerunFailedActionsRunJobs503ApplicationProblemPlusJSONResponse) VisitRerunFailedActionsRunJobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RerunFailedActionsRunJobsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response RerunFailedActionsRunJobsdefaultApplicationProblemPlusJSONResponse) VisitRerunFailedActionsRunJobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListActionsRunSummariesRequestObject struct {
+	Owner  RepoOwner    `json:"owner"`
+	Name   RepoName     `json:"name"`
+	RunId  ActionsRunId `json:"runId"`
+	Params ListActionsRunSummariesParams
+}
+
+type ListActionsRunSummariesResponseObject interface {
+	VisitListActionsRunSummariesResponse(w http.ResponseWriter) error
+}
+
+type ListActionsRunSummaries200JSONResponse ActionsSummaryList
+
+func (response ListActionsRunSummaries200JSONResponse) VisitListActionsRunSummariesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListActionsRunSummaries307ApplicationProblemPlusJSONResponse struct {
+	MovedApplicationProblemPlusJSONResponse
+}
+
+func (response ListActionsRunSummaries307ApplicationProblemPlusJSONResponse) VisitListActionsRunSummariesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(307)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListActionsRunSummaries400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListActionsRunSummaries400ApplicationProblemPlusJSONResponse) VisitListActionsRunSummariesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListActionsRunSummaries404ApplicationProblemPlusJSONResponse Problem
+
+func (response ListActionsRunSummaries404ApplicationProblemPlusJSONResponse) VisitListActionsRunSummariesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListActionsRunSummaries503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response ListActionsRunSummaries503ApplicationProblemPlusJSONResponse) VisitListActionsRunSummariesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListActionsRunSummariesdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListActionsRunSummariesdefaultApplicationProblemPlusJSONResponse) VisitListActionsRunSummariesResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -82904,6 +84358,9 @@ type StrictServerInterface interface {
 	// SetInstanceActionsRunnerPaused Pause or resume a self-hosted runner
 	// (PUT /admin/actions/runners/{runnerId}/paused)
 	SetInstanceActionsRunnerPaused(ctx context.Context, request SetInstanceActionsRunnerPausedRequestObject) (SetInstanceActionsRunnerPausedResponseObject, error)
+	// SetInstanceActionsRunnerPinned Keep a runner on its version
+	// (PUT /admin/actions/runners/{runnerId}/pinned)
+	SetInstanceActionsRunnerPinned(ctx context.Context, request SetInstanceActionsRunnerPinnedRequestObject) (SetInstanceActionsRunnerPinnedResponseObject, error)
 	// UpdateInstanceActionsRunner Update a self-hosted runner to the server version
 	// (POST /admin/actions/runners/{runnerId}/update)
 	UpdateInstanceActionsRunner(ctx context.Context, request UpdateInstanceActionsRunnerRequestObject) (UpdateInstanceActionsRunnerResponseObject, error)
@@ -83453,6 +84910,12 @@ type StrictServerInterface interface {
 	// UpdateRepo Change the settings of a repository
 	// (PATCH /repos/{owner}/{name})
 	UpdateRepo(ctx context.Context, request UpdateRepoRequestObject) (UpdateRepoResponseObject, error)
+	// DeleteActionsArtifact Delete an artifact
+	// (DELETE /repos/{owner}/{name}/actions/artifacts/{artifactId})
+	DeleteActionsArtifact(ctx context.Context, request DeleteActionsArtifactRequestObject) (DeleteActionsArtifactResponseObject, error)
+	// DownloadActionsArtifact Download an artifact
+	// (GET /repos/{owner}/{name}/actions/artifacts/{artifactId}/download)
+	DownloadActionsArtifact(ctx context.Context, request DownloadActionsArtifactRequestObject) (DownloadActionsArtifactResponseObject, error)
 	// DeleteRepoActionsCaches Delete build cache entries by key and ref, or all of them
 	// (DELETE /repos/{owner}/{name}/actions/caches)
 	DeleteRepoActionsCaches(ctx context.Context, request DeleteRepoActionsCachesRequestObject) (DeleteRepoActionsCachesResponseObject, error)
@@ -83489,6 +84952,9 @@ type StrictServerInterface interface {
 	// GetActionsJobLog A page of the log of a job
 	// (GET /repos/{owner}/{name}/actions/jobs/{jobId}/logs)
 	GetActionsJobLog(ctx context.Context, request GetActionsJobLogRequestObject) (GetActionsJobLogResponseObject, error)
+	// RerunActionsJob Repeat one job of a completed run
+	// (POST /repos/{owner}/{name}/actions/jobs/{jobId}/rerun)
+	RerunActionsJob(ctx context.Context, request RerunActionsJobRequestObject) (RerunActionsJobResponseObject, error)
 	// ListRepoActionsRunners Self-hosted runners
 	// (GET /repos/{owner}/{name}/actions/runners)
 	ListRepoActionsRunners(ctx context.Context, request ListRepoActionsRunnersRequestObject) (ListRepoActionsRunnersResponseObject, error)
@@ -83510,6 +84976,9 @@ type StrictServerInterface interface {
 	// ApproveActionsRun Approve a run waiting for approval
 	// (POST /repos/{owner}/{name}/actions/runs/{runId}/approve)
 	ApproveActionsRun(ctx context.Context, request ApproveActionsRunRequestObject) (ApproveActionsRunResponseObject, error)
+	// ListActionsRunArtifacts Artifacts of a run
+	// (GET /repos/{owner}/{name}/actions/runs/{runId}/artifacts)
+	ListActionsRunArtifacts(ctx context.Context, request ListActionsRunArtifactsRequestObject) (ListActionsRunArtifactsResponseObject, error)
 	// CancelActionsRun Cancel a run that is not completed
 	// (POST /repos/{owner}/{name}/actions/runs/{runId}/cancel)
 	CancelActionsRun(ctx context.Context, request CancelActionsRunRequestObject) (CancelActionsRunResponseObject, error)
@@ -83519,6 +84988,12 @@ type StrictServerInterface interface {
 	// RerunActionsRun Start a new attempt of a completed run
 	// (POST /repos/{owner}/{name}/actions/runs/{runId}/rerun)
 	RerunActionsRun(ctx context.Context, request RerunActionsRunRequestObject) (RerunActionsRunResponseObject, error)
+	// RerunFailedActionsRunJobs Repeat the jobs of a completed run that did not succeed
+	// (POST /repos/{owner}/{name}/actions/runs/{runId}/rerun-failed)
+	RerunFailedActionsRunJobs(ctx context.Context, request RerunFailedActionsRunJobsRequestObject) (RerunFailedActionsRunJobsResponseObject, error)
+	// ListActionsRunSummaries Step summaries of a run
+	// (GET /repos/{owner}/{name}/actions/runs/{runId}/summaries)
+	ListActionsRunSummaries(ctx context.Context, request ListActionsRunSummariesRequestObject) (ListActionsRunSummariesResponseObject, error)
 	// WaitActionsRun Wait for a run to end
 	// (GET /repos/{owner}/{name}/actions/runs/{runId}/wait)
 	WaitActionsRun(ctx context.Context, request WaitActionsRunRequestObject) (WaitActionsRunResponseObject, error)
@@ -84751,6 +86226,39 @@ func (sh *strictHandler) SetInstanceActionsRunnerPaused(w http.ResponseWriter, r
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetInstanceActionsRunnerPausedResponseObject); ok {
 		if err := validResponse.VisitSetInstanceActionsRunnerPausedResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetInstanceActionsRunnerPinned operation middleware
+func (sh *strictHandler) SetInstanceActionsRunnerPinned(w http.ResponseWriter, r *http.Request, runnerId ActionsRunnerId) {
+	var request SetInstanceActionsRunnerPinnedRequestObject
+
+	request.RunnerId = runnerId
+
+	var body SetInstanceActionsRunnerPinnedJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetInstanceActionsRunnerPinned(ctx, request.(SetInstanceActionsRunnerPinnedRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetInstanceActionsRunnerPinned")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetInstanceActionsRunnerPinnedResponseObject); ok {
+		if err := validResponse.VisitSetInstanceActionsRunnerPinnedResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -89899,6 +91407,62 @@ func (sh *strictHandler) UpdateRepo(w http.ResponseWriter, r *http.Request, owne
 	}
 }
 
+// DeleteActionsArtifact operation middleware
+func (sh *strictHandler) DeleteActionsArtifact(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, artifactId ActionsArtifactId) {
+	var request DeleteActionsArtifactRequestObject
+
+	request.Owner = owner
+	request.Name = name
+	request.ArtifactId = artifactId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteActionsArtifact(ctx, request.(DeleteActionsArtifactRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteActionsArtifact")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteActionsArtifactResponseObject); ok {
+		if err := validResponse.VisitDeleteActionsArtifactResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DownloadActionsArtifact operation middleware
+func (sh *strictHandler) DownloadActionsArtifact(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, artifactId ActionsArtifactId) {
+	var request DownloadActionsArtifactRequestObject
+
+	request.Owner = owner
+	request.Name = name
+	request.ArtifactId = artifactId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DownloadActionsArtifact(ctx, request.(DownloadActionsArtifactRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DownloadActionsArtifact")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DownloadActionsArtifactResponseObject); ok {
+		if err := validResponse.VisitDownloadActionsArtifactResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // DeleteRepoActionsCaches operation middleware
 func (sh *strictHandler) DeleteRepoActionsCaches(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, params DeleteRepoActionsCachesParams) {
 	var request DeleteRepoActionsCachesRequestObject
@@ -90257,6 +91821,34 @@ func (sh *strictHandler) GetActionsJobLog(w http.ResponseWriter, r *http.Request
 	}
 }
 
+// RerunActionsJob operation middleware
+func (sh *strictHandler) RerunActionsJob(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, jobId ActionsJobId) {
+	var request RerunActionsJobRequestObject
+
+	request.Owner = owner
+	request.Name = name
+	request.JobId = jobId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RerunActionsJob(ctx, request.(RerunActionsJobRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RerunActionsJob")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RerunActionsJobResponseObject); ok {
+		if err := validResponse.VisitRerunActionsJobResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListRepoActionsRunners operation middleware
 func (sh *strictHandler) ListRepoActionsRunners(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName) {
 	var request ListRepoActionsRunnersRequestObject
@@ -90458,6 +92050,35 @@ func (sh *strictHandler) ApproveActionsRun(w http.ResponseWriter, r *http.Reques
 	}
 }
 
+// ListActionsRunArtifacts operation middleware
+func (sh *strictHandler) ListActionsRunArtifacts(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, runId ActionsRunId, params ListActionsRunArtifactsParams) {
+	var request ListActionsRunArtifactsRequestObject
+
+	request.Owner = owner
+	request.Name = name
+	request.RunId = runId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListActionsRunArtifacts(ctx, request.(ListActionsRunArtifactsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListActionsRunArtifacts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListActionsRunArtifactsResponseObject); ok {
+		if err := validResponse.VisitListActionsRunArtifactsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // CancelActionsRun operation middleware
 func (sh *strictHandler) CancelActionsRun(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, runId ActionsRunId) {
 	var request CancelActionsRunRequestObject
@@ -90536,6 +92157,63 @@ func (sh *strictHandler) RerunActionsRun(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RerunActionsRunResponseObject); ok {
 		if err := validResponse.VisitRerunActionsRunResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RerunFailedActionsRunJobs operation middleware
+func (sh *strictHandler) RerunFailedActionsRunJobs(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, runId ActionsRunId) {
+	var request RerunFailedActionsRunJobsRequestObject
+
+	request.Owner = owner
+	request.Name = name
+	request.RunId = runId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RerunFailedActionsRunJobs(ctx, request.(RerunFailedActionsRunJobsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RerunFailedActionsRunJobs")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RerunFailedActionsRunJobsResponseObject); ok {
+		if err := validResponse.VisitRerunFailedActionsRunJobsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListActionsRunSummaries operation middleware
+func (sh *strictHandler) ListActionsRunSummaries(w http.ResponseWriter, r *http.Request, owner RepoOwner, name RepoName, runId ActionsRunId, params ListActionsRunSummariesParams) {
+	var request ListActionsRunSummariesRequestObject
+
+	request.Owner = owner
+	request.Name = name
+	request.RunId = runId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListActionsRunSummaries(ctx, request.(ListActionsRunSummariesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListActionsRunSummaries")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListActionsRunSummariesResponseObject); ok {
+		if err := validResponse.VisitListActionsRunSummariesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

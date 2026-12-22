@@ -73,7 +73,7 @@ Restano da fare: la Fase 6, la Fase 8 ridotta, e della Fase 10 la guida al DR e 
   - il pool non conta nel budget hot e non viene mai compattato;
   - i fork privati e i fork creati prima della migrazione 00190 restano copie complete.
 - **PR:** i commenti inline pubblicati dentro una review non registrano riferimenti incrociati. Il picker dei reviewer non usa ancora `GET /search/users`.
-- **Webhook:** la lista `commits` nei payload push è vuota.
+- **Webhook:** la lista `commits` nei payload push contiene al massimo i 20 commit più recenti, e resta vuota per i push che aggiornano più di 20 ref.
 - **Importer:**
   - non importa timeline, merged-by, risoluzione dei thread, richieste di review e cronologia delle modifiche;
   - le immagini nei body puntano ancora a GitHub;

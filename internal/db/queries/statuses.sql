@@ -8,6 +8,16 @@ RETURNING *;
 -- name: CountCommitStatuses :one
 SELECT count(*) FROM commit_statuses WHERE repo_id = @repo_id AND sha = @sha AND context = @context;
 
+-- name: DeleteLastPendingCommitStatus :execrows
+-- Makes room for a final state in a context that reached its limit: the
+-- newest status goes, when it is a pending one.
+DELETE FROM commit_statuses c
+WHERE c.state = 'pending' AND c.id = (
+    SELECT s.id FROM commit_statuses s
+    WHERE s.repo_id = @repo_id AND s.sha = @sha AND s.context = @context
+    ORDER BY s.created_at DESC, s.id DESC
+    LIMIT 1);
+
 -- name: ListCommitStatuses :many
 -- Every status of a commit, newest first, with the creator's name.
 SELECT s.*, COALESCE(n.name, '')::text AS creator_name

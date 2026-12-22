@@ -191,6 +191,20 @@ message UpdateTaskRequest {
   TaskState state = 1;
   // outputs are job outputs; the server keeps the first value of each key.
   map<string, string> outputs = 2;
+  // summaries are the step summaries (GITHUB_STEP_SUMMARY) that changed
+  // since the last accepted update, each with its whole content so far.
+  repeated StepSummary summaries = 3;
+  // infrastructure_failure is set with a failure result when the job never
+  // got to run its first step because of the machine (image pull, Docker):
+  // the server may queue it again.
+  string infrastructure_failure = 4;
+}
+
+// StepSummary is the Markdown a step wrote to GITHUB_STEP_SUMMARY.
+message StepSummary {
+  // step_index is the position of the step in the job, from 0.
+  int32 step_index = 1;
+  string content = 2;
 }
 
 message UpdateTaskResponse {

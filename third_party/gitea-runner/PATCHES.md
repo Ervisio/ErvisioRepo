@@ -46,6 +46,15 @@ All code changes are marked `Ervisio patch`; new code is in
    to the `git` on PATH, then the usual install folders) goes first in the
    job's PATH, so `shell: bash` finds Git Bash as on GitHub's images.
 
+7. `act/runner/step.go` (`runStepExecutor`), `collectStepSummary` in
+   `ervisio.go`: after each step the content of `GITHUB_STEP_SUMMARY` goes to
+   the logger hooks in the `stepSummary` field. Upstream creates the file and
+   never reads it.
+8. `act/common/git/git.go` (`NewGitCloneExecutor`): no fetch when the action
+   is pinned to a full commit id the clone already has, and the existing copy
+   is used, with a warning, when the fetch fails. Upstream fetches every
+   action in every job, so a GitHub outage failed them all.
+
 ## Updating
 
 Copy the new release over this directory, apply the same trimming, re-apply

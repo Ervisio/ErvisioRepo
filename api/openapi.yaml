@@ -13126,6 +13126,113 @@ paths:
           $ref: "#/components/responses/Unavailable"
         default:
           $ref: "#/components/responses/Problem"
+  /repos/{owner}/{name}/actions/runs/{runId}/rerun-failed:
+    parameters:
+      - $ref: "#/components/parameters/RepoOwner"
+      - $ref: "#/components/parameters/RepoName"
+      - $ref: "#/components/parameters/ActionsRunId"
+    post:
+      operationId: rerunFailedActionsRunJobs
+      tags: [actions]
+      summary: Repeat the jobs of a completed run that did not succeed
+      description: |
+        Starts a new attempt with the failed, timed out and cancelled jobs and
+        the jobs that need them. The other jobs are carried over with their
+        outputs, artifacts and log. 400 when no job failed.
+      security:
+        - session: []
+        - token: [actions:write]
+      responses:
+        "201":
+          description: New attempt
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionsRun"
+        "307":
+          $ref: "#/components/responses/Moved"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
+  /repos/{owner}/{name}/actions/runs/{runId}/artifacts:
+    parameters:
+      - $ref: "#/components/parameters/RepoOwner"
+      - $ref: "#/components/parameters/RepoName"
+      - $ref: "#/components/parameters/ActionsRunId"
+    get:
+      operationId: listActionsRunArtifacts
+      tags: [actions]
+      summary: Artifacts of a run
+      description: |
+        The artifacts as they stood at an attempt: the newest of each name, by
+        name. Expired artifacts are deleted and no longer listed.
+      security:
+        - session: [anonymous]
+        - token: [repo:read]
+      parameters:
+        - $ref: "#/components/parameters/ActionsAttempt"
+      responses:
+        "200":
+          description: Artifacts
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/ActionsArtifact"}
+        "307":
+          $ref: "#/components/responses/Moved"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
+  /repos/{owner}/{name}/actions/runs/{runId}/summaries:
+    parameters:
+      - $ref: "#/components/parameters/RepoOwner"
+      - $ref: "#/components/parameters/RepoName"
+      - $ref: "#/components/parameters/ActionsRunId"
+    get:
+      operationId: listActionsRunSummaries
+      tags: [actions]
+      summary: Step summaries of a run
+      description: |
+        The Markdown the steps wrote to GITHUB_STEP_SUMMARY, in job and step
+        order (at most 1 MiB per step and 8 MiB per job). Needs a runner from
+        1.37.
+      security:
+        - session: [anonymous]
+        - token: [repo:read]
+      parameters:
+        - $ref: "#/components/parameters/ActionsAttempt"
+      responses:
+        "200":
+          description: Summaries
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionsSummaryList"
+        "307":
+          $ref: "#/components/responses/Moved"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
   /repos/{owner}/{name}/actions/runs/{runId}/cancel:
     parameters:
       - $ref: "#/components/parameters/RepoOwner"
@@ -13178,6 +13285,61 @@ paths:
         "404":
           $ref: "#/components/responses/Problem"
         "409":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
+  /repos/{owner}/{name}/actions/artifacts/{artifactId}:
+    parameters:
+      - $ref: "#/components/parameters/RepoOwner"
+      - $ref: "#/components/parameters/RepoName"
+      - $ref: "#/components/parameters/ActionsArtifactId"
+    delete:
+      operationId: deleteActionsArtifact
+      tags: [actions]
+      summary: Delete an artifact
+      description: Frees its stored content. Needs write access to the repository.
+      security:
+        - session: []
+        - token: [actions:write]
+      responses:
+        "204":
+          description: Deleted
+        "307":
+          $ref: "#/components/responses/Moved"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
+  /repos/{owner}/{name}/actions/artifacts/{artifactId}/download:
+    parameters:
+      - $ref: "#/components/parameters/RepoOwner"
+      - $ref: "#/components/parameters/RepoName"
+      - $ref: "#/components/parameters/ActionsArtifactId"
+    get:
+      operationId: downloadActionsArtifact
+      tags: [actions]
+      summary: Download an artifact
+      description: |
+        Redirects to a signed URL of the content, valid for an hour: a zip for
+        the artifacts of actions/upload-artifact.
+      security:
+        - session: [anonymous]
+        - token: [repo:read]
+      responses:
+        "302":
+          description: The content
+          headers:
+            Location:
+              schema: {type: string}
+        "307":
+          $ref: "#/components/responses/Moved"
+        "404":
           $ref: "#/components/responses/Problem"
         "503":
           $ref: "#/components/responses/Unavailable"
@@ -13237,6 +13399,42 @@ paths:
           $ref: "#/components/responses/Unavailable"
         default:
           $ref: "#/components/responses/Problem"
+  /repos/{owner}/{name}/actions/jobs/{jobId}/rerun:
+    parameters:
+      - $ref: "#/components/parameters/RepoOwner"
+      - $ref: "#/components/parameters/RepoName"
+      - $ref: "#/components/parameters/ActionsJobId"
+    post:
+      operationId: rerunActionsJob
+      tags: [actions]
+      summary: Repeat one job of a completed run
+      description: |
+        Starts a new attempt with this job and the jobs that need it; the
+        others are carried over. The job must belong to the last attempt.
+      security:
+        - session: []
+        - token: [actions:write]
+      responses:
+        "201":
+          description: New attempt
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionsRun"
+        "307":
+          $ref: "#/components/responses/Moved"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
   /repos/{owner}/{name}/actions/jobs/{jobId}/deployment:
     parameters:
       - $ref: "#/components/parameters/RepoOwner"
@@ -13285,13 +13483,14 @@ paths:
       summary: A page of the log of a job
       description: |
         Rows from index from; complete is true once the job ended and every
-        row was read.
+        row was read. With q only the rows that contain it are returned.
       security:
         - session: [anonymous]
         - token: [repo:read]
       parameters:
         - $ref: "#/components/parameters/ActionsLogFrom"
         - $ref: "#/components/parameters/ActionsLogLimit"
+        - $ref: "#/components/parameters/ActionsLogQuery"
       responses:
         "200":
           description: Log rows
@@ -14392,6 +14591,43 @@ paths:
           $ref: "#/components/responses/Unavailable"
         default:
           $ref: "#/components/responses/Problem"
+  /admin/actions/runners/{runnerId}/pinned:
+    parameters:
+      - $ref: "#/components/parameters/ActionsRunnerId"
+    put:
+      operationId: setInstanceActionsRunnerPinned
+      tags: [actions]
+      summary: Keep a runner on its version
+      description: |
+        A pinned runner is left out of the automatic updates
+        (actions.runner_auto_update) and of the update of every runner. It
+        can still be updated by itself. Recorded in the audit log.
+      security:
+        - session: [admin]
+        - token: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActionsRunnerPinned"
+      responses:
+        "200":
+          description: The runner
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionsRunner"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
   /admin/actions/runners/{runnerId}/wake:
     parameters:
       - $ref: "#/components/parameters/ActionsRunnerId"
@@ -14965,6 +15201,14 @@ components:
         type: integer
         format: int64
         minimum: 1
+    ActionsArtifactId:
+      name: artifactId
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
     ActionsRunnerId:
       name: runnerId
       in: path
@@ -15066,6 +15310,13 @@ components:
         format: int64
         minimum: 0
         default: 0
+    ActionsLogQuery:
+      name: q
+      in: query
+      description: Text the rows must contain, whatever the case
+      schema:
+        type: string
+        maxLength: 200
     ActionsLogLimit:
       name: limit
       in: query
@@ -15725,6 +15976,12 @@ components:
           type: boolean
           description: A read-only run imported from GitHub (no jobs or logs here; see htmlUrl)
         htmlUrl: {type: string, description: Page of an external run on GitHub}
+        error:
+          type: string
+          description: Why the run failed before it had any job, e.g. an invalid workflow file
+        errorLine: {type: integer, description: The line of the workflow file the error is about}
+        wait:
+          $ref: "#/components/schemas/ActionsWait"
         startedAt: {type: string, format: date-time, nullable: true}
         completedAt: {type: string, format: date-time, nullable: true}
         createdAt: {type: string, format: date-time}
@@ -15908,8 +16165,20 @@ components:
         reusable: {type: boolean, description: The job calls a reusable workflow; its jobs follow with caller set}
         caller: {type: string}
         logLength: {type: integer, format: int64}
-        logExpired: {type: boolean, description: "The log was deleted because the run is not tied to a release (actions.unreleased_retention)"}
+        logExpired: {type: boolean, description: "The log was deleted because the run is not tied to a release (actions.log_retention)"}
         url: {type: string}
+        carriedOver:
+          type: boolean
+          description: A partial re-run kept this job, finished, from an earlier attempt
+        retryOf:
+          type: string
+          format: uuid
+          description: |
+            The job this one repeats: its runner was lost, so it was queued
+            again automatically. Its log can still be read.
+        wait:
+          $ref: "#/components/schemas/ActionsWait"
+        queuedAt: {type: string, format: date-time, nullable: true, description: When the jobs it needs were done}
         startedAt: {type: string, format: date-time, nullable: true}
         completedAt: {type: string, format: date-time, nullable: true}
     ActionsRunWait:
@@ -15920,6 +16189,65 @@ components:
         jobs:
           type: array
           items: {$ref: "#/components/schemas/ActionsJob"}
+    ActionsWait:
+      type: object
+      description: Why a job, or a run, has not started
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          enum: [needs, approval, concurrency, max_parallel, no_runner, offline, busy, starting]
+          description: |
+            needs (the jobs it needs are not done), approval, concurrency
+            (holder has its group), max_parallel (its matrix is at its limit),
+            no_runner (no runner has missingLabels), offline (the runners with
+            its labels are offline or paused), busy (they are full, see
+            position) or starting (a runner is free or being started).
+        since: {type: string, format: date-time, nullable: true}
+        missingLabels:
+          type: array
+          items: {type: string}
+        position: {type: integer, description: "Place in the queue of the runners that can take it, from 1"}
+        holder:
+          $ref: "#/components/schemas/ActionsWaitHolder"
+    ActionsWaitHolder:
+      type: object
+      required: [runId, runNumber, workflowName]
+      properties:
+        jobId: {type: string, format: uuid}
+        jobName: {type: string}
+        runId: {type: string, format: uuid}
+        runNumber: {type: integer, format: int64}
+        workflowName: {type: string}
+    ActionsArtifact:
+      type: object
+      required: [id, name, sizeBytes, digest, attempt, expired, createdAt, expiresAt]
+      properties:
+        id: {type: integer, format: int64}
+        name: {type: string}
+        sizeBytes: {type: integer, format: int64}
+        digest: {type: string, description: "sha256:<hex> of the content"}
+        attempt: {type: integer, description: Run attempt that uploaded it}
+        expired: {type: boolean}
+        createdAt: {type: string, format: date-time}
+        expiresAt: {type: string, format: date-time}
+    ActionsSummaryList:
+      type: object
+      required: [summaries, truncated]
+      properties:
+        summaries:
+          type: array
+          items: {$ref: "#/components/schemas/ActionsStepSummary"}
+        truncated: {type: boolean, description: Some summaries were left out because of their size}
+    ActionsStepSummary:
+      type: object
+      required: [jobId, jobName, stepIndex, stepName, markdown]
+      properties:
+        jobId: {type: string, format: uuid}
+        jobName: {type: string}
+        stepIndex: {type: integer}
+        stepName: {type: string}
+        markdown: {type: string}
     ActionsStep:
       type: object
       required: [index, name, status, conclusion, logIndex, logLength]
@@ -16021,7 +16349,7 @@ components:
     ActionsRunner:
       type: object
       required: [id, name, scope, labels, customLabels, autoLabels, version, ephemeral, online, busy, paused, status,
-        running, capacity, createdAt, jobs, updateAvailable, updatePending, selfUpdate]
+        running, capacity, createdAt, jobs, updateAvailable, updatePending, selfUpdate, updatePinned, updateMode]
       properties:
         id: {type: string, format: uuid}
         name: {type: string}
@@ -16076,8 +16404,23 @@ components:
             The runner can update itself from the admin panel (false for the
             built-in runner, runners in containers, ephemeral runners and
             versions without self-update)
+        updatePinned: {type: boolean, description: Left out of the automatic updates}
+        updateMode:
+          type: string
+          enum: [self, command, image, none]
+          description: |
+            How the runner gets a new version: self (it replaces its own
+            binary), command (updateCommand must be run on its machine),
+            image (it runs in a container and follows its image) or none
+            (built-in or ephemeral).
+        updateCommand: {type: string, description: Command that updates the runner on its machine}
         wake:
           $ref: '#/components/schemas/ActionsRunnerWake'
+    ActionsRunnerPinned:
+      type: object
+      required: [pinned]
+      properties:
+        pinned: {type: boolean}
     ActionsRunnerUpdateAll:
       type: object
       required: [requested, version]

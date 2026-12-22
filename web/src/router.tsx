@@ -8,7 +8,7 @@ import { AdminConnectors } from "./pages/admin/AdminConnectors.tsx";
 import { ConnectorConsent } from "./pages/oauth/ConnectorConsent.tsx";
 import { AdminUpdates } from "./pages/admin/AdminUpdates.tsx";
 import { CachesPage } from "./pages/actions/Caches.tsx";
-import { RunPage } from "./pages/actions/RunPage.tsx";
+import { RunPage, type RunSearch } from "./pages/actions/RunPage.tsx";
 import { RunsPage, type RunsSearch } from "./pages/actions/RunsPage.tsx";
 import { AdminStorage } from "./pages/AdminStorage.tsx";
 import { Account, accountSections, type AccountSection } from "./pages/account/Account.tsx";
@@ -64,7 +64,7 @@ const num = (v: unknown) => {
   const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : NaN;
   return Number.isInteger(n) && n > 1 ? n : undefined;
 };
-// Positive integer ids (installation ids), 1 included.
+// Positive integer ids (installation ids, run attempts), 1 included.
 const id = (v: unknown) => {
   const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : NaN;
   return Number.isSafeInteger(n) && n > 0 ? n : undefined;
@@ -549,10 +549,18 @@ const actionCachesRoute = createRoute({
 const actionRunRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: "/$owner/$name/actions/runs/$runId",
-  validateSearch: (s: Record<string, unknown>): { job?: string } => ({ job: str(s.job) }),
+  validateSearch: (s: Record<string, unknown>): RunSearch => ({ job: str(s.job), attempt: id(s.attempt) }),
   component: function ActionRun() {
     const p = actionRunRoute.useParams();
-    return <RunPage owner={p.owner} name={p.name} runId={p.runId} job={actionRunRoute.useSearch().job} />;
+    return <RunPage owner={p.owner} name={p.name} runId={p.runId} search={actionRunRoute.useSearch()} />;
+  },
+});
+// The address check runs and the GitHub API give for a job.
+const actionJobRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: "/$owner/$name/actions/runs/$runId/jobs/$jobId",
+  beforeLoad: ({ params: { jobId, ...params }, location }) => {
+    throw redirect({ to: "/$owner/$name/actions/runs/$runId", params, search: { job: jobId }, hash: location.hash || undefined, replace: true });
   },
 });
 // Component catalog for the design kit (Fase UI).
@@ -589,6 +597,7 @@ export const router = createRouter({
       actionsRoute,
       actionCachesRoute,
       actionRunRoute,
+      actionJobRoute,
       repoSettingsRoute,
       catalogRoute,
     ]),

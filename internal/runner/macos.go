@@ -87,7 +87,7 @@ func macOSArch(matched string, runsOn []string) string {
 func macDockerfile(base, stamp, user, arch string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "FROM %s\n", base)
-	fmt.Fprintf(&b, "LABEL dev.ervisio.runner.keep=\"true\" dev.ervisio.runner.macos-base=%q\n", stamp)
+	fmt.Fprintf(&b, "LABEL %s=\"true\" dev.ervisio.runner.macos-base=%q\n", keepLabel, stamp)
 	b.WriteString("USER root\n")
 	fmt.Fprintf(&b, "ENV CARGO_HOME=/root/.cargo RUSTUP_HOME=/root/.rustup PATH=%[1]s/bin:/root/.cargo/bin:$PATH RUSTC_WRAPPER=%[1]s/bin/ervisio-rustc", macDir)
 	for _, a := range []string{"aarch64", "x86_64"} {

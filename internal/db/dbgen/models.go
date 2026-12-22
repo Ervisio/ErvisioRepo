@@ -23,6 +23,7 @@ type ActionsArtifact struct {
 	ExpiresAt   pgtype.Timestamptz
 	CreatedAt   pgtype.Timestamptz
 	FinalizedAt pgtype.Timestamptz
+	Attempt     int32
 }
 
 type ActionsCache struct {
@@ -161,6 +162,14 @@ type ActionsJob struct {
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
 	LogExpiredAt      pgtype.Timestamptz
+	QueuedAt          pgtype.Timestamptz
+	WaitReason        string
+	WaitJobID         uuid.NullUUID
+	Template          []byte
+	OriginJobID       uuid.NullUUID
+	RetryOf           uuid.NullUUID
+	Superseded        bool
+	Reported          string
 }
 
 type ActionsLogRow struct {
@@ -212,6 +221,11 @@ type ActionsRun struct {
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
 	SystemActor       string
+	EventKey          string
+	Error             string
+	ErrorLine         int32
+	ReportDueAt       pgtype.Timestamptz
+	Reported          string
 }
 
 type ActionsRunNumber struct {
@@ -221,42 +235,44 @@ type ActionsRunNumber struct {
 }
 
 type ActionsRunner struct {
-	ID                uuid.UUID
-	Name              string
-	Scope             string
-	OwnerID           uuid.NullUUID
-	RepoID            uuid.NullUUID
-	Labels            []string
-	RawLabels         []string
-	Version           string
-	Ephemeral         bool
-	CredentialHash    []byte
-	Online            bool
-	LastSeenAt        pgtype.Timestamptz
-	CreatedBy         uuid.NullUUID
-	CreatedAt         pgtype.Timestamptz
-	UpdatedAt         pgtype.Timestamptz
-	Paused            bool
-	Capacity          int32
-	Metrics           []byte
-	MetricsAt         pgtype.Timestamptz
-	UpdateVersion     string
-	UpdateRequestedAt pgtype.Timestamptz
-	UpdateError       string
-	SelfUpdate        bool
-	WakeEnabled       bool
-	WakeUrl           string
-	WakeHeader        string
-	WakeToken         []byte
-	WakeCooldown      int32
-	WakeNextAt        pgtype.Timestamptz
-	LastWakeAt        pgtype.Timestamptz
-	WakeStatus        int32
-	WakeError         string
-	JobID             uuid.NullUUID
-	CustomLabels      []string
-	AutoLabels        []string
-	MatchLabels       []string
+	ID                  uuid.UUID
+	Name                string
+	Scope               string
+	OwnerID             uuid.NullUUID
+	RepoID              uuid.NullUUID
+	Labels              []string
+	RawLabels           []string
+	Version             string
+	Ephemeral           bool
+	CredentialHash      []byte
+	Online              bool
+	LastSeenAt          pgtype.Timestamptz
+	CreatedBy           uuid.NullUUID
+	CreatedAt           pgtype.Timestamptz
+	UpdatedAt           pgtype.Timestamptz
+	Paused              bool
+	Capacity            int32
+	Metrics             []byte
+	MetricsAt           pgtype.Timestamptz
+	UpdateVersion       string
+	UpdateRequestedAt   pgtype.Timestamptz
+	UpdateError         string
+	SelfUpdate          bool
+	WakeEnabled         bool
+	WakeUrl             string
+	WakeHeader          string
+	WakeToken           []byte
+	WakeCooldown        int32
+	WakeNextAt          pgtype.Timestamptz
+	LastWakeAt          pgtype.Timestamptz
+	WakeStatus          int32
+	WakeError           string
+	JobID               uuid.NullUUID
+	CustomLabels        []string
+	AutoLabels          []string
+	MatchLabels         []string
+	UpdatePinned        bool
+	UpdateFailedVersion string
 }
 
 type ActionsRunnerDevice struct {
@@ -318,6 +334,13 @@ type ActionsStep struct {
 	LogLength   int64
 	StartedAt   pgtype.Timestamptz
 	CompletedAt pgtype.Timestamptz
+}
+
+type ActionsStepSummary struct {
+	JobID     uuid.UUID
+	Idx       int32
+	Content   string
+	UpdatedAt pgtype.Timestamptz
 }
 
 type ActionsTasksVersion struct {

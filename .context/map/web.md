@@ -151,3 +151,7 @@ Related:
 - Links to /login: `useNextHere()` / `nextOf(path)` from auth/next.ts, never by hand. After a sign-in use history.replace.
 - usePasskeyAutofill: conditional mediation in the name field; call its stop function before any other navigator.credentials.get.
 - Admin > Authentication: AuthSettings.tsx (presets, preview, groups), SignInLocks.tsx (locks table, `ProxyWarning` shown by AdminFrame). lib/duration.ts parses and formats durations.
+
+## Actions run page (2026-12-22)
+- JobLog.tsx builds blocks from step row ranges: "Set up job", the steps, "Complete job" (blocksOf). useLogRows.ts loads rows by range (≤ 1000 per call) and follows running jobs over SSE; BlockBody opens a failed step at its end (500 rows) and grows on demand. logtext.ts (pure) reads `::cmd::` / `##[cmd]` markers, folds groups and splits ANSI colours; LogRows.tsx renders. Lines link through `#L<n>` (1-based, whole job log). Search is server-side (`logs?q=`).
+- RunPage search: `job` (id or "summary") and `attempt` (earlier attempts only). RunOutputs.tsx = artifacts + step summaries; WaitText.tsx = why a job waits. `/actions/runs/$runId/jobs/$jobId` redirects to `?job=`.

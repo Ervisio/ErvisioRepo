@@ -39,7 +39,14 @@ type executor struct {
 	server  string // server URL, used when the task context has none
 	logger  *slog.Logger
 	images  *localImages
+	used    *usedImages
 }
+
+// infraError is a failure of the machine before the job could run: the
+// server may give the job to another runner.
+type infraError struct{ error }
+
+func (e infraError) Unwrap() error { return e.error }
 
 // taskIDRe guards the task id before it becomes part of paths and
 // container names.
@@ -82,10 +89,18 @@ func (e *executor) run(ctx context.Context, task *runnerv1.Task, slot int) {
 	err := e.execute(ctx, task, rep, slot)
 	lastWords := ""
 	if err != nil {
-		lastWords = err.Error()
+		lastWords = "##[error]" + err.Error()
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			lastWords = fmt.Sprintf("the job exceeded its timeout of %s", timeout)
 		}
+		var ie infraError
+		if errors.As(err, &ie) && ctx.Err() == nil {
+			rep.InfrastructureFailure(err.Error())
+		}
+	}
+	if rep.Result() != runnerv1.Result_RESULT_UNSPECIFIED {
+		// A step already said what went wrong.
+		lastWords = ""
 	}
 	if cerr := rep.Close(lastWords); cerr != nil {
 		e.logger.Error("final job report failed", "task_id", task.GetId(), "err", cerr)
@@ -131,21 +146,10 @@ func (e *executor) execute(ctx context.Context, task *runnerv1.Task, rep *report
 		return fmt.Errorf("label %q needs the host backend, which is disabled", task.GetLabel())
 	}
 	forcePull := e.cfg.Container.ForcePull
-	if !hostMode && e.cfg.Container.ExtendImage {
-		// The local images exist only here; prepare pulled their base.
-		if image, err := e.images.prepare(ctx, extImage, platform, forcePull, rep); err != nil {
-			rep.Logf("could not add the system libraries of GitHub's runner images to %s, the job runs in it as is: %v", platform, err)
-		} else {
-			platform, forcePull = image, false
+	if !hostMode {
+		if platform, forcePull, err = e.prepareImage(ctx, task, job, platform, forcePull, rep); err != nil {
+			return err
 		}
-	}
-	if arch := macOSArch(task.GetLabel(), job.RunsOn()); arch != "" && !hostMode && e.cfg.Container.MacOS {
-		image, err := e.images.prepare(ctx, macImage(arch), platform, forcePull, rep)
-		if err != nil {
-			return fmt.Errorf("build the macOS cross-compilation image: %w", err)
-		}
-		platform, forcePull = image, false
-		rep.Logf("macOS job: this Linux runner builds for %s-apple-darwin by default and cannot run macOS programs; runner.os is Linux", arch)
 	}
 
 	repo := tc["repository"].GetStringValue()
@@ -291,6 +295,46 @@ func (e *executor) execute(ctx context.Context, task *runnerv1.Task, rep *report
 		return fmt.Errorf("run job: %w", execErr)
 	}
 	return nil
+}
+
+// prepareImage makes the image of a docker job ready and returns it, and
+// whether act must still ask the registry for a newer one.
+func (e *executor) prepareImage(ctx context.Context, task *runnerv1.Task, job *model.Job, base string, forcePull bool,
+	rep *report.Reporter) (string, bool, error) {
+	if err := dockerAvailable(ctx); err != nil {
+		return "", false, infraError{err}
+	}
+	// Listed before they are needed, so that a prune in between spares them.
+	own := jobImages(job)
+	e.used.touch(append(own, base)...)
+	if c := job.Container(); c != nil && c.Image != "" && !strings.Contains(c.Image, "${{") {
+		// The job brings its own image.
+		return base, forcePull, nil
+	}
+	image := base
+	if e.cfg.Container.ExtendImage {
+		// The local images exist only here; their base was pulled for them.
+		ext, err := e.images.prepare(ctx, extImage, base, forcePull, rep.Logf)
+		if err != nil {
+			rep.Logf("could not add the system libraries of GitHub's runner images to %s, the job runs in it as is: %v", base, err)
+		} else {
+			image, forcePull = ext, false
+		}
+	}
+	if arch := macOSArch(task.GetLabel(), job.RunsOn()); arch != "" && e.cfg.Container.MacOS {
+		mac, err := e.images.prepare(ctx, macImage(arch), image, forcePull, rep.Logf)
+		if err != nil {
+			return "", false, fmt.Errorf("build the macOS cross-compilation image: %w", err)
+		}
+		rep.Logf("macOS job: this Linux runner builds for %s-apple-darwin by default and cannot run macOS programs; runner.os is Linux", arch)
+		return mac, false, nil
+	}
+	if image == base {
+		if err := pullImage(quiet(ctx), base, forcePull); err != nil {
+			return "", false, infraError{err}
+		}
+	}
+	return image, forcePull, nil
 }
 
 // toolCacheVolume and hostToolCache give each job slot its own tool cache,

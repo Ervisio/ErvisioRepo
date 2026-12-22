@@ -104,7 +104,9 @@ func (s *Service) handleEvent(ctx context.Context, ev events.Event) error {
 	if err != nil {
 		return fmt.Errorf("get repo: %w", err)
 	}
-	for _, it := range items {
+	for i, it := range items {
+		// The same delivery of the same event yields the same keys.
+		key := ev.ID.String() + "/" + strconv.Itoa(i)
 		var payload map[string]any
 		if err := json.Unmarshal(it.Payload, &payload); err != nil {
 			return fmt.Errorf("decode payload: %w", err)
@@ -112,13 +114,13 @@ func (s *Service) handleEvent(ctx context.Context, ev events.Event) error {
 		var err error
 		switch it.Event {
 		case events.KindPush:
-			err = s.onPush(ctx, d, repo, ev, bot, payload)
+			err = s.onPush(ctx, d, repo, ev, key, bot, payload)
 		case events.KindPull, events.KindPullReview, events.KindPullReviewComment:
-			err = s.onPull(ctx, d, repo, ev, it, payload)
+			err = s.onPull(ctx, d, repo, ev, key, it, payload)
 		case events.KindRelease:
-			err = s.onRelease(ctx, d, repo, ev, it, payload)
+			err = s.onRelease(ctx, d, repo, ev, key, it, payload)
 		default:
-			err = s.onDefaultBranch(ctx, d, repo, ev, it, payload)
+			err = s.onDefaultBranch(ctx, d, repo, ev, key, it, payload)
 		}
 		if err != nil {
 			return err
@@ -130,6 +132,8 @@ func (s *Service) handleEvent(ctx context.Context, ev events.Event) error {
 // event is one occurrence offered to the workflows of a commit.
 type event struct {
 	trigger
+	// Key names the occurrence, "" when it cannot be delivered twice.
+	Key     string
 	Sha     string
 	RunRef  string
 	Title   string
@@ -149,30 +153,45 @@ func (s *Service) start(ctx context.Context, d *Deps, repo repos.Repo, e event) 
 	if err != nil {
 		return err
 	}
+	// A file that cannot start does not hold back the others: the event is
+	// delivered again, and those that did start are not started twice.
+	var failed []error
 	for _, f := range files {
-		pw, err := parseWorkflow(f.Path, f.Content)
+		key := ""
+		if e.Key != "" {
+			key = e.Key + "/" + e.Event
+		}
+		in := runInput{Repo: repo, Event: e.Event, Action: e.Action, Ref: e.RunRef, Sha: e.Sha, Title: e.Title,
+			ActorID: e.ActorID, SystemActor: e.SystemActor, HeadRepoID: e.HeadRepoID, Fork: e.Fork,
+			NeedsApproval: e.NeedsApproval, EventKey: key}
+		pw, err := f.parse()
 		if err != nil {
 			s.log.Info("invalid workflow file", "repo_id", repo.ID, "path", f.Path, "err", err)
+			// The file cannot say which events it wants: like GitHub, every
+			// push shows the error, the other events stay silent.
+			if e.Event == events.KindPush {
+				if err := s.invalidRun(ctx, in, f, workflowName(f), err); err != nil {
+					failed = append(failed, fmt.Errorf("start %s: %w", f.Path, err))
+				}
+			}
 			continue
 		}
 		filter, ok := pw.On[e.Event]
 		if !ok || !filter.matches(e.trigger) {
 			continue
 		}
-		payload := clonePayload(e.Payload)
-		if _, err := s.createRun(ctx, runInput{Repo: repo, WF: pw, Event: e.Event, Action: e.Action, Ref: e.RunRef,
-			Sha: e.Sha, Title: e.Title, ActorID: e.ActorID, SystemActor: e.SystemActor, Payload: payload,
-			HeadRepoID: e.HeadRepoID, Fork: e.Fork,
-			NeedsApproval: e.NeedsApproval}); err != nil {
-			var ve *ValidationError
-			if errors.As(err, &ve) {
-				s.log.Info("workflow not started", "repo_id", repo.ID, "path", f.Path, "err", err)
-				continue
-			}
-			return fmt.Errorf("start %s: %w", f.Path, err)
+		in.WF, in.Payload = pw, clonePayload(e.Payload)
+		_, err = s.createRun(ctx, in)
+		var ve *ValidationError
+		if errors.As(err, &ve) {
+			s.log.Info("workflow not started", "repo_id", repo.ID, "path", f.Path, "err", err)
+			err = s.invalidRun(ctx, in, f, pw.workflowName(), err)
+		}
+		if err != nil {
+			failed = append(failed, fmt.Errorf("start %s: %w", f.Path, err))
 		}
 	}
-	return nil
+	return errors.Join(failed...)
 }
 
 func clonePayload(p map[string]any) map[string]any {
@@ -182,7 +201,7 @@ func clonePayload(p map[string]any) map[string]any {
 	return out
 }
 
-func (s *Service) onPush(ctx context.Context, d *Deps, repo repos.Repo, ev events.Event, bot string, payload map[string]any) error {
+func (s *Service) onPush(ctx context.Context, d *Deps, repo repos.Repo, ev events.Event, key, bot string, payload map[string]any) error {
 	ref, _ := payload["ref"].(string)
 	before, _ := payload["before"].(string)
 	after, _ := payload["after"].(string)
@@ -211,7 +230,7 @@ func (s *Service) onPush(ctx context.Context, d *Deps, repo repos.Repo, ev event
 		payload["sender"] = map[string]any{"login": bot, "type": "Bot"}
 		payload["pusher"] = map[string]any{"name": bot, "email": nil}
 	}
-	return s.start(ctx, d, repo, event{trigger: trigger{Event: "push", Ref: ref, Files: files}, Sha: after, RunRef: ref,
+	return s.start(ctx, d, repo, event{trigger: trigger{Event: "push", Ref: ref, Files: files}, Key: key, Sha: after, RunRef: ref,
 		Title: title, ActorID: ev.ActorID, SystemActor: bot, Payload: payload})
 }
 
@@ -235,7 +254,7 @@ func (s *Service) changedFiles(ctx context.Context, d *Deps, repo repos.Repo, fr
 	return out
 }
 
-func (s *Service) onPull(ctx context.Context, d *Deps, repo repos.Repo, ev events.Event, it webhooks.GitHubEvent,
+func (s *Service) onPull(ctx context.Context, d *Deps, repo repos.Repo, ev events.Event, key string, it webhooks.GitHubEvent,
 	payload map[string]any) error {
 	num, _ := payload["number"].(float64)
 	pr, err := s.q.GetPullRequest(ctx, dbgen.GetPullRequestParams{RepoID: repo.ID, Number: int64(num)})
@@ -263,7 +282,7 @@ func (s *Service) onPull(ctx context.Context, d *Deps, repo repos.Repo, ev event
 		if it.Action == "closed" {
 			runRef = "refs/pull/" + strconv.FormatInt(pr.Number, 10) + "/head"
 		}
-		e := event{trigger: trigger{Event: it.Event, Action: it.Action, Ref: baseRef, Files: files}, Sha: pr.HeadSha,
+		e := event{trigger: trigger{Event: it.Event, Action: it.Action, Ref: baseRef, Files: files}, Key: key, Sha: pr.HeadSha,
 			RunRef: runRef, Title: title, ActorID: ev.ActorID, Payload: payload, HeadRepoID: pr.HeadRepoID.UUID, Fork: fork}
 		if fork {
 			e.NeedsApproval = !s.canWrite(ctx, d, repo.ID, ev.ActorID)
@@ -283,7 +302,7 @@ func (s *Service) onPull(ctx context.Context, d *Deps, repo repos.Repo, ev event
 		return nil
 	}
 	return s.start(ctx, d, repo, event{trigger: trigger{Event: "pull_request_target", Action: it.Action, Ref: baseRef,
-		Files: files}, Sha: base.Commit, RunRef: baseRef, Title: title, ActorID: ev.ActorID, Payload: payload,
+		Files: files}, Key: key, Sha: base.Commit, RunRef: baseRef, Title: title, ActorID: ev.ActorID, Payload: payload,
 		HeadRepoID: pr.HeadRepoID.UUID})
 }
 
@@ -298,7 +317,7 @@ func (s *Service) canWrite(ctx context.Context, d *Deps, repoID, userID uuid.UUI
 	return err == nil && r.Permission >= authz.PermWrite
 }
 
-func (s *Service) onRelease(ctx context.Context, d *Deps, repo repos.Repo, ev events.Event, it webhooks.GitHubEvent,
+func (s *Service) onRelease(ctx context.Context, d *Deps, repo repos.Repo, ev events.Event, key string, it webhooks.GitHubEvent,
 	payload map[string]any) error {
 	rel, _ := payload["release"].(map[string]any)
 	tag, _ := rel["tag_name"].(string)
@@ -309,16 +328,16 @@ func (s *Service) onRelease(ctx context.Context, d *Deps, repo repos.Repo, ev ev
 	res, err := d.Browse.Resolve(ctx, browseRepo(repo), ref)
 	if err != nil {
 		// A draft release may have no tag yet.
-		return s.onDefaultBranch(ctx, d, repo, ev, it, payload)
+		return s.onDefaultBranch(ctx, d, repo, ev, key, it, payload)
 	}
 	name, _ := rel["name"].(string)
-	return s.start(ctx, d, repo, event{trigger: trigger{Event: it.Event, Action: it.Action, Ref: ref}, Sha: res.Commit,
+	return s.start(ctx, d, repo, event{trigger: trigger{Event: it.Event, Action: it.Action, Ref: ref}, Key: key, Sha: res.Commit,
 		RunRef: ref, Title: name, ActorID: ev.ActorID, Payload: payload})
 }
 
 // onDefaultBranch runs the workflows of the default branch (issues,
 // comments, labels...).
-func (s *Service) onDefaultBranch(ctx context.Context, d *Deps, repo repos.Repo, ev events.Event, it webhooks.GitHubEvent,
+func (s *Service) onDefaultBranch(ctx context.Context, d *Deps, repo repos.Repo, ev events.Event, key string, it webhooks.GitHubEvent,
 	payload map[string]any) error {
 	ref := "refs/heads/" + repo.DefaultBranch
 	res, err := d.Browse.Resolve(ctx, browseRepo(repo), ref)
@@ -336,7 +355,7 @@ func (s *Service) onDefaultBranch(ctx context.Context, d *Deps, repo repos.Repo,
 			break
 		}
 	}
-	return s.start(ctx, d, repo, event{trigger: trigger{Event: it.Event, Action: it.Action, Ref: ref}, Sha: res.Commit,
+	return s.start(ctx, d, repo, event{trigger: trigger{Event: it.Event, Action: it.Action, Ref: ref}, Key: key, Sha: res.Commit,
 		RunRef: ref, Title: title, ActorID: ev.ActorID, Payload: payload})
 }
 
@@ -409,7 +428,7 @@ func (s *Service) findWorkflow(ctx context.Context, d *Deps, repo repos.Repo, sh
 		if f.Path != workflow && path.Base(f.Path) != workflow {
 			continue
 		}
-		pw, err := parseWorkflow(f.Path, f.Content)
+		pw, err := f.parse()
 		if err != nil {
 			return nil, invalid("%v", err)
 		}
@@ -527,7 +546,7 @@ func (s *Service) syncSchedules(ctx context.Context, d *Deps, repo repos.Repo, s
 			return fmt.Errorf("delete schedules: %w", err)
 		}
 		for _, f := range files {
-			pw, err := parseWorkflow(f.Path, f.Content)
+			pw, err := f.parse()
 			if err != nil {
 				continue
 			}

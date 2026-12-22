@@ -64,6 +64,8 @@ type v1Server struct {
 	actions Actions
 	// caches serves the Actions build cache endpoints; nil answers 503.
 	caches ghapi.Caches
+	// artifacts serves the workflow artifact endpoints; nil answers 503.
+	artifacts ghapi.Artifacts
 	// dashboard serves the home feeds and preferences; nil answers 503.
 	dashboard *dashboard.Service
 	// settings serves /admin/settings; nil answers 503.

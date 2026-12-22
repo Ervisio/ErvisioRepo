@@ -40,6 +40,7 @@ type effects struct {
 	runs []uuid.UUID
 	// jobs of other runs to cancel (concurrency).
 	cancel []uuid.UUID
+	// queued: a job became available to runners, whatever path led there.
 	queued bool
 	events bool
 	report bool
@@ -75,7 +76,7 @@ func (s *Service) advance(ctx context.Context, runID uuid.UUID) error {
 		s.apply(ctx, eff)
 		queue = append(queue, eff.runs...)
 		if eff.report {
-			s.enqueue(ctx, ReportArgs{RunID: id})
+			s.reportRun(ctx, id)
 		}
 	}
 	return first
@@ -192,7 +193,8 @@ func (s *Service) plan(ctx context.Context, q *dbgen.Queries, rc *runCtx, rows [
 	// Fail-fast: a failed matrix job cancels the other jobs of its matrix.
 	for _, r := range rows {
 		if r.Status != "completed" || (r.Conclusion != "failure" && r.Conclusion != "timed_out") || !r.FailFast ||
-			len(r.Matrix) == 0 {
+			len(r.Matrix) == 0 || r.OriginJobID.Valid {
+			// One carried over by a partial re-run failed in an earlier attempt.
 			continue
 		}
 		for _, o := range byKey[r.JobKey] {
@@ -206,6 +208,15 @@ func (s *Service) plan(ctx context.Context, q *dbgen.Queries, rc *runCtx, rows [
 	}
 	if changed {
 		return true, nil
+	}
+	// The jobs that hold a max-parallel slot, by job key. Slots are given one
+	// at a time under the lock of the run: two runners claiming at once
+	// cannot exceed the limit.
+	slots := map[string][]uuid.UUID{}
+	for _, r := range rows {
+		if r.MaxParallel > 0 && (r.Status == "queued" || r.Status == "in_progress") {
+			slots[r.JobKey] = append(slots[r.JobKey], r.ID)
+		}
 	}
 	for _, r := range rows {
 		switch r.Status {
@@ -229,18 +240,21 @@ func (s *Service) plan(ctx context.Context, q *dbgen.Queries, rc *runCtx, rows [
 			if !ready {
 				continue
 			}
-			if err := s.readyJob(ctx, q, rc, r, byKey); err != nil {
+			if err := s.readyJob(ctx, q, rc, r, byKey, eff); err != nil {
 				return false, err
 			}
 			changed = true
 		case "waiting":
-			queued, err := s.admitJob(ctx, q, r, eff)
+			queued, err := s.admitJob(ctx, q, r, slots, eff)
 			if err != nil {
 				return false, err
 			}
 			if queued {
 				eff.queued = true
 				changed = true
+				if r.MaxParallel > 0 {
+					slots[r.JobKey] = append(slots[r.JobKey], r.ID)
+				}
 			}
 		}
 	}
@@ -293,9 +307,34 @@ func (s *Service) settleAggregate(ctx context.Context, q *dbgen.Queries, rc *run
 	return true, nil
 }
 
-// admitJob queues a waiting job once its environment is approved and its
-// concurrency group is free.
-func (s *Service) admitJob(ctx context.Context, q *dbgen.Queries, row dbgen.ActionsJob, eff *effects) (bool, error) {
+// Reasons a waiting job waits (actions_jobs.wait_reason).
+const (
+	waitApproval    = "approval"
+	waitConcurrency = "concurrency"
+	waitMaxParallel = "max_parallel"
+)
+
+// setWait records why a waiting job waits, and the job that holds what it
+// waits for.
+func (s *Service) setWait(ctx context.Context, q *dbgen.Queries, row dbgen.ActionsJob, reason string, holder uuid.UUID, eff *effects) error {
+	h := nullID(holder)
+	if row.WaitReason == reason && row.WaitJobID == h {
+		return nil
+	}
+	if err := q.SetActionsJobWait(ctx, dbgen.SetActionsJobWaitParams{WaitReason: reason, WaitJobID: h, ID: row.ID}); err != nil {
+		return fmt.Errorf("wait reason: %w", err)
+	}
+	if row.WaitReason != reason {
+		eff.report = true
+	}
+	return nil
+}
+
+// admitJob queues a waiting job once its environment is approved, its
+// matrix has a free max-parallel slot and its concurrency group is free.
+// slots are the jobs holding a max-parallel slot, by job key.
+func (s *Service) admitJob(ctx context.Context, q *dbgen.Queries, row dbgen.ActionsJob, slots map[string][]uuid.UUID,
+	eff *effects) (bool, error) {
 	if row.CancelRequested {
 		return false, nil
 	}
@@ -305,10 +344,20 @@ func (s *Service) admitJob(ctx context.Context, q *dbgen.Queries, row dbgen.Acti
 			return false, fmt.Errorf("environment: %w", err)
 		}
 		if err == nil && env.RequireApproval {
-			return false, nil
+			return false, s.setWait(ctx, q, row, waitApproval, uuid.Nil, eff)
 		}
 	}
+	if held := slots[row.JobKey]; row.MaxParallel > 0 && len(held) >= int(row.MaxParallel) {
+		return false, s.setWait(ctx, q, row, waitMaxParallel, held[0], eff)
+	}
 	if row.ConcurrencyGroup != "" {
+		if row.WaitReason == waitMaxParallel {
+			// Its turn came: it joins the concurrency group only now.
+			if err := q.SetActionsJobWait(ctx, dbgen.SetActionsJobWaitParams{WaitReason: waitConcurrency, ID: row.ID}); err != nil {
+				return false, fmt.Errorf("wait reason: %w", err)
+			}
+			row.WaitReason, row.WaitJobID = waitConcurrency, uuid.NullUUID{}
+		}
 		if err := q.LockActionsGroup(ctx, "job:"+row.RepoID.String()+":"+row.ConcurrencyGroup); err != nil {
 			return false, fmt.Errorf("lock group: %w", err)
 		}
@@ -337,21 +386,23 @@ func (s *Service) admitJob(ctx context.Context, q *dbgen.Queries, row dbgen.Acti
 		if err != nil {
 			return false, fmt.Errorf("concurrency group: %w", err)
 		}
-		busy := false
+		holder := uuid.Nil
 		for _, a := range active {
 			if a.Status != "queued" && a.Status != "in_progress" {
 				continue
 			}
-			busy = true
+			if holder == uuid.Nil {
+				holder = a.ID
+			}
 			if row.ConcurrencyCancel {
 				eff.cancel = append(eff.cancel, a.ID)
 			}
 		}
-		if busy {
-			return false, nil
+		if holder != uuid.Nil {
+			return false, s.setWait(ctx, q, row, waitConcurrency, holder, eff)
 		}
 	}
-	if err := q.SetActionsJobStatus(ctx, dbgen.SetActionsJobStatusParams{Status: "queued", ID: row.ID}); err != nil {
+	if err := q.QueueActionsJob(ctx, row.ID); err != nil {
 		return false, fmt.Errorf("queue job: %w", err)
 	}
 	return true, nil
@@ -525,7 +576,7 @@ func (s *Service) cancelRun(ctx context.Context, runID uuid.UUID, by uuid.UUID) 
 	}
 	s.log.Info("workflow run cancelled", "run_id", runID, "by", by)
 	s.apply(ctx, eff)
-	s.enqueue(ctx, ReportArgs{RunID: runID})
+	s.reportRun(ctx, runID)
 	for _, r := range eff.runs {
 		if err := s.advance(ctx, r); err != nil {
 			s.log.Warn("advance run of the concurrency group", "run_id", r, "err", err)

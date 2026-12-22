@@ -8,6 +8,9 @@
 #
 #   & ([scriptblock]::Create((irm https://<host>/runner/install.ps1))) -Token <errt_...>
 #
+# Run again on a machine that already has the runner, it only replaces the
+# binary with the version of the server.
+#
 # Docker Desktop (Linux containers) is not installed automatically: install
 # it first, or pass -HostMode to run jobs directly on this machine.
 #
@@ -60,7 +63,9 @@ if (-not $Url) { throw "-Url is required" }
 $Url = $Url.TrimEnd("/")
 if ($Url -notmatch '^https?://') { throw "-Url must start with http:// or https://" }
 
-if (-not $HostMode -and -not (Get-Command docker -ErrorAction SilentlyContinue)) {
+# An upgrade of a registered runner keeps the mode it was installed with.
+$Registered = Test-Path (Join-Path $DataDir ".runner")
+if (-not $Registered -and -not $HostMode -and -not (Get-Command docker -ErrorAction SilentlyContinue)) {
   throw "Docker is not installed. Install Docker Desktop (Linux containers) and run again, or pass -HostMode to run jobs directly on this machine (no isolation: trusted repositories only)."
 }
 
@@ -102,7 +107,7 @@ New-Item -ItemType Directory -Force $DataDir | Out-Null
 # Only SYSTEM and Administrators may read the config and the credential.
 icacls $DataDir /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" | Out-Null
 
-if (Test-Path (Join-Path $DataDir ".runner")) {
+if ($Registered) {
   Write-Host "==> Already registered; run with -Uninstall first to register again"
 } else {
   $argv = @("register", "--config", $Cfg, "--data-dir", $DataDir, "--url", $Url)
