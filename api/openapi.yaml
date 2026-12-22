@@ -15879,7 +15879,8 @@ components:
 
         Sensitive operations (tokens, keys, email addresses, password, second
         factors, deleting or transferring, making a repository public, apps,
-        AI connections that may delete, admin settings, runner registration)
+        AI connections that may delete or use Git, build caches kept longer
+        than everybody may, admin settings, runner registration)
         need a session that proved who is there in the last minutes
         (auth.confirm_ttl): by signing in or with POST /user/confirmation.
         Otherwise they answer 403 with the code confirmation_required;

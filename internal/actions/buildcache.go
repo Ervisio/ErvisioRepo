@@ -71,6 +71,12 @@ type BuildCacheSettings struct {
 	RepoLimit   int64
 }
 
+// Extends reports whether keeping entries for days goes past both what
+// everybody may ask for and what is set now.
+func (b BuildCacheSettings) Extends(days int) bool {
+	return keepsLonger(days, b.MaxKeepDays) && keepsLonger(days, b.KeepDays)
+}
+
 // BuildCacheInput changes the settings; nil fields keep their value.
 type BuildCacheInput struct {
 	Enabled  *bool
@@ -508,7 +514,7 @@ func (s *Service) SetBuildCache(ctx context.Context, who auth.Principal, owner, 
 		if d < 0 || d > maxBuildCacheDays {
 			return BuildCacheSettings{}, invalid("keepDays must be between 0 and %d", maxBuildCacheDays)
 		}
-		if keepsLonger(d, buildCacheDays) && keepsLonger(d, int(row.KeepDays)) && !who.IsStaff() {
+		if set := s.buildCacheView(who, row); set.Extends(d) && !set.CanExtend {
 			return BuildCacheSettings{}, ErrStaffRequired
 		}
 		next.KeepDays = int32(d) //nolint:gosec // bounded above

@@ -64,13 +64,13 @@ export function settingsIndex(kind: SettingsKind): SettingsEntry[] {
         account("bell", "notifications", ["notif.email"]),
         account("layers", "appearance", ["appearance.theme", "appearance.accent", "appearance.density", "appearance.width", "appearance.sidebar", "appearance.sidebarReading", "appearance.splitView", "appearance.singleKeys"]),
         account("shield", "security", ["password.title", "totp.title", "passkeys.title", "recovery.codes"]),
-        account("clock", "sessions"),
+        account("clock", "sessions", ["trusted.title"]),
         account("terminal", "ervisiocode-devices"),
         account("code", "keys", ["ssh.title", "gpg.title"]),
         account("link", "credentials", [["imports", "cred.title"]]),
         account("users", "linked"),
         account("check", "applications"),
-        account("globe", "ai-connections"),
+        account("globe", "ai-connections", [["connectors", "git.title"], ["connectors", "destructive.title"]]),
         account("pkg", "installations"),
         account("grid", "apps"),
         account("cpu", "oauth-apps"),
@@ -92,6 +92,7 @@ export function settingsIndex(kind: SettingsKind): SettingsEntry[] {
         repo("code", "variables"),
         repo("grid", "environments", [["actions", "environments.reviewersLabel"]]),
         repo("cpu", "runners"),
+        repo("layers", "build-cache", [["actions", "bc.enabled"], ["actions", "bc.keep"], ["actions", "bc.folders"], ["actions", "bc.list.title"]]),
         repo("db", "caches"),
       ];
     case "org":

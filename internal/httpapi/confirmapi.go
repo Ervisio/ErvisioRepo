@@ -84,20 +84,63 @@ var confirmSome = map[string]func(ctx context.Context, s *v1Server, p auth.Princ
 			return sc == auth.ScopeAdmin || strings.HasSuffix(sc, ":write")
 		})
 	},
-	"DecideConnectorConsent": func(_ context.Context, _ *v1Server, _ auth.Principal, request any) bool {
+	// AI connections that may delete things or use Git.
+	"DecideConnectorConsent": func(ctx context.Context, s *v1Server, p auth.Principal, request any) bool {
 		req, ok := request.(v1gen.DecideConnectorConsentRequestObject)
-		return ok && req.Body != nil && req.Body.Approve && deref(req.Body.Destructive)
+		if !ok || req.Body == nil || !req.Body.Approve {
+			return false
+		}
+		b := req.Body
+		if deref(b.Destructive) || deref(b.GitAccess) {
+			return true
+		}
+		if b.GitAccess != nil || s.creds == nil || b.ConnectionId == nil && deref(b.Name) != "" {
+			return false
+		}
+		// Not said: the connection it updates keeps the Git access it has.
+		list, err := s.creds.ListConnections(ctx, p.UserID)
+		return err == nil && slices.ContainsFunc(list, func(c credentials.Connection) bool {
+			return c.GitAccess && c.Client.ClientID == b.ClientId && (b.ConnectionId == nil || c.ID == *b.ConnectionId)
+		})
 	},
 	"UpdateConnection": func(ctx context.Context, s *v1Server, p auth.Principal, request any) bool {
 		req, ok := request.(v1gen.UpdateConnectionRequestObject)
 		if !ok || req.Body == nil || s.creds == nil {
 			return false
 		}
-		if req.Body.Destructive != nil {
-			return *req.Body.Destructive
+		b := req.Body
+		if *b == (v1gen.UpdateConnectionJSONRequestBody{Name: b.Name}) {
+			return false // only a new name
 		}
 		c, err := s.creds.GetConnection(ctx, p.UserID, req.Id)
-		return err == nil && c.Destructive
+		if b.Destructive != nil {
+			c.Destructive = *b.Destructive
+		}
+		if b.GitAccess != nil {
+			c.GitAccess = *b.GitAccess
+		}
+		return err == nil && (c.Destructive || c.GitAccess)
+	},
+	"DecideConnectorAccessRequest": func(ctx context.Context, s *v1Server, p auth.Principal, request any) bool {
+		req, ok := request.(v1gen.DecideConnectorAccessRequestRequestObject)
+		if !ok || req.Body == nil || !req.Body.Approve || s.creds == nil {
+			return false
+		}
+		a, err := s.creds.GetAccessRequest(ctx, p.UserID, req.Id)
+		if err != nil || a.Destructive || a.GitAccess {
+			return err == nil
+		}
+		c, err := s.creds.GetConnection(ctx, p.UserID, a.ConnectionID)
+		return err == nil && (c.Destructive || c.GitAccess)
+	},
+	// Keeping a build cache for longer than everybody may, or for ever.
+	"PutRepoActionsBuildCache": func(ctx context.Context, s *v1Server, p auth.Principal, request any) bool {
+		req, ok := request.(v1gen.PutRepoActionsBuildCacheRequestObject)
+		if !ok || req.Body == nil || req.Body.KeepDays == nil || s.actions == nil {
+			return false
+		}
+		set, _, err := s.actions.BuildCache(ctx, p, req.Owner, req.Name)
+		return err == nil && set.CanExtend && set.Extends(*req.Body.KeepDays)
 	},
 }
 
