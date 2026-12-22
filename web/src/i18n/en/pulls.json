@@ -166,7 +166,6 @@
   "view.open": "Open",
   "view.merged": "Merged",
   "view.closed": "Closed",
-  "list.count": "{count} pull requests",
   "row.reviewRequested": "Review requested",
   "detail.mergedInto": "merged into",
   "detail.wantsInto": "wants to merge into",

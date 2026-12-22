@@ -397,9 +397,6 @@ h1, h2, h3 { letter-spacing: -.01em; }
 :is(.up-heat-g, .up-heat-l, .hp-heat) i[data-l="4"] { background: var(--ok); }
 .up-heat-l { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin: 10px 0 0; font-size: 11.5px; color: var(--ink3); }
 .up-heat-l i { width: 10px; height: 10px; border-radius: 2px; }
-.up-feed { list-style: none; margin: 0; padding: 0; }
-.up-feed li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 10px 0; font-size: 13.5px; color: var(--ink2); }
-.up-feed b { color: var(--ink); font-weight: 600; }
 .up-feed-i { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; background: var(--surface); color: var(--ink3); }
 .up-feed-i .ui-icon { width: 14px; height: 14px; }
 .up-feed-t { display: block; margin-top: 2px; color: var(--accent); overflow-wrap: anywhere; }
@@ -482,7 +479,6 @@ h1, h2, h3 { letter-spacing: -.01em; }
 .rh-hint { margin: 8px 0 0; color: var(--ink2); font-size: 12px; }
 .rh-clone > .ui-item { margin: 0 6px; }
 .up-readme { margin-bottom: 24px; }
-.rp-head-a { margin-left: auto; display: inline-flex; }
 .up-invite { display: flex; gap: 14px; align-items: flex-start; padding: 20px; margin-bottom: 24px; border: 1px dashed var(--line); border-radius: var(--r-card); }
 .up-invite > .ui-icon { flex: none; margin-top: 2px; color: var(--ink2); }
 .up-invite p { margin: 4px 0 12px; color: var(--ink2); font-size: 13px; }

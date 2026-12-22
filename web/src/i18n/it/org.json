@@ -108,8 +108,6 @@
   "tab.apps": "App",
   "tab.installations": "App installate",
   "settings.group.developer": "Impostazioni sviluppatore",
-  "settings.header": "Impostazioni dell'organizzazione",
-  "settings.toOrg": "Vai all'organizzazione",
   "repos.popular": "Repository popolari",
   "repos.title": "Repository",
   "members.count": "{count} membri",

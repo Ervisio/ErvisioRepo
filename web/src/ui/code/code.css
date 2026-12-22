@@ -92,23 +92,12 @@
 .rp-crumb a:hover { text-decoration: underline; }
 .rp-crumb-seg { display: inline-flex; align-items: center; gap: 4px; }
 .rp-crumb-sep { color: var(--ink2); }
-.rp-tree, .rp-list, .rp-hitlist { list-style: none; margin: 0; padding: 0; }
-.rp-row, .rp-crow, .rp-brow, .rp-tag { display: grid; align-items: center; gap: 12px; padding: 7px 10px; border-radius: var(--r-ctl); font-size: 13.5px; min-width: 0; }
-.rp-row:hover, .rp-crow:hover, .rp-brow:hover, .rp-tag:hover { background: var(--raise); }
-.rp-row { grid-template-columns: 16px minmax(120px, 1fr) minmax(0, 2fr) auto; }
-.rp-crow { grid-template-columns: 16px minmax(0, 1fr) auto auto auto; }
-.rp-brow { grid-template-columns: 16px minmax(0, 1fr) auto minmax(0, 1.2fr) auto auto; }
-.rp-tag { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto auto; }
+.rp-list, .rp-hitlist { list-style: none; margin: 0; padding: 0; }
 .rp-i { color: var(--ink3); }
 .k-folder .rp-i { color: var(--hue, var(--ink2)); }
 .rp-nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.rp-nm:hover, .rp-tag-name:hover { text-decoration: underline; }
-.rp-tag-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.rp-msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink2); }
-a.rp-msg:hover { color: var(--ink); text-decoration: underline; }
+.rp-nm:hover { text-decoration: underline; }
 .rp-when { color: var(--ink2); font-size: 12.5px; white-space: nowrap; }
-.rp-tag a.ui-note, .rp-brow a.ui-note { display: inline-flex; align-items: center; gap: 4px; }
-.rp-tag a.ui-note:hover, .rp-brow a.ui-note:hover { color: var(--ink); }
 .rp-pager { justify-content: center; padding: 10px; }
 
 .rp-md { font-size: 14.5px; line-height: 1.6; overflow-wrap: anywhere; min-width: 0; }
@@ -143,7 +132,6 @@ a.rp-msg:hover { color: var(--ink); text-decoration: underline; }
 .md-code:is(:hover, :focus-within) .md-copy, .md-copy[data-copied] { opacity: 1; }
 @media (hover: none) { .md-copy { opacity: 1; } }
 .rp-pre { margin: 0; padding: 10px 14px; background: var(--bg); border-radius: var(--r-ctl); font: 400 12.75px/1.65 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.rp-msgbody { margin: 0 10px 10px; }
 
 /* File list, README and file view on soft surfaces (rounds 015 B / 018 A). */
 .rp-lc { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 42px; border-bottom: 1px solid var(--line); color: var(--ink2); font-size: 13.5px; }
@@ -221,12 +209,7 @@ a.rp-msg:hover { color: var(--ink); text-decoration: underline; }
 :is(.rp-doc-b, .rp-rb) .rp-md blockquote p { margin: 0; }
 :is(.rp-doc-b, .rp-rb) .rp-md hr { height: 1px; border-radius: 0; background: var(--line); }
 .rp-rb .rp-pre { padding: 0; background: none; }
-.rp-fh { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; padding: 6px 6px 10px; font-size: 13px; }
-.rp-fh a.ui-btn { text-decoration: none; }
 
-.rp-search { max-width: none; }
-.rp-search .rp-bar { margin-bottom: 0; }
-.rp-hits .rp-fh a:hover { text-decoration: underline; }
 .rp-hitlist { background: var(--bg); border-radius: calc(var(--r-card) - 4px); padding: 4px 0; overflow-x: auto; }
 .rp-hit { display: flex; font: 400 12.75px/21px var(--mono); white-space: pre; min-width: max-content; }
 .rp-hit:hover { background: var(--surface); }
@@ -247,14 +230,9 @@ a.rp-msg:hover { color: var(--ink); text-decoration: underline; }
 .ed .cm-selectionBackground, .ed .cm-focused .cm-selectionBackground { background: var(--hue-s, var(--raise)) !important; }
 
 /* ---------- releases ---------- */
-.rl-card + .rl-card { margin-top: 12px; }
 .rl-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; padding: 0 10px 8px; font-size: 13px; color: var(--ink2); }
 .rl-meta a { color: var(--ink); font-weight: 600; }
 .rl-meta a:hover { text-decoration: underline; }
-.rl-body { background: var(--surface); border-radius: calc(var(--r-card) - 4px); padding-top: 10px; }
-.rl-progress { display: flex; align-items: center; gap: 10px; }
-.rl-progress progress { flex: 1 1 auto; height: 8px; accent-color: var(--hue, var(--ink)); }
-.rl-sha { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------- repository search palette ---------- */
 .ui-dialog:has(.pl) { width: min(640px, calc(100vw - 32px)); top: 12vh; transform: translateX(-50%); overflow: hidden; display: flex; flex-direction: column; max-height: calc(88dvh - 16px); }
@@ -277,9 +255,6 @@ a.rp-msg:hover { color: var(--ink); text-decoration: underline; }
 .pl-item b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pl-item .ui-icon { color: var(--ink3); }
 .pl-desc { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink2); font-size: 12.5px; }
-.sp-trigger { gap: 6px; }
-button.cs-ri { border: 0; cursor: pointer; padding: 0; font: inherit; }
-.cs-search { margin-left: auto; }
 
 /* Repository home: files and README beside a quiet sidebar (About, Releases, Contributors). */
 .rp-home { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 0 44px; align-items: start; }
@@ -339,14 +314,6 @@ a > .rp-cnt { display: inline-block; margin-left: 6px; }
 @container main (max-width: 899px) {
   .dv-split-layout { grid-template-columns: minmax(0, 1fr); }
   .dv-files { position: static; max-height: 40vh; }
-  .rp-row { grid-template-columns: 16px minmax(0, 1fr) auto; }
-  .rp-row > .rp-msg { display: none; }
-  .rp-crow { grid-template-columns: 16px minmax(0, 1fr) auto; }
-  .rp-crow > .rp-msg, .rp-crow > .ui-mono { display: none; }
-  .rp-brow { grid-template-columns: 16px minmax(0, 1fr) auto auto; }
-  .rp-brow > .rp-last-msg, .rp-brow > .rp-when { display: none; }
-  .rp-tag { grid-template-columns: minmax(0, 1fr) auto auto; }
-  .rp-tag > .rp-msg { display: none; }
   .cv-ann { width: 20ch; }
   .cv-ann .rp-when { display: none; }
   .rp-ref { max-width: 14ch; }
