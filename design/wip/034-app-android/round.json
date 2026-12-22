@@ -1,0 +1,13 @@
+{
+  "group": "App Android / Navigazione",
+  "title": "App Android: navigazione dei progetti",
+  "question": "Quale navigazione usiamo nell'app Android per passare tra i progetti e le loro sezioni?",
+  "kind": "page",
+  "viewports": ["mobile"],
+  "variants": [
+    { "id": "a", "label": "A Barra classica", "notes": "Solida: cinque tab fisse per il progetto aperto, il resto in Altro." },
+    { "id": "b", "label": "B Progetti aperti", "notes": "Con carattere: progetti come schede in basso, sotto le sei sezioni di quello attivo." },
+    { "id": "c", "label": "C Menu laterale", "notes": "Con carattere: cassetto per organizzazioni e progetti, tre tab in parole con i conteggi." },
+    { "id": "d", "label": "D Dock e attività", "notes": "La più diversa: il progetto si apre sulla cronologia, dock flottante e tasto Crea." }
+  ]
+}
