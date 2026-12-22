@@ -1,11 +1,15 @@
 package runner
 
 import (
+	"archive/tar"
 	"context"
+	"io"
 	"maps"
+	"path"
 	"runtime"
 	"strings"
 
+	"gitea.com/gitea/runner/act/common"
 	"gitea.com/gitea/runner/act/container"
 	"gitea.com/gitea/runner/act/lookpath"
 )
@@ -27,6 +31,37 @@ var serverEnvKeys = []string{"GITHUB_SERVER_URL", "GITHUB_API_URL", "GITHUB_GRAP
 var githubArtifactActions = map[string]bool{
 	"upload-artifact":   true,
 	"download-artifact": true,
+}
+
+// StepSummaryField is the field of the log entry that carries the Markdown a
+// step wrote to GITHUB_STEP_SUMMARY; the entry also has the stepNumber of
+// the job step it belongs to.
+const StepSummaryField = "stepSummary"
+
+// maxStepSummary bounds the summary of one step, as on GitHub.
+const maxStepSummary = 1 << 20
+
+// collectStepSummary hands the summary of the step that just ran to the
+// logger hooks. Every step gets a new, empty file, and the steps of a
+// composite action write to the same one as the action: once read, the file
+// is emptied so that nothing is reported twice.
+func collectStepSummary(ctx context.Context, rc *RunContext, name string) {
+	dir := rc.JobContainer.GetActPath()
+	r, err := rc.JobContainer.GetContainerArchive(ctx, path.Join(dir, name))
+	if err != nil {
+		return
+	}
+	defer r.Close()
+	tr := tar.NewReader(r)
+	if _, err := tr.Next(); err != nil {
+		return
+	}
+	text, err := io.ReadAll(io.LimitReader(tr, maxStepSummary))
+	if err != nil || len(text) == 0 {
+		return
+	}
+	common.Logger(ctx).WithField(StepSummaryField, string(text)).Debug("step summary")
+	_ = rc.JobContainer.Copy(dir, &container.FileEntry{Name: name, Mode: 0o666})(ctx)
 }
 
 func firstNonEmpty(values ...string) string {

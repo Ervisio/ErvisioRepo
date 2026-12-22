@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -64,6 +65,11 @@ type Daemon struct {
 	// start or end; idleStop ends the poll loop like draining does.
 	lastActive atomic.Int64
 	idleStop   atomic.Bool
+
+	// keeper prepares the job images in the background; preparing is set
+	// meanwhile and holds back the idle shutdown.
+	keeper    *imageKeeper
+	preparing atomic.Bool
 }
 
 // NewDaemon prepares a daemon from the configuration and the state saved
@@ -89,7 +95,8 @@ func NewDaemon(cfg *config.Config, st *State, version string, logger *slog.Logge
 	}
 	client := NewClient(server, st.Credential, version, cfg.Server.InsecureTLS)
 	configureLogrus(cfg.Log.Level)
-	return &Daemon{
+	images, used := newLocalImages(), loadUsedImages(cfg.Runner.StateFile, logger)
+	d := &Daemon{
 		cfg:        cfg,
 		state:      st,
 		labels:     labels,
@@ -107,9 +114,18 @@ func NewDaemon(cfg *config.Config, st *State, version string, logger *slog.Logge
 			version: version,
 			server:  server,
 			logger:  logger,
-			images:  newLocalImages(),
+			images:  images,
+			used:    used,
 		},
-	}, nil
+	}
+	d.keeper = &imageKeeper{images: images, used: used, extend: cfg.Container.ExtendImage, macos: cfg.Container.MacOS,
+		busy: &d.preparing, log: logger, idle: func() bool { return d.runningCount() == 0 && !d.draining.Load() }}
+	for _, l := range labels {
+		if l.Scheme == config.SchemeDocker && !slices.Contains(d.keeper.bases, l.Image) {
+			d.keeper.bases = append(d.keeper.bases, l.Image)
+		}
+	}
+	return d, nil
 }
 
 // configureLogrus sets the global logrus logger used by act: its level
@@ -151,6 +167,9 @@ func (d *Daemon) Run(ctx context.Context) error {
 		d.heartbeatLoop(hbCtx)
 	}()
 
+	if !d.state.Ephemeral {
+		go d.keeper.run(ctx)
+	}
 	pollErr := d.pollLoop(ctx, jobsCtx)
 
 	if re := d.restartTarget(); re != nil && pollErr == nil && ctx.Err() == nil {
@@ -423,6 +442,11 @@ func (d *Daemon) heartbeatLoop(ctx context.Context) {
 // before its job: after it, Run returns anyway.
 func (d *Daemon) checkIdle() {
 	idle := d.cfg.Runner.IdleShutdown.D()
+	if d.preparing.Load() {
+		// Powering off in the middle of a download would start it over at
+		// every wake-up.
+		d.lastActive.Store(time.Now().UnixNano())
+	}
 	if idle <= 0 || d.idleStop.Load() || d.updating.Load() || d.runningCount() > 0 {
 		return
 	}

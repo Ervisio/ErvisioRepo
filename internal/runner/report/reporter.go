@@ -39,6 +39,8 @@ const (
 const (
 	maxUploadRows  = 1000
 	maxUploadBytes = 4 << 20
+	// maxSummary bounds the summary of one step, as on GitHub.
+	maxSummary = 1 << 20
 )
 
 // finalFlushLimit is how long the end of a job waits for a server that does
@@ -74,6 +76,12 @@ type Reporter struct {
 	stateChanged bool
 	stateMu      sync.RWMutex
 	outputs      sync.Map // key -> string (pending) or struct{} (sent)
+	// summaries are the step summaries by step index; unsent the ones that
+	// changed since the server got them. infraFailure is why the machine
+	// could not start the job.
+	summaries    map[int]string
+	unsent       map[int]bool
+	infraFailure string
 	daemon       chan struct{}
 	daemonOnce   sync.Once
 	cancelled    atomic.Bool
@@ -115,6 +123,8 @@ func New(ctx context.Context, cancel context.CancelFunc, client runnerv1connect.
 		logNotify:   make(chan struct{}, 1),
 		stateNotify: make(chan struct{}, 1),
 		state:       &runnerv1.TaskState{Id: task.GetId()},
+		summaries:   map[int]string{},
+		unsent:      map[int]bool{},
 		daemon:      make(chan struct{}),
 	}
 	if task.GetSecrets()["ACTIONS_STEP_DEBUG"] == "true" || task.GetVars()["ACTIONS_STEP_DEBUG"] == "true" {
@@ -199,6 +209,13 @@ func (r *Reporter) Fire(entry *log.Entry) error {
 	if r.state.StartedAt == nil {
 		r.state.StartedAt = timestamppb.New(ts)
 	}
+	if text, ok := entry.Data[runner.StepSummaryField].(string); ok {
+		if n, ok := entry.Data["stepNumber"].(int); ok && n >= 0 {
+			r.addSummary(n, text)
+		}
+		r.stateMu.Unlock()
+		return nil
+	}
 
 	if entry.Data["stage"] != "Main" {
 		if v, ok := entry.Data["jobResult"]; ok {
@@ -269,6 +286,29 @@ func (r *Reporter) Fire(entry *log.Entry) error {
 	}
 	r.unlockAndNotify(urgent)
 	return nil
+}
+
+// addSummary appends to the summary of a step: its pre, main and post parts
+// and the steps of a composite action each bring their own piece. The
+// caller holds stateMu.
+func (r *Reporter) addSummary(step int, text string) {
+	if have := r.summaries[step]; have != "" && !strings.HasSuffix(have, "\n") {
+		text = "\n" + text
+	}
+	text = r.summaries[step] + r.logReplacer.Replace(text)
+	if len(text) > maxSummary {
+		text = strings.ToValidUTF8(text[:maxSummary], "")
+	}
+	r.summaries[step] = text
+	r.unsent[step] = true
+}
+
+// InfrastructureFailure records that the machine could not start the job;
+// the server may then queue it again.
+func (r *Reporter) InfrastructureFailure(why string) {
+	r.stateMu.Lock()
+	defer r.stateMu.Unlock()
+	r.infraFailure = r.logReplacer.Replace(why)
 }
 
 // Alert writes an error row of the runner itself (a timeout) to the log of
@@ -578,6 +618,9 @@ func (r *Reporter) ReportState(reportResult bool) error {
 	r.clientM.Lock()
 	defer r.clientM.Unlock()
 
+	if err := r.sendSummaries(); err != nil {
+		return err
+	}
 	outputs := map[string]string{}
 	r.outputs.Range(func(k, v any) bool {
 		if val, ok := v.(string); ok {
@@ -596,6 +639,7 @@ func (r *Reporter) ReportState(reportResult bool) error {
 		return nil
 	}
 	state := proto.Clone(r.state).(*runnerv1.TaskState)
+	infra := r.infraFailure
 	r.stateChanged = false
 	r.stateMu.Unlock()
 
@@ -603,12 +647,16 @@ func (r *Reporter) ReportState(reportResult bool) error {
 		state.Result = runnerv1.Result_RESULT_UNSPECIFIED
 		state.StoppedAt = nil
 	}
+	if state.GetResult() != runnerv1.Result_RESULT_FAILURE {
+		infra = ""
+	}
 
 	ctx, cancel := r.rpcCtx()
 	defer cancel()
 	resp, err := r.client.UpdateTask(ctx, connect.NewRequest(&runnerv1.UpdateTaskRequest{
-		State:   state,
-		Outputs: outputs,
+		State:                 state,
+		Outputs:               outputs,
+		InfrastructureFailure: infra,
 	}))
 	if err != nil {
 		r.stateMu.Lock()
@@ -637,6 +685,41 @@ func (r *Reporter) ReportState(reportResult bool) error {
 		return fmt.Errorf("update task: outputs not stored yet: %v", pending)
 	}
 	return nil
+}
+
+// sendSummaries uploads the step summaries that changed, before the state so
+// that they are there when the job ends. The caller holds clientM.
+func (r *Reporter) sendSummaries() error {
+	for {
+		r.stateMu.Lock()
+		var batch []*runnerv1.StepSummary
+		size := 0
+		for step := range r.unsent {
+			text := r.summaries[step]
+			if size += len(text); len(batch) > 0 && size > maxUploadBytes {
+				break
+			}
+			batch = append(batch, &runnerv1.StepSummary{StepIndex: int32(step), Content: text}) //nolint:gosec // step count is small
+			delete(r.unsent, step)
+		}
+		id := r.state.GetId()
+		r.stateMu.Unlock()
+		if len(batch) == 0 {
+			return nil
+		}
+		ctx, cancel := r.rpcCtx()
+		_, err := r.client.UpdateTask(ctx, connect.NewRequest(&runnerv1.UpdateTaskRequest{
+			State: &runnerv1.TaskState{Id: id}, Summaries: batch}))
+		cancel()
+		if err != nil {
+			r.stateMu.Lock()
+			for _, s := range batch {
+				r.unsent[int(s.GetStepIndex())] = true
+			}
+			r.stateMu.Unlock()
+			return fmt.Errorf("update summaries: %w", err)
+		}
+	}
 }
 
 // duringSteps reports whether a step is running; runner messages are then

@@ -183,6 +183,7 @@ func runStepExecutor(step step, stage stepStage, executor common.Executor) commo
 		}
 		// Process Runner File Commands
 		orgerr := err
+		collectStepSummary(ctx, rc, summaryFileCommand) // Ervisio patch
 		err = processRunnerEnvFileCommand(ctx, envFileCommand, rc, rc.setEnv)
 		if err != nil {
 			return err
