@@ -1,9 +1,8 @@
 name: CI
 
+# Manual start only: owner's decision (CLAUDE.md, rule 7).
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
