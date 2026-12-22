@@ -269,7 +269,7 @@ changes. Pages:
 
 | Address | Opens |
 |---|---|
-| `/{owner}/{repo}/blob/{ref}/{path}`, `/tree/…`, `/blame/…`, `/edit/…`, `/commits/…` | the file, folder, blame, editor or history; branch and tag names may contain slashes, the line in `#L10` is kept |
+| `/{owner}/{repo}/blob/{ref}/{path}`, `/tree/…`, `/blame/…`, `/edit/…`, `/commits/…` | the file, folder, blame, editor or history; branch and tag names may contain slashes or be written in full (`refs/heads/main`), the line in `#L10` is kept |
 | `/{owner}/{repo}/pull/{n}`, `/pull/{n}/files`, `/commits`, `/checks` | the pull request and its tab |
 | `/{owner}/{repo}/compare/{base}...{head}` | the comparison |
 | `/{owner}/{repo}/releases/latest`, `/actions/workflows/{file}`, `/labels/{name}` | the latest release, the runs of a workflow, the issues with a label |

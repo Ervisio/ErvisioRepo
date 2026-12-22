@@ -4190,7 +4190,8 @@ export interface paths {
          * Split "ref/path" as written in GitHub style URLs
          * @description `value` is what follows /blob/ or /tree/ in a GitHub style URL, for
          *     example `feature/x/docs/README.md`. Branch and tag names may contain
-         *     slashes: the longest name that exists wins, then a commit id.
+         *     slashes: the longest name that exists wins, then a commit id. The
+         *     full name of the ref (`refs/heads/main/docs/README.md`) works too.
          */
         get: operations["splitRefPath"];
         put?: never;

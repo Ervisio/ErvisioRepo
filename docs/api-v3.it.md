@@ -271,7 +271,7 @@ funzionare cambiando solo l'host. Pagine:
 
 | Indirizzo | Apre |
 |---|---|
-| `/{owner}/{repo}/blob/{ref}/{path}`, `/tree/…`, `/blame/…`, `/edit/…`, `/commits/…` | il file, la cartella, il blame, l'editor o la cronologia; i nomi di branch e tag possono contenere barre, la riga in `#L10` resta |
+| `/{owner}/{repo}/blob/{ref}/{path}`, `/tree/…`, `/blame/…`, `/edit/…`, `/commits/…` | il file, la cartella, il blame, l'editor o la cronologia; i nomi di branch e tag possono contenere barre o essere scritti per intero (`refs/heads/main`), la riga in `#L10` resta |
 | `/{owner}/{repo}/pull/{n}`, `/pull/{n}/files`, `/commits`, `/checks` | la pull request e la sua scheda |
 | `/{owner}/{repo}/compare/{base}...{head}` | il confronto |
 | `/{owner}/{repo}/releases/latest`, `/actions/workflows/{file}`, `/labels/{name}` | l'ultima release, le esecuzioni di un workflow, le issue con un'etichetta |
