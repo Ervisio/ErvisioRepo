@@ -105,11 +105,17 @@ func (s *Service) OnLive(fn func(*config.Config)) {
 	s.onLive = append(s.onLive, fn)
 }
 
-// applyLive brings the live settings of next into the running configuration
-// and tells the services that use them.
-func (s *Service) applyLive(next *config.Config) error {
+// applyLive brings the stored live settings into the running configuration
+// and tells the services that use them. It reads them again under the lock:
+// when two changes are saved together, the last one to get here applies both.
+func (s *Service) applyLive(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	ov, err := s.overrides(ctx)
+	if err != nil {
+		return err
+	}
+	next, _ := Overlay(s.fileBase(), ov, s.opt.LookupEnv)
 	run := *s.running
 	runVals, nextVals := Values(&run), Values(next)
 	changed := false
@@ -322,8 +328,8 @@ func (s *Service) Update(ctx context.Context, actor uuid.UUID, ip string, values
 		return Document{}, fmt.Errorf("commit: %w", err)
 	}
 	s.opt.Log.Info("instance settings updated", "keys", keys)
-	next, _ := Overlay(base, ov, s.opt.LookupEnv)
-	if err := s.applyLive(next); err != nil {
+	// Already stored: a caller that hangs up must not leave them unapplied.
+	if err := s.applyLive(context.WithoutCancel(ctx)); err != nil {
 		return Document{}, err
 	}
 	return s.document(base, ov), nil
