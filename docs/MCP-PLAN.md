@@ -91,6 +91,8 @@ Il flag distruttivo non è uno scope: si attiva solo con la spunta esplicita al 
 | Admin | `admin_overview`, `admin_list_users`, `admin_runners` |
 | Generico | `api_request` (method, path sotto `/api/v1`, query, body) |
 
+Dopo la 1.36 il catalogo ha anche `repo_overview`, `read_files`, `edit_files`, `create_ref`, `delete_ref`*, `wait_run` e `review_thread`; l'elenco aggiornato è in `.context/map/connector.md`.
+
 `*` = distruttivo: annotazione `destructiveHint` e richiede il flag.
 
 `api_request` ha una blocklist fissa: token e PAT, chiavi SSH/GPG, OAuth App e App, `/user/connections`, password/MFA/email, valori dei segreti. Così l'AI non può allargarsi i permessi da sola né leggere credenziali. Ogni `DELETE` richiede il flag distruttivo.
@@ -106,7 +108,7 @@ Il flag distruttivo non è uno scope: si attiva solo con la spunta esplicita al 
 ## Sicurezza
 
 - PKCE S256 obbligatorio, redirect URI confrontati esattamente con quelli registrati, `state` passato invariato.
-- Token legato all'audience `/mcp`, refresh con rotazione e rilevamento del riuso, revoca immediata dalla pagina Connessioni.
+- Token legato all'audience `/mcp`, refresh con rotazione a famiglie (una per accesso) e un minuto di tolleranza; il riuso successivo revoca solo la famiglia, il grant resta. Revoca immediata dalla pagina Connessioni.
 - I client registrati da soli sono sempre «non verificati»: il consenso mostra l'host del redirect, non solo il nome dichiarato.
 - Il connettore non vede mai segreti in chiaro né credenziali e non può creare token.
 - Log `slog` e audit senza token né contenuti.

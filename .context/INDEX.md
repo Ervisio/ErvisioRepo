@@ -7,3 +7,4 @@
 - map/deploy.md: Docker, compose, packaging, release signing, install scripts, Caddy publishing. Read before touching Dockerfile, deploy/, packaging/, scripts/release, internal/caddy, cmd/ervisio-repo/caddy.go, Makefile.
 - map/repo-core.md: CLI, sys/git/storage primitives, repo leases, event outbox, jobs. Read before touching internal/sys, internal/git, internal/gitstore, internal/storage, internal/events, internal/jobs, internal/statuses, cmd/ervisio-repo.
 - map/web.md: React SPA (web/): router, Console/Foglio/Corsie shells, nav.tsx as single nav source, settings frame, kit tokens, i18n en/it. Read before touching web/, design/ or the UI kit.
+- map/connector.md: MCP connector for AI apps: OAuth and token families, /mcp server, tools, destructive switch, activity. Read before touching internal/mcp, internal/credentials/connector.go, internal/auth/connector.go or adding an endpoint that deletes or relaxes something.

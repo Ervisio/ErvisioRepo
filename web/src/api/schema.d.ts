@@ -2411,7 +2411,8 @@ export interface paths {
         };
         /**
          * Authorization endpoint of the MCP connectors
-         * @description Validates the request (PKCE S256 and resource=<base>/mcp required)
+         * @description Validates the request (PKCE S256 required; a missing resource
+         *     means <base>/mcp, and the port of a loopback redirect_uri is ignored)
          *     and redirects to the SPA consent page /oauth/consent with the same
          *     query. Errors with a registered redirect_uri go back to the client
          *     (RFC 6749 §4.1.2.1); others answer 400. Hand-written.
@@ -2439,8 +2440,10 @@ export interface paths {
          * @description Form-encoded (RFC 6749). grant_type authorization_code (code,
          *     redirect_uri, code_verifier, client_id) or refresh_token
          *     (refresh_token, client_id). Access tokens last one hour and are only
-         *     valid on /mcp; refresh tokens rotate on every use, and presenting a
-         *     used one revokes the connection. Errors use the RFC 6749 JSON shape.
+         *     valid on /mcp; refresh tokens rotate on every use. A used one still
+         *     works for a minute; after that it revokes the tokens of its sign-in
+         *     and leaves the connection, with its permissions, to be signed in
+         *     again. Errors use the RFC 6749 JSON shape.
          *     Hand-written.
          */
         post: operations["connectorToken"];
@@ -2462,7 +2465,8 @@ export interface paths {
         /**
          * Token revocation of the MCP connectors (RFC 7009)
          * @description Form-encoded: token, client_id, optional token_type_hint. A refresh
-         *     token ends the whole connection, an access token only itself.
+         *     token ends its sign-in, and the connection when it was the last
+         *     one; an access token ends only itself.
          *     Unknown tokens answer 200 too. Hand-written.
          */
         post: operations["revokeConnectorToken"];
@@ -17901,7 +17905,8 @@ export interface operations {
                 state?: string;
                 code_challenge: string;
                 code_challenge_method: "S256";
-                resource: string;
+                /** @description <base>/mcp, also when missing */
+                resource?: string;
             };
             header?: never;
             path?: never;

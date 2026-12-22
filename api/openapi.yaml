@@ -3458,7 +3458,8 @@ paths:
       tags: [oauth]
       summary: Authorization endpoint of the MCP connectors
       description: |
-        Validates the request (PKCE S256 and resource=<base>/mcp required)
+        Validates the request (PKCE S256 required; a missing resource
+        means <base>/mcp, and the port of a loopback redirect_uri is ignored)
         and redirects to the SPA consent page /oauth/consent with the same
         query. Errors with a registered redirect_uri go back to the client
         (RFC 6749 §4.1.2.1); others answer 400. Hand-written.
@@ -3471,7 +3472,7 @@ paths:
         - {name: state, in: query, schema: {type: string}}
         - {name: code_challenge, in: query, required: true, schema: {type: string}}
         - {name: code_challenge_method, in: query, required: true, schema: {type: string, enum: [S256]}}
-        - {name: resource, in: query, required: true, schema: {type: string}}
+        - {name: resource, in: query, schema: {type: string}, description: "<base>/mcp, also when missing"}
       responses:
         "302":
           description: To the consent page, or back to the client with an error
@@ -3487,8 +3488,10 @@ paths:
         Form-encoded (RFC 6749). grant_type authorization_code (code,
         redirect_uri, code_verifier, client_id) or refresh_token
         (refresh_token, client_id). Access tokens last one hour and are only
-        valid on /mcp; refresh tokens rotate on every use, and presenting a
-        used one revokes the connection. Errors use the RFC 6749 JSON shape.
+        valid on /mcp; refresh tokens rotate on every use. A used one still
+        works for a minute; after that it revokes the tokens of its sign-in
+        and leaves the connection, with its permissions, to be signed in
+        again. Errors use the RFC 6749 JSON shape.
         Hand-written.
       security: []
       requestBody:
@@ -3520,7 +3523,8 @@ paths:
       summary: Token revocation of the MCP connectors (RFC 7009)
       description: |
         Form-encoded: token, client_id, optional token_type_hint. A refresh
-        token ends the whole connection, an access token only itself.
+        token ends its sign-in, and the connection when it was the last
+        one; an access token ends only itself.
         Unknown tokens answer 200 too. Hand-written.
       security: []
       requestBody:
