@@ -83,6 +83,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 - The consent page and the settings offered "Read" for Workflow files, which the server refused.
 - **A push or fetch over HTTPS no longer fails now and then with "transfer closed with outstanding read data remaining".** The end of an answer was cut when Git had finished before the server noticed that its input had ended, more often on a busy machine.
 - Cancelling a job in host mode on Linux and macOS stops the programs it started, not only the shell of the step.
+- Runs with many short jobs could leave every runner idle for up to 25 seconds with jobs still in the queue: a runner that asked while another job of the run was ending found nothing.
 - A runner could keep alive, in its reports, jobs that were not its own.
 - A cancelled job whose runner disappears ends as cancelled, not as failed, and is not queued again.
 - `container.docker_host` in the runner configuration was ignored.
