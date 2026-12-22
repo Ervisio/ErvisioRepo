@@ -277,7 +277,11 @@ func (d *dockerCache) probe(ctx context.Context, cli client.APIClient, helper, i
 	}
 	defer func() { _, _ = cli.ContainerRemove(clean, c.ID, client.ContainerRemoveOptions{Force: true}) }()
 	if _, err := cli.ContainerStart(ctx, c.ID, client.ContainerStartOptions{}); err != nil {
-		return unsupported{fmt.Errorf("docker cannot mount a cache here: %w", err)}
+		// People see the reason on the page of a job, so without the paths of
+		// this machine.
+		d.log.Warn("docker cannot mount a build cache", "err", err)
+		why := err.Error()
+		return unsupported{fmt.Errorf("OverlayFS does not work in the volumes of Docker here (%s)", strings.TrimSpace(why[strings.LastIndex(why, ":")+1:]))}
 	}
 	wait := cli.ContainerWait(ctx, c.ID, client.ContainerWaitOptions{Condition: dcontainer.WaitConditionNotRunning})
 	select {
