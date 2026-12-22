@@ -158,6 +158,27 @@ func (m *Middleware) loadSession(next http.Handler, allowErvisioCode bool) http.
 	})
 }
 
+// Stands reports whether the credential that made p the caller of r, let in by
+// LoadSession, is still good and its account has the same role; always for an
+// anonymous caller. A stream asks it now and then: it can outlive both. When
+// the answer is not known the caller goes on.
+func (m *Middleware) Stands(r *http.Request, p Principal) bool {
+	if p.Method == "" {
+		return true
+	}
+	var now Principal
+	var err error
+	if bearer, ok := bearerToken(r); ok {
+		now, err = m.lookupToken(r.Context(), bearer, false)
+	} else if m.Sessions != nil {
+		now, err = m.Sessions.Peek(r.Context(), m.Cookies.Session(r))
+	}
+	if err != nil {
+		return !errors.Is(err, ErrNoSession) && !errors.Is(err, ErrNoToken)
+	}
+	return now.UserID == p.UserID && now.Role == p.Role
+}
+
 // bearerToken returns the credentials of an "Authorization: Bearer"
 // header, or of the "token" scheme the Gitea and GitHub clients send (the
 // Gitea-compatible POST /api/v1/repos/migrate is called that way).

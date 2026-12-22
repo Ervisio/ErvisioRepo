@@ -298,6 +298,9 @@ func streamPresence(w http.ResponseWriter, req *http.Request, d Deps) {
 				return
 			}
 		case <-ping.C:
+			if !d.Auth.Stands(req, p) {
+				return // signed out, revoked or suspended meanwhile
+			}
 			if _, err := io.WriteString(w, ": ping\n\n"); err != nil || rc.Flush() != nil {
 				return
 			}

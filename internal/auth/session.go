@@ -182,14 +182,9 @@ func (s *Sessions) Lookup(ctx context.Context, token string) (Session, error) {
 	if err != nil {
 		return Session{}, fmt.Errorf("get session: %w", err)
 	}
-	now := s.now()
 	life := s.InForce()
-	idle, maxAge := life.Of(!row.Persistent)
-	// The stored expiry was set at sign-in; a shorter maximum age set since
-	// then applies to the open sessions too.
-	last := row.CreatedAt.Time.Add(maxAge)
-	tooOld := row.CreatedAt.Valid && !last.After(now)
-	if tooOld || !row.ExpiresAt.Time.After(now) || !row.LastSeenAt.Time.Add(idle).After(now) || row.SuspendedAt.Valid {
+	last, ended := s.ends(row, life)
+	if ended {
 		if err := s.Store.DeleteSession(ctx, row.ID); err != nil {
 			return Session{}, fmt.Errorf("delete expired session: %w", err)
 		}
@@ -213,6 +208,34 @@ func (s *Sessions) Lookup(ctx context.Context, token string) (Session, error) {
 		out.ExpiresAt, out.Extended = last, n == 1 && row.Persistent
 	}
 	return out, nil
+}
+
+// ends returns the last instant the session of row may reach however much it is
+// used, and whether it is over: too old, unused for too long, or of a suspended
+// account. The stored expiry was set at sign-in; a shorter maximum age set since
+// then applies to the open sessions too.
+func (s *Sessions) ends(row dbgen.GetSessionByTokenHashRow, life Lifetimes) (last time.Time, ended bool) {
+	now := s.now()
+	idle, maxAge := life.Of(!row.Persistent)
+	last = row.CreatedAt.Time.Add(maxAge)
+	return last, row.CreatedAt.Valid && !last.After(now) || !row.ExpiresAt.Time.After(now) ||
+		!row.LastSeenAt.Time.Add(idle).After(now) || row.SuspendedAt.Valid
+}
+
+// Peek returns the user and role of the live session named by token and leaves
+// it as it is: looking is no use of the session.
+func (s *Sessions) Peek(ctx context.Context, token string) (Principal, error) {
+	row, err := s.Store.GetSessionByTokenHash(ctx, HashToken(token))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Principal{}, ErrNoSession
+	}
+	if err != nil {
+		return Principal{}, fmt.Errorf("get session: %w", err)
+	}
+	if _, ended := s.ends(row, s.InForce()); ended {
+		return Principal{}, ErrNoSession
+	}
+	return Principal{UserID: row.UserID, Username: row.Username, Role: row.Role, Method: MethodSession, SessionID: row.ID}, nil
 }
 
 // Revoke deletes one session.

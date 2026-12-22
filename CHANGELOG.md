@@ -52,6 +52,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 - Runners show jobs, CPU, memory and disk in one row each.
 - Signing out also clears from the browser the list of recently opened repositories, so the next person on the same computer does not see it.
 - `GET /user/events` ends a stream after 30 minutes, so that rights are checked again. Browsers and other `EventSource` clients reconnect by themselves.
+- Live streams (events, job logs, presence) end within half a minute when the session or token they were opened with ends, or its account is suspended: they went on, for a job log until the end of the job.
 - **Settings have one menu**: the sections of the settings take the place of the navigation in the sidebar, with a way back and the other sections in a row of icons. Under 1000 pixels the menu is a select at the top of the page.
 - Pin, Watch, Fork and Star are in the header of every page of a repository. Where a fork comes from is in the "About" column.
 - The title of a page is in the header, and pages use the room beside the sidebar: a column of 1280 pixels, or the whole width for files, diffs and runs.
@@ -64,7 +65,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 - Settings > Security no longer asks for the password at every single change, and the password change no longer has a field for the current one: the confirmation takes their place. The API still accepts the password or code in the request.
 - `currentPassword` can be left out of `PUT /user/password` when the session was confirmed; accounts without a password need a recent sign-in to set the first one.
 - **The "Workflow files" permission is now enforced.** Until now it was on the consent page but nothing checked it. Without it a connection cannot change `.github/workflows` and `.ervisio/workflows` with commits, edits, moves, merges, tags or pushes, merge workflow changes it made itself, or set an outside upstream for a repository; it can merge the changes of others. Existing connections with Code: Write or Repository settings: Write get it with the upgrade, so what works today goes on working; new ones follow the switch.
-- Without destructive actions a connection can no longer drop the approval of an Actions environment or add people who may approve.
+- Without destructive actions a connection can no longer drop the approval of an Actions environment, add people who may approve, or invite an owner of an organization.
 - A tool that a connection may not use answers what is missing instead of "unknown tool". The tool list is 44.2 KB for 79 tools (it was 40.4 KB for 74).
 - Administration > AI connectors counts users and connections apart.
 - An auto-merge no longer goes through when a rename carries the changes of the pull request into a workflow file: that merge is left to a person.

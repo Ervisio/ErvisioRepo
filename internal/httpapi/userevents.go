@@ -20,8 +20,9 @@ import (
 
 const (
 	eventsPingInterval = 25 * time.Second
-	// eventsMaxAge ends a stream now and then: the client opens it again
-	// with its credentials, so a revoked session or token stops listening.
+	// eventsMaxAge ends a stream now and then, whatever its state: the client
+	// opens it again with its credentials. One that lost them ends with the
+	// next ping.
 	eventsMaxAge = 30 * time.Minute
 	// eventsAccessTTL is how long a stream trusts a permission it checked
 	// before sending an event.
@@ -153,6 +154,9 @@ func streamUserEvents(w http.ResponseWriter, req *http.Request, d Deps) {
 				return
 			}
 		case <-ping.C:
+			if !d.Auth.Stands(req, p) {
+				return // signed out, revoked, suspended or with another role
+			}
 			if _, err := io.WriteString(w, ": ping\n\n"); err != nil || rc.Flush() != nil {
 				return
 			}
