@@ -78,17 +78,19 @@
   --r-card: 8px;
   --r-sheet: 12px;
 
-  /* Density (1.38): height of list rows and of controls, body text. Side padding and column of the pages. */
+  /* Density (1.38): height of list rows (and the padding of the ones with two lines), of controls, body text. Side
+     padding and column of the pages. */
   --row: 44px;
+  --row-pad: 10px;
   --ctl: 34px;
   --fs: 14.5px;
   --gut: 32px;
   --pagew: 1280px;
 }
-:root[data-density="compact"] { --row: 34px; --ctl: 30px; --fs: 13.5px; }
+:root[data-density="compact"] { --row: 34px; --row-pad: 5px; --ctl: 30px; --fs: 13.5px; }
 :root[data-width="full"] { --pagew: none; }
 @media (max-width: 760px) {
-  :root, :root[data-density="compact"] { --row: 52px; --ctl: 40px; --gut: 16px; --pagew: none; }
+  :root, :root[data-density="compact"] { --row: 52px; --row-pad: 10px; --ctl: 40px; --gut: 16px; --pagew: none; }
 }
 
 /* The standalone Code workspace stays dark in every site palette. */

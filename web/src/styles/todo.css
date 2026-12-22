@@ -59,7 +59,7 @@
 .td-board .ui-icon { width: 14px; height: 14px; }
 
 /* Row: check, title + marks, due, assignee, menu. */
-.td-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto 20px 22px; align-items: center; gap: 12px; height: 38px; padding: 0 10px; border-radius: 9px; }
+.td-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto 20px 22px; align-items: center; gap: 12px; height: calc(var(--row) - 6px); padding: 0 10px; border-radius: 9px; }
 .td-row-mine { grid-template-columns: 16px minmax(0, 1fr) auto 20px; }
 .td-row:hover, .td-row.td-sel { background: var(--bg); }
 .td-row.td-sel { border-radius: 9px 9px 0 0; }

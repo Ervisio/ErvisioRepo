@@ -285,14 +285,11 @@ function Foot() {
 }
 
 /** Sign in, and Register where the instance takes new accounts. */
-export function SignInLinks() {
+export function SignInLinks({ inHeader }: { inHeader?: boolean }) {
   const t = useT("shell");
   const next = useNextHere();
   const registration = useMeta().data?.registration;
-  return (
-    <>
-      <Link to="/login" search={next} className="ui-btn ui-btn-primary">{t("nav.signIn")}</Link>
-      {registration === "open" && <Link to="/register" search={next} className="ui-btn ui-btn-secondary">{t("nav.register")}</Link>}
-    </>
-  );
+  const signIn = <Link to="/login" search={next} className="ui-btn ui-btn-primary">{t("nav.signIn")}</Link>;
+  const register = registration === "open" && <Link to="/register" search={next} className={`ui-btn ui-btn-${inHeader ? "ghost" : "secondary"}`}>{t("nav.register")}</Link>;
+  return inHeader ? <>{register}{signIn}</> : <>{signIn}{register}</>;
 }

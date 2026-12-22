@@ -33,7 +33,7 @@
 .ax-nav, .ax-jn { display: flex; flex-direction: column; gap: 2px; position: sticky; top: 16px; min-width: 0; }
 .ax-nav h2 { margin: 0 0 12px; font-size: 18px; font-weight: 600; }
 :is(.ax-nav, .ax-jn) h3 { margin: 18px 10px 6px; font-size: 12px; font-weight: 600; color: var(--ink3); }
-.ax-ni { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 0 10px; box-sizing: border-box; border: 0; border-radius: 9px; background: none; color: var(--ink2); font: inherit; font-size: 14px; text-align: left; text-decoration: none; cursor: pointer; }
+.ax-ni { display: flex; align-items: center; gap: 10px; width: 100%; min-height: var(--ctl); padding: 0 10px; box-sizing: border-box; border: 0; border-radius: 9px; background: none; color: var(--ink2); font: inherit; font-size: 14px; text-align: left; text-decoration: none; cursor: pointer; }
 .ax-ni:hover { background: var(--surface); color: var(--ink); }
 .ax-ni[aria-current] { background: var(--raise); color: var(--ink); font-weight: 500; }
 .ax-ni:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -54,7 +54,7 @@
 :root:root .ax-bxh .ax-flt .ui-select { background: transparent; }
 :root:root .ax-bxh .ax-flt .ui-select:hover { background: var(--raise); }
 .ax-rows { list-style: none; margin: 0; }
-.ax-rr { display: grid; grid-template-columns: 18px minmax(0, 1fr) 150px 130px; gap: 12px; align-items: center; padding: 11px 12px; border-radius: 8px; }
+.ax-rr { display: grid; grid-template-columns: 18px minmax(0, 1fr) 150px 130px; gap: 12px; align-items: center; padding: var(--row-pad) 12px; border-radius: 8px; }
 .ax-rr:hover { background: var(--surface); }
 .ax-rr-m { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .ax-rr-t { color: var(--ink); font-weight: 600; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -197,7 +197,7 @@
 .rn-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .rn-t { width: 100%; min-width: 760px; border-collapse: separate; border-spacing: 0; font-size: 13.5px; }
 .rn-t thead th { padding: 6px 12px; text-align: left; font-size: 12px; font-weight: 500; color: var(--ink3); white-space: nowrap; }
-.rn-t tbody :is(th, td) { padding: 10px 12px; background: var(--bg); text-align: left; vertical-align: middle; font-weight: 400; }
+.rn-t tbody :is(th, td) { padding: var(--row-pad) 12px; background: var(--bg); text-align: left; vertical-align: middle; font-weight: 400; }
 .rn-t tbody tr:not(.rn-x) { cursor: pointer; }
 .rn-t tbody tr:not(.rn-x):hover > * { background: color-mix(in srgb, var(--surface) 70%, var(--bg)); }
 .rn-t tbody tr:first-child > :first-child { border-top-left-radius: 10px; }
@@ -382,7 +382,7 @@ a.rel-fn:hover { color: var(--accent); }
 .rel-tw:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .rel-t { display: table; width: 100%; min-width: 640px; border-collapse: separate; border-spacing: 0; font-size: 13.5px; }
 .rel-t thead th { height: 32px; padding: 0 12px; text-align: left; font-size: 12px; font-weight: 500; color: var(--ink3); }
-.rel-t tbody :is(th, td) { height: 46px; padding: 0 12px; text-align: left; font-weight: 400; white-space: nowrap; }
+.rel-t tbody :is(th, td) { height: var(--row); padding: 0 12px; text-align: left; font-weight: 400; white-space: nowrap; }
 .rel-t tbody tr:hover > * { background: var(--surface); }
 .rel-t tbody tr > :first-child { border-radius: 8px 0 0 8px; }
 .rel-t tbody tr > :last-child { border-radius: 0 8px 8px 0; }

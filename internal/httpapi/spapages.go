@@ -42,8 +42,9 @@ const pageTimeout = 800 * time.Millisecond
 // spaScripts is where the page scripts are, as named by the Vite manifest.
 const spaScripts = "src/pages/"
 
-// wide is the media query of data only wide screens show (the file tree).
-const wide = "(min-width: 901px)"
+// wide is the media query of data only wide screens show (the file tree
+// needs 900 px beside the reduced sidebar of 60).
+const wide = "(min-width: 961px)"
 
 // spaPage is a route of web/src/router.tsx.
 type spaPage struct {

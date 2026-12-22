@@ -225,7 +225,7 @@
   .sh-pg:has(> .nt, .cd-page, .wk-pfiles) > .sh-first { padding: 0 16px; }
   .sh-hdr-in { gap: 2px; height: 54px; padding: 0 12px; }
   .sh-new { justify-content: center; width: var(--ctl); padding: 0; background: none; }
-  .sh-new span { display: none; }
+  .sh-new span, .sh-hdr .ui-btn-ghost { display: none; }
   .sh-me { margin-left: 4px; }
   .sh-badge { top: 4px; right: 3px; }
   .sh-i { height: 40px; }

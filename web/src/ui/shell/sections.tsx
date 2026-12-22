@@ -89,10 +89,10 @@ export type OrgPlace = { org: string; title: string; avatarUrl?: string; tabs: O
 /** The open organization, with the tabs the user may open. */
 export function useOrgPlace(): OrgPlace | undefined {
   const ctx = useShellContext();
-  const { org } = useShell();
+  const { org, missingOrg } = useShell();
   const user = useSession().data;
   const wanted = usePageSearch().tab ?? "repos";
-  if (ctx.kind !== "org") return undefined;
+  if (ctx.kind !== "org" || missingOrg) return undefined;
   const admin = user?.role === "admin";
   const member = !!user && (org?.role !== undefined || admin);
   const owner = member && (org?.role === "owner" || admin);

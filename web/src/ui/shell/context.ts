@@ -28,6 +28,7 @@ export type ShellApi = {
   missingRepo: boolean;
   /** The open organization, once loaded. */
   org?: Org;
+  missingOrg: boolean;
   /** B: changes the preference on wide windows, opens or closes the sidebar over the page on the others. */
   toggleSidebar: () => void;
   openSwitcher: () => void;

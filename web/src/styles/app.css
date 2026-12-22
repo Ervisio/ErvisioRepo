@@ -62,7 +62,6 @@ h1, h2, h3 { letter-spacing: -.01em; }
 
 /* Console repository pages: action row, then bordered boxes (see .rp-box in code.css). */
 :root .rp-bar { gap: 8px 12px; margin-bottom: 16px; }
-:root .rp-bar .ui-btn { height: 32px; }
 :root .rp-crumb { gap: 4px 8px; font: 400 16px var(--font); }
 :root .rp-crumb a { display: inline-flex; align-items: center; min-height: 32px; color: var(--accent); }
 :root .rp-crumb [aria-current] { font-weight: 600; }
@@ -269,7 +268,7 @@ h1, h2, h3 { letter-spacing: -.01em; }
 .nt-ls { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 16px; }
 .nt-ls ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .nt-note { margin: 0; padding: 14px 8px; color: var(--ink2); font-size: 13.5px; }
-.nt-r { display: grid; grid-template-columns: 8px 18px minmax(0, 1fr); gap: 10px; align-items: start; width: 100%; padding: 10px; border: 0; border-radius: var(--b-rc); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.nt-r { display: grid; grid-template-columns: 8px 18px minmax(0, 1fr); gap: 10px; align-items: start; width: 100%; padding: var(--row-pad) 10px; border: 0; border-radius: var(--b-rc); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .nt-r:hover { background: var(--surface); }
 .nt-r[aria-current] { background: var(--raise); }
 .nt-r[aria-current] .ui-tm { color: var(--ink2); }
@@ -321,7 +320,7 @@ h1, h2, h3 { letter-spacing: -.01em; }
 .rl-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-bottom: 14px; border-bottom: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
 .rl-bar .rl-find { flex: 1 1 220px; min-width: 0; }
 .rl-list { list-style: none; margin: 0; padding: 0; }
-.rl-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; padding: 18px 4px; border-bottom: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
+.rl-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; padding: calc(var(--row-pad) + 8px) 4px; border-bottom: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
 .rl-main { min-width: 0; }
 .rl-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 4px; font-size: 17px; font-weight: 600; }
 .rl-name { color: var(--acc-text, var(--accent)); overflow-wrap: anywhere; }
@@ -460,7 +459,6 @@ h1, h2, h3 { letter-spacing: -.01em; }
 
 /* Explore and "Your repositories" (round 025 A). */
 .px-h { display: flex; align-items: center; gap: 10px 12px; flex-wrap: wrap; margin-bottom: 18px; }
-.px-t { margin: 0 12px 0 0; font-size: 24px; font-weight: 600; letter-spacing: -.02em; }
 .px-h .ui-segi .ui-n { margin-left: 2px; }
 .px-new { margin-left: auto; }
 .px-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 36px; align-items: start; }
@@ -494,29 +492,13 @@ h1, h2, h3 { letter-spacing: -.01em; }
   .rl-spark { display: none; }
 }
 
-/* Repository header (round 012 A): owner / name, visibility, Pin Watch Fork Star; Code drop-down card. */
-.rh { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 0 0 16px; margin-bottom: 20px; border-bottom: 1px solid var(--line); }
-.rh-av { flex: none; display: inline-grid; }
-.rh-av .tb-av, .rh-org { width: 24px; height: 24px; font-size: 11px; }
-.rh-org { display: grid; place-items: center; border-radius: 6px; background: var(--surface); color: var(--ink2); font-weight: 600; outline: 1px solid color-mix(in srgb, var(--line) 85%, transparent); outline-offset: -1px; }
-.rh-t { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 20px; line-height: 28px; overflow-wrap: anywhere; }
-.rh-t a { color: var(--ink); }
-.rh-t a:hover { color: var(--accent); text-decoration: underline; }
-.rh-t b { font-weight: 600; }
-.rh-sep { color: var(--ink2); }
-.rh-act { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-left: auto; }
-.rh-act .ui-btn { height: 32px; gap: 6px; padding: 0 12px; }
-.rh-act .ui-btn .ui-icon { width: 16px; height: 16px; color: var(--ink2); }
-.rh-cnt { min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--sel); color: var(--ink); font-size: 12px; line-height: 18px; text-align: center; }
-.rh-starred .ui-icon { color: var(--warn); fill: var(--warn); }
-.rh-page-act { margin: -8px 0 16px; justify-content: flex-end; }
+/* Clone card of the Code page, and where a fork comes from. */
 /* "fork of <url>" under the name, for repositories that follow an external upstream. */
-.rh-from { order: 1; flex: 1 0 100%; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin: -6px 0 0; color: var(--ink2); font-size: 12.5px; min-width: 0; }
-.rh .rh-from { padding-left: 36px; }
+.rh-from { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin: 0 0 8px; color: var(--ink2); font-size: 12.5px; min-width: 0; }
 .rh-from .ui-icon { width: 14px; height: 14px; }
 .rh-from a { color: var(--accent); overflow-wrap: anywhere; }
 .rh-from a:hover { text-decoration: underline; }
-.page-main > .rh-from { margin: 0 0 12px; }
+
 .ui-pop.rh-clone { width: min(400px, calc(100vw - 32px)); padding: 0 0 6px; }
 .rh-cb { padding: 14px 16px 12px; }
 .rh-ct { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-weight: 600; color: var(--ink); }
@@ -536,14 +518,9 @@ h1, h2, h3 { letter-spacing: -.01em; }
 .up-invite > .ui-icon { flex: none; margin-top: 2px; color: var(--ink2); }
 .up-invite p { margin: 4px 0 12px; color: var(--ink2); font-size: 13px; }
 @media (pointer: coarse) {
-  .rh-act .ui-btn, .rh-segi { height: 44px; }
+  .rh-segi { height: 44px; }
   .rh-url code { line-height: 44px; }
   .rh-url .ui-item.rh-copy { min-height: 44px; width: 44px; }
-}
-@container main (max-width: 760px) {
-  .rh-lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .rh-act { margin-left: 0; width: 100%; }
-  .rh-t { font-size: 18px; }
 }
 
 /* Organizations list (/orgs): one card per organization. */

@@ -46,7 +46,7 @@ export function Header() {
             <UserMenu user={user} />
           </>
         ) : (
-          known && <SignInLinks />
+          known && <SignInLinks inHeader />
         )}
       </div>
     </header>

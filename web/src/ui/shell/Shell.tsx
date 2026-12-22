@@ -80,7 +80,9 @@ export function Shell({ children, dialogs }: { children: ReactNode; dialogs: She
   const repoQuery = useRepo(inRepo ? ctx.owner : "", inRepo ? ctx.name : "", inRepo);
   const missingRepo = inRepo && repoQuery.isError && isMissing(repoQuery.error);
   const repo = inRepo ? repoQuery.data : undefined;
-  const org = useOrg(ctx.kind === "org" ? ctx.org : "", ctx.kind === "org").data;
+  const orgQuery = useOrg(ctx.kind === "org" ? ctx.org : "", ctx.kind === "org");
+  const missingOrg = orgQuery.isError && isMissing(orgQuery.error);
+  const org = missingOrg ? undefined : orgQuery.data;
   const settings = useSettings(ctx, repo, missingRepo);
   const back = useLastOutside(settings);
   const width = useAppWidth();
@@ -124,14 +126,14 @@ export function Shell({ children, dialogs }: { children: ReactNode; dialogs: She
   const signedIn = !!user;
   const api = useMemo<ShellApi>(
     () => ({
-      mode, phone, settings, repo, missingRepo, org, toggleSidebar,
+      mode, phone, settings, repo, missingRepo, org, missingOrg, toggleSidebar,
       openSwitcher: () => setLayer("switcher"),
       openPalette: () => setLayer("palette"),
       openKeys: () => setLayer("keys"),
       create: (what) => (what === "todo" ? quickTodo?.open() : setCreating(what)),
       fork: setForking,
     }),
-    [mode, phone, settings, repo, missingRepo, org, toggleSidebar, quickTodo],
+    [mode, phone, settings, repo, missingRepo, org, missingOrg, toggleSidebar, quickTodo],
   );
   useShortcut("b", toggleSidebar);
   useShortcut("r", api.openSwitcher);

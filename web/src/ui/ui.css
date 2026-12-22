@@ -339,7 +339,7 @@ img[data-zoom]:focus-visible { outline: 2px solid var(--hue); outline-offset: 2p
 .st-add > .st-narrow { flex: 0 1 140px; }
 /* Tables: surface header row, 40 px rows, rules between rows. */
 .st .ui-table th { height: 36px; padding: 0 16px; background: var(--strip); border-bottom: 1px solid var(--soft); font-size: 12px; font-weight: 600; }
-.st .ui-table td { height: 44px; padding: 8px 16px; border-bottom: 1px solid var(--soft); }
+.st .ui-table td { height: var(--row); padding: min(8px, var(--row-pad)) 16px; border-bottom: 1px solid var(--soft); }
 .st .ui-table tbody tr:last-child td { border-bottom: 0; }
 .st .ui-table td:first-child, .st .ui-table th:first-child, .st .ui-table td:last-child, .st .ui-table th:last-child { border-radius: 0; }
 .st .adm-pager { padding-block: 10px; }
@@ -390,7 +390,7 @@ img[data-zoom]:focus-visible { outline: 2px solid var(--hue); outline-offset: 2p
 :root:root .ui-btn-danger:hover { background: var(--err); color: var(--on-accent); }
 :root:root .st-tg[aria-checked="true"] .st-tg-k { background: var(--acc-fill); }
 :root:root .st-tg[aria-checked="true"] .st-tg-k::after { background: var(--on-accent); }
-:root:root :is(.ui-iconbtn, .ui-item, .ui-tab, .tb-where, .tb-ib, .tb-signin, .wk-hunk, .wk-dl-row, .tb-logo) { border-radius: var(--r-ctl); }
+:root:root :is(.ui-iconbtn, .ui-item, .ui-tab, .wk-hunk, .wk-dl-row) { border-radius: var(--r-ctl); }
 :root:root .ui-pop { border-radius: var(--r-card); }
 /* Settings: secondary danger buttons that fill only in the confirm dialog. */
 :root:root .st-dz :is(.ui-btn-danger, .ui-btn-secondary) { background: var(--raise); color: var(--err); }
@@ -453,7 +453,7 @@ img[data-zoom]:focus-visible { outline: 2px solid var(--hue); outline-offset: 2p
 .ui-in { background: var(--bg); border-radius: calc(var(--b-r) - 4px); padding: 4px; min-width: 0; }
 .ui-box-h { display: flex; align-items: center; gap: 8px; padding: 6px 10px 10px; font-size: 13px; color: var(--ink2); }
 .ui-box-h b { color: var(--ink); font-weight: 600; }
-.ui-li { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 0 12px; border-radius: 8px; font-size: 14px; color: var(--ink); }
+.ui-li { display: flex; align-items: center; gap: 12px; min-height: calc(var(--row) - 4px); padding: 0 12px; border-radius: 8px; font-size: 14px; color: var(--ink); }
 :is(a, button).ui-li { width: 100%; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
 .ui-li:hover { background: var(--surface); }
 .ui-n { display: inline-block; min-width: 18px; padding: 0 7px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink2); font-size: 11.5px; font-weight: 600; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }

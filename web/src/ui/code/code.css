@@ -158,7 +158,7 @@ a.rp-msg:hover { color: var(--ink); text-decoration: underline; }
 .rp-tbl { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
 .rp-tbl col.rp-c1 { width: 35%; }
 .rp-tbl col.rp-c3 { width: 132px; }
-.rp-tbl td { height: 40px; padding: 0 12px; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.rp-tbl td { height: calc(var(--row) - 4px); padding: 0 12px; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
 .rp-tbl tr { position: relative; }
 .rp-tbl td:first-child { border-radius: 8px 0 0 8px; }
 .rp-tbl td:last-child { border-radius: 0 8px 8px 0; }
@@ -360,7 +360,7 @@ button.cs-ri { border: 0; cursor: pointer; padding: 0; font: inherit; }
 .cx-ref > .ui-btn, .cx-ref > button { flex: 1; justify-content: flex-start; }
 .cx-tree .cx-find { margin-bottom: 8px; background: var(--bg); }
 .cx-tl { list-style: none; margin: 0; padding: 0; }
-.cx-tn { display: flex; align-items: center; gap: 2px; height: 30px; border-radius: 8px; font-size: 13.5px; white-space: nowrap; }
+.cx-tn { display: flex; align-items: center; gap: 2px; height: calc(var(--ctl) - 4px); border-radius: 8px; font-size: 13.5px; white-space: nowrap; }
 .cx-tn:hover { background: var(--bg); }
 .cx-cv { flex: none; display: grid; place-items: center; width: 20px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--ink3); cursor: pointer; }
 .cx-cv .ui-icon { width: 12px; height: 12px; }
@@ -461,7 +461,7 @@ button.cs-ri { border: 0; cursor: pointer; padding: 0; font: inherit; }
 .cm-tl > li:first-child .cm-day { margin-top: 0; }
 .cm-day::before { content: ""; position: absolute; left: -24px; top: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--bg); box-shadow: inset 0 0 0 2px var(--ink3); }
 .rp-list:has(> .cm-row) { display: flex; flex-direction: column; gap: 4px; }
-.cm-row { position: relative; display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 12px; background: var(--surface); }
+.cm-row { position: relative; display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: var(--row-pad) 12px; border-radius: 12px; background: var(--surface); }
 .cm-tl .cm-row::before { content: ""; position: absolute; left: -23px; top: 50%; margin-top: -5px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
 .cm-t { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .cm-ttl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--ink); }
@@ -498,7 +498,7 @@ a.cd-sha:hover { color: var(--accent); }
 
 .br-wrap { overflow-x: auto; }
 .br-tbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13.5px; }
-.br-tbl th, .br-tbl td { height: 42px; padding: 0 10px; text-align: left; white-space: nowrap; font-weight: 400; }
+.br-tbl th, .br-tbl td { height: calc(var(--row) - 2px); padding: 0 10px; text-align: left; white-space: nowrap; font-weight: 400; }
 .br-tbl thead th { height: 30px; font-size: 12px; font-weight: 500; color: var(--ink3); }
 .br-tbl tbody tr:hover > * { background: var(--surface); }
 .br-tbl tbody tr > :first-child { border-radius: 8px 0 0 8px; }

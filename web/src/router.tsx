@@ -1,6 +1,7 @@
-import { createRootRoute, createRoute, createRouter, Outlet, redirect, type AnyRoute } from "@tanstack/react-router";
+import { createRootRoute, createRoute, createRouter, Navigate, Outlet, redirect, type AnyRoute } from "@tanstack/react-router";
 import { Suspense, type ComponentType, type ReactNode } from "react";
 import { USER_ROLES } from "./api/admin.ts";
+import { isUnauthenticated, useSession } from "./api/identity.ts";
 import { Protected } from "./auth/Protected.tsx";
 import { SessionExpired } from "./auth/SessionExpired.tsx";
 import { lazyPage, type LazyPage } from "./lib/lazyPage.tsx";
@@ -210,7 +211,13 @@ const shellRoute = createRoute({
   ),
 });
 const guard = (node: ReactNode, admin = false) => <Protected admin={admin}>{node}</Protected>;
-const homeRoute = createRoute({ getParentRoute: () => shellRoute, path: "/", component: () => guard(<Home />) });
+/** Home, for visitors without an account the public repositories. */
+function HomeRoute() {
+  const session = useSession();
+  if (!session.data && session.isError && isUnauthenticated(session.error)) return <Navigate to="/explore" replace />;
+  return guard(<Home />);
+}
+const homeRoute = createRoute({ getParentRoute: () => shellRoute, path: "/", component: HomeRoute });
 const codeHubRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/code",
