@@ -15881,7 +15881,8 @@ components:
         answered as anonymous, also because its session ended.
 
         Sensitive operations (tokens, keys, email addresses, password, second
-        factors, deleting or transferring, making a repository public, apps,
+        factors, deleting or transferring, showing a repository to more people, apps and
+        their installation,
         AI connections that may delete or use Git, build caches kept longer
         than everybody may, admin settings, runner registration)
         need a session that proved who is there in the last minutes

@@ -33,6 +33,8 @@ var confirmAlways = map[string]bool{
 	"CreateMyOAuthApp": true, "CreateOrgOAuthApp": true, "UpdateOAuthApp": true, "DeleteOAuthApp": true,
 	"CreateOAuthAppSecret": true, "DeleteOAuthAppSecret": true,
 	"CreateMyApp": true, "CreateOrgApp": true, "UpdateApp": true, "DeleteApp": true, "CreateAppKey": true, "DeleteAppKey": true,
+	// What an app may do on the account.
+	"InstallApp": true, "UpdateAppInstallation": true, "AcceptAppInstallationPermissions": true,
 	// Machines that run the workflows.
 	"CreateRepoActionsRegistrationToken": true, "CreateOrgActionsRegistrationToken": true,
 	"CreateInstanceActionsRegistrationToken": true,
@@ -47,13 +49,14 @@ var confirmAlways = map[string]bool{
 // confirmSome lists the operations that need it only for some requests. An
 // error of the check leaves the answer to the operation itself.
 var confirmSome = map[string]func(ctx context.Context, s *v1Server, p auth.Principal, request any) bool{
+	// Only for more people than now.
 	"UpdateRepo": func(ctx context.Context, s *v1Server, p auth.Principal, request any) bool {
 		req, ok := request.(v1gen.UpdateRepoRequestObject)
-		if !ok || req.Body == nil || req.Body.Visibility == nil || *req.Body.Visibility != v1gen.Public || s.repos == nil {
+		if !ok || req.Body == nil || req.Body.Visibility == nil || *req.Body.Visibility == v1gen.Private || s.repos == nil {
 			return false
 		}
 		r, err := s.repos.Get(ctx, p, req.Owner, req.Name)
-		return err == nil && string(r.Visibility) != string(v1gen.Public)
+		return err == nil && string(r.Visibility) != string(v1gen.Public) && string(r.Visibility) != string(*req.Body.Visibility)
 	},
 	// Making somebody an owner is how an organization changes hands.
 	"SetOrgMemberRole": func(_ context.Context, _ *v1Server, _ auth.Principal, request any) bool {
