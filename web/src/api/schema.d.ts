@@ -2270,6 +2270,30 @@ export interface paths {
         patch: operations["updateConnection"];
         trace?: never;
     };
+    "/user/connections/{id}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What an AI connection did, newest first
+         * @description Session only. The tool calls of the connection and the changes of
+         *     its grant, from the audit log. Arguments and content are never
+         *     recorded.
+         */
+        get: operations["listConnectionActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/connectors": {
         parameters: {
             query?: never;
@@ -4288,8 +4312,10 @@ export interface paths {
          * @description Needs push permission. The changes are applied in order to the tip
          *     of branch (default branch by default) and committed once, on that
          *     branch or on a new branch started from it; the author is the
-         *     caller. "write" creates the file or replaces it. A stale sha or a
-         *     concurrent change answers 409.
+         *     caller. "write" creates the file or replaces it, "edit" replaces
+         *     pieces of its text, "move" renames it (with optional edits) and
+         *     never overwrites another file. A stale sha or a concurrent change
+         *     answers 409.
          */
         post: operations["createCommit"];
         delete?: never;
@@ -4393,8 +4419,40 @@ export interface paths {
         /** Branches, most recently committed first */
         get: operations["listBranches"];
         put?: never;
-        post?: never;
+        /**
+         * Create a branch
+         * @description Needs push permission. The branch starts at from; branch protection
+         *     and the events of a push apply. 409 when it already exists.
+         */
+        post: operations["createBranch"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/branches/{branch}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                /** @description Branch name, percent-encoded */
+                branch: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a branch
+         * @description Needs push permission. Branch protection and the events of a push
+         *     apply; the default branch cannot be deleted.
+         */
+        delete: operations["deleteBranch"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4414,8 +4472,40 @@ export interface paths {
         /** Tags of commits, newest first */
         get: operations["listTags"];
         put?: never;
-        post?: never;
+        /**
+         * Create a tag
+         * @description Needs push permission. With message the tag is annotated by the
+         *     caller. Tag rules and the events of a push apply. 409 when it
+         *     already exists.
+         */
+        post: operations["createTag"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/tags/{tag}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                /** @description Tag name, percent-encoded */
+                tag: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a tag
+         * @description Needs push permission. Tag rules and the events of a push apply.
+         */
+        delete: operations["deleteTag"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4434,6 +4524,88 @@ export interface paths {
         };
         /** Compare two refs from their merge base */
         get: operations["compareRefs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The files of a ref as a flat list
+         * @description Every file under path, in path order, whatever its depth. glob keeps
+         *     the matching ones: "*" and "?" stay inside a directory, "**" crosses
+         *     them, a pattern without "/" matches the file name at any depth, "!"
+         *     in front excludes and commas separate patterns. With depth, the
+         *     directories at that depth are listed in place of what they contain,
+         *     unless a glob is given.
+         */
+        get: operations["listFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/blobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Several files of a ref, or parts of them
+         * @description Reads up to 50 paths at once, also text files larger than the limit
+         *     of the blob endpoint. Each file starts at the first line asked for
+         *     and stops at the last one or when maxBytes is used up by the page;
+         *     nextLine tells where to go on. A path that cannot be read carries
+         *     error instead of failing the request.
+         */
+        get: operations["getBlobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/patch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The changes between two refs as a unified patch, in pages
+         * @description The patch as git writes it, valid for "git apply" once the pages are
+         *     joined. No file or line is left out: next is set while there is more.
+         */
+        get: operations["getPatch"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5186,6 +5358,33 @@ export interface paths {
          * @description Compared with the merge base; path limits it to the given files.
          */
         get: operations["getPullDiff"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/pulls/{number}/patch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                /** @description Pull request number */
+                number: components["parameters"]["PullNumber"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The changes of a pull request as a unified patch, in pages
+         * @description Compared with the merge base. Same pages as the patch of two refs:
+         *     no file or line is left out.
+         */
+        get: operations["getPullPatch"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7406,6 +7605,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/repos/{owner}/{name}/actions/runs/{runId}/wait": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                runId: components["parameters"]["ActionsRunId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Wait for a run to end
+         * @description Answers when the run is completed, when a job of it fails or after
+         *     timeout seconds, whichever comes first, with the run and its jobs as
+         *     they are then. failed lists the jobs already known to have failed,
+         *     so that the same failure does not answer twice.
+         */
+        get: operations["waitActionsRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/repos/{owner}/{name}/actions/runs/{runId}/rerun": {
         parameters: {
             query?: never;
@@ -9010,6 +9237,10 @@ export interface components {
             startedAt?: string | null;
             /** Format: date-time */
             completedAt?: string | null;
+        };
+        ActionsRunWait: {
+            run: components["schemas"]["ActionsRun"];
+            jobs: components["schemas"]["ActionsJob"][];
         };
         ActionsStep: {
             index: number;
@@ -10941,14 +11172,55 @@ export interface components {
             repos: components["schemas"]["ConnectionRepo"][];
             /** @description Selected users and organizations, future repositories included */
             owners: components["schemas"]["ConnectionOwner"][];
-            /** @description Deletions, transfers and visibility changes are allowed */
+            /**
+             * @description Deletions, transfers, visibility changes, history rewrites and
+             *     weaker protection rules are allowed
+             */
             destructive: boolean;
+            /**
+             * @description No sign-in of the app is valid any more: it has to connect again,
+             *     the permissions are kept
+             */
+            reconnectNeeded: boolean;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
             /** Format: date-time */
             lastUsedAt?: string;
+        };
+        ConnectionActivity: {
+            items: components["schemas"]["ConnectionEvent"][];
+            hasMore: boolean;
+            usage: components["schemas"]["ConnectionUsage"];
+        };
+        ConnectionEvent: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            at: string;
+            /** @description connector.tool for a tool call, or connector.grant_created, .grant_updated, .refresh_reuse */
+            action: string;
+            /** @description Tool called; empty for the other actions */
+            tool: string;
+            /** @description Repository given to the tool as owner/name; empty when none */
+            repo: string;
+            /** @description ok, error, denied or rate_limited; empty for the other actions */
+            outcome: string;
+        };
+        /** @description Tool calls of the connection */
+        ConnectionUsage: {
+            /** Format: int64 */
+            lastHour: number;
+            /** Format: int64 */
+            lastDay: number;
+            /**
+             * Format: int64
+             * @description Calls that ended in an error or a refusal
+             */
+            failedLastDay: number;
+            /** @description Calls allowed per hour (mcp.calls_per_hour) */
+            hourlyLimit: number;
         };
         ConnectionUpdate: {
             permissions?: components["schemas"]["ConnectorPermissions"];
@@ -12701,6 +12973,97 @@ export interface components {
             newLines: number;
             lines: components["schemas"]["DiffLine"][];
         };
+        FileList: {
+            ref: components["schemas"]["ResolvedRef"];
+            path: string;
+            items: components["schemas"]["FileListEntry"][];
+            /** @description Entries that match in all pages */
+            total: number;
+            hasMore: boolean;
+        };
+        FileListEntry: {
+            path: string;
+            /** @enum {string} */
+            type: "blob" | "tree" | "symlink" | "submodule";
+            /**
+             * Format: int64
+             * @description Bytes; -1 for trees and submodules
+             */
+            size: number;
+            /** @description Files a directory contains */
+            files?: number;
+        };
+        BlobParts: {
+            ref: components["schemas"]["ResolvedRef"];
+            /** @description One entry per requested path, in order */
+            files: components["schemas"]["BlobPart"][];
+        };
+        BlobPart: {
+            path: string;
+            oid: string;
+            /** Format: int64 */
+            size: number;
+            binary: boolean;
+            contentType: string;
+            lfs?: components["schemas"]["LfsPointer"];
+            /** @description Text of the lines returned; missing for binary files */
+            content?: string;
+            /** @description First line returned; 0 when none is */
+            startLine: number;
+            /** @description Last line returned; 0 when none is */
+            endLine: number;
+            /** @description Lines of the file; 0 when binary */
+            totalLines: number;
+            /** @description Line to go on from; missing when the range is complete */
+            nextLine?: number;
+            /** @description The last line returned is longer than the page and was cut */
+            lineCut?: boolean;
+            /** @description Why the path could not be read */
+            error?: string;
+        };
+        PatchPage: {
+            /** @description Commit id of the old side; empty for the first commit */
+            base: string;
+            /** @description Commit id of the new side */
+            head: string;
+            /** @description Changed files in all pages (first page and statOnly) */
+            files?: number;
+            /** @description In all pages (first page and statOnly) */
+            additions?: number;
+            /** @description In all pages (first page and statOnly) */
+            deletions?: number;
+            /** @description Files of the page (statOnly) */
+            items?: components["schemas"]["PatchFile"][];
+            /** @description Text of the page */
+            patch?: string;
+            /**
+             * Format: int64
+             * @description Cursor of the next page; missing on the last one
+             */
+            next?: number;
+        };
+        PatchFile: {
+            /** @enum {string} */
+            status: "added" | "modified" | "deleted" | "renamed" | "copied";
+            path: string;
+            /** @description Previous path of a renamed or copied file */
+            oldPath?: string;
+            additions: number;
+            deletions: number;
+            binary: boolean;
+        };
+        BranchCreate: {
+            name: string;
+            /** @description Branch */
+            from?: string;
+        };
+        TagCreate: {
+            name: string;
+            /** @description Branch */
+            target?: string;
+            /** @description Makes an annotated tag */
+            message?: string;
+        };
         FileDiff: {
             /** @enum {string} */
             status: "added" | "modified" | "deleted" | "renamed" | "copied";
@@ -12767,6 +13130,10 @@ export interface components {
             path: string;
             line: number;
             text: string;
+            /** @description Lines before the match (context) */
+            before?: string[];
+            /** @description Lines after the match (context) */
+            after?: string[];
         };
         CodeSearchResult: {
             ref: components["schemas"]["ResolvedRef"];
@@ -12803,8 +13170,10 @@ export interface components {
         };
         FileChange: {
             /** @enum {string} */
-            op: "create" | "update" | "delete" | "write";
+            op: "create" | "update" | "delete" | "write" | "edit" | "move";
             path: string;
+            /** @description Current path of the file (move) */
+            from?: string;
             /** @description New content (create, update, write) */
             content?: string;
             /**
@@ -12812,12 +13181,26 @@ export interface components {
              * @enum {string}
              */
             encoding: "utf-8" | "base64";
-            /** @description Blob id the change started from (update, delete) */
+            /** @description Text replacements applied in order (edit, move) */
+            edits?: components["schemas"]["TextEdit"][];
+            /** @description Blob id the change started from (update, delete, write, edit, move) */
             sha?: string;
+        };
+        TextEdit: {
+            /** @description Exact text of the file; must occur once unless replaceAll */
+            oldText: string;
+            newText: string;
+            replaceAll?: boolean;
         };
         FileEditResult: {
             branch: string;
             commit: components["schemas"]["GitCommit"];
+            /** @description Files written, with their new blob ids */
+            files?: components["schemas"]["EditedFile"][];
+        };
+        EditedFile: {
+            path: string;
+            oid: string;
         };
         Issue: {
             /** Format: uuid */
@@ -13917,6 +14300,12 @@ export interface components {
         CodeRef: string;
         /** @description Directory path; empty means the root */
         CodePath: string;
+        /**
+         * @description Path patterns separated by commas, e.g. "*.go,!*_test.go": "**"
+         *     crosses directories, "!" excludes, a pattern without "/" matches the
+         *     name at any depth
+         */
+        CodeGlob: string;
         /** @description File path */
         CodeFilePath: string;
         /** @description Only the threads of this repository (owner/name) */
@@ -17339,6 +17728,35 @@ export interface operations {
             401: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listConnectionActivity: {
+        parameters: {
+            query?: {
+                /** @description Id of the last entry of the previous page */
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Activity and usage */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionActivity"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -20860,6 +21278,72 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    createBranch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BranchCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Branch"];
+                };
+            };
+            307: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteBranch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                /** @description Branch name, percent-encoded */
+                branch: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            307: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     listTags: {
         parameters: {
             query?: {
@@ -20891,11 +21375,79 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    createTag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TagCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitTag"];
+                };
+            };
+            307: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteTag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                /** @description Tag name, percent-encoded */
+                tag: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            307: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     compareRefs: {
         parameters: {
             query: {
                 base: string;
                 head: string;
+                /** @description false leaves the diff empty (see the patch endpoint) */
+                diff?: boolean;
             };
             header?: never;
             path: {
@@ -20923,6 +21475,133 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    listFiles: {
+        parameters: {
+            query?: {
+                /** @description Branch, tag or commit id; empty means the default branch */
+                ref?: components["parameters"]["CodeRef"];
+                /** @description Directory path; empty means the root */
+                path?: components["parameters"]["CodePath"];
+                /**
+                 * @description Path patterns separated by commas, e.g. "*.go,!*_test.go": "**"
+                 *     crosses directories, "!" excludes, a pattern without "/" matches the
+                 *     name at any depth
+                 */
+                glob?: components["parameters"]["CodeGlob"];
+                /** @description Levels below path to list; everything when missing */
+                depth?: number;
+                offset?: components["parameters"]["PageOffset"];
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Files */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileList"];
+                };
+            };
+            301: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getBlobs: {
+        parameters: {
+            query: {
+                /** @description Branch, tag or commit id; empty means the default branch */
+                ref?: components["parameters"]["CodeRef"];
+                /** @description File paths (repeatable) */
+                path: string[];
+                /**
+                 * @description Line range of the path at the same position, as "from-to",
+                 *     "from-" or empty for the whole file (repeatable)
+                 */
+                lines?: string[];
+                /** @description Bytes of content in the whole answer */
+                maxBytes?: number;
+            };
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Files */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BlobParts"];
+                };
+            };
+            301: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getPatch: {
+        parameters: {
+            query: {
+                /** @description Branch, tag or commit id */
+                head: string;
+                /** @description Branch, tag or commit id; the first parent of head when empty */
+                base?: string;
+                /** @description Only these files or directories (repeatable, literal) */
+                path?: string[];
+                /** @description List the changed files with their line counts instead of the patch */
+                statOnly?: boolean;
+                /** @description Where the page starts, the next of the previous page */
+                cursor?: number;
+                /** @description Bytes of patch in the page, or files with statOnly (at most 1000) */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the patch */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatchPage"];
+                };
+            };
+            301: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     searchCode: {
         parameters: {
             query: {
@@ -20935,6 +21614,15 @@ export interface operations {
                 regexp?: boolean;
                 ignoreCase?: boolean;
                 limit?: number;
+                /**
+                 * @description Path patterns separated by commas, e.g. "*.go,!*_test.go": "**"
+                 *     crosses directories, "!" excludes, a pattern without "/" matches the
+                 *     name at any depth
+                 */
+                glob?: components["parameters"]["CodeGlob"];
+                /** @description Lines to return before and after each match */
+                context?: number;
+                offset?: components["parameters"]["PageOffset"];
             };
             header?: never;
             path: {
@@ -22351,6 +23039,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Diff"];
+                };
+            };
+            307: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getPullPatch: {
+        parameters: {
+            query?: {
+                /** @description Only these files or directories (repeatable, literal) */
+                path?: string[];
+                /** @description List the changed files with their line counts instead of the patch */
+                statOnly?: boolean;
+                /** @description Where the page starts, the next of the previous page */
+                cursor?: number;
+                /** @description Bytes of patch in the page, or files with statOnly (at most 1000) */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                /** @description Pull request number */
+                number: components["parameters"]["PullNumber"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the patch */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatchPage"];
                 };
             };
             307: components["responses"]["Moved"];
@@ -26503,6 +27231,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActionsJob"][];
+                };
+            };
+            307: components["responses"]["Moved"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    waitActionsRun: {
+        parameters: {
+            query?: {
+                /** @description Seconds to wait */
+                timeout?: number;
+                /** @description Failed jobs to ignore (repeatable) */
+                failed?: string[];
+            };
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                runId: components["parameters"]["ActionsRunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run and its jobs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionsRunWait"];
                 };
             };
             307: components["responses"]["Moved"];

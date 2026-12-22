@@ -34,7 +34,8 @@ type ConnectorGrant struct {
 	AllRepos bool
 	RepoIDs  []uuid.UUID
 	OwnerIDs []uuid.UUID
-	// Destructive allows deletions, transfers and visibility changes.
+	// Destructive allows deletions, transfers, visibility changes, history
+	// rewrites and weaker protection rules.
 	Destructive bool
 }
 
@@ -99,7 +100,8 @@ func (e *ConnectorDenied) Error() string { return e.Msg }
 // ConnectorCheck reports whether connector caller p may call method on
 // path, a /api/v1 path with or without its prefix; nil when allowed or when
 // p is not a connector. Credential and account security routes are never
-// reachable; DELETE needs the destructive flag; each route needs the
+// reachable; DELETE needs the destructive flag (the handlers check it for
+// what other methods destroy: see destructiveAllowed in httpapi); each route needs the
 // permission or area it belongs to (read for GET/HEAD, write otherwise).
 // Repository coverage is checked by the repository service.
 func ConnectorCheck(p Principal, method, path string) error {
@@ -110,7 +112,7 @@ func ConnectorCheck(p Principal, method, path string) error {
 	if !ok {
 		return &ConnectorDenied{Status: http.StatusForbidden, Msg: "this operation is not available to connectors"}
 	}
-	if method == http.MethodDelete && !p.Connector.Destructive {
+	if method == http.MethodDelete && !p.Connector.Destructive && !reopensThread(path) {
 		return &ConnectorDenied{Status: http.StatusForbidden, Msg: "the connection does not allow destructive actions",
 			Scope: "destructive"}
 	}
@@ -126,6 +128,13 @@ func ConnectorCheck(p Principal, method, path string) error {
 			Scope: need}
 	}
 	return nil
+}
+
+// reopensThread reports whether path is the resolved state of a review
+// thread: its DELETE deletes nothing.
+func reopensThread(path string) bool {
+	path = strings.Trim(path, "/")
+	return strings.Contains(path, "/pulls/comments/") && strings.HasSuffix(path, "/resolve")
 }
 
 // connectorBlocked are /api/v1 prefixes a connector never reaches:

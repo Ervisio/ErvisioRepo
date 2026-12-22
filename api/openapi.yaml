@@ -3304,6 +3304,41 @@ paths:
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
+  /user/connections/{id}/activity:
+    parameters:
+      - $ref: "#/components/parameters/CredentialID"
+    get:
+      operationId: listConnectionActivity
+      tags: [oauth]
+      summary: What an AI connection did, newest first
+      description: |
+        Session only. The tool calls of the connection and the changes of
+        its grant, from the audit log. Arguments and content are never
+        recorded.
+      parameters:
+        - name: before
+          in: query
+          description: Id of the last entry of the previous page
+          schema: {type: string, format: uuid}
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: Activity and usage
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConnectionActivity"}
+        "401":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
   /admin/connectors:
     get:
       operationId: listConnectorClients
@@ -6456,8 +6491,10 @@ paths:
         Needs push permission. The changes are applied in order to the tip
         of branch (default branch by default) and committed once, on that
         branch or on a new branch started from it; the author is the
-        caller. "write" creates the file or replaces it. A stale sha or a
-        concurrent change answers 409.
+        caller. "write" creates the file or replaces it, "edit" replaces
+        pieces of its text, "move" renames it (with optional edits) and
+        never overwrites another file. A stale sha or a concurrent change
+        answers 409.
       security:
         - session: []
         - token: [repo:write]
@@ -6625,6 +6662,79 @@ paths:
           $ref: "#/components/responses/Unavailable"
         default:
           $ref: "#/components/responses/Problem"
+    post:
+      operationId: createBranch
+      tags: [code]
+      summary: Create a branch
+      description: |
+        Needs push permission. The branch starts at from; branch protection
+        and the events of a push apply. 409 when it already exists.
+      security:
+        - session: []
+        - token: [repo:write]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BranchCreate"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Branch"
+        "307":
+          $ref: "#/components/responses/Moved"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
+  /repos/{owner}/{name}/branches/{branch}:
+    parameters:
+      - $ref: "#/components/parameters/RepoOwner"
+      - $ref: "#/components/parameters/RepoName"
+      - name: branch
+        in: path
+        required: true
+        description: Branch name, percent-encoded
+        schema: {type: string, minLength: 1, maxLength: 255}
+    delete:
+      operationId: deleteBranch
+      tags: [code]
+      summary: Delete a branch
+      description: |
+        Needs push permission. Branch protection and the events of a push
+        apply; the default branch cannot be deleted.
+      security:
+        - session: []
+        - token: [repo:write]
+      responses:
+        "204":
+          description: Deleted
+        "307":
+          $ref: "#/components/responses/Moved"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
   /repos/{owner}/{name}/tags:
     parameters:
       - $ref: "#/components/parameters/RepoOwner"
@@ -6654,6 +6764,78 @@ paths:
           $ref: "#/components/responses/Unavailable"
         default:
           $ref: "#/components/responses/Problem"
+    post:
+      operationId: createTag
+      tags: [code]
+      summary: Create a tag
+      description: |
+        Needs push permission. With message the tag is annotated by the
+        caller. Tag rules and the events of a push apply. 409 when it
+        already exists.
+      security:
+        - session: []
+        - token: [repo:write]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TagCreate"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitTag"
+        "307":
+          $ref: "#/components/responses/Moved"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
+  /repos/{owner}/{name}/tags/{tag}:
+    parameters:
+      - $ref: "#/components/parameters/RepoOwner"
+      - $ref: "#/components/parameters/RepoName"
+      - name: tag
+        in: path
+        required: true
+        description: Tag name, percent-encoded
+        schema: {type: string, minLength: 1, maxLength: 255}
+    delete:
+      operationId: deleteTag
+      tags: [code]
+      summary: Delete a tag
+      description: Needs push permission. Tag rules and the events of a push apply.
+      security:
+        - session: []
+        - token: [repo:write]
+      responses:
+        "204":
+          description: Deleted
+        "307":
+          $ref: "#/components/responses/Moved"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
   /repos/{owner}/{name}/compare:
     parameters:
       - $ref: "#/components/parameters/RepoOwner"
@@ -6678,6 +6860,12 @@ paths:
           schema:
             type: string
             maxLength: 255
+        - name: diff
+          in: query
+          description: false leaves the diff empty (see the patch endpoint)
+          schema:
+            type: boolean
+            default: true
       responses:
         "200":
           description: Comparison
@@ -6685,6 +6873,194 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Comparison"
+        "301":
+          $ref: "#/components/responses/Moved"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
+  /repos/{owner}/{name}/files:
+    parameters:
+      - $ref: "#/components/parameters/RepoOwner"
+      - $ref: "#/components/parameters/RepoName"
+    get:
+      operationId: listFiles
+      tags: [code]
+      summary: The files of a ref as a flat list
+      description: |
+        Every file under path, in path order, whatever its depth. glob keeps
+        the matching ones: "*" and "?" stay inside a directory, "**" crosses
+        them, a pattern without "/" matches the file name at any depth, "!"
+        in front excludes and commas separate patterns. With depth, the
+        directories at that depth are listed in place of what they contain,
+        unless a glob is given.
+      security:
+        - session: [anonymous]
+        - token: [repo:read]
+      parameters:
+        - $ref: "#/components/parameters/CodeRef"
+        - $ref: "#/components/parameters/CodePath"
+        - $ref: "#/components/parameters/CodeGlob"
+        - name: depth
+          in: query
+          description: Levels below path to list; everything when missing
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - $ref: "#/components/parameters/PageOffset"
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10000
+            default: 1000
+      responses:
+        "200":
+          description: Files
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileList"
+        "301":
+          $ref: "#/components/responses/Moved"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
+  /repos/{owner}/{name}/blobs:
+    parameters:
+      - $ref: "#/components/parameters/RepoOwner"
+      - $ref: "#/components/parameters/RepoName"
+    get:
+      operationId: getBlobs
+      tags: [code]
+      summary: Several files of a ref, or parts of them
+      description: |
+        Reads up to 50 paths at once, also text files larger than the limit
+        of the blob endpoint. Each file starts at the first line asked for
+        and stops at the last one or when maxBytes is used up by the page;
+        nextLine tells where to go on. A path that cannot be read carries
+        error instead of failing the request.
+      security:
+        - session: [anonymous]
+        - token: [repo:read]
+      parameters:
+        - $ref: "#/components/parameters/CodeRef"
+        - name: path
+          in: query
+          required: true
+          description: File paths (repeatable)
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 50
+            items: {type: string, minLength: 1, maxLength: 4096}
+          explode: true
+        - name: lines
+          in: query
+          description: |
+            Line range of the path at the same position, as "from-to",
+            "from-" or empty for the whole file (repeatable)
+          schema:
+            type: array
+            maxItems: 50
+            items: {type: string, maxLength: 40}
+          explode: true
+        - name: maxBytes
+          in: query
+          description: Bytes of content in the whole answer
+          schema:
+            type: integer
+            minimum: 1024
+            maximum: 4194304
+            default: 262144
+      responses:
+        "200":
+          description: Files
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BlobParts"
+        "301":
+          $ref: "#/components/responses/Moved"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
+  /repos/{owner}/{name}/patch:
+    parameters:
+      - $ref: "#/components/parameters/RepoOwner"
+      - $ref: "#/components/parameters/RepoName"
+    get:
+      operationId: getPatch
+      tags: [code]
+      summary: The changes between two refs as a unified patch, in pages
+      description: |
+        The patch as git writes it, valid for "git apply" once the pages are
+        joined. No file or line is left out: next is set while there is more.
+      security:
+        - session: [anonymous]
+        - token: [repo:read]
+      parameters:
+        - name: head
+          in: query
+          required: true
+          description: Branch, tag or commit id
+          schema: {type: string, minLength: 1, maxLength: 255}
+        - name: base
+          in: query
+          description: Branch, tag or commit id; the first parent of head when empty
+          schema: {type: string, maxLength: 255}
+        - name: path
+          in: query
+          description: Only these files or directories (repeatable, literal)
+          schema:
+            type: array
+            maxItems: 100
+            items: {type: string, maxLength: 4096}
+          explode: true
+        - name: statOnly
+          in: query
+          description: List the changed files with their line counts instead of the patch
+          schema:
+            type: boolean
+            default: false
+        - name: cursor
+          in: query
+          description: Where the page starts, the next of the previous page
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          description: Bytes of patch in the page, or files with statOnly (at most 1000)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1048576
+      responses:
+        "200":
+          description: A page of the patch
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PatchPage"
         "301":
           $ref: "#/components/responses/Moved"
         "400":
@@ -6735,6 +7111,16 @@ paths:
             minimum: 1
             maximum: 200
             default: 200
+        - $ref: "#/components/parameters/CodeGlob"
+        - name: context
+          in: query
+          description: Lines to return before and after each match
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 10
+            default: 0
+        - $ref: "#/components/parameters/PageOffset"
       responses:
         "200":
           description: Matches
@@ -8294,6 +8680,68 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Diff"
+        "307":
+          $ref: "#/components/responses/Moved"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
+  /repos/{owner}/{name}/pulls/{number}/patch:
+    parameters:
+      - $ref: "#/components/parameters/RepoOwner"
+      - $ref: "#/components/parameters/RepoName"
+      - $ref: "#/components/parameters/PullNumber"
+    get:
+      operationId: getPullPatch
+      tags: [pulls]
+      summary: The changes of a pull request as a unified patch, in pages
+      description: |
+        Compared with the merge base. Same pages as the patch of two refs:
+        no file or line is left out.
+      security:
+        - session: [anonymous]
+        - token: [repo:read]
+      parameters:
+        - name: path
+          in: query
+          description: Only these files or directories (repeatable, literal)
+          schema:
+            type: array
+            maxItems: 100
+            items: {type: string, maxLength: 4096}
+          explode: true
+        - name: statOnly
+          in: query
+          description: List the changed files with their line counts instead of the patch
+          schema:
+            type: boolean
+            default: false
+        - name: cursor
+          in: query
+          description: Where the page starts, the next of the previous page
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          description: Bytes of patch in the page, or files with statOnly (at most 1000)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1048576
+      responses:
+        "200":
+          description: A page of the patch
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PatchPage"
         "307":
           $ref: "#/components/responses/Moved"
         "400":
@@ -12477,6 +12925,55 @@ paths:
           $ref: "#/components/responses/Unavailable"
         default:
           $ref: "#/components/responses/Problem"
+  /repos/{owner}/{name}/actions/runs/{runId}/wait:
+    parameters:
+      - $ref: "#/components/parameters/RepoOwner"
+      - $ref: "#/components/parameters/RepoName"
+      - $ref: "#/components/parameters/ActionsRunId"
+    get:
+      operationId: waitActionsRun
+      tags: [actions]
+      summary: Wait for a run to end
+      description: |
+        Answers when the run is completed, when a job of it fails or after
+        timeout seconds, whichever comes first, with the run and its jobs as
+        they are then. failed lists the jobs already known to have failed,
+        so that the same failure does not answer twice.
+      security:
+        - session: [anonymous]
+        - token: [repo:read]
+      parameters:
+        - name: timeout
+          in: query
+          description: Seconds to wait
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 55
+            default: 50
+        - name: failed
+          in: query
+          description: Failed jobs to ignore (repeatable)
+          schema:
+            type: array
+            maxItems: 512
+            items: {type: string, format: uuid}
+          explode: true
+      responses:
+        "200":
+          description: The run and its jobs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionsRunWait"
+        "307":
+          $ref: "#/components/responses/Moved"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
   /repos/{owner}/{name}/actions/runs/{runId}/rerun:
     parameters:
       - $ref: "#/components/parameters/RepoOwner"
@@ -14659,6 +15156,16 @@ components:
       schema:
         type: string
         maxLength: 4096
+    CodeGlob:
+      name: glob
+      in: query
+      description: |
+        Path patterns separated by commas, e.g. "*.go,!*_test.go": "**"
+        crosses directories, "!" excludes, a pattern without "/" matches the
+        name at any depth
+      schema:
+        type: string
+        maxLength: 1000
     CodeFilePath:
       name: path
       in: query
@@ -15285,6 +15792,14 @@ components:
         url: {type: string}
         startedAt: {type: string, format: date-time, nullable: true}
         completedAt: {type: string, format: date-time, nullable: true}
+    ActionsRunWait:
+      type: object
+      required: [run, jobs]
+      properties:
+        run: {$ref: "#/components/schemas/ActionsRun"}
+        jobs:
+          type: array
+          items: {$ref: "#/components/schemas/ActionsJob"}
     ActionsStep:
       type: object
       required: [index, name, status, conclusion, logIndex, logLength]
@@ -17396,7 +17911,7 @@ components:
         kind: {type: string, description: user or org}
     Connection:
       type: object
-      required: [id, client, permissions, repoSelection, repos, owners, destructive, createdAt, updatedAt]
+      required: [id, client, permissions, repoSelection, repos, owners, destructive, reconnectNeeded, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -17416,7 +17931,14 @@ components:
           items: {$ref: "#/components/schemas/ConnectionOwner"}
         destructive:
           type: boolean
-          description: Deletions, transfers and visibility changes are allowed
+          description: |
+            Deletions, transfers, visibility changes, history rewrites and
+            weaker protection rules are allowed
+        reconnectNeeded:
+          type: boolean
+          description: |
+            No sign-in of the app is valid any more: it has to connect again,
+            the permissions are kept
         createdAt:
           type: string
           format: date-time
@@ -17426,6 +17948,36 @@ components:
         lastUsedAt:
           type: string
           format: date-time
+    ConnectionActivity:
+      type: object
+      required: [items, hasMore, usage]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/ConnectionEvent"}
+        hasMore: {type: boolean}
+        usage: {$ref: "#/components/schemas/ConnectionUsage"}
+    ConnectionEvent:
+      type: object
+      required: [id, at, action, tool, repo, outcome]
+      properties:
+        id: {type: string, format: uuid}
+        at: {type: string, format: date-time}
+        action:
+          type: string
+          description: connector.tool for a tool call, or connector.grant_created, .grant_updated, .refresh_reuse
+        tool: {type: string, description: Tool called; empty for the other actions}
+        repo: {type: string, description: "Repository given to the tool as owner/name; empty when none"}
+        outcome: {type: string, description: "ok, error, denied or rate_limited; empty for the other actions"}
+    ConnectionUsage:
+      type: object
+      description: Tool calls of the connection
+      required: [lastHour, lastDay, failedLastDay, hourlyLimit]
+      properties:
+        lastHour: {type: integer, format: int64}
+        lastDay: {type: integer, format: int64}
+        failedLastDay: {type: integer, format: int64, description: Calls that ended in an error or a refusal}
+        hourlyLimit: {type: integer, description: Calls allowed per hour (mcp.calls_per_hour)}
     ConnectionUpdate:
       type: object
       properties:
@@ -19999,6 +20551,89 @@ components:
         lines:
           type: array
           items: {$ref: "#/components/schemas/DiffLine"}
+    FileList:
+      type: object
+      required: [ref, path, items, total, hasMore]
+      properties:
+        ref: {$ref: "#/components/schemas/ResolvedRef"}
+        path: {type: string}
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/FileListEntry"}
+        total: {type: integer, description: Entries that match in all pages}
+        hasMore: {type: boolean}
+    FileListEntry:
+      type: object
+      required: [path, type, size]
+      properties:
+        path: {type: string}
+        type: {type: string, enum: [blob, tree, symlink, submodule]}
+        size: {type: integer, format: int64, description: Bytes; -1 for trees and submodules}
+        files: {type: integer, description: Files a directory contains}
+    BlobParts:
+      type: object
+      required: [ref, files]
+      properties:
+        ref: {$ref: "#/components/schemas/ResolvedRef"}
+        files:
+          type: array
+          description: One entry per requested path, in order
+          items: {$ref: "#/components/schemas/BlobPart"}
+    BlobPart:
+      type: object
+      required: [path, oid, size, binary, contentType, startLine, endLine, totalLines]
+      properties:
+        path: {type: string}
+        oid: {type: string}
+        size: {type: integer, format: int64}
+        binary: {type: boolean}
+        contentType: {type: string}
+        lfs: {$ref: "#/components/schemas/LfsPointer"}
+        content: {type: string, description: Text of the lines returned; missing for binary files}
+        startLine: {type: integer, description: First line returned; 0 when none is}
+        endLine: {type: integer, description: Last line returned; 0 when none is}
+        totalLines: {type: integer, description: Lines of the file; 0 when binary}
+        nextLine: {type: integer, description: Line to go on from; missing when the range is complete}
+        lineCut: {type: boolean, description: The last line returned is longer than the page and was cut}
+        error: {type: string, description: Why the path could not be read}
+    PatchPage:
+      type: object
+      required: [base, head]
+      properties:
+        base: {type: string, description: Commit id of the old side; empty for the first commit}
+        head: {type: string, description: Commit id of the new side}
+        files: {type: integer, description: Changed files in all pages (first page and statOnly)}
+        additions: {type: integer, description: In all pages (first page and statOnly)}
+        deletions: {type: integer, description: In all pages (first page and statOnly)}
+        items:
+          type: array
+          description: Files of the page (statOnly)
+          items: {$ref: "#/components/schemas/PatchFile"}
+        patch: {type: string, description: Text of the page}
+        next: {type: integer, format: int64, description: Cursor of the next page; missing on the last one}
+    PatchFile:
+      type: object
+      required: [status, path, additions, deletions, binary]
+      properties:
+        status: {type: string, enum: [added, modified, deleted, renamed, copied]}
+        path: {type: string}
+        oldPath: {type: string, description: Previous path of a renamed or copied file}
+        additions: {type: integer}
+        deletions: {type: integer}
+        binary: {type: boolean}
+    BranchCreate:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 255}
+        from: {type: string, maxLength: 255, description: Branch, tag or commit id to start at; default branch when empty}
+    TagCreate:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 255}
+        target: {type: string, maxLength: 255, description: Branch, tag or commit id to tag; default branch when empty}
+        message: {type: string, maxLength: 65536, description: Makes an annotated tag}
     FileDiff:
       type: object
       required: [status, oldPath, newPath, oldMode, newMode, oldOid, newOid, similarity, binary, additions, deletions, hunks, truncated]
@@ -20089,6 +20724,14 @@ components:
         path: {type: string}
         line: {type: integer}
         text: {type: string}
+        before:
+          type: array
+          description: Lines before the match (context)
+          items: {type: string}
+        after:
+          type: array
+          description: Lines after the match (context)
+          items: {type: string}
     CodeSearchResult:
       type: object
       required: [ref, matches, truncated]
@@ -20126,17 +20769,40 @@ components:
       type: object
       required: [op, path]
       properties:
-        op: {type: string, enum: [create, update, delete, write]}
+        op: {type: string, enum: [create, update, delete, write, edit, move]}
         path: {type: string, minLength: 1, maxLength: 4096}
+        from: {type: string, maxLength: 4096, description: Current path of the file (move)}
         content: {type: string, description: "New content (create, update, write)"}
         encoding: {type: string, enum: [utf-8, base64], default: utf-8}
-        sha: {type: string, description: "Blob id the change started from (update, delete)"}
+        edits:
+          type: array
+          maxItems: 200
+          description: Text replacements applied in order (edit, move)
+          items: {$ref: "#/components/schemas/TextEdit"}
+        sha: {type: string, description: "Blob id the change started from (update, delete, write, edit, move)"}
+    TextEdit:
+      type: object
+      required: [oldText, newText]
+      properties:
+        oldText: {type: string, minLength: 1, description: Exact text of the file; must occur once unless replaceAll}
+        newText: {type: string}
+        replaceAll: {type: boolean}
     FileEditResult:
       type: object
       required: [branch, commit]
       properties:
         branch: {type: string}
         commit: {$ref: "#/components/schemas/GitCommit"}
+        files:
+          type: array
+          description: Files written, with their new blob ids
+          items: {$ref: "#/components/schemas/EditedFile"}
+    EditedFile:
+      type: object
+      required: [path, oid]
+      properties:
+        path: {type: string}
+        oid: {type: string}
     # --- end code browsing schemas ---
     # --- issues schemas ---
     Issue:

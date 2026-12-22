@@ -28,6 +28,7 @@ type Actions interface {
 	ListRuns(ctx context.Context, who auth.Principal, owner, name string, f actions.RunFilter) ([]actions.Run, int64, error)
 	GetRun(ctx context.Context, who auth.Principal, owner, name string, runID uuid.UUID) (actions.Run, error)
 	ListJobs(ctx context.Context, who auth.Principal, owner, name string, runID uuid.UUID, attempt int32) ([]actions.Job, error)
+	WaitRun(ctx context.Context, who auth.Principal, owner, name string, runID uuid.UUID, known []uuid.UUID, d time.Duration) (actions.Run, []actions.Job, error)
 	GetJob(ctx context.Context, who auth.Principal, owner, name string, jobID uuid.UUID) (actions.Job, []actions.Step, error)
 	ReadLog(ctx context.Context, who auth.Principal, owner, name string, jobID uuid.UUID, from int64, limit int) ([]actions.LogLine, bool, error)
 	WaitLog(ctx context.Context, who auth.Principal, owner, name string, jobID uuid.UUID, from int64, d time.Duration) error
@@ -393,6 +394,31 @@ func (s *v1Server) ListActionsRunJobs(ctx context.Context, req v1gen.ListActions
 	}
 	return v1gen.ListActionsRunJobs200JSONResponse(mapList(list, actionsDTOJob)), nil
 }
+
+// maxRunWait keeps WaitActionsRun within the request timeout.
+const maxRunWait = 55 * time.Second
+
+func (s *v1Server) WaitActionsRun(ctx context.Context, req v1gen.WaitActionsRunRequestObject) (v1gen.WaitActionsRunResponseObject, error) {
+	if s.actions == nil {
+		return errActionsUnavailable, nil
+	}
+	d := 50 * time.Second
+	if t := req.Params.Timeout; t != nil {
+		d = min(max(time.Duration(*t)*time.Second, 0), maxRunWait)
+	}
+	run, jobs, err := s.actions.WaitRun(ctx, principal(ctx), req.Owner, req.Name, req.RunId, deref(req.Params.Failed), d)
+	if err != nil {
+		resp, err := actionsFail(err, http.MethodGet, runPath(req.RunId)+"/wait")
+		if err != nil {
+			return nil, err
+		}
+		return resp.(v1gen.WaitActionsRunResponseObject), nil
+	}
+	return v1gen.WaitActionsRun200JSONResponse(v1gen.ActionsRunWait{Run: actionsDTORun(run), Jobs: mapList(jobs, actionsDTOJob)}), nil
+}
+
+func (p problemResponse) VisitWaitActionsRunResponse(w http.ResponseWriter) error { return p.write(w) }
+func (m movedResponse) VisitWaitActionsRunResponse(w http.ResponseWriter) error   { return m.write(w) }
 
 func (s *v1Server) RerunActionsRun(ctx context.Context, req v1gen.RerunActionsRunRequestObject) (v1gen.RerunActionsRunResponseObject, error) {
 	if s.actions == nil {

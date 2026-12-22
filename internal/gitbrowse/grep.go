@@ -19,6 +19,8 @@ type GrepMatch struct {
 	Path string
 	Line int
 	Text string
+	// Before and After are the lines around the match (GrepOptions.Context).
+	Before, After []string
 }
 
 // GrepResult is the outcome of a code search.
@@ -34,8 +36,17 @@ type GrepOptions struct {
 	Regexp     bool   // extended regular expression instead of a fixed string
 	IgnoreCase bool   //
 	Path       string // restrict to this directory or file
+	Glob       string // restrict to the paths it matches (see pathGlob)
+	Context    int    // lines around each match, at most MaxGrepContext
+	Offset     int    // matches to skip
 	Limit      int    // 0 = MaxGrepResults
 }
+
+// MaxGrepContext bounds the lines around a match.
+const MaxGrepContext = 10
+
+// maxGrepContextBlob is the largest file whose context lines are read.
+const maxGrepContextBlob = 8 << 20
 
 // maxGrepLine bounds the text of a match.
 const maxGrepLine = 500
@@ -52,11 +63,15 @@ func (s *Service) Grep(ctx context.Context, repo Repo, ref, query string, o Grep
 			return res, fmt.Errorf("%w: %w", ErrInvalid, err)
 		}
 	}
+	glob, err := parseGlob(o.Glob)
+	if err != nil {
+		return res, err
+	}
 	limit := o.Limit
 	if limit <= 0 || limit > s.o.MaxGrepResults {
 		limit = s.o.MaxGrepResults
 	}
-	err := s.read(ctx, repo, func(rp string) error {
+	err = s.read(ctx, repo, func(rp string) error {
 		var err error
 		if res.Ref, err = s.resolve(ctx, rp, repo, ref); err != nil {
 			return err
@@ -71,9 +86,7 @@ func (s *Service) Grep(ctx context.Context, repo Repo, ref, query string, o Grep
 			args = append(args, "-i")
 		}
 		args = append(args, "-e", query, res.Ref.Commit, "--")
-		if o.Path != "" {
-			args = append(args, o.Path)
-		}
+		args = append(args, glob.pathspecs(o.Path)...)
 		gctx, cancel := context.WithTimeout(ctx, s.o.GrepTimeout)
 		defer cancel()
 		st, err := startStream(gctx, rp, s.o.GrepTimeout, args...)
@@ -82,9 +95,12 @@ func (s *Service) Grep(ctx context.Context, repo Repo, ref, query string, o Grep
 		}
 		prefix := res.Ref.Commit + ":"
 		br := bufio.NewReaderSize(st, 64<<10)
+		skip := max(o.Offset, 0)
 		for {
 			line, rerr := br.ReadString('\n')
-			if m, ok := parseGrepLine(strings.TrimSuffix(line, "\n"), prefix); ok {
+			if m, ok := parseGrepLine(strings.TrimSuffix(line, "\n"), prefix); ok && skip > 0 {
+				skip--
+			} else if ok {
 				if len(res.Matches) == limit {
 					res.Truncated = true
 					break
@@ -108,9 +124,53 @@ func (s *Service) Grep(ctx context.Context, repo Repo, ref, query string, o Grep
 		default:
 			return fmt.Errorf("git grep: %w", werr)
 		}
-		return nil
+		return s.grepContext(ctx, rp, &res, min(o.Context, MaxGrepContext))
 	})
 	return res, err
+}
+
+// grepContext fills the n lines around each match, reading each file once.
+func (s *Service) grepContext(ctx context.Context, rp string, res *GrepResult, n int) error {
+	if n <= 0 || len(res.Matches) == 0 {
+		return nil
+	}
+	batch, err := s.cat.Get(rp)
+	if err != nil {
+		return fmt.Errorf("read context: %w", err)
+	}
+	defer s.cat.Put(batch)
+	var lines []string
+	last := ""
+	for i := range res.Matches {
+		m := &res.Matches[i]
+		if m.Path != last {
+			_, data, err := batch.Object(ctx, res.Ref.Commit+":"+m.Path, maxGrepContextBlob)
+			if errors.Is(err, git.ErrObjectTooLarge) {
+				data = nil
+			} else if err != nil {
+				return fmt.Errorf("read context: %w", err)
+			}
+			lines, last = strings.Split(strings.TrimSuffix(string(data), "\n"), "\n"), m.Path
+		}
+		at := m.Line - 1
+		if at < 0 || at >= len(lines) {
+			continue
+		}
+		for _, l := range lines[max(at-n, 0):at] {
+			m.Before = append(m.Before, cutGrepLine(strings.TrimSuffix(l, "\r")))
+		}
+		for _, l := range lines[at+1 : min(at+1+n, len(lines))] {
+			m.After = append(m.After, cutGrepLine(strings.TrimSuffix(l, "\r")))
+		}
+	}
+	return nil
+}
+
+func cutGrepLine(text string) string {
+	if len(text) > maxGrepLine {
+		return strings.ToValidUTF8(text[:maxGrepLine], "")
+	}
+	return text
 }
 
 // parseGrepLine parses "<commit>:<path>\0<line>\0<text>".
@@ -123,9 +183,5 @@ func parseGrepLine(line, prefix string) (GrepMatch, bool) {
 	if err != nil {
 		return GrepMatch{}, false
 	}
-	text := f[2]
-	if len(text) > maxGrepLine {
-		text = strings.ToValidUTF8(text[:maxGrepLine], "")
-	}
-	return GrepMatch{Path: strings.TrimPrefix(f[0], prefix), Line: n, Text: text}, true
+	return GrepMatch{Path: strings.TrimPrefix(f[0], prefix), Line: n, Text: cutGrepLine(f[2])}, true
 }

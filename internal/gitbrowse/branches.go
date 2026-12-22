@@ -162,8 +162,9 @@ type Comparison struct {
 const MaxCompareCommits = 250
 
 // Compare compares head with base: the commits reachable from head and not
-// from base, and the diff from their merge base to head (three-dot).
-func (s *Service) Compare(ctx context.Context, repo Repo, base, head string) (Comparison, error) {
+// from base, and the diff from their merge base to head (three-dot), left
+// empty without diff.
+func (s *Service) Compare(ctx context.Context, repo Repo, base, head string, diff bool) (Comparison, error) {
 	var c Comparison
 	err := s.read(ctx, repo, func(rp string) error {
 		var err error
@@ -189,6 +190,9 @@ func (s *Service) Compare(ctx context.Context, repo Repo, base, head string) (Co
 		}
 		if len(c.Commits) > MaxCompareCommits {
 			c.Commits, c.CommitsTruncated = c.Commits[:MaxCompareCommits], true
+		}
+		if !diff {
+			return nil
 		}
 		c.Diff, err = s.diff(ctx, rp, c.MergeBase, c.Head.Commit)
 		return err

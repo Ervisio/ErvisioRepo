@@ -146,6 +146,7 @@ type RepoAccess interface {
 type Browser interface {
 	DiffRange(ctx context.Context, repo gitbrowse.Repo, from, to string, paths []string) (gitbrowse.Diff, error)
 	ChangedFiles(ctx context.Context, repo gitbrowse.Repo, from, to string) ([]gitbrowse.FileChange, error)
+	Patch(ctx context.Context, repo gitbrowse.Repo, q gitbrowse.PatchQuery) (gitbrowse.PatchPage, error)
 	CommitRange(ctx context.Context, repo gitbrowse.Repo, from, to string, offset, limit int) ([]gitbrowse.Commit, bool, error)
 	Identity(ctx context.Context, userID uuid.UUID) ([]string, error)
 	Blob(ctx context.Context, repo gitbrowse.Repo, ref, path string) (gitbrowse.Blob, error)
