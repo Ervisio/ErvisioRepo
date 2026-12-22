@@ -99,7 +99,7 @@ function MainIcons() {
   return (
     <nav className="sh-row" aria-label={t("nav.main")}>
       {[homeItem, inboxItem, todoItem, reposItem].map((it) => (
-        <NavLink key={it.to} item={it} className="sh-ib" {...named(it === inboxItem && unread ? t("bell.unread", { count: unread }) : t(it.labelKey))}>
+        <NavLink key={it.to} item={it} className="sh-ib" {...named(it === inboxItem && unread ? t(unread === 1 ? "bell.unreadOne" : "bell.unread", { count: unread }) : t(it.labelKey))}>
           <Icon name={it.icon} />
           {it === inboxItem && <Badge n={unread} />}
         </NavLink>

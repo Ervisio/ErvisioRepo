@@ -7,6 +7,7 @@ import { useRepo, useSetHiddenSections, type Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Button } from "../Button.tsx";
 import { useToast } from "../Toast.tsx";
+import { useReturnFocus } from "../useReturnFocus.ts";
 import { BottomStrip } from "./BottomStrip.tsx";
 import { SettingsSlotContext, ShellApiContext, type ShellApi, type ShellDialogs, type SidebarMode } from "./context.ts";
 import { useKeepSnapshot, useRememberRepo, useViewer } from "./data.ts";
@@ -209,17 +210,21 @@ export function Shell({ children, dialogs }: { children: ReactNode; dialogs: She
 function Drawer({ onClose }: { onClose: () => void }) {
   const t = useT("shell");
   const { singleKeys } = usePrefs();
+  const returnFocus = useReturnFocus();
   return (
     <RDialog.Root open onOpenChange={(o) => !o && onClose()}>
       <RDialog.Portal>
         <RDialog.Overlay className="sh-shade" />
         <RDialog.Content
           className="sh-drawer"
+          onCloseAutoFocus={returnFocus}
           aria-describedby={undefined}
           // A link to the page that is open already does not navigate.
           onClick={(e) => e.target instanceof Element && e.target.closest("a") && onClose()}
           onKeyDown={(e) => {
-            if (e.key.toLowerCase() === "b" && singleKeys && !e.ctrlKey && !e.metaKey && !e.altKey && !typing(e.target)) onClose();
+            if (e.key.toLowerCase() !== "b" || !singleKeys || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
+            e.preventDefault(); // or the shortcut of the page would open it again
+            onClose();
           }}
         >
           <RDialog.Title className="sr-only">{t("sidebar.label")}</RDialog.Title>

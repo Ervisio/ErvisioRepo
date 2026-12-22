@@ -42,8 +42,6 @@
   "user.menu": "Account menu",
   "user.settings": "Settings",
   "user.profile": "Your profile",
-  "user.repos": "Your repositories",
-  "user.orgs": "Your organizations",
   "user.signOut": "Sign out",
   "search.inRepo": "Search code for “{query}” in {repo}",
   "nav.explore": "Explore",
@@ -162,5 +160,7 @@
   "title.caches": "Caches",
   "title.run": "Run",
   "title.release": "Release",
-  "title.editRelease": "Edit release"
+  "title.editRelease": "Edit release",
+  "section.openOne": "{name}, 1 open",
+  "bell.unreadOne": "Notifications, 1 unread"
 }

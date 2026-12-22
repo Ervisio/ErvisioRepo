@@ -4,7 +4,7 @@ import { useT } from "../../i18n/useT.ts";
 import { Icon } from "../Icon.tsx";
 import { useShell } from "./context.ts";
 import { useCounts, useViewer } from "./data.ts";
-import { exploreItem, homeItem, inboxItem, NavLink, reposItem, todoItem, type NavItem } from "./nav.tsx";
+import { exploreItem, homeItem, inboxItem, NavLink, reposItem, todoItem, type NavItem, withCount } from "./nav.tsx";
 import { Badge } from "./Rail.tsx";
 import { BuildDot } from "./RepoMark.tsx";
 import { MoreMenu, OrgLink, SectionLink, useOrgPlace, useRepoPlace, type OrgPlace, type RepoPlace } from "./sections.tsx";
@@ -90,8 +90,8 @@ function MainStrip() {
   return (
     <>
       <Tab item={homeItem} />
-      <Tab item={inboxItem} label={unread ? t("bell.unread", { count: unread }) : undefined}><Badge n={unread} /></Tab>
-      <Tab item={todoItem} label={todos ? t("section.open", { name: t("nav.todo"), count: todos }) : t("nav.todo")}><Badge n={todos} /></Tab>
+      <Tab item={inboxItem} label={unread ? t(unread === 1 ? "bell.unreadOne" : "bell.unread", { count: unread }) : undefined}><Badge n={unread} /></Tab>
+      <Tab item={todoItem} label={todos ? withCount(t, t("nav.todo"), todos) : t("nav.todo")}><Badge n={todos} /></Tab>
       <Tab item={reposItem} />
       <button type="button" onClick={toggleSidebar}>
         <Icon name="menu" />

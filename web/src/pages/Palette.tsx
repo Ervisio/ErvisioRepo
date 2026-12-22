@@ -8,7 +8,7 @@ import { Dialog, Icon, type IconName } from "../ui/index.ts";
 import { useShell } from "../ui/shell/context.ts";
 import { useBuilds, usePinned, useRecent, useViewer, type RepoRef } from "../ui/shell/data.ts";
 import { useSignOut } from "../ui/shell/Header.tsx";
-import { mainItems, reposItem, siteItems, useShellContext } from "../ui/shell/nav.tsx";
+import { mainItems, reposItem, siteItems, useShellContext, withCount } from "../ui/shell/nav.tsx";
 import { densities, themes, usePrefs, widths } from "../ui/shell/prefs.ts";
 import { RepoMark } from "../ui/shell/RepoMark.tsx";
 import { useOrgPlace, useRepoPlace } from "../ui/shell/sections.tsx";
@@ -29,8 +29,6 @@ type Row = {
   words?: string;
   /** What it is, at the end of the row. */
   note?: string;
-  /** Always listed last, whatever was typed. */
-  last?: boolean;
 } & ({ go: Target } | { run: () => void });
 
 const kinds: Kind[] = ["page", "repo", "file", "setting", "command"];
@@ -40,21 +38,28 @@ const MANY = 50;
 
 const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
-/** Rows with every word typed, the ones whose name begins with it first. */
-function filter(rows: Row[], query: string): Row[] {
+/** How well a row answers: 0 its name begins with what was typed, 4 only its letters do, in order. */
+const NO_MATCH = 9;
+function rankOf(row: Row, query: string): number {
   const q = plain(query.trim());
-  if (!q) return rows;
+  if (!q) return 0;
   const words = q.split(/\s+/);
-  return rows
-    .map((row) => {
-      const label = plain(row.label);
-      const rank = label.startsWith(q) ? 0 : label.includes(q) ? 1 : words.every((w) => label.includes(w)) ? 2 : words.every((w) => plain(`${row.label} ${row.words ?? ""} ${row.note ?? ""}`).includes(w)) ? 3 : 9;
-      return { row, rank };
-    })
-    .filter((x) => x.rank < 9)
+  const label = plain(row.label);
+  const name = row.kind === "repo" ? label.slice(label.indexOf("/") + 1) : label;
+  if (label.startsWith(q) || name.startsWith(q)) return 0;
+  if (label.includes(q)) return 1;
+  if (words.every((w) => label.includes(w))) return 2;
+  if (words.every((w) => plain(`${row.label} ${row.words ?? ""} ${row.note ?? ""}`).includes(w))) return 3;
+  return row.kind === "file" ? 4 : NO_MATCH;
+}
+
+/** The rows that answer, the best first. */
+const filter = (rows: Row[], query: string): Row[] =>
+  rows
+    .map((row) => ({ row, rank: rankOf(row, query) }))
+    .filter((x) => x.rank < NO_MATCH)
     .sort((a, b) => a.rank - b.rank)
     .map((x) => x.row);
-}
 
 function useDebounced(v: string, ms: number) {
   const [d, setD] = useState(v);
@@ -83,7 +88,7 @@ function usePages(): Row[] {
       const n = place.count(it.sub);
       rows.push({
         id: `sec:${it.sub}`, kind: "page", icon: icon(it.icon), go: { to: it.to, params },
-        label: isHidden ? t("palette.hidden", { name: t(it.labelKey) }) : n ? t("section.open", { name: t(it.labelKey), count: n }) : t(it.labelKey),
+        label: isHidden ? t("palette.hidden", { name: t(it.labelKey) }) : n ? withCount(t, t(it.labelKey), n) : t(it.labelKey),
         note: place.name,
       });
     }
@@ -222,20 +227,20 @@ export function Palette({ onOpenChange }: { open: boolean; onOpenChange: (open: 
   const files = useFileRows(query, only === null || only === "file");
   const asked = query.trim() !== "";
 
-  const groups = kinds
+  const groups: { kind: Kind; code?: boolean; rows: Row[] }[] = kinds
     .filter((k) => (only ? k === only : true))
     .map((kind) => {
       const limit = only ? MANY : asked ? FEW : kind === "page" ? 20 : kind === "setting" || kind === "file" ? 0 : FEW;
       const rows = kind === "repo" ? repos : kind === "file" ? files : filter(kind === "page" ? pages : kind === "setting" ? settings : commands, query);
       return { kind, rows: rows.slice(0, limit) };
     })
-    .filter((g) => g.rows.length > 0);
-  // The code itself is searched on its own page.
+    .filter((g) => g.rows.length > 0)
+    // The kind with the best answer comes first: Enter opens it.
+    .sort((a, b) => rankOf(a.rows[0] as Row, query) - rankOf(b.rows[0] as Row, query));
+  // The code itself is searched on its own page: offered last, so that Enter opens what was found by name.
   if (asked && ctx.kind === "repo" && (only === null || only === "file")) {
     const code: Row = { id: "code", kind: "file", icon: icon("search"), label: t("search.inRepo", { query: query.trim(), repo: ctx.name }), go: { to: "/$owner/$name/search", params: { owner: ctx.owner, name: ctx.name }, search: { q: query.trim() } } };
-    const at = groups.find((g) => g.kind === "file");
-    if (at) at.rows = [...at.rows, code];
-    else groups.push({ kind: "file", rows: [code] });
+    groups.push({ kind: "file", code: true, rows: [code] });
   }
   const rows = groups.flatMap((g) => g.rows);
   const place = new Map(rows.map((row, i) => [row.id, i]));
@@ -295,8 +300,8 @@ export function Palette({ onOpenChange }: { open: boolean; onOpenChange: (open: 
         </div>
         <div id={listId} role="listbox" className="pl-list" aria-label={t("search.results")}>
           {groups.map((g) => (
-            <div key={g.kind} role="group" aria-label={t(`palette.${g.kind}`)}>
-              {!only && <div className="sh-pal-g" aria-hidden="true">{t(`palette.${g.kind}`)}</div>}
+            <div key={g.code ? "code" : g.kind} role="group" aria-label={t(g.code ? "repo.search" : `palette.${g.kind}`)}>
+              {!only && !g.code && <div className="sh-pal-g" aria-hidden="true">{t(`palette.${g.kind}`)}</div>}
               {g.rows.map((row) => {
                 const i = place.get(row.id) ?? 0;
                 return (

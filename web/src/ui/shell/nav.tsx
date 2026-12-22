@@ -31,6 +31,10 @@ export const mainItems: readonly NavItem[] = [homeItem, inboxItem, todoItem];
 /** The foot of the sidebar. */
 export const siteItems = (admin: boolean): readonly NavItem[] => [exploreItem, orgsItem, codeHubItem, ...(admin ? [adminItem] : [])];
 
+/** The name of an entry with its open items: "ToDo, 4 open". */
+export const withCount = (t: (key: string, params?: Record<string, string | number>) => string, name: string, count: number) =>
+  t(count === 1 ? "section.openOne" : "section.open", { name, count });
+
 /** Administration channels of the Console, shown to instance admins only. */
 export const adminItems: readonly NavItem[] = [
   { to: "/admin", icon: "info", labelKey: "nav.overview" },

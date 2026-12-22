@@ -31,4 +31,4 @@ export function QuickTodoProvider({ Dialog, children }: { Dialog: DialogComponen
 export const useQuickTodo = () => useContext(Context);
 
 /** While mounted, N runs `focus` instead of opening the dialog: a page with its own add field. */
-export const useClaimQuickTodo = (focus: () => void) => useShortcut("n", focus, !!useQuickTodo());
+export const useClaimQuickTodo = (focus: () => void) => useShortcut("n", focus, !!useQuickTodo(), true);

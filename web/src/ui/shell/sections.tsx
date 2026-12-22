@@ -7,7 +7,7 @@ import { Menu, MenuItem, MenuSeparator } from "../Menu.tsx";
 import { useBuilds, useRecent, useViewer, type Build, type RecentRepo } from "./data.ts";
 import { useShell } from "./context.ts";
 import { ShellLink } from "./ShellLink.tsx";
-import { orgTabs, repoNav, repoSub, usePageSearch, usePathname, useShellContext, type OrgNavItem, type RepoNav, type RepoNavItem } from "./nav.tsx";
+import { orgTabs, repoNav, repoSub, usePageSearch, usePathname, useShellContext, type OrgNavItem, type RepoNav, type RepoNavItem, withCount } from "./nav.tsx";
 
 // The sections of the open repository or organization, for the open sidebar, the rail and the strip of phones.
 
@@ -45,7 +45,7 @@ export function useRepoPlace(): RepoPlace | undefined {
     const name = t(item.labelKey);
     if (item.sub === "actions") return `${name}: ${build.label}`;
     const n = count(item.sub);
-    return n ? t("section.open", { name, count: n }) : name;
+    return n ? withCount(t, name, n) : name;
   };
   return { owner: ctx.owner, name: ctx.name, fullName, repo, nav: repoNav(repo, user?.role === "admin"), sub, build, count, label };
 }

@@ -1,10 +1,11 @@
 import * as RDialog from "@radix-ui/react-dialog";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 import { useRepoSearch } from "../../api/code.ts";
 import { useMyRepos, useOwnerRepos, type Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
 import { relativeShort } from "../../lib/relative.ts";
 import { Icon } from "../Icon.tsx";
+import { useReturnFocus } from "../useReturnFocus.ts";
 import { useShell } from "./context.ts";
 import { useBuilds, usePinned, useRecent, useViewer, type Build, type RepoRef } from "./data.ts";
 import { exploreItem, NavLink, repoSub, reposItem, usePathname, useShellContext } from "./nav.tsx";
@@ -68,6 +69,7 @@ export function RepoSwitcher({ onClose }: { onClose: () => void }) {
   const { singleKeys } = usePrefs();
   const [query, setQuery] = useState("");
   const list = useRef<HTMLDivElement>(null);
+  const returnFocus = useReturnFocus();
   const { groups, total, loading } = useGroups(query.trim());
   const build = useBuilds(groups.flatMap((g) => g.rows).slice(0, MARKS).map((r) => r.fullName));
   const links = () => [...(list.current?.querySelectorAll<HTMLAnchorElement>("a[data-row]") ?? [])];
@@ -89,7 +91,7 @@ export function RepoSwitcher({ onClose }: { onClose: () => void }) {
     <RDialog.Root open onOpenChange={(o) => !o && onClose()}>
       <RDialog.Portal>
         <RDialog.Overlay className="sh-clear" />
-        <RDialog.Content className="sh-sw" data-from={phone ? "sheet" : mode} aria-describedby={undefined} onKeyDown={onKey}>
+        <RDialog.Content className="sh-sw" data-from={phone ? "sheet" : mode} aria-describedby={undefined} onKeyDown={onKey} onCloseAutoFocus={returnFocus}>
           <RDialog.Title className="sr-only">{t("switch.title")}</RDialog.Title>
           <div className="sh-sw-h">
             <Icon name="search" />
@@ -140,13 +142,9 @@ function SwitchRow({ repo: r, build, own, onOpen }: { repo: Row; build: Build; o
   const to = useSameSection();
   const pin = usePinToggle(r.owner, r.name);
   const here = ctx.kind === "repo" && r.fullName === `${ctx.owner}/${ctx.name}`;
-  const el = useRef<HTMLAnchorElement>(null);
-  useEffect(() => {
-    if (here) el.current?.scrollIntoView({ block: "nearest" });
-  }, [here]);
   return (
     <div className="sh-sw-r" aria-current={here ? "true" : undefined}>
-      <ShellLink to={to(r)} params={{ owner: r.owner, name: r.name }} ref={el} data-row current={here ? "true" : undefined} title={r.fullName} onClick={onOpen}>
+      <ShellLink to={to(r)} params={{ owner: r.owner, name: r.name }} data-row current={here ? "true" : undefined} title={r.fullName} onClick={onOpen}>
         <RepoMark repo={r} size={20} build={build} />
         <span className="sh-t">
           {!own && <span>{r.owner} / </span>}

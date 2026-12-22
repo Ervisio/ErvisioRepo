@@ -9,7 +9,7 @@ import { Icon } from "../Icon.tsx";
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from "../Menu.tsx";
 import { useShell } from "./context.ts";
 import { forgetSnapshot, useCounts, useViewer } from "./data.ts";
-import { importItem, inboxItem, NavLink, usePageSearch, useShellContext } from "./nav.tsx";
+import { importItem, inboxItem, NavLink, reposItem, siteItems, todoItem, usePageSearch, useShellContext } from "./nav.tsx";
 import { usePrefs } from "./prefs.ts";
 import { Badge } from "./Rail.tsx";
 import { RepoActions } from "./RepoActions.tsx";
@@ -220,7 +220,7 @@ function SearchButton({ onClick, iconOnly }: { onClick: () => void; iconOnly: bo
 export function Bell() {
   const t = useT("shell");
   const { unread = 0 } = useCounts();
-  const label = unread ? t("bell.unread", { count: unread }) : t("nav.notifications");
+  const label = unread ? t(unread === 1 ? "bell.unreadOne" : "bell.unread", { count: unread }) : t("nav.notifications");
   return (
     <NavLink item={inboxItem} className="sh-ib" aria-label={label} title={label}>
       <Icon name="bell" />
@@ -338,9 +338,8 @@ function UserMenu({ user }: { user: NonNullable<ReturnType<typeof useViewer>["us
         {singleKeys && <kbd className="sh-r" aria-hidden="true">?</kbd>}
       </MenuItem>
       <MenuSeparator />
-      <Go icon="book" to="/repos">{t("user.repos")}</Go>
-      <Go icon="users" to="/orgs">{t("user.orgs")}</Go>
-      {user.role === "admin" && <Go icon="shield" to="/admin">{t("group.admin")}</Go>}
+      {/* The settings take the place of the navigation in the sidebar: everything is also here. */}
+      {[todoItem, reposItem, ...siteItems(user.role === "admin")].map((it) => <Go key={it.to} icon={it.icon} to={it.to}>{t(it.labelKey)}</Go>)}
       <MenuSeparator />
       <MenuItem icon="logout" onSelect={() => void signOut()}>{t("user.signOut")}</MenuItem>
     </Menu>

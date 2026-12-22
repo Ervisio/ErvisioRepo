@@ -4,7 +4,7 @@ import { Icon } from "../Icon.tsx";
 import { Menu, MenuItem } from "../Menu.tsx";
 import { useShell } from "./context.ts";
 import { useBuilds, useCounts, usePinned, useViewer, type RepoRef } from "./data.ts";
-import { exploreItem, inboxItem, mainItems, NavLink, reposItem, siteItems, todoItem, usePathname, type NavItem } from "./nav.tsx";
+import { exploreItem, inboxItem, mainItems, NavLink, reposItem, siteItems, todoItem, usePathname, type NavItem, withCount } from "./nav.tsx";
 import { BuildDot, RepoMark } from "./RepoMark.tsx";
 import { MoreMenu, OrgLink, SectionLink, useOrgPlace, useRepoPlace, type OrgPlace, type RepoPlace } from "./sections.tsx";
 import { ShellLink } from "./ShellLink.tsx";
@@ -52,9 +52,9 @@ function MainNav() {
     <nav aria-label={t("nav.main")}>
       {mainItems.map((it) =>
         it === inboxItem ? (
-          <Entry key={it.to} item={it} count={unread} label={unread ? t("bell.unread", { count: unread }) : undefined} />
+          <Entry key={it.to} item={it} count={unread} label={unread ? t(unread === 1 ? "bell.unreadOne" : "bell.unread", { count: unread }) : undefined} />
         ) : (
-          <Entry key={it.to} item={it} label={it === todoItem && todos ? t("section.open", { name: t(it.labelKey), count: todos }) : undefined} />
+          <Entry key={it.to} item={it} label={it === todoItem && todos ? withCount(t, t(it.labelKey), todos) : undefined} />
         ),
       )}
       <Entry item={reposItem} />

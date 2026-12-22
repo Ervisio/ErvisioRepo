@@ -2,11 +2,11 @@ import { useEffect, useRef } from "react";
 import { usePrefs } from "./prefs.ts";
 
 // Shortcuts made of one key. They work outside text fields, without modifiers, and with no dialog, menu or list
-// open; the switch in Settings > Appearance turns them off (WCAG 2.1.4). One listener for all: when two parts of the
-// page want the same key, the one mounted last has it (the ToDo page takes N for its own field).
+// open; the switch in Settings > Appearance turns them off (WCAG 2.1.4). One listener for all: a page can claim a key
+// the shell uses too (the ToDo page takes N for its own field).
 
 type Handler = (e: KeyboardEvent) => void;
-const handlers = new Map<string, Handler[]>();
+const handlers = new Map<string, { run: Handler; claim: boolean }[]>();
 let on = true;
 
 export const typing = (el: EventTarget | null) =>
@@ -17,7 +17,8 @@ export const layerOpen = () => [...document.querySelectorAll("[role=dialog], [ro
 
 function onKey(e: KeyboardEvent) {
   if (!on || e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.defaultPrevented || e.isComposing) return;
-  const fn = handlers.get(e.key.toLowerCase())?.at(-1);
+  const all = handlers.get(e.key.toLowerCase());
+  const fn = (all?.findLast((h) => h.claim) ?? all?.at(-1))?.run;
   if (!fn || typing(e.target) || layerOpen()) return;
   e.preventDefault();
   fn(e);
@@ -35,20 +36,20 @@ export function useShortcutKeys() {
   }, []);
 }
 
-/** While mounted (and `enabled`), `key` runs `handler`. */
-export function useShortcut(key: string, handler: Handler, enabled = true) {
+/** While mounted (and `enabled`), `key` runs `handler`; `claim` puts it before the ones of the shell. */
+export function useShortcut(key: string, handler: Handler, enabled = true, claim = false) {
   const latest = useRef(handler);
   useEffect(() => {
     latest.current = handler;
   });
   useEffect(() => {
     if (!enabled) return;
-    const fn: Handler = (e) => latest.current(e);
+    const fn = { run: (e: KeyboardEvent) => latest.current(e), claim };
     handlers.set(key, [...(handlers.get(key) ?? []), fn]);
     return () => {
       handlers.set(key, (handlers.get(key) ?? []).filter((x) => x !== fn));
     };
-  }, [key, enabled]);
+  }, [key, enabled, claim]);
 }
 
 /** Every shortcut, for the list opened with "?". `single` ones follow the switch. */
