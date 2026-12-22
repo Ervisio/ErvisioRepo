@@ -57,8 +57,6 @@ type GitCredential struct {
 type GitCredentialRepo struct {
 	ID, OwnerID uuid.UUID
 	FullName    string
-	// CanPush is whether the user, within the connection, may push.
-	CanPush bool
 }
 
 // IssueGitCredential returns a credential of the connection of p for repo,
@@ -78,13 +76,6 @@ func (s *Service) IssueGitCredential(ctx context.Context, p auth.Principal, repo
 	if err := contentsAllowed(p, write); err != nil {
 		return GitCredential{}, err
 	}
-	n, err := s.q.CountGitCredentials(ctx, g.ID)
-	if err != nil {
-		return GitCredential{}, fmt.Errorf("count git credentials: %w", err)
-	}
-	if n >= maxGitCredentials {
-		return GitCredential{}, inputErr("the connection has %d Git credentials that still work: use one of them, or wait until one expires", n)
-	}
 	id, err := newID()
 	if err != nil {
 		return GitCredential{}, err
@@ -95,6 +86,27 @@ func (s *Service) IssueGitCredential(ctx context.Context, p auth.Principal, repo
 		out.ExpiresAt = g.ExpiresAt
 	}
 	err = s.tx(ctx, func(q *dbgen.Queries) error {
+		// One at a time, for the limit, and after a revocation under way: the
+		// credentials it deletes would not include this one.
+		if err := q.LockConnectorGrant(ctx, g.ID); err != nil {
+			return fmt.Errorf("lock connector grant: %w", err)
+		}
+		stands, err := q.ConnectorSignInStands(ctx, dbgen.ConnectorSignInStandsParams{
+			ConnectorGrantID:  uuid.NullUUID{UUID: g.ID, Valid: true},
+			ConnectorFamilyID: uuid.NullUUID{UUID: g.FamilyID, Valid: true}})
+		if err != nil {
+			return fmt.Errorf("get connector sign-in: %w", err)
+		}
+		if !stands {
+			return auth.ErrNoToken
+		}
+		n, err := q.CountGitCredentials(ctx, g.ID)
+		if err != nil {
+			return fmt.Errorf("count git credentials: %w", err)
+		}
+		if n >= maxGitCredentials {
+			return inputErr("the connection has %d Git credentials that still work: use one of them, or wait until one expires", n)
+		}
 		if err := q.InsertGitCredential(ctx, dbgen.InsertGitCredentialParams{ID: id, GrantID: g.ID, FamilyID: g.FamilyID,
 			RepoID: repo.ID, TokenHash: hash, Write: write, ExpiresAt: pgTime(out.ExpiresAt)}); err != nil {
 			return fmt.Errorf("insert git credential: %w", err)
@@ -104,7 +116,10 @@ func (s *Service) IssueGitCredential(ctx context.Context, p auth.Principal, repo
 			Data: map[string]any{"client_id": g.ClientID, "repo": repo.FullName, "write": write, "credential_id": id.String(),
 				"expires_at": out.ExpiresAt.UTC().Format(time.RFC3339), "outcome": "ok"}})
 	})
-	return out, err
+	if err != nil {
+		return GitCredential{}, err
+	}
+	return out, nil
 }
 
 // MsgNoGitAccess refuses a connection without the Git switch.

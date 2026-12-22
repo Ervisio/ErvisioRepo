@@ -199,6 +199,10 @@ DELETE FROM connector_grants WHERE expires_at < sqlc.arg(before);
 INSERT INTO connector_git_credentials (id, grant_id, family_id, repo_id, token_hash, write, expires_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7);
 
+-- name: ConnectorSignInStands :one
+-- Whether a sign-in of a connection was not revoked.
+SELECT EXISTS (SELECT 1 FROM tokens WHERE connector_grant_id = $1 AND connector_family_id = $2);
+
 -- name: CountGitCredentials :one
 SELECT count(*) FROM connector_git_credentials WHERE grant_id = $1 AND expires_at > now();
 

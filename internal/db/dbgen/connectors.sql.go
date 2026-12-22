@@ -25,6 +25,23 @@ func (q *Queries) ConnectorGrantSignedIn(ctx context.Context, grantID uuid.UUID)
 	return exists, err
 }
 
+const connectorSignInStands = `-- name: ConnectorSignInStands :one
+SELECT EXISTS (SELECT 1 FROM tokens WHERE connector_grant_id = $1 AND connector_family_id = $2)
+`
+
+type ConnectorSignInStandsParams struct {
+	ConnectorGrantID  uuid.NullUUID
+	ConnectorFamilyID uuid.NullUUID
+}
+
+// Whether a sign-in of a connection was not revoked.
+func (q *Queries) ConnectorSignInStands(ctx context.Context, arg ConnectorSignInStandsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, connectorSignInStands, arg.ConnectorGrantID, arg.ConnectorFamilyID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const connectorWroteCommit = `-- name: ConnectorWroteCommit :one
 SELECT EXISTS (SELECT 1 FROM connector_workflow_commits
                WHERE grant_id = $1 AND commit_sha = ANY($2::text[]))

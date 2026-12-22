@@ -112,6 +112,8 @@ type Querier interface {
 	ConfirmTOTP(ctx context.Context, arg ConfirmTOTPParams) (int64, error)
 	// Whether a sign-in of the client is still valid.
 	ConnectorGrantSignedIn(ctx context.Context, grantID uuid.UUID) (bool, error)
+	// Whether a sign-in of a connection was not revoked.
+	ConnectorSignInStands(ctx context.Context, arg ConnectorSignInStandsParams) (bool, error)
 	// Whether the connection wrote one of the commits.
 	ConnectorWroteCommit(ctx context.Context, arg ConnectorWroteCommitParams) (bool, error)
 	ConsumeActionsRunnerDevice(ctx context.Context, id uuid.UUID) error

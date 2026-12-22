@@ -45,7 +45,7 @@ func gitAccess(c *call, a args) (any, error) {
 	}
 	perm, _ := authz.ParsePermission(repo.Permission)
 	canPush := authz.Allowed(perm, authz.ActPush) && c.p.ConnectorAllows(authz.AppContents, authz.AppWrite)
-	target := credentials.GitCredentialRepo{ID: row.Repo.ID, OwnerID: row.Repo.OwnerID, FullName: repo.FullName, CanPush: canPush}
+	target := credentials.GitCredentialRepo{ID: row.Repo.ID, OwnerID: row.Repo.OwnerID, FullName: repo.FullName}
 	if !c.p.Connector.Covers(target.ID, target.OwnerID) {
 		c.denied, c.widen, c.need.Repos = true, true, []string{repo.FullName}
 		return nil, fmt.Errorf("403 Forbidden: the connection does not cover %s", repo.FullName)
