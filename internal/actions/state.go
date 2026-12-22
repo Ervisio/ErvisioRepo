@@ -193,7 +193,8 @@ func (s *Service) plan(ctx context.Context, q *dbgen.Queries, rc *runCtx, rows [
 	// Fail-fast: a failed matrix job cancels the other jobs of its matrix.
 	for _, r := range rows {
 		if r.Status != "completed" || (r.Conclusion != "failure" && r.Conclusion != "timed_out") || !r.FailFast ||
-			len(r.Matrix) == 0 {
+			len(r.Matrix) == 0 || r.OriginJobID.Valid {
+			// One carried over by a partial re-run failed in an earlier attempt.
 			continue
 		}
 		for _, o := range byKey[r.JobKey] {

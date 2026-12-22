@@ -7431,6 +7431,85 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/repos/{owner}/{name}/actions/runs/{runId}/rerun-failed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                runId: components["parameters"]["ActionsRunId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Repeat the jobs of a completed run that did not succeed
+         * @description Starts a new attempt with the failed, timed out and cancelled jobs and
+         *     the jobs that need them. The other jobs are carried over with their
+         *     outputs, artifacts and log. 400 when no job failed.
+         */
+        post: operations["rerunFailedActionsRunJobs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/actions/runs/{runId}/artifacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                runId: components["parameters"]["ActionsRunId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Artifacts of a run
+         * @description The artifacts as they stood at an attempt: the newest of each name, by
+         *     name. Expired artifacts are deleted and no longer listed.
+         */
+        get: operations["listActionsRunArtifacts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/actions/runs/{runId}/summaries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                runId: components["parameters"]["ActionsRunId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Step summaries of a run
+         * @description The Markdown the steps wrote to GITHUB_STEP_SUMMARY, in job and step
+         *     order (at most 1 MiB per step). Needs a runner from 1.37.
+         */
+        get: operations["listActionsRunSummaries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/repos/{owner}/{name}/actions/runs/{runId}/cancel": {
         parameters: {
             query?: never;
@@ -7473,6 +7552,57 @@ export interface paths {
          *     writer of the repository to approve it.
          */
         post: operations["approveActionsRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/actions/artifacts/{artifactId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                artifactId: components["parameters"]["ActionsArtifactId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete an artifact
+         * @description Frees its stored content. Needs write access to the repository.
+         */
+        delete: operations["deleteActionsArtifact"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/actions/artifacts/{artifactId}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                artifactId: components["parameters"]["ActionsArtifactId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Download an artifact
+         * @description Redirects to a signed URL of the content, valid for an hour: a zip for
+         *     the artifacts of actions/upload-artifact.
+         */
+        get: operations["downloadActionsArtifact"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7523,6 +7653,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/repos/{owner}/{name}/actions/jobs/{jobId}/rerun": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                jobId: components["parameters"]["ActionsJobId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Repeat one job of a completed run
+         * @description Starts a new attempt with this job and the jobs that need it; the
+         *     others are carried over. The job must belong to the last attempt.
+         */
+        post: operations["rerunActionsJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/repos/{owner}/{name}/actions/jobs/{jobId}/deployment": {
         parameters: {
             query?: never;
@@ -7564,7 +7720,7 @@ export interface paths {
         /**
          * A page of the log of a job
          * @description Rows from index from; complete is true once the job ended and every
-         *     row was read.
+         *     row was read. With q only the rows that contain it are returned.
          */
         get: operations["getActionsJobLog"];
         put?: never;
@@ -8268,6 +8424,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/actions/runners/{runnerId}/pinned": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runnerId: components["parameters"]["ActionsRunnerId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Keep a runner on its version
+         * @description A pinned runner is left out of the automatic updates
+         *     (actions.runner_auto_update) and of the update of every runner. It
+         *     can still be updated by itself. Recorded in the audit log.
+         */
+        put: operations["setInstanceActionsRunnerPinned"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/actions/runners/{runnerId}/wake": {
         parameters: {
             query?: never;
@@ -8801,6 +8981,11 @@ export interface components {
             external?: boolean;
             /** @description Page of an external run on GitHub */
             htmlUrl?: string;
+            /** @description Why the run failed before it had any job, e.g. an invalid workflow file */
+            error?: string;
+            /** @description The line of the workflow file the error is about */
+            errorLine?: number;
+            wait?: components["schemas"]["ActionsWait"];
             /** Format: date-time */
             startedAt?: string | null;
             /** Format: date-time */
@@ -9003,13 +9188,84 @@ export interface components {
             caller: string;
             /** Format: int64 */
             logLength: number;
-            /** @description The log was deleted because the run is not tied to a release (actions.unreleased_retention) */
+            /** @description The log was deleted because the run is not tied to a release (actions.log_retention) */
             logExpired: boolean;
             url: string;
+            /** @description A partial re-run kept this job, finished, from an earlier attempt */
+            carriedOver?: boolean;
+            /**
+             * Format: uuid
+             * @description The job this one repeats: its runner was lost, so it was queued
+             *     again automatically. Its log can still be read.
+             */
+            retryOf?: string;
+            wait?: components["schemas"]["ActionsWait"];
+            /**
+             * Format: date-time
+             * @description When the jobs it needs were done
+             */
+            queuedAt?: string | null;
             /** Format: date-time */
             startedAt?: string | null;
             /** Format: date-time */
             completedAt?: string | null;
+        };
+        /** @description Why a job, or a run, has not started */
+        ActionsWait: {
+            /**
+             * @description needs (the jobs it needs are not done), approval, concurrency
+             *     (holder has its group), max_parallel (its matrix is at its limit),
+             *     no_runner (no runner has missingLabels), offline (the runners with
+             *     its labels are offline or paused), busy (they are full, see
+             *     position) or starting (a runner is free or being started).
+             * @enum {string}
+             */
+            reason: "needs" | "approval" | "concurrency" | "max_parallel" | "no_runner" | "offline" | "busy" | "starting";
+            /** Format: date-time */
+            since?: string | null;
+            missingLabels?: string[];
+            /** @description Place in the queue of the runners that can take it, from 1 */
+            position?: number;
+            holder?: components["schemas"]["ActionsWaitHolder"];
+        };
+        ActionsWaitHolder: {
+            /** Format: uuid */
+            jobId?: string;
+            jobName?: string;
+            /** Format: uuid */
+            runId: string;
+            /** Format: int64 */
+            runNumber: number;
+            workflowName: string;
+        };
+        ActionsArtifact: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** Format: int64 */
+            sizeBytes: number;
+            /** @description sha256:<hex> of the content */
+            digest: string;
+            /** @description Run attempt that uploaded it */
+            attempt: number;
+            expired: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        ActionsSummaryList: {
+            summaries: components["schemas"]["ActionsStepSummary"][];
+            /** @description Some summaries were left out because of their size */
+            truncated: boolean;
+        };
+        ActionsStepSummary: {
+            /** Format: uuid */
+            jobId: string;
+            jobName: string;
+            stepIndex: number;
+            stepName: string;
+            markdown: string;
         };
         ActionsStep: {
             index: number;
@@ -9156,7 +9412,22 @@ export interface components {
              *     versions without self-update)
              */
             selfUpdate: boolean;
+            /** @description Left out of the automatic updates */
+            updatePinned: boolean;
+            /**
+             * @description How the runner gets a new version: self (it replaces its own
+             *     binary), command (updateCommand must be run on its machine),
+             *     image (it runs in a container and follows its image) or none
+             *     (built-in or ephemeral).
+             * @enum {string}
+             */
+            updateMode: "self" | "command" | "image" | "none";
+            /** @description Command that updates the runner on its machine */
+            updateCommand?: string;
             wake?: components["schemas"]["ActionsRunnerWake"];
+        };
+        ActionsRunnerPinned: {
+            pinned: boolean;
         };
         ActionsRunnerUpdateAll: {
             /** @description Runners asked to update */
@@ -13856,6 +14127,7 @@ export interface components {
         ActionsRunId: string;
         ActionsJobId: string;
         ActionsCacheId: number;
+        ActionsArtifactId: number;
         ActionsRunnerId: string;
         /** @description Letters, digits and underscores (stored upper case) */
         ActionsSecretName: string;
@@ -13878,6 +14150,8 @@ export interface components {
         ActionsAttempt: number;
         /** @description First log row index */
         ActionsLogFrom: number;
+        /** @description Text the rows must contain, whatever the case */
+        ActionsLogQuery: string;
         ActionsLogLimit: number;
         /** @description Commit id (full or abbreviated), branch or tag */
         CommitRef: string;
@@ -26543,6 +26817,104 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    rerunFailedActionsRunJobs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                runId: components["parameters"]["ActionsRunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description New attempt */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionsRun"];
+                };
+            };
+            307: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listActionsRunArtifacts: {
+        parameters: {
+            query?: {
+                /** @description Run attempt (default the latest) */
+                attempt?: components["parameters"]["ActionsAttempt"];
+            };
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                runId: components["parameters"]["ActionsRunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Artifacts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionsArtifact"][];
+                };
+            };
+            307: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listActionsRunSummaries: {
+        parameters: {
+            query?: {
+                /** @description Run attempt (default the latest) */
+                attempt?: components["parameters"]["ActionsAttempt"];
+            };
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                runId: components["parameters"]["ActionsRunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Summaries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionsSummaryList"];
+                };
+            };
+            307: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     cancelActionsRun: {
         parameters: {
             query?: never;
@@ -26597,6 +26969,62 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteActionsArtifact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                artifactId: components["parameters"]["ActionsArtifactId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            307: components["responses"]["Moved"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    downloadActionsArtifact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                artifactId: components["parameters"]["ActionsArtifactId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The content */
+            302: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            307: components["responses"]["Moved"];
+            404: components["responses"]["Problem"];
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };
@@ -26659,6 +27087,38 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    rerunActionsJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                jobId: components["parameters"]["ActionsJobId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description New attempt */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionsRun"];
+                };
+            };
+            307: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     reviewActionsDeployment: {
         parameters: {
             query?: never;
@@ -26699,6 +27159,8 @@ export interface operations {
                 /** @description First log row index */
                 from?: components["parameters"]["ActionsLogFrom"];
                 limit?: components["parameters"]["ActionsLogLimit"];
+                /** @description Text the rows must contain, whatever the case */
+                q?: components["parameters"]["ActionsLogQuery"];
             };
             header?: never;
             path: {
@@ -27782,6 +28244,37 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    setInstanceActionsRunnerPinned: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runnerId: components["parameters"]["ActionsRunnerId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActionsRunnerPinned"];
+            };
+        };
+        responses: {
+            /** @description The runner */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionsRunner"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };

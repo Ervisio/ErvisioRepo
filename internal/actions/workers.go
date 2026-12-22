@@ -68,7 +68,7 @@ type ScheduleArgs struct{}
 func (ScheduleArgs) Kind() string { return "actions_schedule" }
 
 // RetentionArgs deletes the job logs of runs not tied to a release once
-// they are older than actions.unreleased_retention.
+// they are older than actions.log_retention.
 type RetentionArgs struct{}
 
 func (RetentionArgs) Kind() string { return "actions_log_retention" }
@@ -148,13 +148,14 @@ type retentionWorker struct {
 func (*retentionWorker) Timeout(*river.Job[RetentionArgs]) time.Duration { return 30 * time.Minute }
 
 func (w *retentionWorker) Work(ctx context.Context, _ *river.Job[RetentionArgs]) error {
-	return w.s.expireUnreleasedLogs(ctx)
+	return w.s.expireLogs(ctx)
 }
 
-// expireUnreleasedLogs deletes the logs of completed jobs of runs not tied
-// to a release, archived or still in the database, and marks them expired.
-func (s *Service) expireUnreleasedLogs(ctx context.Context) error {
-	keep := time.Duration(s.cfg.UnreleasedRetention)
+// expireLogs deletes the logs and step summaries of completed jobs of runs
+// not tied to a release, archived or still in the database, and marks them
+// expired.
+func (s *Service) expireLogs(ctx context.Context) error {
+	keep := time.Duration(s.cfg.LogRetention)
 	if keep <= 0 {
 		return nil
 	}
@@ -167,6 +168,9 @@ func (s *Service) expireUnreleasedLogs(ctx context.Context) error {
 		if err := s.q.DeleteActionsLogRows(ctx, j.ID); err != nil {
 			return fmt.Errorf("delete log rows: %w", err)
 		}
+		if err := s.q.DeleteActionsStepSummaries(ctx, j.ID); err != nil {
+			return fmt.Errorf("delete step summaries: %w", err)
+		}
 		if j.LogKey != "" && s.logs != nil {
 			if err := s.logs.Delete(ctx, j.LogKey); err != nil && !errors.Is(err, blob.ErrNotFound) {
 				return fmt.Errorf("delete archived log: %w", err)
@@ -177,7 +181,7 @@ func (s *Service) expireUnreleasedLogs(ctx context.Context) error {
 		}
 	}
 	if len(rows) > 0 {
-		s.log.Info("deleted logs of unreleased runs", "count", len(rows), "older_than", keep)
+		s.log.Info("deleted job logs", "count", len(rows), "older_than", keep)
 	}
 	if len(rows) == retentionBatch {
 		s.enqueue(ctx, RetentionArgs{})
@@ -255,6 +259,9 @@ func (s *Service) sweep(ctx context.Context) error {
 	// "expired" rather than an unknown code.
 	if err := s.q.DeleteExpiredActionsRunnerDevices(ctx, ts(now.Add(-time.Hour))); err != nil {
 		return fmt.Errorf("expired runner devices: %w", err)
+	}
+	if err := s.autoUpdateRunners(ctx, now); err != nil {
+		s.log.Warn("automatic runner updates", "err", err)
 	}
 	if n, err := s.q.DeleteUsedEphemeralActionsRunners(ctx, ts(now.Add(-off))); err != nil {
 		return fmt.Errorf("used ephemeral runners: %w", err)

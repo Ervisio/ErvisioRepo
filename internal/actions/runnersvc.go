@@ -476,7 +476,34 @@ func (r *RunnerService) ownJob(ctx context.Context, rn dbgen.ActionsRunner, id s
 	return job, nil
 }
 
-const maxOutputs = 256
+const (
+	maxSteps   = 1000
+	maxOutputs = 256
+	// maxStepSummary bounds the summary of one step, as on GitHub.
+	maxStepSummary = 1 << 20
+)
+
+// saveSummaries stores the step summaries of an update, secrets masked.
+func (r *RunnerService) saveSummaries(ctx context.Context, job dbgen.ActionsJob, list []*runnerv1.StepSummary) error {
+	if len(list) == 0 || job.LogExpiredAt.Valid {
+		return nil
+	}
+	mask := r.s.masker(job.ID)
+	for _, sm := range list {
+		if sm.GetStepIndex() < 0 || sm.GetStepIndex() >= maxSteps {
+			continue
+		}
+		text := sm.GetContent()
+		if mask != nil {
+			text = mask.Replace(text)
+		}
+		if err := r.s.q.UpsertActionsStepSummary(ctx, dbgen.UpsertActionsStepSummaryParams{JobID: job.ID, Idx: sm.GetStepIndex(),
+			Content: truncate(printable(text), maxStepSummary)}); err != nil {
+			return internalErr(r.s, "store step summary", err)
+		}
+	}
+	return nil
+}
 
 // UpdateTask stores the job and step state.
 func (r *RunnerService) UpdateTask(ctx context.Context, req *connect.Request[runnerv1.UpdateTaskRequest]) (*connect.Response[runnerv1.UpdateTaskResponse], error) {
@@ -493,8 +520,8 @@ func (r *RunnerService) UpdateTask(ctx context.Context, req *connect.Request[run
 	if err != nil {
 		return nil, err
 	}
-	if len(st.GetSteps()) > 1000 || len(req.Msg.GetOutputs()) > maxOutputs {
-		return nil, badRequest("too many steps or outputs")
+	if len(st.GetSteps()) > maxSteps || len(req.Msg.GetOutputs()) > maxOutputs || len(req.Msg.GetSummaries()) > maxSteps {
+		return nil, badRequest("too many steps, outputs or summaries")
 	}
 	for _, step := range st.GetSteps() {
 		if step.GetIndex() < 0 {
@@ -511,6 +538,9 @@ func (r *RunnerService) UpdateTask(ctx context.Context, req *connect.Request[run
 		if err := s.q.UpsertActionsStep(ctx, p); err != nil {
 			return nil, internalErr(s, "store step", err)
 		}
+	}
+	if err := r.saveSummaries(ctx, job, req.Msg.GetSummaries()); err != nil {
+		return nil, err
 	}
 	stored := job.Outputs
 	if outs := req.Msg.GetOutputs(); len(outs) > 0 && job.Status != "completed" {
@@ -545,7 +575,9 @@ func (r *RunnerService) UpdateTask(ctx context.Context, req *connect.Request[run
 		if c == "failure" && s.ranOutOfTime(job) {
 			c = "timed_out"
 		}
-		if err := s.completeJob(context.WithoutCancel(ctx), job.ID, c); err != nil {
+		if why := req.Msg.GetInfrastructureFailure(); c == "failure" && why != "" {
+			s.loseJob(context.WithoutCancel(ctx), job.ID, "The runner "+rn.Name+" could not start this job: "+truncate(why, 1000))
+		} else if err := s.completeJob(context.WithoutCancel(ctx), job.ID, c); err != nil {
 			return nil, internalErr(s, "complete job", err)
 		}
 		s.log.Info("actions job finished", "job_id", job.ID, "run_id", job.RunID, "conclusion", c)
@@ -765,6 +797,12 @@ type Runner struct {
 	UpdateVersion   string
 	UpdateError     string
 	SelfUpdate      bool
+	// UpdatePinned: left out of the automatic updates.
+	UpdatePinned bool
+	// UpdateMode is how it gets a new version (UpdateSelf…); UpdateCommand
+	// is what to run on its machine for UpdateByCommand.
+	UpdateMode    string
+	UpdateCommand string
 	// Wake is the on-demand start (nil when none is set).
 	Wake *RunnerWake
 }
@@ -774,12 +812,12 @@ func (s *Service) runnerFrom(ctx context.Context, rn dbgen.ActionsRunner, runnin
 		Labels: rn.RawLabels, CustomLabels: rn.CustomLabels, AutoLabels: rn.AutoLabels,
 		Version: rn.Version, Ephemeral: rn.Ephemeral, CreatedAt: rn.CreatedAt.Time,
 		Busy: running > 0, Paused: rn.Paused, Running: running, Capacity: int(rn.Capacity), Metrics: runnerMetrics(rn)}
-	updateFields(&out, rn)
+	s.updateFields(&out, rn)
 	wakeFields(&out, rn)
 	if rn.LastSeenAt.Valid {
 		t := rn.LastSeenAt.Time
 		out.LastSeenAt = &t
-		out.Online = rn.Online && s.now().Sub(t) < s.offlineAfter()
+		out.Online = s.online(rn)
 	}
 	switch {
 	case !out.Online:

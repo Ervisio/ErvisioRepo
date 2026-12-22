@@ -1,6 +1,7 @@
 package artifacts
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -63,10 +64,10 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, j blobsvc.Job) 
 		mt = *req.MimeType
 	}
 	a, err := s.q.CreateActionsArtifact(r.Context(), dbgen.CreateActionsArtifactParams{
-		RepoID: j.RepoID, RunID: j.RunID, JobID: uuid.NullUUID{UUID: j.JobID, Valid: true},
+		RepoID: j.RepoID, RunID: j.RunID, Attempt: j.Attempt, JobID: uuid.NullUUID{UUID: j.JobID, Valid: true},
 		Name: req.Name, MimeType: mt, ExpiresAt: blobsvc.Timestamp(expires)})
 	if errors.Is(err, pgx.ErrNoRows) {
-		blobsvc.TwirpError(w, "already_exists", "an artifact with this name already exists in the run")
+		blobsvc.TwirpError(w, "already_exists", "an artifact with this name already exists in this attempt of the run")
 		return
 	}
 	if err != nil {
@@ -166,7 +167,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, j blobsvc.Job) {
 		blobsvc.TwirpError(w, "permission_denied", "backend ids do not match the runtime token")
 		return
 	}
-	p := dbgen.ListActionsArtifactsParams{RunID: j.RunID}
+	p := dbgen.ListActionsArtifactsParams{RunID: j.RunID, Attempt: j.Attempt}
 	if req.NameFilter != nil {
 		p.Name = pgtype.Text{String: *req.NameFilter, Valid: true}
 	}
@@ -204,12 +205,13 @@ func (s *Service) signedURL(w http.ResponseWriter, r *http.Request, j blobsvc.Jo
 		blobsvc.TwirpError(w, "permission_denied", "backend ids do not match the runtime token")
 		return
 	}
-	a, ok := s.byName(w, r, j, req.Name)
-	if !ok {
+	a, err := s.newest(r.Context(), j, req.Name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		blobsvc.TwirpError(w, "not_found", "artifact not found")
 		return
 	}
-	if !a.Finalized || !a.ExpiresAt.Time.After(time.Now()) {
-		blobsvc.TwirpError(w, "not_found", "artifact not found")
+	if err != nil {
+		s.internal(w, r, err)
 		return
 	}
 	blobsvc.Reply(w, map[string]string{"signed_url": s.signer.URL(blobKind, blobsvc.OpDownload, a.ID, downloadTTL)})
@@ -224,20 +226,41 @@ func (s *Service) delete(w http.ResponseWriter, r *http.Request, j blobsvc.Job) 
 		blobsvc.TwirpError(w, "permission_denied", "backend ids do not match the runtime token")
 		return
 	}
-	a, ok := s.byName(w, r, j, req.Name)
-	if !ok {
+	ctx := r.Context()
+	a, err := s.q.GetActionsArtifactByName(ctx, dbgen.GetActionsArtifactByNameParams{RunID: j.RunID, Name: req.Name, Attempt: j.Attempt})
+	if errors.Is(err, pgx.ErrNoRows) {
+		// upload-artifact with overwrite deletes what the listing shows. An
+		// earlier attempt keeps its artifact: the new one hides it.
+		if a, err = s.newest(ctx, j, req.Name); err == nil {
+			blobsvc.Reply(w, finalizeResp{Ok: true, ArtifactID: blobsvc.Int64(a.ID)})
+			return
+		}
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		blobsvc.TwirpError(w, "not_found", "artifact not found")
 		return
 	}
-	if err := s.remove(r.Context(), a); err != nil {
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if err := s.remove(ctx, a); err != nil {
 		s.internal(w, r, err)
 		return
 	}
 	blobsvc.Reply(w, finalizeResp{Ok: true, ArtifactID: blobsvc.Int64(a.ID)})
 }
 
-// byName loads the artifact name of the job's run.
+// newest is the artifact name as the job sees it: the one of its attempt,
+// else of the closest earlier attempt.
+func (s *Service) newest(ctx context.Context, j blobsvc.Job, name string) (dbgen.ActionsArtifact, error) {
+	return s.q.GetNewestActionsArtifactByName(ctx, dbgen.GetNewestActionsArtifactByNameParams{RunID: j.RunID, Name: name,
+		Attempt: j.Attempt})
+}
+
+// byName loads the artifact name of the job's run attempt.
 func (s *Service) byName(w http.ResponseWriter, r *http.Request, j blobsvc.Job, name string) (dbgen.ActionsArtifact, bool) {
-	a, err := s.q.GetActionsArtifactByName(r.Context(), dbgen.GetActionsArtifactByNameParams{RunID: j.RunID, Name: name})
+	a, err := s.q.GetActionsArtifactByName(r.Context(), dbgen.GetActionsArtifactByNameParams{RunID: j.RunID, Name: name, Attempt: j.Attempt})
 	if errors.Is(err, pgx.ErrNoRows) {
 		blobsvc.TwirpError(w, "not_found", "artifact not found")
 		return a, false

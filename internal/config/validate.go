@@ -335,6 +335,9 @@ func (v *validator) actions(a *Actions) {
 	if u := a.UnreleasedRetention; u != 0 && (u < Duration(time.Hour) || u > a.ArtifactRetention) {
 		v.add("actions.unreleased_retention", "must be 0 (off) or between 1h and actions.artifact_retention")
 	}
+	if l := a.LogRetention; l != 0 && (l < Duration(time.Hour) || l > Duration(3650*24*time.Hour)) {
+		v.add("actions.log_retention", "must be 0 (keep) or between 1h and 3650d")
+	}
 }
 
 func (v *validator) auth(a *Auth) {

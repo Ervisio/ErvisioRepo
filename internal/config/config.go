@@ -167,11 +167,17 @@ type Actions struct {
 	CacheTTL Duration `toml:"cache_ttl"`
 	// ArtifactRetention is the default and maximum lifetime of artifacts.
 	ArtifactRetention Duration `toml:"artifact_retention"`
-	// UnreleasedRetention deletes the artifacts and job logs of runs not
-	// tied to a release (not triggered by a release, not on a tag, no
-	// release on their commit) once they are this old; 0 keeps them for
-	// ArtifactRetention like any other.
+	// UnreleasedRetention deletes the artifacts of runs not tied to a
+	// release (not triggered by a release, not on a tag, no release on their
+	// commit) once they are this old; 0 keeps them for ArtifactRetention
+	// like any other.
 	UnreleasedRetention Duration `toml:"unreleased_retention"`
+	// LogRetention deletes the job logs and summaries of runs not tied to a
+	// release once they are this old; 0 keeps them.
+	LogRetention Duration `toml:"log_retention"`
+	// RunnerAutoUpdate updates the instance runners to the version of the
+	// server while they are idle, one at a time.
+	RunnerAutoUpdate bool `toml:"runner_auto_update"`
 }
 
 type Log struct {
@@ -381,7 +387,8 @@ func Default() Config {
 		Actions: Actions{Enabled: true, DefaultActionsURL: "github", MaxJobTimeout: Duration(6 * time.Hour),
 			RunnerOfflineAfter: Duration(2 * time.Minute), MaxQueueTime: Duration(24 * time.Hour), RegistrationTokenTTL: Duration(time.Hour), MaxJobsPerRun: 512,
 			CacheMaxRepoSize: 10 << 30, CacheTTL: Duration(7 * 24 * time.Hour),
-			ArtifactRetention: Duration(90 * 24 * time.Hour), UnreleasedRetention: Duration(24 * time.Hour)},
+			ArtifactRetention: Duration(90 * 24 * time.Hour), UnreleasedRetention: Duration(24 * time.Hour),
+			LogRetention: Duration(90 * 24 * time.Hour), RunnerAutoUpdate: true},
 		Log: Log{Level: "info", Format: "json"},
 		Auth: Auth{
 			Argon2Memory:             64 << 20,

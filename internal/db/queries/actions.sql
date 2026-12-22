@@ -24,18 +24,25 @@ RETURNING *;
 
 -- name: RequestActionsRunnerUpdate :one
 UPDATE actions_runners
-SET update_version = @version, update_requested_at = now(), update_error = '', updated_at = now()
+SET update_version = @version, update_requested_at = now(), update_error = '', update_failed_version = '',
+    updated_at = now()
 WHERE id = @id
 RETURNING *;
 
+-- name: SetActionsRunnerPinned :one
+-- A pinned runner is left out of the automatic updates.
+UPDATE actions_runners SET update_pinned = @pinned, updated_at = now() WHERE id = @id RETURNING *;
+
 -- name: ClearActionsRunnerUpdate :exec
 -- The runner reports the target version: the update is done.
-UPDATE actions_runners SET update_version = '', update_requested_at = NULL, update_error = ''
+UPDATE actions_runners
+SET update_version = '', update_requested_at = NULL, update_error = '', update_failed_version = ''
 WHERE id = @id AND update_version = @version;
 
 -- name: FailActionsRunnerUpdate :exec
 -- The runner could not update to the pending version.
-UPDATE actions_runners SET update_version = '', update_requested_at = NULL, update_error = @error
+UPDATE actions_runners
+SET update_version = '', update_requested_at = NULL, update_error = @error, update_failed_version = @version
 WHERE id = @id AND update_version = @version;
 
 -- name: SetActionsRunnerCapacity :exec
@@ -439,6 +446,26 @@ LEFT JOIN actions_runners rn ON rn.id = j.runner_id
 WHERE j.status = 'in_progress' AND (rn.id IS NULL OR COALESCE(j.last_update_at, j.started_at) < @before)
 LIMIT 200;
 
+-- name: ListActionsJobHolders :many
+-- The jobs other jobs wait for, with their run.
+SELECT j.id, j.name, j.status, j.run_id, r.run_number, r.workflow_name
+FROM actions_jobs j
+JOIN actions_runs r ON r.id = j.run_id
+WHERE j.id = ANY(@ids::uuid[]);
+
+-- name: CountActionsJobsAhead :one
+-- Queued jobs older than a job that one of the given runners would take
+-- before it.
+SELECT count(*) FROM actions_jobs o
+JOIN repos r ON r.id = o.repo_id
+WHERE o.status = 'queued' AND (o.created_at, o.id) < (@created_at::timestamptz, @id::uuid)
+  AND EXISTS (
+      SELECT 1 FROM actions_runners rn
+      WHERE rn.id = ANY(@runner_ids::uuid[]) AND o.runs_on <@ rn.match_labels
+        AND (rn.scope = 'instance'
+             OR (rn.scope = 'org' AND r.owner_id = rn.owner_id)
+             OR (rn.scope = 'repo' AND o.repo_id = rn.repo_id)));
+
 -- name: ListForgottenActionsJobs :many
 -- Jobs a runner took before the cutoff and does not list as running: their
 -- assignment or their result was lost.
@@ -465,6 +492,32 @@ SET status = 'completed', conclusion = 'failure', superseded = true, check_run_i
     updated_at = now(), token_expires_at = CASE WHEN token_hash IS NULL THEN NULL ELSE now() END
 WHERE id = @id;
 
+-- name: CarryActionsJob :exec
+-- A finished job goes along into a partial re-run: same outcome, outputs
+-- and check run, log and steps read from the original.
+INSERT INTO actions_jobs (id, run_id, repo_id, attempt, job_key, name, needs, matrix, payload, if_expr, runs_on,
+    timeout_minutes, permissions, inputs, environment, status, conclusion, concurrency_group, concurrency_cancel,
+    fail_fast, max_parallel, runner_id, label, outputs, log_length, check_run_id, reported, approved_by, approved_at,
+    queued_at, started_at, completed_at, template, log_expired_at, origin_job_id)
+SELECT @new_id::uuid, o.run_id, o.repo_id, @attempt::int, o.job_key, o.name, o.needs, o.matrix, o.payload, o.if_expr,
+    o.runs_on, o.timeout_minutes, o.permissions, o.inputs, o.environment, 'completed', o.conclusion,
+    o.concurrency_group, o.concurrency_cancel, o.fail_fast, o.max_parallel, o.runner_id, o.label, o.outputs,
+    o.log_length, o.check_run_id, o.reported, o.approved_by, o.approved_at, o.queued_at, o.started_at,
+    o.completed_at, o.template, o.log_expired_at, COALESCE(o.origin_job_id, o.id)
+FROM actions_jobs o WHERE o.id = @id::uuid;
+
+-- name: RepeatActionsJob :exec
+-- A job of the last attempt runs again as it was evaluated then. A
+-- deployment has to be approved again.
+INSERT INTO actions_jobs (id, run_id, repo_id, attempt, job_key, name, needs, matrix, payload, if_expr, runs_on,
+    timeout_minutes, permissions, inputs, environment, status, concurrency_group, concurrency_cancel, fail_fast,
+    max_parallel, queued_at, template, wait_reason)
+SELECT @new_id::uuid, o.run_id, o.repo_id, @attempt::int, o.job_key, o.name, o.needs, o.matrix, o.payload, o.if_expr,
+    o.runs_on, o.timeout_minutes, o.permissions, o.inputs, o.environment, @status::text, o.concurrency_group,
+    o.concurrency_cancel, o.fail_fast, o.max_parallel, now(), o.template,
+    CASE WHEN o.max_parallel > 0 AND @status::text = 'waiting' THEN 'max_parallel' ELSE '' END
+FROM actions_jobs o WHERE o.id = @id::uuid;
+
 -- name: ListQueueExpiredActionsJobs :many
 -- Jobs that waited for a runner since before the cutoff.
 SELECT id, run_id, runs_on FROM actions_jobs
@@ -489,6 +542,20 @@ SELECT j.id FROM actions_jobs j
 WHERE j.status = 'completed' AND j.log_key = '' AND j.completed_at < @before
   AND EXISTS (SELECT 1 FROM actions_log_rows l WHERE l.job_id = j.id)
 LIMIT 100;
+
+-- name: UpsertActionsStepSummary :exec
+INSERT INTO actions_step_summaries (job_id, idx, content) VALUES (@job_id, @idx, @content)
+ON CONFLICT (job_id, idx) DO UPDATE SET content = EXCLUDED.content, updated_at = now();
+
+-- name: ListActionsStepSummaries :many
+SELECT s.job_id, s.idx, s.content, COALESCE(st.name, '')::text AS step_name
+FROM actions_step_summaries s
+LEFT JOIN actions_steps st ON st.job_id = s.job_id AND st.idx = s.idx
+WHERE s.job_id = ANY(@job_ids::uuid[])
+ORDER BY s.job_id, s.idx;
+
+-- name: DeleteActionsStepSummaries :exec
+DELETE FROM actions_step_summaries WHERE job_id = @job_id;
 
 -- name: ListUnreleasedActionsJobLogs :many
 -- Completed jobs with a log, finished before completed_before, of runs not
@@ -557,6 +624,13 @@ ON CONFLICT (job_id, idx) DO NOTHING;
 -- name: ListActionsLogRows :many
 SELECT idx, at, content FROM actions_log_rows
 WHERE job_id = @job_id AND idx >= @from_idx
+ORDER BY idx
+LIMIT @lim;
+
+-- name: SearchActionsLogRows :many
+-- Rows whose content matches pattern (ILIKE, escaped by the caller).
+SELECT idx, at, content FROM actions_log_rows
+WHERE job_id = @job_id AND idx >= @from_idx AND content ILIKE @pattern
 ORDER BY idx
 LIMIT @lim;
 

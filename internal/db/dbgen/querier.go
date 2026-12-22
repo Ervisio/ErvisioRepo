@@ -69,6 +69,9 @@ type Querier interface {
 	// Counts a committed ref update; returns what the refs event carries.
 	BumpRepoRefs(ctx context.Context, id uuid.UUID) (BumpRepoRefsRow, error)
 	CancelImport(ctx context.Context, id uuid.UUID) (int64, error)
+	// A finished job goes along into a partial re-run: same outcome, outputs
+	// and check run, log and steps read from the original.
+	CarryActionsJob(ctx context.Context, arg CarryActionsJobParams) error
 	// ---- commit author addresses ----
 	// The addresses already asked to the provider at host.
 	CheckedExternalAccountEmails(ctx context.Context, arg CheckedExternalAccountEmailsParams) ([]string, error)
@@ -114,6 +117,9 @@ type Querier interface {
 	// Deletes and returns a token; the caller checks expires_at.
 	ConsumeOneTimeToken(ctx context.Context, arg ConsumeOneTimeTokenParams) (ConsumeOneTimeTokenRow, error)
 	CountActionsExternalRuns(ctx context.Context, arg CountActionsExternalRunsParams) (int64, error)
+	// Queued jobs older than a job that one of the given runners would take
+	// before it.
+	CountActionsJobsAhead(ctx context.Context, arg CountActionsJobsAheadParams) (int64, error)
 	CountActionsRuns(ctx context.Context, arg CountActionsRunsParams) (int64, error)
 	CountActiveAdmins(ctx context.Context) (int64, error)
 	CountAppInstallations(ctx context.Context, appID uuid.UUID) (int64, error)
@@ -180,8 +186,9 @@ type Querier interface {
 	CountUsers(ctx context.Context) (int64, error)
 	CountWebAuthnCredentials(ctx context.Context, userID uuid.UUID) (int64, error)
 	// ---- artifacts ----
-	// Creates an artifact, or restarts an upload not finalized yet. A
-	// finalized artifact of the same name returns no row.
+	// Creates an artifact of a run attempt, or restarts an upload not finalized
+	// yet or left by a job that was lost and runs again. Any other finalized
+	// artifact of the same name returns no row.
 	CreateActionsArtifact(ctx context.Context, arg CreateActionsArtifactParams) (ActionsArtifact, error)
 	CreateErvisioCodeShare(ctx context.Context, arg CreateErvisioCodeShareParams) (CreateErvisioCodeShareRow, error)
 	CreateLFSLock(ctx context.Context, arg CreateLFSLockParams) (LfsLock, error)
@@ -199,6 +206,7 @@ type Querier interface {
 	// ---- schedules ----
 	DeleteActionsSchedules(ctx context.Context, repoID uuid.UUID) error
 	DeleteActionsSecret(ctx context.Context, arg DeleteActionsSecretParams) (int64, error)
+	DeleteActionsStepSummaries(ctx context.Context, jobID uuid.UUID) error
 	DeleteActionsUploadParts(ctx context.Context, owner string) error
 	DeleteActionsVariable(ctx context.Context, arg DeleteActionsVariableParams) (int64, error)
 	DeleteApp(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
@@ -476,6 +484,9 @@ type Querier interface {
 	GetMilestoneByTitle(ctx context.Context, arg GetMilestoneByTitleParams) (Milestone, error)
 	GetMilestonesByIDs(ctx context.Context, arg GetMilestonesByIDsParams) ([]GetMilestonesByIDsRow, error)
 	GetNamespaceByName(ctx context.Context, name string) (GetNamespaceByNameRow, error)
+	// What a job of an attempt downloads: the artifact of that attempt, else the
+	// one of the closest earlier attempt.
+	GetNewestActionsArtifactByName(ctx context.Context, arg GetNewestActionsArtifactByNameParams) (ActionsArtifact, error)
 	GetNotificationForMail(ctx context.Context, id uuid.UUID) (GetNotificationForMailRow, error)
 	GetNotificationThread(ctx context.Context, arg GetNotificationThreadParams) (GetNotificationThreadRow, error)
 	GetNotificationThreadBySubject(ctx context.Context, arg GetNotificationThreadBySubjectParams) (GetNotificationThreadBySubjectRow, error)
@@ -751,6 +762,7 @@ type Querier interface {
 	// Pull requests whose body or comments reference issue_id, newest first.
 	LinkedPullsOfIssue(ctx context.Context, issueID uuid.NullUUID) ([]LinkedPullsOfIssueRow, error)
 	ListAccountInstallations(ctx context.Context, accountID uuid.UUID) ([]ListAccountInstallationsRow, error)
+	// The artifacts a job of an attempt sees: the newest of each name up to it.
 	ListActionsArtifacts(ctx context.Context, arg ListActionsArtifactsParams) ([]ActionsArtifact, error)
 	// Repositories whose complete cache entries exceed max_size bytes.
 	ListActionsCacheReposOver(ctx context.Context, maxSize int64) ([]ListActionsCacheReposOverRow, error)
@@ -765,6 +777,8 @@ type Querier interface {
 	ListActionsExternalRunsByIDs(ctx context.Context, ids []uuid.UUID) ([]ActionsExternalRun, error)
 	// The workflow files of the runs read from GitHub, with their last name.
 	ListActionsExternalWorkflows(ctx context.Context, repoID uuid.UUID) ([]ListActionsExternalWorkflowsRow, error)
+	// The jobs other jobs wait for, with their run.
+	ListActionsJobHolders(ctx context.Context, ids []uuid.UUID) ([]ListActionsJobHoldersRow, error)
 	// The jobs of an attempt, without the ones a retry replaced.
 	ListActionsJobs(ctx context.Context, arg ListActionsJobsParams) ([]ActionsJob, error)
 	ListActionsJobsForUpdate(ctx context.Context, arg ListActionsJobsForUpdateParams) ([]ActionsJob, error)
@@ -791,6 +805,7 @@ type Querier interface {
 	ListActionsSecretNames(ctx context.Context, arg ListActionsSecretNamesParams) ([]ListActionsSecretNamesRow, error)
 	// Every secret visible to a job; the caller resolves the precedence.
 	ListActionsSecretsForJob(ctx context.Context, arg ListActionsSecretsForJobParams) ([]ActionsSecret, error)
+	ListActionsStepSummaries(ctx context.Context, jobIds []uuid.UUID) ([]ListActionsStepSummariesRow, error)
 	ListActionsSteps(ctx context.Context, jobID uuid.UUID) ([]ActionsStep, error)
 	ListActionsUploadParts(ctx context.Context, owner string) ([]ActionsUploadPart, error)
 	ListActionsVariables(ctx context.Context, arg ListActionsVariablesParams) ([]ActionsVariable, error)
@@ -962,7 +977,8 @@ type Querier interface {
 	ListRemoteBackupLinks(ctx context.Context, arg ListRemoteBackupLinksParams) ([]RemoteLink, error)
 	ListRemoteCredentials(ctx context.Context, ownerID uuid.UUID) ([]ListRemoteCredentialsRow, error)
 	ListRemoteLinkRefs(ctx context.Context, linkID uuid.UUID) ([]RemoteLinkRef, error)
-	// Finalized artifacts of a repository, newest first (/api/v3 listings).
+	// Finalized artifacts of a repository, newest first (/api/v3 listings). For
+	// one run, an artifact uploaded again by a later attempt shows once.
 	ListRepoActionsArtifacts(ctx context.Context, arg ListRepoActionsArtifactsParams) ([]ActionsArtifact, error)
 	// The refs that hold complete entries of a repository.
 	ListRepoActionsCacheScopes(ctx context.Context, repoID uuid.UUID) ([]string, error)
@@ -1001,6 +1017,9 @@ type Querier interface {
 	ListReposByState(ctx context.Context, state string) ([]ListReposByStateRow, error)
 	// Newest first.
 	ListRetiredGenerations(ctx context.Context, repoID uuid.UUID) ([]GitGenerationsRetired, error)
+	// The artifacts of a run as of an attempt, the newest of each name, and
+	// whether the run is tied to a release (see ListUnreleasedActionsArtifacts).
+	ListRunActionsArtifacts(ctx context.Context, arg ListRunActionsArtifactsParams) ([]ListRunActionsArtifactsRow, error)
 	// The jobs running on a set of runners, with their run, oldest first.
 	ListRunningActionsJobsOfRunners(ctx context.Context, runnerIds []uuid.UUID) ([]ListRunningActionsJobsOfRunnersRow, error)
 	// Items assigned to the user and unassigned items the user created, on every
@@ -1238,6 +1257,9 @@ type Querier interface {
 	RemoveIssueLabel(ctx context.Context, arg RemoveIssueLabelParams) (int64, error)
 	RemovePullReviewRequest(ctx context.Context, arg RemovePullReviewRequestParams) (int64, error)
 	RenameRepo(ctx context.Context, arg RenameRepoParams) error
+	// A job of the last attempt runs again as it was evaluated then. A
+	// deployment has to be approved again.
+	RepeatActionsJob(ctx context.Context, arg RepeatActionsJobParams) error
 	RepoHasLFSObjects(ctx context.Context, repoID uuid.UUID) (bool, error)
 	// True while the hot copy holds pushes not yet in the remote journal.
 	RepoJournalDirty(ctx context.Context, id uuid.UUID) (bool, error)
@@ -1279,6 +1301,8 @@ type Querier interface {
 	SaveActionsGitHubImport(ctx context.Context, arg SaveActionsGitHubImportParams) error
 	SaveSharedTodo(ctx context.Context, arg SaveSharedTodoParams) (int64, error)
 	SaveSharedTodoPreference(ctx context.Context, arg SaveSharedTodoPreferenceParams) error
+	// Rows whose content matches pattern (ILIKE, escaped by the caller).
+	SearchActionsLogRows(ctx context.Context, arg SearchActionsLogRowsParams) ([]SearchActionsLogRowsRow, error)
 	SearchErvisioCodeGrantOrgs(ctx context.Context, arg SearchErvisioCodeGrantOrgsParams) ([]SearchErvisioCodeGrantOrgsRow, error)
 	// Issues of a repository matching every given filter. Modes: milestone_mode
 	// and assignee_mode are '' (no filter), 'none', 'any' or 'id'. query is a
@@ -1320,6 +1344,8 @@ type Querier interface {
 	// auto_labels are derived from the report (size-*, gpu, kvm).
 	SetActionsRunnerMetrics(ctx context.Context, arg SetActionsRunnerMetricsParams) error
 	SetActionsRunnerPaused(ctx context.Context, arg SetActionsRunnerPausedParams) (ActionsRunner, error)
+	// A pinned runner is left out of the automatic updates.
+	SetActionsRunnerPinned(ctx context.Context, arg SetActionsRunnerPinnedParams) (ActionsRunner, error)
 	SetActionsRunnerWake(ctx context.Context, arg SetActionsRunnerWakeParams) (ActionsRunner, error)
 	SetActionsScheduleNext(ctx context.Context, arg SetActionsScheduleNextParams) error
 	SetDeviceCodePoll(ctx context.Context, arg SetDeviceCodePollParams) error
@@ -1480,6 +1506,7 @@ type Querier interface {
 	UpsertActionsSecret(ctx context.Context, arg UpsertActionsSecretParams) (UpsertActionsSecretRow, error)
 	// ---- steps ----
 	UpsertActionsStep(ctx context.Context, arg UpsertActionsStepParams) error
+	UpsertActionsStepSummary(ctx context.Context, arg UpsertActionsStepSummaryParams) error
 	// ---- upload parts ----
 	UpsertActionsUploadPart(ctx context.Context, arg UpsertActionsUploadPartParams) error
 	UpsertActionsVariable(ctx context.Context, arg UpsertActionsVariableParams) (ActionsVariable, error)

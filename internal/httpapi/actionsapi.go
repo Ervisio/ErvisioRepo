@@ -35,6 +35,11 @@ type Actions interface {
 	CancelRun(ctx context.Context, who auth.Principal, owner, name string, runID uuid.UUID) error
 	CancelJob(ctx context.Context, who auth.Principal, owner, name string, jobID uuid.UUID) error
 	RerunRun(ctx context.Context, who auth.Principal, owner, name string, runID uuid.UUID) (actions.Run, error)
+	RerunFailed(ctx context.Context, who auth.Principal, owner, name string, runID uuid.UUID) (actions.Run, error)
+	RerunJob(ctx context.Context, who auth.Principal, owner, name string, jobID uuid.UUID) (actions.Run, error)
+	ListSummaries(ctx context.Context, who auth.Principal, owner, name string, runID uuid.UUID, attempt int32) ([]actions.StepSummary, bool, error)
+	SearchLog(ctx context.Context, who auth.Principal, owner, name string, jobID uuid.UUID, text string, from int64, limit int) ([]actions.LogLine, int64, bool, error)
+	ArtifactRepo(ctx context.Context, who auth.Principal, owner, name string, write bool) (repos.Repo, error)
 	ApproveRun(ctx context.Context, who auth.Principal, owner, name string, runID uuid.UUID) error
 	ApproveDeployment(ctx context.Context, who auth.Principal, owner, name string, jobID uuid.UUID, approve bool) error
 	Badge(ctx context.Context, who auth.Principal, owner, name, workflow, branch string) ([]byte, error)
@@ -59,6 +64,7 @@ type Actions interface {
 	DeleteRunner(ctx context.Context, sc actions.Scope, id uuid.UUID) error
 	SetRunnerPaused(ctx context.Context, who auth.Principal, sc actions.Scope, id uuid.UUID, paused bool, ip string) (actions.Runner, error)
 	SetRunnerLabels(ctx context.Context, who auth.Principal, sc actions.Scope, id uuid.UUID, labels []string, ip string) (actions.Runner, error)
+	SetRunnerPinned(ctx context.Context, who auth.Principal, sc actions.Scope, id uuid.UUID, pinned bool, ip string) (actions.Runner, error)
 	RequestRunnerUpdate(ctx context.Context, who auth.Principal, sc actions.Scope, id uuid.UUID, ip string) (actions.Runner, error)
 	RequestRunnerUpdates(ctx context.Context, who auth.Principal, sc actions.Scope, ip string) (int, string, error)
 	SetRunnerWake(ctx context.Context, who auth.Principal, sc actions.Scope, id uuid.UUID, in actions.RunnerWakeSettings, ip string) (actions.Runner, error)
@@ -114,6 +120,13 @@ type actionsResponse interface {
 	v1gen.GetActionsRunResponseObject
 	v1gen.ListActionsRunJobsResponseObject
 	v1gen.RerunActionsRunResponseObject
+	v1gen.RerunFailedActionsRunJobsResponseObject
+	v1gen.ListActionsRunArtifactsResponseObject
+	v1gen.ListActionsRunSummariesResponseObject
+	v1gen.DeleteActionsArtifactResponseObject
+	v1gen.DownloadActionsArtifactResponseObject
+	v1gen.RerunActionsJobResponseObject
+	v1gen.SetInstanceActionsRunnerPinnedResponseObject
 	v1gen.CancelActionsRunResponseObject
 	v1gen.ApproveActionsRunResponseObject
 	v1gen.GetActionsJobResponseObject
@@ -181,6 +194,13 @@ func actionsDTORun(r actions.Run) v1gen.ActionsRun {
 	if r.External {
 		out.External, out.HtmlUrl = &r.External, &r.HTMLURL
 	}
+	if r.Error != "" {
+		out.Error = &r.Error
+		if r.ErrorLine > 0 {
+			out.ErrorLine = &r.ErrorLine
+		}
+	}
+	out.Wait = actionsDTOWait(r.Wait)
 	return out
 }
 
@@ -199,11 +219,18 @@ func actionsDTOGitHubImport(g actions.GitHubImport) v1gen.ActionsGitHubImport {
 }
 
 func actionsDTOJob(j actions.Job) v1gen.ActionsJob {
-	return v1gen.ActionsJob{Id: j.ID, RunId: j.RunID, Key: j.Key, Name: j.Name, Needs: nonNil(j.Needs),
+	out := v1gen.ActionsJob{Id: j.ID, RunId: j.RunID, Key: j.Key, Name: j.Name, Needs: nonNil(j.Needs),
 		Status: v1gen.ActionsJobStatus(j.Status), Conclusion: j.Conclusion, Environment: j.Environment,
 		CancelRequested: j.CancelRequested, Approved: j.Approved, RunsOn: nonNil(j.RunsOn), Runner: j.Runner,
 		Reusable: j.Reusable, Caller: j.Caller, LogLength: j.LogLength, LogExpired: j.LogExpired, Url: j.URL, StartedAt: j.StartedAt,
-		CompletedAt: j.CompletedAt}
+		CompletedAt: j.CompletedAt, QueuedAt: j.QueuedAt, Wait: actionsDTOWait(j.Wait)}
+	if j.CarriedOver {
+		out.CarriedOver = &j.CarriedOver
+	}
+	if j.RetryOf != uuid.Nil {
+		out.RetryOf = &j.RetryOf
+	}
+	return out
 }
 
 func actionsDTOStep(s actions.Step) v1gen.ActionsStep {
@@ -234,6 +261,7 @@ func actionsDTORunner(r actions.Runner) v1gen.ActionsRunner {
 		LastSeenAt: r.LastSeenAt, CreatedAt: r.CreatedAt, Metrics: actionsDTORunnerMetrics(r.Metrics),
 		Jobs: mapList(r.Jobs, actionsDTORunnerJob), UpdateAvailable: r.UpdateAvailable, UpdatePending: r.UpdatePending,
 		UpdateVersion: optStr(r.UpdateVersion), UpdateError: optStr(r.UpdateError), SelfUpdate: r.SelfUpdate,
+		UpdatePinned: r.UpdatePinned, UpdateMode: v1gen.ActionsRunnerUpdateMode(r.UpdateMode), UpdateCommand: optStr(r.UpdateCommand),
 		Wake: actionsDTORunnerWake(r.Wake)}
 }
 
@@ -467,6 +495,15 @@ func (s *v1Server) GetActionsJobLog(ctx context.Context, req v1gen.GetActionsJob
 		return errActionsUnavailable, nil
 	}
 	from := deref(req.Params.From)
+	if q := deref(req.Params.Q); q != "" {
+		lines, next, complete, err := s.actions.SearchLog(ctx, principal(ctx), req.Owner, req.Name, req.JobId, q, from, deref(req.Params.Limit))
+		if err != nil {
+			return actionsFail(err, http.MethodGet, jobPath(req.JobId)+"/logs")
+		}
+		page := actionsDTOLogPage(lines, from, complete)
+		page.Next = next
+		return v1gen.GetActionsJobLog200JSONResponse(page), nil
+	}
 	lines, complete, err := s.actions.ReadLog(ctx, principal(ctx), req.Owner, req.Name, req.JobId, from, deref(req.Params.Limit))
 	if err != nil {
 		return actionsFail(err, http.MethodGet, jobPath(req.JobId)+"/logs")

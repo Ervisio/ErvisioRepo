@@ -1,6 +1,6 @@
 -- name: GetActionsResultsJob :one
 -- The job a runtime token was issued for, with what cache scoping needs.
-SELECT j.id AS job_id, j.run_id, j.repo_id, j.status AS job_status, r.ref, r.event,
+SELECT j.id AS job_id, j.run_id, j.repo_id, j.attempt, j.status AS job_status, r.ref, r.event,
        coalesce(r.event_payload -> 'pull_request' -> 'base' ->> 'ref', '')::text AS base_ref,
        p.default_branch
 FROM actions_jobs j
@@ -115,21 +115,31 @@ LIMIT @lim;
 -- ---- artifacts ----
 
 -- name: CreateActionsArtifact :one
--- Creates an artifact, or restarts an upload not finalized yet. A
--- finalized artifact of the same name returns no row.
-INSERT INTO actions_artifacts (repo_id, run_id, job_id, name, mime_type, expires_at)
-VALUES (@repo_id, @run_id, @job_id, @name, @mime_type, @expires_at)
-ON CONFLICT (run_id, name) DO UPDATE
+-- Creates an artifact of a run attempt, or restarts an upload not finalized
+-- yet or left by a job that was lost and runs again. Any other finalized
+-- artifact of the same name returns no row.
+INSERT INTO actions_artifacts (repo_id, run_id, attempt, job_id, name, mime_type, expires_at)
+VALUES (@repo_id, @run_id, @attempt, @job_id, @name, @mime_type, @expires_at)
+ON CONFLICT (run_id, name, attempt) DO UPDATE
 SET job_id = EXCLUDED.job_id, mime_type = EXCLUDED.mime_type, expires_at = EXCLUDED.expires_at,
-    size = 0, digest = '', storage_key = '', created_at = now()
+    size = 0, digest = '', storage_key = '', finalized = false, finalized_at = NULL, created_at = now()
 WHERE NOT actions_artifacts.finalized
+   OR EXISTS (SELECT 1 FROM actions_jobs j WHERE j.id = actions_artifacts.job_id AND j.superseded)
 RETURNING *;
 
 -- name: GetActionsArtifact :one
 SELECT * FROM actions_artifacts WHERE id = @id;
 
 -- name: GetActionsArtifactByName :one
-SELECT * FROM actions_artifacts WHERE run_id = @run_id AND name = @name;
+SELECT * FROM actions_artifacts WHERE run_id = @run_id AND name = @name AND attempt = @attempt;
+
+-- name: GetNewestActionsArtifactByName :one
+-- What a job of an attempt downloads: the artifact of that attempt, else the
+-- one of the closest earlier attempt.
+SELECT * FROM actions_artifacts
+WHERE run_id = @run_id AND name = @name AND attempt <= @attempt AND finalized AND expires_at > now()
+ORDER BY attempt DESC
+LIMIT 1;
 
 -- name: SetActionsArtifactBlob :one
 UPDATE actions_artifacts SET storage_key = @storage_key, size = @size, digest = @digest
@@ -142,26 +152,43 @@ WHERE id = @id AND NOT finalized AND storage_key <> ''
 RETURNING *;
 
 -- name: ListActionsArtifacts :many
-SELECT * FROM actions_artifacts
-WHERE run_id = @run_id AND finalized AND expires_at > now()
+-- The artifacts a job of an attempt sees: the newest of each name up to it.
+SELECT DISTINCT ON (name) * FROM actions_artifacts
+WHERE run_id = @run_id AND attempt <= @attempt AND finalized AND expires_at > now()
   AND (sqlc.narg('name')::text IS NULL OR name = sqlc.narg('name'))
   AND (sqlc.narg('id')::bigint IS NULL OR id = sqlc.narg('id'))
-ORDER BY id;
+ORDER BY name, attempt DESC;
+
+-- name: ListRunActionsArtifacts :many
+-- The artifacts of a run as of an attempt, the newest of each name, and
+-- whether the run is tied to a release (see ListUnreleasedActionsArtifacts).
+SELECT DISTINCT ON (a.name) sqlc.embed(a),
+    (r.event = 'release' OR r.ref LIKE 'refs/tags/%'
+     OR EXISTS (SELECT 1 FROM releases rel WHERE rel.repo_id = r.repo_id AND rel.commit_sha = r.sha))::boolean AS released
+FROM actions_artifacts a
+JOIN actions_runs r ON r.id = a.run_id
+WHERE a.repo_id = @repo_id AND a.run_id = @run_id AND a.attempt <= @attempt AND a.finalized
+ORDER BY a.name, a.attempt DESC;
 
 -- name: ListRepoActionsArtifacts :many
--- Finalized artifacts of a repository, newest first (/api/v3 listings).
-SELECT * FROM actions_artifacts
-WHERE repo_id = @repo_id AND finalized
-  AND (sqlc.narg('run_id')::uuid IS NULL OR run_id = sqlc.narg('run_id')::uuid)
-  AND (sqlc.narg('name')::text IS NULL OR name = sqlc.narg('name')::text)
-ORDER BY id DESC
+-- Finalized artifacts of a repository, newest first (/api/v3 listings). For
+-- one run, an artifact uploaded again by a later attempt shows once.
+SELECT a.* FROM actions_artifacts a
+WHERE a.repo_id = @repo_id AND a.finalized
+  AND (sqlc.narg('run_id')::uuid IS NULL OR (a.run_id = sqlc.narg('run_id')::uuid AND NOT EXISTS (
+      SELECT 1 FROM actions_artifacts n
+      WHERE n.run_id = a.run_id AND n.name = a.name AND n.finalized AND n.attempt > a.attempt)))
+  AND (sqlc.narg('name')::text IS NULL OR a.name = sqlc.narg('name')::text)
+ORDER BY a.id DESC
 LIMIT @lim OFFSET @off;
 
 -- name: CountRepoActionsArtifacts :one
-SELECT count(*) FROM actions_artifacts
-WHERE repo_id = @repo_id AND finalized
-  AND (sqlc.narg('run_id')::uuid IS NULL OR run_id = sqlc.narg('run_id')::uuid)
-  AND (sqlc.narg('name')::text IS NULL OR name = sqlc.narg('name')::text);
+SELECT count(*) FROM actions_artifacts a
+WHERE a.repo_id = @repo_id AND a.finalized
+  AND (sqlc.narg('run_id')::uuid IS NULL OR (a.run_id = sqlc.narg('run_id')::uuid AND NOT EXISTS (
+      SELECT 1 FROM actions_artifacts n
+      WHERE n.run_id = a.run_id AND n.name = a.name AND n.finalized AND n.attempt > a.attempt)))
+  AND (sqlc.narg('name')::text IS NULL OR a.name = sqlc.narg('name')::text);
 
 -- name: DeleteActionsArtifact :exec
 DELETE FROM actions_artifacts WHERE id = @id;

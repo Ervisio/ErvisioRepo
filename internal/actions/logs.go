@@ -113,7 +113,7 @@ func (s *Service) appendLogRows(ctx context.Context, jobID uuid.UUID, from int64
 				at = s.now()
 			}
 			p.Ats = append(p.Ats, pgtype.Timestamptz{Time: at, Valid: true})
-			p.Contents = append(p.Contents, truncate(strings.ToValidUTF8(c, "�"), maxLogRowBytes))
+			p.Contents = append(p.Contents, truncate(printable(c), maxLogRowBytes))
 		}
 		if err := q.InsertActionsLogRows(ctx, p); err != nil {
 			return fmt.Errorf("insert log rows: %w", err)
@@ -129,6 +129,12 @@ func (s *Service) appendLogRows(ctx context.Context, jobID uuid.UUID, from int64
 	}
 	s.notifyLog(ctx, jobID, length)
 	return length, nil
+}
+
+// printable makes s storable: PostgreSQL text holds neither invalid UTF-8
+// nor NUL bytes, and one such row would block the rest of its log.
+func printable(s string) string {
+	return strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\x00", "")
 }
 
 func (s *Service) notifyLog(ctx context.Context, jobID uuid.UUID, length int64) {
@@ -249,6 +255,51 @@ func (s *Service) readLog(ctx context.Context, job dbgen.ActionsJob, from int64,
 		return nil, fmt.Errorf("read archived log: %w", err)
 	}
 	return out, nil
+}
+
+// searchLog returns up to limit rows from index from that contain text,
+// whatever the case, and the index to go on from.
+func (s *Service) searchLog(ctx context.Context, job dbgen.ActionsJob, text string, from int64, limit int) ([]LogLine, int64, error) {
+	if limit <= 0 || limit > logPage {
+		limit = logPage
+	}
+	from = max(from, 0)
+	var out []LogLine
+	if job.LogKey == "" {
+		pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(text) + "%"
+		rows, err := s.q.SearchActionsLogRows(ctx, dbgen.SearchActionsLogRowsParams{JobID: job.ID, FromIdx: from,
+			Pattern: pattern, Lim: int32(limit)})
+		if err != nil {
+			return nil, 0, fmt.Errorf("search log rows: %w", err)
+		}
+		for _, r := range rows {
+			out = append(out, LogLine{Index: r.Idx, Time: r.At.Time, Content: r.Content})
+		}
+	} else {
+		rc, err := s.archived(ctx, job)
+		if err != nil {
+			return nil, 0, err
+		}
+		defer func() { _ = rc.Close() }()
+		want := strings.ToLower(text)
+		sc := bufio.NewScanner(rc)
+		sc.Buffer(make([]byte, 0, 64<<10), 2*maxLogRowBytes)
+		for i := int64(0); sc.Scan() && len(out) < limit; i++ {
+			if i < from {
+				continue
+			}
+			if l := parseArchivedLine(i, sc.Text()); strings.Contains(strings.ToLower(l.Content), want) {
+				out = append(out, l)
+			}
+		}
+		if err := sc.Err(); err != nil {
+			return nil, 0, fmt.Errorf("search archived log: %w", err)
+		}
+	}
+	if len(out) == limit {
+		return out, out[limit-1].Index + 1, nil
+	}
+	return out, max(job.LogLength, from), nil
 }
 
 func parseArchivedLine(i int64, line string) LogLine {
