@@ -34,3 +34,15 @@ export const queryClient: QueryClient = new QueryClient({
     onSuccess: () => void queryClient.invalidateQueries({ refetchType: "none" }),
   }),
 });
+
+// Another person at the same tab (a sign-in, a different account) may see more or less of the same pages: what was
+// loaded for the previous one is old at once, not in half a minute.
+let who: string | undefined;
+queryClient.getQueryCache().subscribe(({ type, query }) => {
+  if (type !== "updated" || query.queryKey.length !== 1 || query.queryKey[0] !== "user") return;
+  const now = (query.state.data as { id?: string } | undefined)?.id ?? (query.state.status === "error" ? "" : undefined);
+  if (now === undefined || now === who) return;
+  const first = who === undefined;
+  who = now;
+  if (!first) void queryClient.invalidateQueries({ predicate: (q) => q !== query });
+});

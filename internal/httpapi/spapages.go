@@ -53,8 +53,8 @@ type spaPage struct {
 	data func(c *pageCall)
 }
 
-// spaRoutes are the pages by chi pattern. A route missing here still works,
-// only slower: but its pages answer 404, so keep it in step with router.tsx.
+// spaRoutes are the pages by chi pattern, in step with router.tsx: a route
+// missing here works, only without its preloads.
 var spaRoutes = map[string]spaPage{
 	"/": {scripts: []string{"Home.tsx"}, data: func(c *pageCall) {
 		if c.signedIn {
@@ -202,6 +202,9 @@ type spaPages struct {
 	// scripts are the head links of each module of the manifest with its
 	// imports, without the ones index.html has already.
 	scripts map[string][]string
+	// sections are the fixed first segments of the routes, and the third
+	// ones of the repository pages as "*/actions".
+	sections map[string]bool
 }
 
 type manifestChunk struct {
@@ -211,8 +214,15 @@ type manifestChunk struct {
 }
 
 func newSPAPages(d Deps) *spaPages {
-	p := &spaPages{d: d, routes: chi.NewRouter(), scripts: map[string][]string{}}
+	p := &spaPages{d: d, routes: chi.NewRouter(), scripts: map[string][]string{}, sections: map[string]bool{}}
 	for pattern := range spaRoutes {
+		seg := strings.Split(strings.Trim(pattern, "/"), "/")
+		switch {
+		case !strings.HasPrefix(seg[0], "{"):
+			p.sections[seg[0]] = seg[0] != ""
+		case len(seg) > 2:
+			p.sections["*/"+seg[2]] = true
+		}
 		p.routes.Get(pattern, func(http.ResponseWriter, *http.Request) {})
 	}
 	raw, err := fs.ReadFile(d.Web, ".vite/manifest.json")
@@ -253,6 +263,14 @@ func newSPAPages(d Deps) *spaPages {
 		}
 	}
 	return p
+}
+
+// section reports whether path is below a page of the app (/admin/...,
+// /{owner}/{name}/actions/...): a deeper address may be a route that
+// spaRoutes does not list yet, so it is not called missing.
+func (p *spaPages) section(path string) bool {
+	seg := strings.Split(strings.Trim(path, "/"), "/")
+	return p.sections[seg[0]] || len(seg) > 2 && p.sections["*/"+seg[2]]
 }
 
 // links lists the head links that load chunk key and everything it imports.
@@ -338,8 +356,13 @@ func (p *spaPages) view(r *http.Request) spaView {
 	if path == "" {
 		path = "/"
 	}
-	page, known := spaRoutes[p.routes.Find(c.route, http.MethodGet, path)]
-	c.out.missing = !known
+	pattern := p.routes.Find(c.route, http.MethodGet, path)
+	page, known := spaRoutes[pattern]
+	if first, _, _ := strings.Cut(path[1:], "/"); strings.HasPrefix(pattern, "/{owner}") && p.sections[first] {
+		// /login/x is not the repository x of login: the name is reserved.
+		page, known = spaPage{}, false
+	}
+	c.out.missing = !known && !p.section(path)
 	c.out.head = append(c.out.head, p.scripts["src/i18n/"+lang+".ts"]...)
 	for _, s := range page.scripts {
 		c.out.head = append(c.out.head, p.scripts[spaScripts+s]...)

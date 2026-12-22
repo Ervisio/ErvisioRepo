@@ -67,7 +67,7 @@ export const usePullFiles = (owner: string, name: string, number: number) =>
   useQuery({ queryKey: key(owner, name, "files", number), queryFn: () => request<PullFile[]>("GET", `${base(owner, name)}/${number}/files`) });
 
 export const usePullDiff = (owner: string, name: string, number: number) =>
-  useQuery({ queryKey: key(owner, name, "diff", number), queryFn: () => request<Diff>("GET", `${base(owner, name)}/${number}/diff`) });
+  useQuery({ queryKey: key(owner, name, "diff", number), queryFn: () => request<Diff>("GET", `${base(owner, name)}/${number}/diff`), refetchOnWindowFocus: false });
 
 export const useMergeability = (owner: string, name: string, number: number, enabled = true) =>
   useQuery({

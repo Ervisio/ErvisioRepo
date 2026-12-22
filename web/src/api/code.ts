@@ -227,7 +227,12 @@ export const useLanguages = (owner: string, name: string, ref: string) =>
   useCode<LanguageList>(owner, name, ["languages", ref], `/languages${qs({ ref })}`);
 
 export const useCompare = (owner: string, name: string, base: string, head: string) =>
-  useCode<Comparison>(owner, name, ["compare", base, head], `/compare${qs({ base, head })}`, base !== "" && head !== "", isFullSha(base) ? head : "");
+  useQuery({
+    ...codeQuery<Comparison>(owner, name, ["compare", base, head], `/compare${qs({ base, head })}`, isFullSha(base) ? head : ""),
+    enabled: base !== "" && head !== "",
+    // A large answer nobody expects to change while reading it.
+    refetchOnWindowFocus: false,
+  });
 
 export type CodeSearch = { q: string; ref: string; path: string; regexp: boolean; ignoreCase: boolean };
 
