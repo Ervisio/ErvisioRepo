@@ -40,8 +40,12 @@ func (s *v1Server) ListTreeFiles(ctx context.Context, req v1gen.ListTreeFilesReq
 	if fail != nil || err != nil {
 		return pageResponse(fail), err
 	}
+	limit := 1000
+	if p.Limit != nil {
+		limit = *p.Limit
+	}
 	list, err := s.browse.TreeFiles(ctx, gitRepo(repo), gitbrowse.TreeFilesQuery{Ref: deref(p.Ref), Path: deref(p.Path),
-		Glob: deref(p.Glob), Depth: deref(p.Depth), Offset: int(deref(p.Offset)), Limit: deref(p.Limit)})
+		Glob: deref(p.Glob), Depth: deref(p.Depth), Offset: int(deref(p.Offset)), Limit: limit})
 	if err != nil {
 		return browsePageFail(err, http.MethodGet, suffix)
 	}

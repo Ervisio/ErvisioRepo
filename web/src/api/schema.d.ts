@@ -4551,8 +4551,9 @@ export interface paths {
          * The files of a ref as a flat list
          * @description Every file under path, in path order, whatever its depth. glob keeps
          *     the matching ones: "*" and "?" stay inside a directory, "**" crosses
-         *     them, a pattern without "/" matches the file name at any depth, "!"
-         *     in front excludes and commas separate patterns. With depth, the
+         *     them, "{a,b}" is either, a pattern without "/" matches the name at
+         *     any depth, one that matches a directory stands for what it contains,
+         *     "!" in front excludes and commas separate patterns. With depth, the
          *     directories at that depth are listed in place of what they contain,
          *     unless a glob is given.
          */
@@ -14305,9 +14306,9 @@ export interface components {
         /** @description Directory path; empty means the root */
         CodePath: string;
         /**
-         * @description Path patterns separated by commas, e.g. "*.go,!*_test.go": "**"
-         *     crosses directories, "!" excludes, a pattern without "/" matches the
-         *     name at any depth
+         * @description Path patterns separated by commas, e.g. "*.{ts,tsx},!node_modules":
+         *     "**" crosses directories, "!" excludes, a pattern without "/" matches
+         *     the name of a file or a directory at any depth
          */
         CodeGlob: string;
         /** @description File path */
@@ -21488,9 +21489,9 @@ export interface operations {
                 /** @description Directory path; empty means the root */
                 path?: components["parameters"]["CodePath"];
                 /**
-                 * @description Path patterns separated by commas, e.g. "*.go,!*_test.go": "**"
-                 *     crosses directories, "!" excludes, a pattern without "/" matches the
-                 *     name at any depth
+                 * @description Path patterns separated by commas, e.g. "*.{ts,tsx},!node_modules":
+                 *     "**" crosses directories, "!" excludes, a pattern without "/" matches
+                 *     the name of a file or a directory at any depth
                  */
                 glob?: components["parameters"]["CodeGlob"];
                 /** @description Levels below path to list; everything when missing */
@@ -21620,9 +21621,9 @@ export interface operations {
                 ignoreCase?: boolean;
                 limit?: number;
                 /**
-                 * @description Path patterns separated by commas, e.g. "*.go,!*_test.go": "**"
-                 *     crosses directories, "!" excludes, a pattern without "/" matches the
-                 *     name at any depth
+                 * @description Path patterns separated by commas, e.g. "*.{ts,tsx},!node_modules":
+                 *     "**" crosses directories, "!" excludes, a pattern without "/" matches
+                 *     the name of a file or a directory at any depth
                  */
                 glob?: components["parameters"]["CodeGlob"];
                 /** @description Lines to return before and after each match */

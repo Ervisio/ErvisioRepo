@@ -11351,9 +11351,9 @@ type SearchCodeParams struct {
 	IgnoreCase *bool `form:"ignoreCase,omitempty" json:"ignoreCase,omitempty"`
 	Limit      *int  `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Glob Path patterns separated by commas, e.g. "*.go,!*_test.go": "**"
-	// crosses directories, "!" excludes, a pattern without "/" matches the
-	// name at any depth
+	// Glob Path patterns separated by commas, e.g. "*.{ts,tsx},!node_modules":
+	// "**" crosses directories, "!" excludes, a pattern without "/" matches
+	// the name of a file or a directory at any depth
 	Glob *CodeGlob `form:"glob,omitempty" json:"glob,omitempty"`
 
 	// Context Lines to return before and after each match
@@ -11397,9 +11397,9 @@ type ListTreeFilesParams struct {
 	// Path Directory path; empty means the root
 	Path *CodePath `form:"path,omitempty" json:"path,omitempty"`
 
-	// Glob Path patterns separated by commas, e.g. "*.go,!*_test.go": "**"
-	// crosses directories, "!" excludes, a pattern without "/" matches the
-	// name at any depth
+	// Glob Path patterns separated by commas, e.g. "*.{ts,tsx},!node_modules":
+	// "**" crosses directories, "!" excludes, a pattern without "/" matches
+	// the name of a file or a directory at any depth
 	Glob *CodeGlob `form:"glob,omitempty" json:"glob,omitempty"`
 
 	// Depth Levels below path to list; everything when missing

@@ -43,6 +43,9 @@ func (s *Service) prepareChanges(ctx context.Context, rp, parent string, changes
 	for i := range changes {
 		c := &changes[i]
 		c.cur = entries[c.source()]
+		if dir := movedAbove(c.source(), changes, entries); dir != "" && c.cur.oid != "" {
+			return invalidf("%q moves with %q: change it in another commit", c.source(), dir)
+		}
 		if c.Op == OpWrite {
 			c.Op = OpUpdate
 			if c.cur.oid == "" {
@@ -123,6 +126,17 @@ func checkEntry(c *FileEdit, entries map[string]treeEntry, gone map[string]bool)
 		return invalidf("%q is not a regular file", c.source())
 	}
 	return nil
+}
+
+// movedAbove returns the directory above p that one of changes moves, ""
+// when none does.
+func movedAbove(p string, changes []FileEdit, entries map[string]treeEntry) string {
+	for i := range changes {
+		if c := &changes[i]; c.Op == OpMove && strings.HasPrefix(p, c.From+"/") && entries[c.From].typ == "tree" {
+			return c.From
+		}
+	}
+	return ""
 }
 
 // checkParents refuses a path below something that is, or becomes, a file.

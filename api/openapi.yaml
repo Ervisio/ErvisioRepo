@@ -6898,8 +6898,9 @@ paths:
       description: |
         Every file under path, in path order, whatever its depth. glob keeps
         the matching ones: "*" and "?" stay inside a directory, "**" crosses
-        them, a pattern without "/" matches the file name at any depth, "!"
-        in front excludes and commas separate patterns. With depth, the
+        them, "{a,b}" is either, a pattern without "/" matches the name at
+        any depth, one that matches a directory stands for what it contains,
+        "!" in front excludes and commas separate patterns. With depth, the
         directories at that depth are listed in place of what they contain,
         unless a glob is given.
       security:
@@ -15164,9 +15165,9 @@ components:
       name: glob
       in: query
       description: |
-        Path patterns separated by commas, e.g. "*.go,!*_test.go": "**"
-        crosses directories, "!" excludes, a pattern without "/" matches the
-        name at any depth
+        Path patterns separated by commas, e.g. "*.{ts,tsx},!node_modules":
+        "**" crosses directories, "!" excludes, a pattern without "/" matches
+        the name of a file or a directory at any depth
       schema:
         type: string
         maxLength: 1000
