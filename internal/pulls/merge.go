@@ -137,6 +137,9 @@ func (s *Service) merge(ctx context.Context, who auth.Principal, r repos.Repo, n
 	}
 	p.BaseSha = baseSHA
 	if s.o.Protection != nil {
+		if err := s.o.Protection.CheckConnectorMerge(ctx, who, l.Path, baseSHA, p.HeadSha); err != nil {
+			return "", err
+		}
 		st, err := s.o.Protection.PullRequestStatus(ctx, s.prInput(l, i, p))
 		if err != nil {
 			return "", fmt.Errorf("protection status: %w", err)
@@ -405,6 +408,9 @@ func (s *Service) EnableAutoMerge(ctx context.Context, who auth.Principal, owner
 	if p.MergedAt.Valid || i.State != issues.StateOpen {
 		return Pull{}, fmt.Errorf("%w: the pull request is not open", ErrConflict)
 	}
+	if err := s.checkConnectorAutoMerge(ctx, who, r, p); err != nil {
+		return Pull{}, err
+	}
 	err = s.tx(ctx, func(q *dbgen.Queries) error {
 		np, err := q.SetPullAutoMerge(ctx, dbgen.SetPullAutoMergeParams{AutoMergeMethod: method, AutoMergeBy: nullID(who.Actor()),
 			AutoMergeTitle: in.Title, AutoMergeMessage: in.Message, AutoMergeDelete: in.DeleteBranch, IssueID: p.IssueID})
@@ -426,6 +432,27 @@ func (s *Service) EnableAutoMerge(ctx context.Context, who auth.Principal, owner
 		return Pull{}, err
 	}
 	return s.one(ctx, who.Actor(), r, i, p)
+}
+
+// checkConnectorAutoMerge checks an auto-merge like the merge it leads to:
+// that one runs later, as the user.
+func (s *Service) checkConnectorAutoMerge(ctx context.Context, who auth.Principal, r repos.Repo, p dbgen.PullRequest) error {
+	if who.Connector == nil || s.o.Protection == nil {
+		return nil
+	}
+	l, err := s.acquire(ctx, r.ID, gitstore.Read)
+	if err != nil {
+		return err
+	}
+	defer l.Release()
+	base, err := git.ResolveRef(ctx, l.Path, nil, "refs/heads/"+p.BaseRef)
+	if err != nil {
+		return fmt.Errorf("resolve base: %w", err)
+	}
+	if base == "" {
+		return notMergeable(fmt.Sprintf("the base branch %s does not exist", p.BaseRef))
+	}
+	return s.o.Protection.CheckConnectorMerge(ctx, who, l.Path, base, p.HeadSha)
 }
 
 // DisableAutoMerge cancels a pending auto-merge.

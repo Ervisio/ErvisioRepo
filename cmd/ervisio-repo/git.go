@@ -84,7 +84,7 @@ func setupGitTransports(cfg *config.Config, pool *pgxpool.Pool, t *gitstore.Tier
 	}
 	requests := auth.NewLimiter(auth.LimiterConfig{ActionsPerHour: g.RequestsPerHour}, nil)
 	h, err := githttp.New(githttp.Options{
-		Transport: ts, Repos: rs, Tokens: &auth.Tokens{Store: dbgen.New(pool), Jobs: jobTokens, Apps: appTokens}, Sessions: ids.Sessions,
+		Transport: ts, Repos: rs, Tokens: &auth.Tokens{Store: dbgen.New(pool), Jobs: jobTokens, Apps: appTokens, Git: creds}, Sessions: ids.Sessions,
 		Cookies: auth.CookiesFor(cfg.Server.PublicURL), TrustedProxies: proxies, Proxies: watch,
 		Failures: ids.Limiter, Requests: requests, LFS: lfsHTTP, Log: log.With("component", "git-http"),
 	})

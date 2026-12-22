@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -19,13 +21,20 @@ import (
 // That handler serves its tools through the /api/v1 router in-process with
 // the connector Principal in the context: Authorize then applies
 // ConnectorCheck to each operation, and the repository service bounds the
-// repository permission (repos.Facts) and the destructive actions.
+// repository permission (repos.Facts) and the destructive actions. A
+// temporary Git credential of a connection carries the same grant, narrowed
+// to one repository (GitCredential); what a ref update may do is checked by
+// the hooks (internal/protection).
 
 // ConnectorGrant is what a user allowed an MCP client.
 type ConnectorGrant struct {
 	ID       uuid.UUID
 	AppID    uuid.UUID
 	ClientID string
+	// Name is the one the user gave the connection, "" for older ones.
+	Name string
+	// FamilyID is the sign-in the token descends from.
+	FamilyID uuid.UUID
 	// Permissions holds App repository permissions and the account areas
 	// of authz (profile, notifications, todos, orgs, admin).
 	Permissions authz.AppPermissions
@@ -37,12 +46,22 @@ type ConnectorGrant struct {
 	// Destructive allows deletions, transfers, visibility changes, history
 	// rewrites and weaker protection rules.
 	Destructive bool
+	// GitAccess allows temporary Git credentials.
+	GitAccess bool
+	// ExpiresAt is when the connection stops working; zero for never.
+	ExpiresAt time.Time
+}
+
+// Expired reports whether the connection ran out. It then covers and allows
+// nothing until the user renews it.
+func (g *ConnectorGrant) Expired() bool {
+	return g != nil && !g.ExpiresAt.IsZero() && !time.Now().Before(g.ExpiresAt)
 }
 
 // Covers reports whether the grant reaches repository repoID owned by
 // ownerID.
 func (g *ConnectorGrant) Covers(repoID, ownerID uuid.UUID) bool {
-	if g == nil {
+	if g == nil || g.Expired() {
 		return false
 	}
 	return g.AllRepos || slices.Contains(g.RepoIDs, repoID) || slices.Contains(g.OwnerIDs, ownerID)
@@ -52,7 +71,7 @@ func (g *ConnectorGrant) Covers(repoID, ownerID uuid.UUID) bool {
 // at level ("read" or "write"). It does not check that the user is an
 // instance admin for the admin area: Principal.ConnectorAllows does.
 func (g *ConnectorGrant) Allows(name, level string) bool {
-	return g != nil && g.Permissions.Has(name, level)
+	return g != nil && !g.Expired() && g.Permissions.Has(name, level)
 }
 
 // ConnectorAllows reports whether a connector caller may use name at level;
@@ -72,7 +91,26 @@ func (p Principal) ConnectorAllows(name, level string) bool {
 // change the visibility of things: always, except a connector token whose
 // grant lacks the destructive flag.
 func (p Principal) AllowsDestructive() bool {
-	return p.Connector == nil || p.Connector.Destructive
+	return p.Connector == nil || p.Connector.Destructive && !p.Connector.Expired()
+}
+
+// GitCredential is the temporary Git credential of a connection a caller
+// used: it is valid for one repository, and only for Git over HTTPS and LFS.
+type GitCredential struct {
+	ID     uuid.UUID
+	RepoID uuid.UUID
+	// Write is whether it may push.
+	Write bool
+}
+
+// For reports whether the caller may use repository id: always without a
+// temporary credential.
+func (c *GitCredential) For(id uuid.UUID) bool { return c == nil || c.RepoID == id }
+
+// GitCredentialLookup resolves temporary Git credentials. Errors are
+// ErrNoToken or one that wraps it.
+type GitCredentialLookup interface {
+	LookupGitCredential(ctx context.Context, token string) (Principal, error)
 }
 
 // ConnectorLookup resolves the grant behind a connector token. It returns
@@ -97,6 +135,49 @@ type ConnectorDenied struct {
 
 func (e *ConnectorDenied) Error() string { return e.Msg }
 
+// ScopeDestructive is the Scope of a refusal for lack of the destructive
+// switch.
+const ScopeDestructive = "destructive"
+
+// The words of the refusals: internal/mcp reads them to offer the user what
+// is missing.
+const (
+	msgNotDestructive = "the connection does not allow destructive actions"
+	msgLacks          = "the connection lacks the permission "
+)
+
+// DeniedDestructive refuses a connection without the destructive switch.
+// what, when not empty, says what it asked for.
+func DeniedDestructive(what string) *ConnectorDenied {
+	return &ConnectorDenied{Status: http.StatusForbidden, Msg: withReason(msgNotDestructive, what), Scope: ScopeDestructive}
+}
+
+// DeniedPermission refuses a connection without permission name at level.
+func DeniedPermission(name, level, what string) *ConnectorDenied {
+	return &ConnectorDenied{Status: http.StatusForbidden, Msg: withReason(msgLacks+name+":"+level, what), Scope: name}
+}
+
+func withReason(msg, what string) string {
+	if what == "" {
+		return msg
+	}
+	return msg + ": " + what
+}
+
+var lacksRE = regexp.MustCompile(regexp.QuoteMeta(msgLacks) + `([a-z_]+):(read|write)`)
+
+// ConnectorLacks reads what a refusal says is missing: a permission with its
+// level, or ScopeDestructive.
+func ConnectorLacks(detail string) (name, level string, ok bool) {
+	if strings.Contains(detail, msgNotDestructive) {
+		return ScopeDestructive, "", true
+	}
+	if m := lacksRE.FindStringSubmatch(detail); m != nil {
+		return m[1], m[2], true
+	}
+	return "", "", false
+}
+
 // ConnectorCheck reports whether connector caller p may call method on
 // path, a /api/v1 path with or without its prefix; nil when allowed or when
 // p is not a connector. Credential and account security routes are never
@@ -108,13 +189,15 @@ func ConnectorCheck(p Principal, method, path string) error {
 	if p.Connector == nil {
 		return nil
 	}
+	if p.Connector.Expired() {
+		return &ConnectorDenied{Status: http.StatusForbidden, Msg: "the connection has expired"}
+	}
 	need, ok := ConnectorNeed(method, path)
 	if !ok {
 		return &ConnectorDenied{Status: http.StatusForbidden, Msg: "this operation is not available to connectors"}
 	}
 	if method == http.MethodDelete && !p.Connector.Destructive && !reopensThread(path) {
-		return &ConnectorDenied{Status: http.StatusForbidden, Msg: "the connection does not allow destructive actions",
-			Scope: "destructive"}
+		return DeniedDestructive("")
 	}
 	if need == "" {
 		return nil
@@ -124,8 +207,7 @@ func ConnectorCheck(p Principal, method, path string) error {
 		level = authz.AppRead
 	}
 	if !p.ConnectorAllows(need, level) {
-		return &ConnectorDenied{Status: http.StatusForbidden, Msg: "the connection lacks the permission " + need + ":" + level,
-			Scope: need}
+		return DeniedPermission(need, level, "")
 	}
 	return nil
 }

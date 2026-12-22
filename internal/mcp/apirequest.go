@@ -52,7 +52,7 @@ func apiRequest(c *call, a args) (any, error) {
 	}
 	var denied *auth.ConnectorDenied
 	if err := auth.ConnectorCheck(c.p, method, clean); errors.As(err, &denied) {
-		return nil, c.deniedError(denied.Msg + ".")
+		return nil, c.refused(denied)
 	}
 	q, err := url.ParseQuery(rawQuery)
 	if err != nil {
@@ -73,7 +73,7 @@ func apiRequest(c *call, a args) (any, error) {
 		return nil, err
 	}
 	if !r.ok() {
-		return nil, c.problem(r)
+		return nil, c.fail(escaped, r)
 	}
 	out := map[string]any{"status": r.status}
 	if len(r.body) == 0 {

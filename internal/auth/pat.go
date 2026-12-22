@@ -95,6 +95,18 @@ func NewInstallationToken() (token string, hash []byte) {
 	return token, HashToken(token)
 }
 
+// GitCredentialPrefix starts every temporary Git credential of an AI
+// connection.
+const GitCredentialPrefix = "erg_"
+
+// NewGitCredential returns a new temporary Git credential and its stored
+// hash.
+func NewGitCredential() (token string, hash []byte) {
+	t, _ := NewToken()
+	token = GitCredentialPrefix + t
+	return token, HashToken(token)
+}
+
 // prefixedFormat reports whether s is prefix followed by a NewToken token.
 func prefixedFormat(s, prefix string) bool {
 	rest, ok := strings.CutPrefix(s, prefix)
@@ -106,9 +118,11 @@ func prefixedFormat(s, prefix string) bool {
 }
 
 // ValidCredentialFormat reports whether s looks like a personal access
-// token, an Ervisio Actions job token or an App installation token.
+// token, an Ervisio Actions job token, an App installation token or a
+// temporary Git credential.
 func ValidCredentialFormat(s string) bool {
-	return ValidAccessTokenFormat(s) || prefixedFormat(s, JobTokenPrefix) || prefixedFormat(s, InstallationTokenPrefix)
+	return ValidAccessTokenFormat(s) || prefixedFormat(s, JobTokenPrefix) || prefixedFormat(s, InstallationTokenPrefix) ||
+		prefixedFormat(s, GitCredentialPrefix)
 }
 
 // JobTokenLookup authenticates Ervisio Actions job tokens. It returns
@@ -151,6 +165,9 @@ type Tokens struct {
 	// Connectors resolves the grants of MCP connector tokens; nil refuses
 	// them. Only LookupConnector accepts such tokens.
 	Connectors ConnectorLookup
+	// Git authenticates the temporary Git credentials of the connections
+	// (erg_…) for LookupGit; nil refuses them.
+	Git GitCredentialLookup
 }
 
 // lookupMode selects the credentials a lookup accepts.
@@ -160,6 +177,7 @@ const (
 	lookupDefault     lookupMode = iota // every credential but connector tokens
 	lookupErvisioCode                   // also ErvisioCode device credentials
 	lookupConnector                     // connector tokens only
+	lookupGit                           // also temporary Git credentials
 )
 
 // Lookup returns the caller authenticated by token, or ErrNoToken.
@@ -171,10 +189,11 @@ func (t *Tokens) Lookup(ctx context.Context, token string) (Principal, error) {
 	return p, err
 }
 
-// LookupDetail is Lookup, but a token that exists and cannot be used here
+// LookupGit is Lookup for the git transport and LFS: it also accepts the
+// temporary Git credentials, and a token that exists and cannot be used here
 // gives one of the errors of IsKnownToken.
-func (t *Tokens) LookupDetail(ctx context.Context, token string) (Principal, error) {
-	return t.lookup(ctx, token, lookupDefault)
+func (t *Tokens) LookupGit(ctx context.Context, token string) (Principal, error) {
+	return t.lookup(ctx, token, lookupGit)
 }
 
 func (t *Tokens) lookup(ctx context.Context, token string, mode lookupMode) (Principal, error) {
@@ -192,6 +211,9 @@ func (t *Tokens) lookup(ctx context.Context, token string, mode lookupMode) (Pri
 			return Principal{}, ErrNoToken
 		}
 		return t.Apps.LookupInstallationToken(ctx, token)
+	}
+	if mode == lookupGit && t.Git != nil && prefixedFormat(token, GitCredentialPrefix) {
+		return t.Git.LookupGitCredential(ctx, token)
 	}
 	if !ValidAccessTokenFormat(token) {
 		return Principal{}, ErrNoToken
@@ -244,6 +266,7 @@ func (t *Tokens) lookup(ctx context.Context, token string, mode lookupMode) (Pri
 		if err != nil {
 			return Principal{}, err
 		}
+		g.FamilyID = row.ConnectorFamilyID.UUID
 		p.Connector = g
 		p.Scopes = authz.ConnectorTokenScopes(g.Permissions, p.IsAdmin())
 	}

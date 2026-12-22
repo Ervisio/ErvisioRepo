@@ -51,7 +51,11 @@ func browseFail(err error, method, suffix string) (browseResponse, error) {
 	case errors.Is(err, gitbrowse.ErrConflict), errors.Is(err, gitbrowse.ErrQuota):
 		return problemResponse{status: http.StatusConflict, detail: err.Error()}, nil
 	case errors.Is(err, gitbrowse.ErrRejected):
-		return problemResponse{status: http.StatusForbidden, detail: err.Error()}, nil
+		detail := err.Error()
+		if _, _, ok := auth.ConnectorLacks(detail); ok { // refused by the connection, not by a rule
+			_, detail, _ = strings.Cut(detail, "error: ")
+		}
+		return problemResponse{status: http.StatusForbidden, detail: detail}, nil
 	case errors.Is(err, gitbrowse.ErrTooLarge):
 		return problemResponse{status: http.StatusRequestEntityTooLarge, detail: err.Error()}, nil
 	case errors.Is(err, gitstore.ErrBusy), errors.Is(err, gitstore.ErrCold):

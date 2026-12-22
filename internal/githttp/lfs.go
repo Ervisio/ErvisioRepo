@@ -139,6 +139,10 @@ func (h *Handler) serveLFS(w http.ResponseWriter, r *http.Request, owner, name, 
 		LFSError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
+	if !who.GitCredential.For(repo.ID) {
+		LFSError(w, http.StatusForbidden, msgOtherRepo)
+		return
+	}
 	if tok != nil && tok.RepoID != repo.ID {
 		LFSError(w, http.StatusForbidden, "the LFS token is not valid for this repository")
 		return

@@ -147,7 +147,7 @@ func (q *Queries) GetErvisioCodeRemoteMetadata(ctx context.Context, arg GetErvis
 
 const getTokenByHash = `-- name: GetTokenByHash :one
 SELECT t.id, t.user_id, t.scopes, t.expires_at, t.last_used_at, t.is_ervisiocode_device,
-       n.name AS username, u.role, u.suspended_at, a.id AS app_id, t.connector_grant_id
+       n.name AS username, u.role, u.suspended_at, a.id AS app_id, t.connector_grant_id, t.connector_family_id
 FROM tokens t
 JOIN users u ON u.id = t.user_id
 JOIN namespaces n ON n.id = u.id
@@ -168,6 +168,7 @@ type GetTokenByHashRow struct {
 	SuspendedAt         pgtype.Timestamptz
 	AppID               uuid.NullUUID
 	ConnectorGrantID    uuid.NullUUID
+	ConnectorFamilyID   uuid.NullUUID
 }
 
 // app_id is set for a user-to-server token of an app (a grant of the
@@ -187,6 +188,7 @@ func (q *Queries) GetTokenByHash(ctx context.Context, tokenHash []byte) (GetToke
 		&i.SuspendedAt,
 		&i.AppID,
 		&i.ConnectorGrantID,
+		&i.ConnectorFamilyID,
 	)
 	return i, err
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/git"
 	"github.com/Ervisio/ErvisioRepo/internal/gitstore"
 	"github.com/Ervisio/ErvisioRepo/internal/issues"
+	"github.com/Ervisio/ErvisioRepo/internal/protection"
 	"github.com/Ervisio/ErvisioRepo/internal/repos"
 )
 
@@ -137,7 +138,7 @@ func (s *Service) UpdateBranch(ctx context.Context, who auth.Principal, owner, n
 		}
 	}
 
-	sess, env, done, err := s.session(ctx, hl, who.Actor(), "web")
+	sess, env, done, err := s.session(ctx, hl, who.Actor(), protection.ProtocolUpdateBranch)
 	if err != nil {
 		return "", err
 	}

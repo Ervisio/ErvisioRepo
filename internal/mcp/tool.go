@@ -23,6 +23,12 @@ type tool struct {
 	method, route string
 	// always lists the tool whatever the grant (it checks each request).
 	always bool
+	// also is a permission ("name:level") needed besides the one of route.
+	also string
+	// git tools need the Git switch of the connection.
+	git bool
+	// writes marks a tool that is not read-only although its route is.
+	writes bool
 	// destructive tools also need the grant's destructive flag.
 	destructive bool
 	// mayDestroy tools do something destructive with some arguments: the
@@ -38,17 +44,29 @@ type tool struct {
 
 // allowed reports whether the grant of p lets it use t.
 func (t *tool) allowed(p auth.Principal) bool {
+	return (!t.git || p.Connector != nil && p.Connector.GitAccess) && t.missing(p) == nil
+}
+
+// missing is what the grant of p lacks to use t, apart from the Git switch;
+// nil when nothing.
+func (t *tool) missing(p auth.Principal) *auth.ConnectorDenied {
 	if t.destructive && !p.AllowsDestructive() {
-		return false
+		return auth.DeniedDestructive("")
 	}
 	if t.always {
-		return true
+		return nil
 	}
 	need, ok := auth.ConnectorNeed(t.method, samplePath(t.route))
 	if !ok {
-		return false
+		return &auth.ConnectorDenied{Status: http.StatusForbidden, Msg: "this operation is not available to connectors"}
 	}
-	return need == "" || p.ConnectorAllows(need, levelOf(t.method))
+	if level := levelOf(t.method); need != "" && !p.ConnectorAllows(need, level) {
+		return auth.DeniedPermission(need, level, "")
+	}
+	if name, level, ok := strings.Cut(t.also, ":"); ok && !p.ConnectorAllows(name, level) {
+		return auth.DeniedPermission(name, level, "")
+	}
+	return nil
 }
 
 func levelOf(method string) string {
@@ -79,7 +97,7 @@ func samplePath(route string) string {
 // sdkTool is the entry of tools/list for a grant with or without the
 // destructive flag. Hints equal to their default are left out.
 func (t *tool) sdkTool(destructive bool) *sdk.Tool {
-	hints := &sdk.ToolAnnotations{ReadOnlyHint: t.method != "" && levelOf(t.method) == authz.AppRead}
+	hints := &sdk.ToolAnnotations{ReadOnlyHint: t.method != "" && !t.writes && levelOf(t.method) == authz.AppRead}
 	if !hints.ReadOnlyHint {
 		destroys, openWorld := t.destructive || t.mayDestroy && destructive, false
 		hints.DestructiveHint, hints.OpenWorldHint, hints.IdempotentHint = &destroys, &openWorld, t.idempotent
@@ -115,6 +133,18 @@ func (a args) str(k string) string {
 func (a args) raw(k string) string {
 	s, _ := a[k].(string)
 	return s
+}
+
+// strs returns the non-empty strings of the list argument k.
+func (a args) strs(k string) []string {
+	list, _ := a[k].([]any)
+	var out []string
+	for _, v := range list {
+		if s, _ := v.(string); strings.TrimSpace(s) != "" {
+			out = append(out, strings.TrimSpace(s))
+		}
+	}
+	return out
 }
 
 // need returns argument k, which must be a non-empty string.

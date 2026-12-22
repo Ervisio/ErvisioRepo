@@ -21,6 +21,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Ervisio/ErvisioRepo/internal/auth"
 	"github.com/Ervisio/ErvisioRepo/internal/git"
 	"github.com/Ervisio/ErvisioRepo/internal/gitstore"
 )
@@ -100,6 +101,10 @@ type Session struct {
 	RepoPath string
 	PusherID uuid.UUID
 	Protocol string
+	// Caller is who makes the change, from the context of Begin: an AI
+	// connection is bounded by its grant (internal/protection). Zero for
+	// background work, which nothing but the pusher's own rights bounds.
+	Caller auth.Principal
 
 	srv  *Server
 	key  [32]byte
@@ -113,6 +118,7 @@ type Session struct {
 
 	received bool   // pre-receive accepted the push
 	rejected string // last message a hook refused an update with
+	updated  []string
 }
 
 // Rejected returns the message of the last hook that refused an update of
@@ -122,6 +128,13 @@ func (sess *Session) Rejected() string {
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
 	return sess.rejected
+}
+
+// Updated returns the refs the session has changed so far.
+func (sess *Session) Updated() []string {
+	sess.mu.Lock()
+	defer sess.mu.Unlock()
+	return slices.Clone(sess.updated)
 }
 
 // sunPathMax is the portable bound of a unix socket path (macOS: 104).
@@ -273,8 +286,9 @@ func (s *Server) BeginPath(ctx context.Context, repoID uuid.UUID, path string, p
 		return nil, fmt.Errorf("githooks: token: %w", err)
 	}
 	tok := hex.EncodeToString(raw[:])
+	who, _ := auth.PrincipalFrom(ctx)
 	sess := &Session{
-		RepoID: repoID, RepoPath: path, PusherID: pusherID, Protocol: protocol,
+		RepoID: repoID, RepoPath: path, PusherID: pusherID, Protocol: protocol, Caller: who,
 		srv: s, key: sha256.Sum256([]byte(tok)), tok: tok,
 	}
 	s.mu.Lock()
@@ -461,6 +475,12 @@ func (s *Server) handle(ctx context.Context, conn net.Conn) {
 		if len(req.Args) != 1 || req.Args[0] != TxCommitted {
 			finish(nil)
 			return
+		}
+		for _, u := range updates {
+			// Git may report a deletion twice.
+			if u.Ref != "HEAD" && !slices.Contains(sess.updated, u.Ref) {
+				sess.updated = append(sess.updated, u.Ref)
+			}
 		}
 		if err := s.o.Handler.Committed(ctx, sess, updates, out); err != nil {
 			log.Error("git reference-transaction failed", "error", err)

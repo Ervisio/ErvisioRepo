@@ -260,7 +260,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, ln net.Lis
 	var repoSvc *repos.Service
 	if gitTier != nil {
 		repoSvc = repos.New(repos.Options{Pool: pool, Tier: gitTier, Head: journal.Head, Jobs: runner, Log: log})
-		if git, err = setupGitTransports(cfg, pool, gitTier, repoSvc, journal.TransportHooks(gitTier), ids, creds, proxies, proxyWatch, lfsSrv,
+		if git, err = setupGitTransports(cfg, pool, gitTier, repoSvc, journal.TransportHooks(gitTier, dbgen.New(pool), log), ids, creds, proxies, proxyWatch, lfsSrv,
 			actionsJobTokens(actionsSvc), appsSvc, log); err != nil {
 			return err
 		}
@@ -423,8 +423,9 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, ln net.Lis
 			deps.Imports, deps.Remotes = journal.Imports, journal.Remotes
 		}
 	}
-	deps.MCP = mcp.New(mcp.Options{Store: dbgen.New(pool), Log: log.With("component", "mcp"),
-		Version: info.Version, PublicURL: cfg.Server.PublicURL, CallsPerHour: cfg.MCP.CallsPerHour}).Handler
+	mcpSrv := mcp.New(mcp.Options{Store: dbgen.New(pool), Access: creds, Log: log.With("component", "mcp"),
+		Version: info.Version, PublicURL: cfg.Server.PublicURL, CallsPerHour: cfg.MCP.CallsPerHour})
+	deps.MCP, deps.MCPTest = mcpSrv.Handler, mcpSrv.Test
 	handler := httpapi.NewRouter(deps)
 
 	if cfg.Server.PluginSocket != "" {

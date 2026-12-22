@@ -173,6 +173,14 @@ func ts(t pgtype.Timestamptz) *time.Time {
 
 func pgTime(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
 
+// pgTimeOf is pgTime for an optional time.
+func pgTimeOf(t *time.Time) pgtype.Timestamptz {
+	if t == nil {
+		return pgtype.Timestamptz{}
+	}
+	return pgTime(*t)
+}
+
 func newID() (uuid.UUID, error) {
 	id, err := uuid.NewV7()
 	if err != nil {

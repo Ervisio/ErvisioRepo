@@ -112,6 +112,8 @@ type Querier interface {
 	ConfirmTOTP(ctx context.Context, arg ConfirmTOTPParams) (int64, error)
 	// Whether a sign-in of the client is still valid.
 	ConnectorGrantSignedIn(ctx context.Context, grantID uuid.UUID) (bool, error)
+	// Whether the connection wrote one of the commits.
+	ConnectorWroteCommit(ctx context.Context, arg ConnectorWroteCommitParams) (bool, error)
 	ConsumeActionsRunnerDevice(ctx context.Context, id uuid.UUID) error
 	ConsumeDeviceCode(ctx context.Context, arg ConsumeDeviceCodeParams) error
 	ConsumeInvite(ctx context.Context, arg ConsumeInviteParams) (ConsumeInviteRow, error)
@@ -131,8 +133,10 @@ type Querier interface {
 	CountCheckRuns(ctx context.Context, arg CountCheckRunsParams) (int64, error)
 	CountCheckSuites(ctx context.Context, arg CountCheckSuitesParams) (int64, error)
 	CountCommitStatuses(ctx context.Context, arg CountCommitStatusesParams) (int64, error)
+	CountConnectorGrantsOfApp(ctx context.Context, arg CountConnectorGrantsOfAppParams) (int64, error)
 	CountErvisioCodePendingInvitations(ctx context.Context, recipientID uuid.UUID) (int64, error)
 	CountExploreRepos(ctx context.Context, pattern string) (int64, error)
+	CountGitCredentials(ctx context.Context, grantID uuid.UUID) (int64, error)
 	CountGitHubConnectionLinks(ctx context.Context, connectionID uuid.UUID) (int64, error)
 	CountHotCacheRepos(ctx context.Context, arg CountHotCacheReposParams) (int64, error)
 	// Repositories (existing or not yet collected) that reference an object.
@@ -196,6 +200,7 @@ type Querier interface {
 	CreateErvisioCodeShare(ctx context.Context, arg CreateErvisioCodeShareParams) (CreateErvisioCodeShareRow, error)
 	CreateLFSLock(ctx context.Context, arg CreateLFSLockParams) (LfsLock, error)
 	DatabaseSize(ctx context.Context) (int64, error)
+	DecideAccessRequest(ctx context.Context, arg DecideAccessRequestParams) (int64, error)
 	DecideActionsRunnerDevice(ctx context.Context, arg DecideActionsRunnerDeviceParams) error
 	DecideDeviceCode(ctx context.Context, arg DecideDeviceCodeParams) error
 	DeclareActionsRunner(ctx context.Context, arg DeclareActionsRunnerParams) (ActionsRunner, error)
@@ -224,11 +229,15 @@ type Querier interface {
 	DeleteErvisioCodeDevice(ctx context.Context, arg DeleteErvisioCodeDeviceParams) (int64, error)
 	DeleteExpiredActionsRegistrationTokens(ctx context.Context) error
 	DeleteExpiredActionsRunnerDevices(ctx context.Context, before pgtype.Timestamptz) error
+	// Connections that expired before `before`: nobody renewed them.
+	DeleteExpiredConnectorGrants(ctx context.Context, before pgtype.Timestamptz) (int64, error)
 	DeleteExpiredConnectorTokens(ctx context.Context, connectorGrantID uuid.NullUUID) error
 	// Keeps expired rows for an hour, so that a late poll still gets
 	// expired_token instead of an unknown code.
 	DeleteExpiredDeviceCodes(ctx context.Context) (int64, error)
 	DeleteExpiredErvisioCodeProposals(ctx context.Context) (int64, error)
+	// Kept for a day after their expiry, to say so instead of "unknown".
+	DeleteExpiredGitCredentials(ctx context.Context) (int64, error)
 	DeleteExpiredInstallationTokens(ctx context.Context, before pgtype.Timestamptz) (int64, error)
 	DeleteExpiredLFSTokens(ctx context.Context, before pgtype.Timestamptz) (int64, error)
 	DeleteExpiredMFAChallenges(ctx context.Context) (int64, error)
@@ -242,6 +251,8 @@ type Querier interface {
 	DeleteExpiredRefreshTokens(ctx context.Context) (int64, error)
 	DeleteExpiredSessions(ctx context.Context, idleBefore pgtype.Timestamptz) (int64, error)
 	DeleteExpiredTokens(ctx context.Context, before pgtype.Timestamptz) (int64, error)
+	DeleteGitCredentialsOfFamily(ctx context.Context, arg DeleteGitCredentialsOfFamilyParams) error
+	DeleteGitCredentialsOfGrant(ctx context.Context, grantID uuid.UUID) error
 	DeleteGitHubConnection(ctx context.Context, id uuid.UUID) (int64, error)
 	DeleteGitHubSyncLinkByRepo(ctx context.Context, repoID uuid.UUID) (int64, error)
 	DeleteGitHubSyncRef(ctx context.Context, arg DeleteGitHubSyncRefParams) error
@@ -267,6 +278,7 @@ type Querier interface {
 	DeleteOAuthAppOfApp(ctx context.Context, id uuid.UUID) error
 	DeleteOAuthAppSecret(ctx context.Context, arg DeleteOAuthAppSecretParams) (int64, error)
 	DeleteOAuthGrant(ctx context.Context, arg DeleteOAuthGrantParams) (int64, error)
+	DeleteOldAccessRequests(ctx context.Context) (int64, error)
 	// Invalidates the outstanding tokens of one purpose for a user.
 	DeleteOneTimeTokens(ctx context.Context, arg DeleteOneTimeTokensParams) error
 	DeleteOrgInvite(ctx context.Context, arg DeleteOrgInviteParams) (int64, error)
@@ -422,9 +434,10 @@ type Querier interface {
 	GetCheckSuite(ctx context.Context, arg GetCheckSuiteParams) (CheckSuite, error)
 	GetCheckSuiteForUpdate(ctx context.Context, id uuid.UUID) (CheckSuite, error)
 	GetCommitAuthorScan(ctx context.Context, repoID uuid.UUID) (pgtype.Timestamptz, error)
+	GetConnectorClientID(ctx context.Context, id uuid.UUID) (string, error)
 	// The grant behind a connector token, with its client.
 	GetConnectorGrantAuth(ctx context.Context, id uuid.UUID) (GetConnectorGrantAuthRow, error)
-	GetConnectorGrantByUser(ctx context.Context, arg GetConnectorGrantByUserParams) (ConnectorGrant, error)
+	GetConnectorGrantForUpdate(ctx context.Context, arg GetConnectorGrantForUpdateParams) (ConnectorGrant, error)
 	// A connector access token with the client it was issued to.
 	GetConnectorTokenByHash(ctx context.Context, tokenHash []byte) (GetConnectorTokenByHashRow, error)
 	// Tool calls of a connection since the audit id since_id (UUIDv7, so in
@@ -447,6 +460,8 @@ type Querier interface {
 	// ---- fork networks ----
 	GetForkNetworkMember(ctx context.Context, repoID uuid.UUID) (ForkNetworkMember, error)
 	GetGitAuthorAlias(ctx context.Context, emailLower string) (uuid.NullUUID, error)
+	// A credential with the connection, the account and the repository behind it.
+	GetGitCredential(ctx context.Context, tokenHash []byte) (GetGitCredentialRow, error)
 	// The release of an asset: the asset URLs of /api/v3 carry no release id.
 	// The release service still checks access with the repository.
 	GetGitHubAPIAssetRelease(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
@@ -582,6 +597,7 @@ type Querier interface {
 	// app_id is set for a user-to-server token of an app (a grant of the
 	// app's OAuth client); connector_grant_id for a token of an MCP connector.
 	GetTokenByHash(ctx context.Context, tokenHash []byte) (GetTokenByHashRow, error)
+	GetUserAccessRequest(ctx context.Context, arg GetUserAccessRequestParams) (GetUserAccessRequestRow, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow, error)
 	GetUserByUsername(ctx context.Context, username string) (GetUserByUsernameRow, error)
 	GetUserByWebAuthnHandle(ctx context.Context, handle []byte) (uuid.UUID, error)
@@ -625,6 +641,7 @@ type Querier interface {
 	// No row when a release of the tag exists already.
 	ImportRelease(ctx context.Context, arg ImportReleaseParams) (Release, error)
 	IncRepoPushes(ctx context.Context, id uuid.UUID) (int32, error)
+	InsertAccessRequest(ctx context.Context, arg InsertAccessRequestParams) (ConnectorAccessRequest, error)
 	// Returns no row when the job already has a live build.
 	InsertActionsCodeBuildBuild(ctx context.Context, arg InsertActionsCodeBuildBuildParams) (ActionsCodebuildBuild, error)
 	// ---- jobs ----
@@ -658,12 +675,16 @@ type Querier interface {
 	// connector grants, their access and refresh tokens.
 	InsertConnectorClient(ctx context.Context, arg InsertConnectorClientParams) error
 	InsertConnectorCode(ctx context.Context, arg InsertConnectorCodeParams) error
+	InsertConnectorGrant(ctx context.Context, arg InsertConnectorGrantParams) error
 	InsertConnectorToken(ctx context.Context, arg InsertConnectorTokenParams) error
+	InsertConnectorWorkflowCommits(ctx context.Context, arg InsertConnectorWorkflowCommitsParams) error
 	InsertDeviceCode(ctx context.Context, arg InsertDeviceCodeParams) error
 	InsertEmail(ctx context.Context, arg InsertEmailParams) error
 	InsertExternalAccount(ctx context.Context, arg InsertExternalAccountParams) (uuid.UUID, error)
 	InsertForkNetwork(ctx context.Context, arg InsertForkNetworkParams) error
 	InsertGPGKey(ctx context.Context, arg InsertGPGKeyParams) error
+	// ---- temporary Git credentials ----
+	InsertGitCredential(ctx context.Context, arg InsertGitCredentialParams) error
 	// GitHub code sync (internal/ghsync).
 	InsertGitHubConnection(ctx context.Context, arg InsertGitHubConnectionParams) (GithubConnection, error)
 	InsertGitHubImport(ctx context.Context, arg InsertGitHubImportParams) (GithubImport, error)
@@ -756,6 +777,8 @@ type Querier interface {
 	IssueUserNames(ctx context.Context, ids []uuid.UUID) ([]IssueUserNamesRow, error)
 	// Active users among the given lowercase names.
 	IssueUsersByNames(ctx context.Context, names []string) ([]IssueUsersByNamesRow, error)
+	// The connection of the user with the app that was used last.
+	LastConnectorGrantOfApp(ctx context.Context, arg LastConnectorGrantOfAppParams) (uuid.UUID, error)
 	LastWebhookDelivery(ctx context.Context, webhookID uuid.UUID) (LastWebhookDeliveryRow, error)
 	// The latest completed run of a workflow on a ref (status badges).
 	LatestActionsRun(ctx context.Context, arg LatestActionsRunParams) (ActionsRun, error)
@@ -983,6 +1006,8 @@ type Querier interface {
 	// Jobs that waited for a runner since before the cutoff.
 	ListQueueExpiredActionsJobs(ctx context.Context, before pgtype.Timestamptz) ([]ListQueueExpiredActionsJobsRow, error)
 	ListReadableRepoIDs(ctx context.Context, arg ListReadableRepoIDsParams) ([]uuid.UUID, error)
+	// The requests of a connection that are pending, or were denied after denied_after.
+	ListRecentAccessRequests(ctx context.Context, arg ListRecentAccessRequestsParams) ([]ConnectorAccessRequest, error)
 	ListReleaseAssets(ctx context.Context, releaseIds []uuid.UUID) ([]ReleaseAsset, error)
 	// Newest first; drafts only when include_drafts. An empty tag matches all.
 	ListReleases(ctx context.Context, arg ListReleasesParams) ([]Release, error)
@@ -1081,6 +1106,7 @@ type Querier interface {
 	ListUnreleasedActionsJobLogs(ctx context.Context, arg ListUnreleasedActionsJobLogsParams) ([]ListUnreleasedActionsJobLogsRow, error)
 	// Repositories from GitHub whose commit authors were never resolved.
 	ListUnscannedGitHubRepos(ctx context.Context, lim int32) ([]uuid.UUID, error)
+	ListUserAccessRequests(ctx context.Context, userID uuid.UUID) ([]ListUserAccessRequestsRow, error)
 	// Repositories a user can reach without public or internal visibility: his
 	// own, those of organizations he owns or administers or whose base
 	// permission he receives, and those granted through teams or directly.
@@ -1149,6 +1175,8 @@ type Querier interface {
 	// each other at the same time.
 	LockAdminChanges(ctx context.Context) error
 	LockApp(ctx context.Context, id uuid.UUID) error
+	// ---- requests for more access ----
+	LockConnectorGrant(ctx context.Context, id uuid.UUID) error
 	// Taken before the row of a refresh token: a rotation of the same family that
 	// is under way would otherwise add a token its revocation does not see.
 	LockConnectorGrantOfToken(ctx context.Context, tokenHash []byte) error
@@ -1469,6 +1497,7 @@ type Querier interface {
 	TouchActionsRunner(ctx context.Context, id uuid.UUID) error
 	TouchAppKey(ctx context.Context, id uuid.UUID) error
 	TouchConnectorGrant(ctx context.Context, id uuid.UUID) error
+	TouchGitCredential(ctx context.Context, id uuid.UUID) error
 	TouchIssue(ctx context.Context, id uuid.UUID) error
 	TouchLFSObjects(ctx context.Context, arg TouchLFSObjectsParams) error
 	TouchOAuthApp(ctx context.Context, id uuid.UUID) error
@@ -1536,7 +1565,6 @@ type Querier interface {
 	UpsertActionsVariable(ctx context.Context, arg UpsertActionsVariableParams) (ActionsVariable, error)
 	// The suite of (commit, app), created queued when missing.
 	UpsertCheckSuite(ctx context.Context, arg UpsertCheckSuiteParams) (CheckSuite, error)
-	UpsertConnectorGrant(ctx context.Context, arg UpsertConnectorGrantParams) (UpsertConnectorGrantRow, error)
 	UpsertGitHubSyncLink(ctx context.Context, arg UpsertGitHubSyncLinkParams) (GithubSyncLink, error)
 	UpsertGitHubSyncRef(ctx context.Context, arg UpsertGitHubSyncRefParams) error
 	UpsertInstanceSetting(ctx context.Context, arg UpsertInstanceSettingParams) error

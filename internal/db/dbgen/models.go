@@ -531,6 +531,33 @@ type CommitStatus struct {
 	CreatedAt   pgtype.Timestamptz
 }
 
+type ConnectorAccessRequest struct {
+	ID          uuid.UUID
+	GrantID     uuid.UUID
+	Permissions []byte
+	Repos       []string
+	Destructive bool
+	GitAccess   bool
+	Reason      string
+	Tool        string
+	CreatedAt   pgtype.Timestamptz
+	ExpiresAt   pgtype.Timestamptz
+	DecidedAt   pgtype.Timestamptz
+	Approved    pgtype.Bool
+}
+
+type ConnectorGitCredential struct {
+	ID         uuid.UUID
+	GrantID    uuid.UUID
+	FamilyID   uuid.UUID
+	RepoID     uuid.UUID
+	TokenHash  []byte
+	Write      bool
+	CreatedAt  pgtype.Timestamptz
+	ExpiresAt  pgtype.Timestamptz
+	LastUsedAt pgtype.Timestamptz
+}
+
 type ConnectorGrant struct {
 	ID            uuid.UUID
 	UserID        uuid.UUID
@@ -543,6 +570,14 @@ type ConnectorGrant struct {
 	CreatedAt     pgtype.Timestamptz
 	UpdatedAt     pgtype.Timestamptz
 	LastUsedAt    pgtype.Timestamptz
+	Name          string
+	ExpiresAt     pgtype.Timestamptz
+	GitAccess     bool
+}
+
+type ConnectorWorkflowCommit struct {
+	GrantID   uuid.UUID
+	CommitSha string
 }
 
 type Email struct {

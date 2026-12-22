@@ -33,6 +33,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/git"
 	"github.com/Ervisio/ErvisioRepo/internal/gitstore"
 	"github.com/Ervisio/ErvisioRepo/internal/identity"
+	"github.com/Ervisio/ErvisioRepo/internal/protection"
 	"github.com/Ervisio/ErvisioRepo/internal/quota"
 	"github.com/Ervisio/ErvisioRepo/internal/repos"
 	"github.com/Ervisio/ErvisioRepo/internal/storage/blob"
@@ -691,6 +692,10 @@ func (s *Service) tagOnDisk(ctx context.Context, repoID uuid.UUID, tag, target s
 		return "", false, fmt.Errorf("resolve target: %w", err)
 	}
 	sha = strings.TrimSpace(string(out))
+	who, _ := auth.PrincipalFrom(ctx)
+	if err := protection.CheckConnectorTag(ctx, who, l.Path, sha); err != nil {
+		return "", false, err
+	}
 	if err := s.q.MarkRepoJournalDirty(ctx, repoID); err != nil {
 		return "", false, fmt.Errorf("mark journal dirty: %w", err)
 	}

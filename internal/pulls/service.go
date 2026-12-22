@@ -164,6 +164,9 @@ type Issues interface {
 // Protection evaluates the merge requirements (*protection.Engine).
 type Protection interface {
 	PullRequestStatus(ctx context.Context, in protection.PRInput) (protection.PRStatus, error)
+	// CheckConnectorMerge refuses an AI connection the merge of workflow
+	// changes it made itself and may not make any more.
+	CheckConnectorMerge(ctx context.Context, who auth.Principal, path, base, head string) error
 }
 
 // Options configures a Service.

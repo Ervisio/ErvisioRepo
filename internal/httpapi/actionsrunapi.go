@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 
 	"github.com/google/uuid"
@@ -106,8 +107,11 @@ func (s *v1Server) artifactsRepo(ctx context.Context, owner, name string, write 
 }
 
 func artifactFail(err error) (actionsResponse, error) {
-	if errors.Is(err, artifacts.ErrNotFound) {
+	switch {
+	case errors.Is(err, artifacts.ErrNotFound), errors.Is(err, artifacts.ErrNoFile):
 		return problemResponse{status: http.StatusNotFound, detail: err.Error()}, nil
+	case errors.Is(err, artifacts.ErrNotZip):
+		return problemResponse{status: http.StatusUnprocessableEntity, detail: err.Error()}, nil
 	}
 	return nil, err
 }
@@ -146,6 +150,37 @@ func (s *v1Server) DownloadActionsArtifact(ctx context.Context, req v1gen.Downlo
 		return artifactFail(err)
 	}
 	return v1gen.DownloadActionsArtifact302Response{Headers: v1gen.DownloadActionsArtifact302ResponseHeaders{Location: &u}}, nil
+}
+
+func (s *v1Server) ListActionsArtifactFiles(ctx context.Context, req v1gen.ListActionsArtifactFilesRequestObject) (v1gen.ListActionsArtifactFilesResponseObject, error) {
+	r, fail, err := s.artifactsRepo(ctx, req.Owner, req.Name, false, http.MethodGet, artifactPath(req.ArtifactId)+"/files")
+	if fail != nil || err != nil {
+		return fail, err
+	}
+	list, total, err := s.artifacts.Files(ctx, r.ID, req.ArtifactId)
+	if err != nil {
+		return artifactFail(err)
+	}
+	return v1gen.ListActionsArtifactFiles200JSONResponse{Total: total, Files: mapList(list, func(f artifacts.File) v1gen.ActionsArtifactEntry {
+		return v1gen.ActionsArtifactEntry{Path: f.Path, Size: f.Size}
+	})}, nil
+}
+
+func (s *v1Server) GetActionsArtifactFile(ctx context.Context, req v1gen.GetActionsArtifactFileRequestObject) (v1gen.GetActionsArtifactFileResponseObject, error) {
+	r, fail, err := s.artifactsRepo(ctx, req.Owner, req.Name, false, http.MethodGet,
+		withQuery(artifactPath(req.ArtifactId)+"/file", url.Values{"path": {req.Params.Path}}))
+	if fail != nil || err != nil {
+		return fail, err
+	}
+	f, err := s.artifacts.File(ctx, r.ID, req.ArtifactId, req.Params.Path)
+	if err != nil {
+		return artifactFail(err)
+	}
+	out := v1gen.GetActionsArtifactFile200JSONResponse{Path: f.Path, Size: f.Size, Binary: f.Binary, Truncated: f.Truncated}
+	if !f.Binary {
+		out.Content = &f.Text
+	}
+	return out, nil
 }
 
 func (s *v1Server) DeleteActionsArtifact(ctx context.Context, req v1gen.DeleteActionsArtifactRequestObject) (v1gen.DeleteActionsArtifactResponseObject, error) {
@@ -200,6 +235,18 @@ func (p problemResponse) VisitDeleteActionsArtifactResponse(w http.ResponseWrite
 	return p.write(w)
 }
 func (m movedResponse) VisitDeleteActionsArtifactResponse(w http.ResponseWriter) error {
+	return m.write(w)
+}
+func (p problemResponse) VisitListActionsArtifactFilesResponse(w http.ResponseWriter) error {
+	return p.write(w)
+}
+func (m movedResponse) VisitListActionsArtifactFilesResponse(w http.ResponseWriter) error {
+	return m.write(w)
+}
+func (p problemResponse) VisitGetActionsArtifactFileResponse(w http.ResponseWriter) error {
+	return p.write(w)
+}
+func (m movedResponse) VisitGetActionsArtifactFileResponse(w http.ResponseWriter) error {
 	return m.write(w)
 }
 func (p problemResponse) VisitDownloadActionsArtifactResponse(w http.ResponseWriter) error {

@@ -50,13 +50,14 @@ func codeTools() []*tool {
 				"paths": pStrs(`File paths, each optionally with lines: "main.go", "lib/a.go:10-80"`)}),
 			required: []string{"repo", "paths"}, run: readFiles},
 		{name: "search_code", title: "Search code", method: http.MethodGet, route: "/repos/{owner}/{name}/search/code",
-			desc: "Search the files of a repository for a text or a regular expression.",
-			props: props(repoProps, map[string]any{"query": pStr("Text to find"), "ref": propRef,
+			desc: "Search the files of a repository, or of every one the connection covers, for a text or a regular expression.",
+			props: props(map[string]any{"repo": pStr("owner/name; all repositories if omitted"),
+				"owner": pStr("Without repo: only those of this user or organization"), "query": pStr("Text to find"), "ref": propRef,
 				"path": pStr("Only under this directory"), "glob": pStr(`Only these files, e.g. "*.go,!*_test.go"`),
 				"regexp": pBool("query is an extended regular expression"), "ignore_case": pBool(""),
 				"context": pInt("Lines around each match (0-10)"), "limit": pInt("Matches per page, up to 200 (default 100)"),
-				"offset": pInt("Matches to skip")}),
-			required: []string{"repo", "query"}, run: searchCode},
+				"offset": pInt("Matches to skip; without repo, repositories to skip")}),
+			required: []string{"query"}, fix: joinOwner, run: searchCode},
 		{name: "repo_overview", title: "Repository overview", method: http.MethodGet, route: "/repos/{owner}/{name}/tree/files",
 			desc: "First look at a repository in one call: details, languages, directories, README, agent instructions, " +
 				"latest runs and release.",
@@ -459,11 +460,15 @@ type codeMatch struct {
 	After  []string `json:"after"`
 }
 
+type codeMatches struct {
+	Ref struct {
+		Commit string `json:"commit"`
+	} `json:"ref"`
+	Matches   []codeMatch `json:"matches"`
+	Truncated bool        `json:"truncated"`
+}
+
 func searchCode(c *call, a args) (any, error) {
-	owner, name, err := a.repo()
-	if err != nil {
-		return nil, err
-	}
 	if a.raw("query") == "" {
 		return nil, errMissing("query")
 	}
@@ -485,13 +490,15 @@ func searchCode(c *call, a args) (any, error) {
 		"context": {strconv.FormatInt(min(max(around, 0), 10), 10)}}
 	setq(q, a, "ref", "glob", "regexp", "ignore_case=ignoreCase")
 	setPath(q, a)
-	var res struct {
-		Ref struct {
-			Commit string `json:"commit"`
-		} `json:"ref"`
-		Matches   []codeMatch `json:"matches"`
-		Truncated bool        `json:"truncated"`
+	if a.str("repo") == "" {
+		q.Del("offset")
+		return c.searchAll(a.str("owner"), q, int(limit), int(offset))
 	}
+	owner, name, err := a.repo()
+	if err != nil {
+		return nil, err
+	}
+	var res codeMatches
 	if err := c.get(path("repos", owner, name, "search", "code"), q, &res); err != nil {
 		return nil, err
 	}
@@ -906,7 +913,7 @@ func repoOverview(c *call, a args) (any, error) {
 			h.line("  %s %s on %s: %s (run_id %s)", state, r.Workflow, shortRef(r.Ref), r.Title, r.ID)
 		}
 	}
-	c.denied = false
+	c.forgive()
 	o := &output{}
 	o.text(h.String())
 

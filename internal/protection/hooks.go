@@ -31,6 +31,9 @@ func (h *Hooks) logger() *slog.Logger {
 
 // PreReceive checks a push (SSH or HTTP) whose objects are in quarantine.
 func (h *Hooks) PreReceive(ctx context.Context, s *githooks.Session, updates []githooks.RefUpdate, q githooks.Quarantine, out io.Writer) error {
+	if err := h.checkConnector(ctx, s, updates, q.Env(), true); err != nil {
+		return err
+	}
 	if err := h.check(ctx, s, updates, q.Env()); err != nil {
 		return err
 	}
@@ -62,6 +65,9 @@ func (h *Hooks) Prepared(ctx context.Context, s *githooks.Session, updates []git
 		}
 		checked = append(checked, u)
 	}
+	if err := h.checkConnector(ctx, s, checked, nil, false); err != nil {
+		return err
+	}
 	if err := h.check(ctx, s, checked, nil); err != nil {
 		return err
 	}
@@ -84,6 +90,23 @@ func (h *Hooks) Finish(s *githooks.Session) {
 	if h.Next != nil {
 		h.Next.Finish(s)
 	}
+}
+
+// checkConnector applies the limits of the AI connection that makes the
+// change, if one does.
+func (h *Hooks) checkConnector(ctx context.Context, s *githooks.Session, updates []githooks.RefUpdate, env []string, push bool) error {
+	msg, err := h.connector(ctx, s, updates, env, push)
+	if err != nil {
+		// Fail closed, as for the rules.
+		h.logger().ErrorContext(ctx, "protection: check the limits of a connection", "repo", s.RepoID, "error", err)
+		return githooks.Rejectf("could not check what the connection allows, try again later")
+	}
+	if msg != "" {
+		h.logger().InfoContext(ctx, "protection: ref update of a connection refused", "repo", s.RepoID, "user", s.PusherID,
+			"connection", s.Caller.Connector.ID, "protocol", s.Protocol)
+		return githooks.Rejectf("%s", msg)
+	}
+	return nil
 }
 
 func (h *Hooks) check(ctx context.Context, s *githooks.Session, updates []githooks.RefUpdate, env []string) error {

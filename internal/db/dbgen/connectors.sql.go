@@ -25,6 +25,69 @@ func (q *Queries) ConnectorGrantSignedIn(ctx context.Context, grantID uuid.UUID)
 	return exists, err
 }
 
+const connectorWroteCommit = `-- name: ConnectorWroteCommit :one
+SELECT EXISTS (SELECT 1 FROM connector_workflow_commits
+               WHERE grant_id = $1 AND commit_sha = ANY($2::text[]))
+`
+
+type ConnectorWroteCommitParams struct {
+	GrantID uuid.UUID
+	Commits []string
+}
+
+// Whether the connection wrote one of the commits.
+func (q *Queries) ConnectorWroteCommit(ctx context.Context, arg ConnectorWroteCommitParams) (bool, error) {
+	row := q.db.QueryRow(ctx, connectorWroteCommit, arg.GrantID, arg.Commits)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const countConnectorGrantsOfApp = `-- name: CountConnectorGrantsOfApp :one
+SELECT count(*) FROM connector_grants WHERE app_id = $1 AND user_id = $2
+`
+
+type CountConnectorGrantsOfAppParams struct {
+	AppID  uuid.UUID
+	UserID uuid.UUID
+}
+
+func (q *Queries) CountConnectorGrantsOfApp(ctx context.Context, arg CountConnectorGrantsOfAppParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countConnectorGrantsOfApp, arg.AppID, arg.UserID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countGitCredentials = `-- name: CountGitCredentials :one
+SELECT count(*) FROM connector_git_credentials WHERE grant_id = $1 AND expires_at > now()
+`
+
+func (q *Queries) CountGitCredentials(ctx context.Context, grantID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countGitCredentials, grantID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const decideAccessRequest = `-- name: DecideAccessRequest :execrows
+UPDATE connector_access_requests SET decided_at = now(), approved = $1
+WHERE id = $2 AND decided_at IS NULL AND expires_at > now()
+`
+
+type DecideAccessRequestParams struct {
+	Approved  pgtype.Bool
+	RequestID uuid.UUID
+}
+
+func (q *Queries) DecideAccessRequest(ctx context.Context, arg DecideAccessRequestParams) (int64, error) {
+	result, err := q.db.Exec(ctx, decideAccessRequest, arg.Approved, arg.RequestID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteConnectorClient = `-- name: DeleteConnectorClient :one
 DELETE FROM oauth_apps WHERE client_id = $1 AND kind = 'connector' RETURNING id, name
 `
@@ -67,6 +130,19 @@ func (q *Queries) DeleteConnectorTokenFamily(ctx context.Context, arg DeleteConn
 	return err
 }
 
+const deleteExpiredConnectorGrants = `-- name: DeleteExpiredConnectorGrants :execrows
+DELETE FROM connector_grants WHERE expires_at < $1
+`
+
+// Connections that expired before `before`: nobody renewed them.
+func (q *Queries) DeleteExpiredConnectorGrants(ctx context.Context, before pgtype.Timestamptz) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredConnectorGrants, before)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteExpiredConnectorTokens = `-- name: DeleteExpiredConnectorTokens :exec
 DELETE FROM tokens WHERE connector_grant_id = $1 AND expires_at < now()
 `
@@ -76,12 +152,60 @@ func (q *Queries) DeleteExpiredConnectorTokens(ctx context.Context, connectorGra
 	return err
 }
 
+const deleteExpiredGitCredentials = `-- name: DeleteExpiredGitCredentials :execrows
+DELETE FROM connector_git_credentials WHERE expires_at < now() - interval '1 day'
+`
+
+// Kept for a day after their expiry, to say so instead of "unknown".
+func (q *Queries) DeleteExpiredGitCredentials(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredGitCredentials)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteExpiredRefreshTokens = `-- name: DeleteExpiredRefreshTokens :execrows
 DELETE FROM oauth_refresh_tokens WHERE expires_at < now()
 `
 
 func (q *Queries) DeleteExpiredRefreshTokens(ctx context.Context) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteExpiredRefreshTokens)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteGitCredentialsOfFamily = `-- name: DeleteGitCredentialsOfFamily :exec
+DELETE FROM connector_git_credentials WHERE grant_id = $1 AND family_id = $2
+`
+
+type DeleteGitCredentialsOfFamilyParams struct {
+	GrantID  uuid.UUID
+	FamilyID uuid.UUID
+}
+
+func (q *Queries) DeleteGitCredentialsOfFamily(ctx context.Context, arg DeleteGitCredentialsOfFamilyParams) error {
+	_, err := q.db.Exec(ctx, deleteGitCredentialsOfFamily, arg.GrantID, arg.FamilyID)
+	return err
+}
+
+const deleteGitCredentialsOfGrant = `-- name: DeleteGitCredentialsOfGrant :exec
+DELETE FROM connector_git_credentials WHERE grant_id = $1
+`
+
+func (q *Queries) DeleteGitCredentialsOfGrant(ctx context.Context, grantID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteGitCredentialsOfGrant, grantID)
+	return err
+}
+
+const deleteOldAccessRequests = `-- name: DeleteOldAccessRequests :execrows
+DELETE FROM connector_access_requests WHERE expires_at < now() - interval '7 days'
+`
+
+func (q *Queries) DeleteOldAccessRequests(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOldAccessRequests)
 	if err != nil {
 		return 0, err
 	}
@@ -133,9 +257,20 @@ func (q *Queries) DeleteUserConnectorGrant(ctx context.Context, arg DeleteUserCo
 	return app_id, err
 }
 
+const getConnectorClientID = `-- name: GetConnectorClientID :one
+SELECT client_id FROM oauth_apps WHERE id = $1
+`
+
+func (q *Queries) GetConnectorClientID(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, getConnectorClientID, id)
+	var client_id string
+	err := row.Scan(&client_id)
+	return client_id, err
+}
+
 const getConnectorGrantAuth = `-- name: GetConnectorGrantAuth :one
-SELECT g.id, g.user_id, g.app_id, g.permissions, g.repo_selection, g.repo_ids, g.owner_ids, g.destructive,
-       a.client_id
+SELECT g.id, g.user_id, g.app_id, g.name, g.permissions, g.repo_selection, g.repo_ids, g.owner_ids, g.destructive,
+       g.git_access, g.expires_at, a.client_id
 FROM connector_grants g
 JOIN oauth_apps a ON a.id = g.app_id
 WHERE g.id = $1
@@ -145,11 +280,14 @@ type GetConnectorGrantAuthRow struct {
 	ID            uuid.UUID
 	UserID        uuid.UUID
 	AppID         uuid.UUID
+	Name          string
 	Permissions   []byte
 	RepoSelection string
 	RepoIds       []uuid.UUID
 	OwnerIds      []uuid.UUID
 	Destructive   bool
+	GitAccess     bool
+	ExpiresAt     pgtype.Timestamptz
 	ClientID      string
 }
 
@@ -161,27 +299,30 @@ func (q *Queries) GetConnectorGrantAuth(ctx context.Context, id uuid.UUID) (GetC
 		&i.ID,
 		&i.UserID,
 		&i.AppID,
+		&i.Name,
 		&i.Permissions,
 		&i.RepoSelection,
 		&i.RepoIds,
 		&i.OwnerIds,
 		&i.Destructive,
+		&i.GitAccess,
+		&i.ExpiresAt,
 		&i.ClientID,
 	)
 	return i, err
 }
 
-const getConnectorGrantByUser = `-- name: GetConnectorGrantByUser :one
-SELECT id, user_id, app_id, permissions, repo_selection, repo_ids, owner_ids, destructive, created_at, updated_at, last_used_at FROM connector_grants WHERE app_id = $1 AND user_id = $2
+const getConnectorGrantForUpdate = `-- name: GetConnectorGrantForUpdate :one
+SELECT id, user_id, app_id, permissions, repo_selection, repo_ids, owner_ids, destructive, created_at, updated_at, last_used_at, name, expires_at, git_access FROM connector_grants WHERE id = $1 AND user_id = $2 FOR UPDATE
 `
 
-type GetConnectorGrantByUserParams struct {
-	AppID  uuid.UUID
-	UserID uuid.UUID
+type GetConnectorGrantForUpdateParams struct {
+	GrantID uuid.UUID
+	UserID  uuid.UUID
 }
 
-func (q *Queries) GetConnectorGrantByUser(ctx context.Context, arg GetConnectorGrantByUserParams) (ConnectorGrant, error) {
-	row := q.db.QueryRow(ctx, getConnectorGrantByUser, arg.AppID, arg.UserID)
+func (q *Queries) GetConnectorGrantForUpdate(ctx context.Context, arg GetConnectorGrantForUpdateParams) (ConnectorGrant, error) {
+	row := q.db.QueryRow(ctx, getConnectorGrantForUpdate, arg.GrantID, arg.UserID)
 	var i ConnectorGrant
 	err := row.Scan(
 		&i.ID,
@@ -195,6 +336,9 @@ func (q *Queries) GetConnectorGrantByUser(ctx context.Context, arg GetConnectorG
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LastUsedAt,
+		&i.Name,
+		&i.ExpiresAt,
+		&i.GitAccess,
 	)
 	return i, err
 }
@@ -252,6 +396,72 @@ func (q *Queries) GetConnectorUsage(ctx context.Context, arg GetConnectorUsagePa
 	return i, err
 }
 
+const getGitCredential = `-- name: GetGitCredential :one
+SELECT c.id, c.grant_id, c.repo_id, c.write, c.expires_at,
+       g.app_id, g.name AS grant_name, g.permissions, g.repo_selection, g.repo_ids, g.owner_ids, g.destructive,
+       g.git_access, g.expires_at AS grant_expires_at,
+       a.client_id, r.owner_id, u.id AS user_id, n.name AS username, u.role, u.suspended_at
+FROM connector_git_credentials c
+JOIN connector_grants g ON g.id = c.grant_id
+JOIN oauth_apps a ON a.id = g.app_id
+JOIN repos r ON r.id = c.repo_id
+JOIN users u ON u.id = g.user_id
+JOIN namespaces n ON n.id = u.id
+WHERE c.token_hash = $1
+`
+
+type GetGitCredentialRow struct {
+	ID             uuid.UUID
+	GrantID        uuid.UUID
+	RepoID         uuid.UUID
+	Write          bool
+	ExpiresAt      pgtype.Timestamptz
+	AppID          uuid.UUID
+	GrantName      string
+	Permissions    []byte
+	RepoSelection  string
+	RepoIds        []uuid.UUID
+	OwnerIds       []uuid.UUID
+	Destructive    bool
+	GitAccess      bool
+	GrantExpiresAt pgtype.Timestamptz
+	ClientID       string
+	OwnerID        uuid.UUID
+	UserID         uuid.UUID
+	Username       string
+	Role           string
+	SuspendedAt    pgtype.Timestamptz
+}
+
+// A credential with the connection, the account and the repository behind it.
+func (q *Queries) GetGitCredential(ctx context.Context, tokenHash []byte) (GetGitCredentialRow, error) {
+	row := q.db.QueryRow(ctx, getGitCredential, tokenHash)
+	var i GetGitCredentialRow
+	err := row.Scan(
+		&i.ID,
+		&i.GrantID,
+		&i.RepoID,
+		&i.Write,
+		&i.ExpiresAt,
+		&i.AppID,
+		&i.GrantName,
+		&i.Permissions,
+		&i.RepoSelection,
+		&i.RepoIds,
+		&i.OwnerIds,
+		&i.Destructive,
+		&i.GitAccess,
+		&i.GrantExpiresAt,
+		&i.ClientID,
+		&i.OwnerID,
+		&i.UserID,
+		&i.Username,
+		&i.Role,
+		&i.SuspendedAt,
+	)
+	return i, err
+}
+
 const getRefreshTokenForUpdate = `-- name: GetRefreshTokenForUpdate :one
 SELECT r.token_hash, r.grant_id, r.family_id, r.expires_at, r.used_at, g.user_id, g.app_id, a.client_id,
        u.suspended_at
@@ -292,9 +502,72 @@ func (q *Queries) GetRefreshTokenForUpdate(ctx context.Context, tokenHash []byte
 	return i, err
 }
 
+const getUserAccessRequest = `-- name: GetUserAccessRequest :one
+SELECT q.id, q.grant_id, q.permissions, q.repos, q.destructive, q.git_access, q.reason, q.tool, q.created_at, q.expires_at, q.decided_at, q.approved, g.name AS grant_name, a.client_id, a.name AS client_name, a.homepage_url, a.logo_url, a.callback_urls,
+       a.created_at AS client_created_at
+FROM connector_access_requests q
+JOIN connector_grants g ON g.id = q.grant_id
+JOIN oauth_apps a ON a.id = g.app_id
+WHERE g.user_id = $1 AND q.id = $2
+`
+
+type GetUserAccessRequestParams struct {
+	UserID    uuid.UUID
+	RequestID uuid.UUID
+}
+
+type GetUserAccessRequestRow struct {
+	ID              uuid.UUID
+	GrantID         uuid.UUID
+	Permissions     []byte
+	Repos           []string
+	Destructive     bool
+	GitAccess       bool
+	Reason          string
+	Tool            string
+	CreatedAt       pgtype.Timestamptz
+	ExpiresAt       pgtype.Timestamptz
+	DecidedAt       pgtype.Timestamptz
+	Approved        pgtype.Bool
+	GrantName       string
+	ClientID        string
+	ClientName      string
+	HomepageUrl     string
+	LogoUrl         string
+	CallbackUrls    []string
+	ClientCreatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) GetUserAccessRequest(ctx context.Context, arg GetUserAccessRequestParams) (GetUserAccessRequestRow, error) {
+	row := q.db.QueryRow(ctx, getUserAccessRequest, arg.UserID, arg.RequestID)
+	var i GetUserAccessRequestRow
+	err := row.Scan(
+		&i.ID,
+		&i.GrantID,
+		&i.Permissions,
+		&i.Repos,
+		&i.Destructive,
+		&i.GitAccess,
+		&i.Reason,
+		&i.Tool,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.DecidedAt,
+		&i.Approved,
+		&i.GrantName,
+		&i.ClientID,
+		&i.ClientName,
+		&i.HomepageUrl,
+		&i.LogoUrl,
+		&i.CallbackUrls,
+		&i.ClientCreatedAt,
+	)
+	return i, err
+}
+
 const getUserConnectorGrant = `-- name: GetUserConnectorGrant :one
-SELECT g.id, g.user_id, g.app_id, g.permissions, g.repo_selection, g.repo_ids, g.owner_ids, g.destructive,
-       g.created_at, g.updated_at, g.last_used_at,
+SELECT g.id, g.user_id, g.app_id, g.name, g.permissions, g.repo_selection, g.repo_ids, g.owner_ids, g.destructive,
+       g.git_access, g.expires_at, g.created_at, g.updated_at, g.last_used_at,
        a.client_id, a.name AS client_name, a.homepage_url, a.logo_url, a.callback_urls,
        (NOT EXISTS (SELECT 1 FROM oauth_refresh_tokens r
                     WHERE r.grant_id = g.id AND r.used_at IS NULL AND r.expires_at > now())
@@ -315,11 +588,14 @@ type GetUserConnectorGrantRow struct {
 	ID              uuid.UUID
 	UserID          uuid.UUID
 	AppID           uuid.UUID
+	Name            string
 	Permissions     []byte
 	RepoSelection   string
 	RepoIds         []uuid.UUID
 	OwnerIds        []uuid.UUID
 	Destructive     bool
+	GitAccess       bool
+	ExpiresAt       pgtype.Timestamptz
 	CreatedAt       pgtype.Timestamptz
 	UpdatedAt       pgtype.Timestamptz
 	LastUsedAt      pgtype.Timestamptz
@@ -338,11 +614,14 @@ func (q *Queries) GetUserConnectorGrant(ctx context.Context, arg GetUserConnecto
 		&i.ID,
 		&i.UserID,
 		&i.AppID,
+		&i.Name,
 		&i.Permissions,
 		&i.RepoSelection,
 		&i.RepoIds,
 		&i.OwnerIds,
 		&i.Destructive,
+		&i.GitAccess,
+		&i.ExpiresAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LastUsedAt,
@@ -352,6 +631,54 @@ func (q *Queries) GetUserConnectorGrant(ctx context.Context, arg GetUserConnecto
 		&i.LogoUrl,
 		&i.CallbackUrls,
 		&i.ReconnectNeeded,
+	)
+	return i, err
+}
+
+const insertAccessRequest = `-- name: InsertAccessRequest :one
+INSERT INTO connector_access_requests (id, grant_id, permissions, repos, destructive, git_access, reason, tool, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+RETURNING id, grant_id, permissions, repos, destructive, git_access, reason, tool, created_at, expires_at, decided_at, approved
+`
+
+type InsertAccessRequestParams struct {
+	ID          uuid.UUID
+	GrantID     uuid.UUID
+	Permissions []byte
+	Repos       []string
+	Destructive bool
+	GitAccess   bool
+	Reason      string
+	Tool        string
+	ExpiresAt   pgtype.Timestamptz
+}
+
+func (q *Queries) InsertAccessRequest(ctx context.Context, arg InsertAccessRequestParams) (ConnectorAccessRequest, error) {
+	row := q.db.QueryRow(ctx, insertAccessRequest,
+		arg.ID,
+		arg.GrantID,
+		arg.Permissions,
+		arg.Repos,
+		arg.Destructive,
+		arg.GitAccess,
+		arg.Reason,
+		arg.Tool,
+		arg.ExpiresAt,
+	)
+	var i ConnectorAccessRequest
+	err := row.Scan(
+		&i.ID,
+		&i.GrantID,
+		&i.Permissions,
+		&i.Repos,
+		&i.Destructive,
+		&i.GitAccess,
+		&i.Reason,
+		&i.Tool,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.DecidedAt,
+		&i.Approved,
 	)
 	return i, err
 }
@@ -418,6 +745,43 @@ func (q *Queries) InsertConnectorCode(ctx context.Context, arg InsertConnectorCo
 	return err
 }
 
+const insertConnectorGrant = `-- name: InsertConnectorGrant :exec
+INSERT INTO connector_grants (id, user_id, app_id, name, permissions, repo_selection, repo_ids, owner_ids, destructive,
+                              git_access, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+`
+
+type InsertConnectorGrantParams struct {
+	ID            uuid.UUID
+	UserID        uuid.UUID
+	AppID         uuid.UUID
+	Name          string
+	Permissions   []byte
+	RepoSelection string
+	RepoIds       []uuid.UUID
+	OwnerIds      []uuid.UUID
+	Destructive   bool
+	GitAccess     bool
+	ExpiresAt     pgtype.Timestamptz
+}
+
+func (q *Queries) InsertConnectorGrant(ctx context.Context, arg InsertConnectorGrantParams) error {
+	_, err := q.db.Exec(ctx, insertConnectorGrant,
+		arg.ID,
+		arg.UserID,
+		arg.AppID,
+		arg.Name,
+		arg.Permissions,
+		arg.RepoSelection,
+		arg.RepoIds,
+		arg.OwnerIds,
+		arg.Destructive,
+		arg.GitAccess,
+		arg.ExpiresAt,
+	)
+	return err
+}
+
 const insertConnectorToken = `-- name: InsertConnectorToken :exec
 INSERT INTO tokens (id, user_id, name, token_hash, hint, scopes, expires_at, connector_grant_id, connector_family_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -450,6 +814,52 @@ func (q *Queries) InsertConnectorToken(ctx context.Context, arg InsertConnectorT
 	return err
 }
 
+const insertConnectorWorkflowCommits = `-- name: InsertConnectorWorkflowCommits :exec
+INSERT INTO connector_workflow_commits (grant_id, commit_sha)
+SELECT $1, unnest($2::text[])
+ON CONFLICT DO NOTHING
+`
+
+type InsertConnectorWorkflowCommitsParams struct {
+	GrantID uuid.UUID
+	Commits []string
+}
+
+func (q *Queries) InsertConnectorWorkflowCommits(ctx context.Context, arg InsertConnectorWorkflowCommitsParams) error {
+	_, err := q.db.Exec(ctx, insertConnectorWorkflowCommits, arg.GrantID, arg.Commits)
+	return err
+}
+
+const insertGitCredential = `-- name: InsertGitCredential :exec
+
+INSERT INTO connector_git_credentials (id, grant_id, family_id, repo_id, token_hash, write, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+`
+
+type InsertGitCredentialParams struct {
+	ID        uuid.UUID
+	GrantID   uuid.UUID
+	FamilyID  uuid.UUID
+	RepoID    uuid.UUID
+	TokenHash []byte
+	Write     bool
+	ExpiresAt pgtype.Timestamptz
+}
+
+// ---- temporary Git credentials ----
+func (q *Queries) InsertGitCredential(ctx context.Context, arg InsertGitCredentialParams) error {
+	_, err := q.db.Exec(ctx, insertGitCredential,
+		arg.ID,
+		arg.GrantID,
+		arg.FamilyID,
+		arg.RepoID,
+		arg.TokenHash,
+		arg.Write,
+		arg.ExpiresAt,
+	)
+	return err
+}
+
 const insertRefreshToken = `-- name: InsertRefreshToken :exec
 INSERT INTO oauth_refresh_tokens (token_hash, grant_id, family_id, expires_at) VALUES ($1, $2, $3, $4)
 `
@@ -469,6 +879,26 @@ func (q *Queries) InsertRefreshToken(ctx context.Context, arg InsertRefreshToken
 		arg.ExpiresAt,
 	)
 	return err
+}
+
+const lastConnectorGrantOfApp = `-- name: LastConnectorGrantOfApp :one
+SELECT id FROM connector_grants
+WHERE app_id = $1 AND user_id = $2
+ORDER BY last_used_at DESC NULLS LAST, updated_at DESC
+LIMIT 1
+`
+
+type LastConnectorGrantOfAppParams struct {
+	AppID  uuid.UUID
+	UserID uuid.UUID
+}
+
+// The connection of the user with the app that was used last.
+func (q *Queries) LastConnectorGrantOfApp(ctx context.Context, arg LastConnectorGrantOfAppParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lastConnectorGrantOfApp, arg.AppID, arg.UserID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const listConnectorActivity = `-- name: ListConnectorActivity :many
@@ -521,7 +951,8 @@ func (q *Queries) ListConnectorActivity(ctx context.Context, arg ListConnectorAc
 
 const listConnectorClients = `-- name: ListConnectorClients :many
 SELECT a.id, a.client_id, a.name, a.homepage_url, a.logo_url, a.callback_urls, a.created_at, a.last_used_at,
-       (SELECT count(*) FROM connector_grants g WHERE g.app_id = a.id)::bigint AS users
+       (SELECT count(DISTINCT g.user_id) FROM connector_grants g WHERE g.app_id = a.id)::bigint AS users,
+       (SELECT count(*) FROM connector_grants g WHERE g.app_id = a.id)::bigint AS connections
 FROM oauth_apps a
 WHERE a.kind = 'connector'
 ORDER BY a.last_used_at DESC NULLS LAST, a.created_at DESC
@@ -537,6 +968,7 @@ type ListConnectorClientsRow struct {
 	CreatedAt    pgtype.Timestamptz
 	LastUsedAt   pgtype.Timestamptz
 	Users        int64
+	Connections  int64
 }
 
 func (q *Queries) ListConnectorClients(ctx context.Context) ([]ListConnectorClientsRow, error) {
@@ -558,6 +990,7 @@ func (q *Queries) ListConnectorClients(ctx context.Context) ([]ListConnectorClie
 			&i.CreatedAt,
 			&i.LastUsedAt,
 			&i.Users,
+			&i.Connections,
 		); err != nil {
 			return nil, err
 		}
@@ -589,6 +1022,52 @@ func (q *Queries) ListNamespacesByIDs(ctx context.Context, ids []uuid.UUID) ([]L
 	for rows.Next() {
 		var i ListNamespacesByIDsRow
 		if err := rows.Scan(&i.ID, &i.Name, &i.Kind); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecentAccessRequests = `-- name: ListRecentAccessRequests :many
+SELECT id, grant_id, permissions, repos, destructive, git_access, reason, tool, created_at, expires_at, decided_at, approved FROM connector_access_requests
+WHERE grant_id = $1
+  AND (decided_at IS NULL AND expires_at > now() OR NOT approved AND decided_at > $2::timestamptz)
+ORDER BY created_at DESC
+`
+
+type ListRecentAccessRequestsParams struct {
+	GrantID     uuid.UUID
+	DeniedAfter pgtype.Timestamptz
+}
+
+// The requests of a connection that are pending, or were denied after denied_after.
+func (q *Queries) ListRecentAccessRequests(ctx context.Context, arg ListRecentAccessRequestsParams) ([]ConnectorAccessRequest, error) {
+	rows, err := q.db.Query(ctx, listRecentAccessRequests, arg.GrantID, arg.DeniedAfter)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ConnectorAccessRequest{}
+	for rows.Next() {
+		var i ConnectorAccessRequest
+		if err := rows.Scan(
+			&i.ID,
+			&i.GrantID,
+			&i.Permissions,
+			&i.Repos,
+			&i.Destructive,
+			&i.GitAccess,
+			&i.Reason,
+			&i.Tool,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.DecidedAt,
+			&i.Approved,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -633,9 +1112,81 @@ func (q *Queries) ListRepoNamesByIDs(ctx context.Context, ids []uuid.UUID) ([]Li
 	return items, nil
 }
 
+const listUserAccessRequests = `-- name: ListUserAccessRequests :many
+SELECT q.id, q.grant_id, q.permissions, q.repos, q.destructive, q.git_access, q.reason, q.tool, q.created_at, q.expires_at, q.decided_at, q.approved, g.name AS grant_name, a.client_id, a.name AS client_name, a.homepage_url, a.logo_url, a.callback_urls,
+       a.created_at AS client_created_at
+FROM connector_access_requests q
+JOIN connector_grants g ON g.id = q.grant_id
+JOIN oauth_apps a ON a.id = g.app_id
+WHERE g.user_id = $1 AND q.decided_at IS NULL AND q.expires_at > now()
+ORDER BY q.created_at DESC
+`
+
+type ListUserAccessRequestsRow struct {
+	ID              uuid.UUID
+	GrantID         uuid.UUID
+	Permissions     []byte
+	Repos           []string
+	Destructive     bool
+	GitAccess       bool
+	Reason          string
+	Tool            string
+	CreatedAt       pgtype.Timestamptz
+	ExpiresAt       pgtype.Timestamptz
+	DecidedAt       pgtype.Timestamptz
+	Approved        pgtype.Bool
+	GrantName       string
+	ClientID        string
+	ClientName      string
+	HomepageUrl     string
+	LogoUrl         string
+	CallbackUrls    []string
+	ClientCreatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) ListUserAccessRequests(ctx context.Context, userID uuid.UUID) ([]ListUserAccessRequestsRow, error) {
+	rows, err := q.db.Query(ctx, listUserAccessRequests, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUserAccessRequestsRow{}
+	for rows.Next() {
+		var i ListUserAccessRequestsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.GrantID,
+			&i.Permissions,
+			&i.Repos,
+			&i.Destructive,
+			&i.GitAccess,
+			&i.Reason,
+			&i.Tool,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.DecidedAt,
+			&i.Approved,
+			&i.GrantName,
+			&i.ClientID,
+			&i.ClientName,
+			&i.HomepageUrl,
+			&i.LogoUrl,
+			&i.CallbackUrls,
+			&i.ClientCreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUserConnectorGrants = `-- name: ListUserConnectorGrants :many
-SELECT g.id, g.user_id, g.app_id, g.permissions, g.repo_selection, g.repo_ids, g.owner_ids, g.destructive,
-       g.created_at, g.updated_at, g.last_used_at,
+SELECT g.id, g.user_id, g.app_id, g.name, g.permissions, g.repo_selection, g.repo_ids, g.owner_ids, g.destructive,
+       g.git_access, g.expires_at, g.created_at, g.updated_at, g.last_used_at,
        a.client_id, a.name AS client_name, a.homepage_url, a.logo_url, a.callback_urls,
        (NOT EXISTS (SELECT 1 FROM oauth_refresh_tokens r
                     WHERE r.grant_id = g.id AND r.used_at IS NULL AND r.expires_at > now())
@@ -652,11 +1203,14 @@ type ListUserConnectorGrantsRow struct {
 	ID              uuid.UUID
 	UserID          uuid.UUID
 	AppID           uuid.UUID
+	Name            string
 	Permissions     []byte
 	RepoSelection   string
 	RepoIds         []uuid.UUID
 	OwnerIds        []uuid.UUID
 	Destructive     bool
+	GitAccess       bool
+	ExpiresAt       pgtype.Timestamptz
 	CreatedAt       pgtype.Timestamptz
 	UpdatedAt       pgtype.Timestamptz
 	LastUsedAt      pgtype.Timestamptz
@@ -682,11 +1236,14 @@ func (q *Queries) ListUserConnectorGrants(ctx context.Context, userID uuid.UUID)
 			&i.ID,
 			&i.UserID,
 			&i.AppID,
+			&i.Name,
 			&i.Permissions,
 			&i.RepoSelection,
 			&i.RepoIds,
 			&i.OwnerIds,
 			&i.Destructive,
+			&i.GitAccess,
+			&i.ExpiresAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.LastUsedAt,
@@ -705,6 +1262,17 @@ func (q *Queries) ListUserConnectorGrants(ctx context.Context, userID uuid.UUID)
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockConnectorGrant = `-- name: LockConnectorGrant :exec
+
+SELECT id FROM connector_grants WHERE id = $1 FOR NO KEY UPDATE
+`
+
+// ---- requests for more access ----
+func (q *Queries) LockConnectorGrant(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockConnectorGrant, id)
+	return err
 }
 
 const lockConnectorGrantOfToken = `-- name: LockConnectorGrantOfToken :exec
@@ -732,6 +1300,16 @@ func (q *Queries) TouchConnectorGrant(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const touchGitCredential = `-- name: TouchGitCredential :exec
+UPDATE connector_git_credentials SET last_used_at = now()
+WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')
+`
+
+func (q *Queries) TouchGitCredential(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, touchGitCredential, id)
+	return err
+}
+
 const touchOAuthApp = `-- name: TouchOAuthApp :exec
 UPDATE oauth_apps SET last_used_at = now()
 WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')
@@ -744,28 +1322,35 @@ func (q *Queries) TouchOAuthApp(ctx context.Context, id uuid.UUID) error {
 
 const updateConnectorGrant = `-- name: UpdateConnectorGrant :execrows
 UPDATE connector_grants
-SET permissions = $1, repo_selection = $2, repo_ids = $3,
-    owner_ids = $4, destructive = $5, updated_at = now()
-WHERE user_id = $6 AND id = $7
+SET name = $1, permissions = $2, repo_selection = $3,
+    repo_ids = $4, owner_ids = $5, destructive = $6,
+    git_access = $7, expires_at = $8, updated_at = now()
+WHERE user_id = $9 AND id = $10
 `
 
 type UpdateConnectorGrantParams struct {
+	Name          string
 	Permissions   []byte
 	RepoSelection string
 	RepoIds       []uuid.UUID
 	OwnerIds      []uuid.UUID
 	Destructive   bool
+	GitAccess     bool
+	ExpiresAt     pgtype.Timestamptz
 	UserID        uuid.UUID
 	GrantID       uuid.UUID
 }
 
 func (q *Queries) UpdateConnectorGrant(ctx context.Context, arg UpdateConnectorGrantParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updateConnectorGrant,
+		arg.Name,
 		arg.Permissions,
 		arg.RepoSelection,
 		arg.RepoIds,
 		arg.OwnerIds,
 		arg.Destructive,
+		arg.GitAccess,
+		arg.ExpiresAt,
 		arg.UserID,
 		arg.GrantID,
 	)
@@ -773,70 +1358,6 @@ func (q *Queries) UpdateConnectorGrant(ctx context.Context, arg UpdateConnectorG
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-const upsertConnectorGrant = `-- name: UpsertConnectorGrant :one
-INSERT INTO connector_grants (id, user_id, app_id, permissions, repo_selection, repo_ids, owner_ids, destructive)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-ON CONFLICT (app_id, user_id) DO UPDATE
-SET permissions = EXCLUDED.permissions, repo_selection = EXCLUDED.repo_selection, repo_ids = EXCLUDED.repo_ids,
-    owner_ids = EXCLUDED.owner_ids, destructive = EXCLUDED.destructive, updated_at = now()
-RETURNING id, user_id, app_id, permissions, repo_selection, repo_ids, owner_ids, destructive, created_at, updated_at, last_used_at, (xmax = 0)::boolean AS inserted
-`
-
-type UpsertConnectorGrantParams struct {
-	ID            uuid.UUID
-	UserID        uuid.UUID
-	AppID         uuid.UUID
-	Permissions   []byte
-	RepoSelection string
-	RepoIds       []uuid.UUID
-	OwnerIds      []uuid.UUID
-	Destructive   bool
-}
-
-type UpsertConnectorGrantRow struct {
-	ID            uuid.UUID
-	UserID        uuid.UUID
-	AppID         uuid.UUID
-	Permissions   []byte
-	RepoSelection string
-	RepoIds       []uuid.UUID
-	OwnerIds      []uuid.UUID
-	Destructive   bool
-	CreatedAt     pgtype.Timestamptz
-	UpdatedAt     pgtype.Timestamptz
-	LastUsedAt    pgtype.Timestamptz
-	Inserted      bool
-}
-
-func (q *Queries) UpsertConnectorGrant(ctx context.Context, arg UpsertConnectorGrantParams) (UpsertConnectorGrantRow, error) {
-	row := q.db.QueryRow(ctx, upsertConnectorGrant,
-		arg.ID,
-		arg.UserID,
-		arg.AppID,
-		arg.Permissions,
-		arg.RepoSelection,
-		arg.RepoIds,
-		arg.OwnerIds,
-		arg.Destructive,
-	)
-	var i UpsertConnectorGrantRow
-	err := row.Scan(
-		&i.ID,
-		&i.UserID,
-		&i.AppID,
-		&i.Permissions,
-		&i.RepoSelection,
-		&i.RepoIds,
-		&i.OwnerIds,
-		&i.Destructive,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.LastUsedAt,
-		&i.Inserted,
-	)
-	return i, err
 }
 
 const useRefreshToken = `-- name: UseRefreshToken :exec

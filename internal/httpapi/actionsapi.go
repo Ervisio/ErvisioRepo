@@ -128,6 +128,8 @@ type actionsResponse interface {
 	v1gen.ListActionsRunSummariesResponseObject
 	v1gen.DeleteActionsArtifactResponseObject
 	v1gen.DownloadActionsArtifactResponseObject
+	v1gen.ListActionsArtifactFilesResponseObject
+	v1gen.GetActionsArtifactFileResponseObject
 	v1gen.RerunActionsJobResponseObject
 	v1gen.SetInstanceActionsRunnerPinnedResponseObject
 	v1gen.CancelActionsRunResponseObject
