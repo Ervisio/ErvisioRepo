@@ -386,6 +386,7 @@ export function RepoSettings({ owner, name, section: wanted }: { owner: string; 
     <Page section="code" title={t("settings.title")} quiet>
       {r.permission === "admin" ? (
         <SettingsLayout
+          key={r.id}
           options={optionsOf("repo")}
           label={t("settings.sections")}
           groups={groups}

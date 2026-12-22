@@ -5,7 +5,7 @@ import { ApiError } from "../../api/http.ts";
 import { useSession } from "../../api/identity.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
-import { Button, Dialog, DialogClose, EmptyState, Icon, Input, Menu, MenuItem } from "../../ui/index.ts";
+import { Button, Dialog, DialogClose, EmptyState, Icon, Input, LeaveGuard, Menu, MenuItem } from "../../ui/index.ts";
 import type { EditorOptions, Indent } from "../../ui/code/cm.ts";
 import { DiffBody } from "../../ui/code/DiffView.tsx";
 import { Editor } from "../../ui/code/Editor.tsx";
@@ -122,10 +122,10 @@ function EditorForm({ repo, branch, dir, existing, refetch }: {
           setSaving(false);
           notify.ok(t("edit.committed"));
           if (target.mode === "branch") {
-            void navigate({ to: "/$owner/$name/compare", params: { owner: repo.owner, name: repo.name }, search: { base: branch, head: res.branch } });
+            void navigate({ to: "/$owner/$name/compare", params: { owner: repo.owner, name: repo.name }, search: { base: branch, head: res.branch }, ignoreBlocker: true });
             return;
           }
-          void navigate({ to: "/$owner/$name/blob", params: { owner: repo.owner, name: repo.name }, search: { ref: res.branch, path } });
+          void navigate({ to: "/$owner/$name/blob", params: { owner: repo.owner, name: repo.name }, search: { ref: res.branch, path }, ignoreBlocker: true });
         },
         onError: (e) => {
           if (e instanceof ApiError && e.status === 409 && existing) {
@@ -156,8 +156,8 @@ function EditorForm({ repo, branch, dir, existing, refetch }: {
   const cancel = () =>
     void navigate(
       existing
-        ? { to: "/$owner/$name/blob", params: { owner: repo.owner, name: repo.name }, search: { ref: branch, path } }
-        : { to: "/$owner/$name", params: { owner: repo.owner, name: repo.name }, search: { ref: branch, path: dir || undefined } },
+        ? { to: "/$owner/$name/blob", params: { owner: repo.owner, name: repo.name }, search: { ref: branch, path }, ignoreBlocker: true }
+        : { to: "/$owner/$name", params: { owner: repo.owner, name: repo.name }, search: { ref: branch, path: dir || undefined }, ignoreBlocker: true },
     );
 
   const unchanged = !!existing && doc === base.content;
@@ -249,6 +249,7 @@ function EditorForm({ repo, branch, dir, existing, refetch }: {
           {changes && (changes.hunks.length === 0 ? <p className="ui-note acc-pad">{t("edit.noChanges")}</p> : <DiffBody file={changes} />)}
         </div>
       </div>
+      <LeaveGuard pending={() => doc !== base.content} />
       <Dialog
         open={saving}
         onOpenChange={setSaving}

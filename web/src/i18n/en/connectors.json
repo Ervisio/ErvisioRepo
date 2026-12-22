@@ -25,7 +25,7 @@
   "preset.full": "Everything I can do",
   "preset.full.hint": "Every permission, also settings, secrets and workflow files. Git access and destructive actions have their own switch below.",
   "preset.last": "As last time",
-  "preset.last.hint": "The same choices as {name} of {app}.",
+  "preset.last.hint": "The same choices as “{name}” of {app}.",
   "preset.custom": "Custom",
   "preset.custom.hint": "You choose each permission.",
   "profile.name": "Name",

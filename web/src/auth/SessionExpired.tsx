@@ -1,11 +1,21 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, guardSession, sendJSON, toError } from "../api/http.ts";
 import type { User } from "../api/identity.ts";
 import { useT } from "../i18n/useT.ts";
-import { SecondFactor } from "../pages/auth/SecondFactor.tsx";
-import { SignInForm } from "../pages/auth/SignInForm.tsx";
+import { lazyPage } from "../lib/lazyPage.tsx";
+import { DialogBoundary } from "../pages/RouteStates.tsx";
 import { Button, Dialog, Icon } from "../ui/index.ts";
+
+// Rarely needed, so not part of the first load: the shell brings them after the page (prepareSignIn).
+const loadSignIn = () => import("../pages/auth/SignInForm.tsx");
+const loadSecond = () => import("../pages/auth/SecondFactor.tsx");
+const SignInForm = lazyPage(loadSignIn, "SignInForm");
+const SecondFactor = lazyPage(loadSecond, "SecondFactor");
+export const prepareSignIn = () => {
+  void loadSignIn().then(SignInForm.preload, () => undefined);
+  void loadSecond().then(SecondFactor.preload, () => undefined);
+};
 
 type Step = "password" | "code";
 
@@ -70,6 +80,7 @@ export function SessionExpired() {
         const known = qc.getQueryData<User>(["user"]);
         if (now === undefined || !known) return false; // no answer, or signed out on purpose meanwhile
         if (now) return signedIn(now);
+        await SignInForm.preload(); // again after a failure: the dialog tells of one that lasts
         dismissed.current = false;
         setUser(known);
         setOpen(true);
@@ -105,26 +116,32 @@ export function SessionExpired() {
   );
   return (
     <>
-      <Dialog open={open} onOpenChange={(o) => { if (!o) close(); }} title={t("expired.title")} description={t("expired.body")} className="auth-dialog">
-        <div className="auth-in">
-          {step === "password" ? (
-            <SignInForm target="/" username={user.username} notice={notice} onUser={signedIn} onChallenge={() => setStep("code")}>{elsewhere}</SignInForm>
-          ) : (
-            <SecondFactor
-              frame={(title, subtitle, content) => (
-                <div className="auth-form">
-                  <h3 className="auth-step">{title}</h3>
-                  {subtitle && <p className="ui-note">{subtitle}</p>}
-                  {content}
-                </div>
-              )}
-              onUser={signedIn}
-              onExpired={() => { setNotice(t("twofactor.expired")); setStep("password"); }}
-              enrollElsewhere={elsewhere}
-            />
-          )}
-        </div>
-      </Dialog>
+      {open && (
+        <DialogBoundary onClose={close}>
+          <Dialog open onOpenChange={(o) => { if (!o) close(); }} title={t("expired.title")} description={t("expired.body")} className="auth-dialog">
+            <div className="auth-in">
+              <Suspense fallback={null}>
+                {step === "password" ? (
+                  <SignInForm target="/" username={user.username} notice={notice} onUser={signedIn} onChallenge={() => setStep("code")}>{elsewhere}</SignInForm>
+                ) : (
+                  <SecondFactor
+                    frame={(title, subtitle, content) => (
+                      <div className="auth-form">
+                        <h3 className="auth-step">{title}</h3>
+                        {subtitle && <p className="ui-note">{subtitle}</p>}
+                        {content}
+                      </div>
+                    )}
+                    onUser={signedIn}
+                    onExpired={() => { setNotice(t("twofactor.expired")); setStep("password"); }}
+                    enrollElsewhere={elsewhere}
+                  />
+                )}
+              </Suspense>
+            </div>
+          </Dialog>
+        </DialogBoundary>
+      )}
       {!open && (
         <div className="auth-expired" role="status">
           <Icon name="lock" />

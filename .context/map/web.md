@@ -163,4 +163,7 @@ Related:
 - Flat pages (kit in ui.css, from `.ui-rows` on): `.ui-tools` (toolbar: `SearchField` searches while typing, `FilterTag`, `.ui-grow`, `.ui-lnks`), `.ui-rows`/`.ui-rw` (`-t` text, `-n` link over the row, `-s` second line, `-e` end, `-x` actions), `.ui-ref` for branches and tags, `.ui-sd` + `SidePanel` (Esc closes, focus goes back to the row). `.ui-box:has(> .ui-in)` has no background; `.ui-fill` keeps it. A surface is only for what groups actions, warns or is code.
 - Empty repository: `EmptyRepo` in RepoPage.tsx; `/new` works there (EditNew keeps the editor for the first file).
 - Sign out clears `erepo.shell` and the recent repositories of the account (data.ts `forgetAccount`); both are checked when read.
+- Pages change item without being left (J/K, the switcher R): the detail of an issue, pull request, run and commit has a `key`, and `RepoFrame` keys its content by repository. State that must not follow goes under those keys.
+- `LeaveGuard` (ui/LeaveGuard.tsx, also inside `SaveBar`) asks before text that is not saved is left; what a form does after saving or cancelling navigates with `ignoreBlocker`.
+- The forms of SessionExpired and ConfirmIdentity are scripts of their own, brought by the shell 2.5 s after the page together with the palette (router.tsx, ShellRoute).
 - Not done yet: Agenti entry, homeLayout (home widgets, 1.39).

@@ -5,7 +5,8 @@ import { Icon, type IconName } from "./Icon.tsx";
 /** On phones the menu is a sheet at the bottom of the screen (shell.css). `side`: right for the menus of the rail. */
 export function Menu({ trigger, children, align = "start", side, className, label }: { trigger: ReactNode; children: ReactNode; align?: "start" | "end"; side?: "right"; className?: string; label?: string }) {
   // A touch opens the menu when it begins, and the sheet may come up under the finger: the click that ends the touch
-  // must not choose what is there. Only a press that began inside the menu, or the keyboard, chooses.
+  // must not choose what is there, and neither must the release of a mouse button in a narrow window. Only a press
+  // that began inside the menu, or the keyboard, chooses.
   const pressed = useRef(false);
   return (
     <RMenu.Root onOpenChange={() => { pressed.current = false; }}>
@@ -13,6 +14,7 @@ export function Menu({ trigger, children, align = "start", side, className, labe
       <RMenu.Portal>
         <RMenu.Content className={className ? `ui-pop ui-menu ${className}` : "ui-pop ui-menu"} align={align} side={side} sideOffset={side ? 10 : 6} collisionPadding={8} aria-label={label}
           onPointerDownCapture={() => { pressed.current = true; }}
+          onPointerUpCapture={(e) => { if (!pressed.current && window.matchMedia("(max-width: 760px)").matches) e.stopPropagation(); }}
           onClickCapture={(e) => {
             if (e.detail === 0 || pressed.current) return;
             e.preventDefault();

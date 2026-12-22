@@ -21,7 +21,7 @@ import { useLinkedPulls } from "../../api/pulls.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
 import { usePageTitle } from "../../ui/shell/title.ts";
-import { Button, ConfirmDialog, EmptyState, Icon, InitialsAvatar, Input, MenuItem, MenuLabel, MenuSeparator, SearchField, type IconName } from "../../ui/index.ts";
+import { Button, ConfirmDialog, EmptyState, Icon, InitialsAvatar, Input, LeaveGuard, MenuItem, MenuLabel, MenuSeparator, SearchField, type IconName } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
 import { Gate, Pager, RepoFrame } from "../code/common.tsx";
 import { Composer, FilterChip, IconTrigger, LabelChip, ListFrame, RowGroups, SideBlock, StateIcon, WorkRow, type WorkState } from "../work/common.tsx";
@@ -93,8 +93,8 @@ function IssueList({ repo, search }: { repo: Repo; search: IssueSearch }) {
   const milestones = useMilestones(owner, name);
   const people = useCollaborators(owner, name, canTriage(repo.permission));
 
-  const go = (patch: Partial<IssueSearch>) =>
-    void navigate({ to: "/$owner/$name/issues", params: { owner, name }, search: { ...search, page: undefined, ...patch } });
+  const go = (patch: Partial<IssueSearch>, replace = false) =>
+    void navigate({ to: "/$owner/$name/issues", params: { owner, name }, search: { ...search, page: undefined, ...patch }, replace });
 
   const persons = { assignee: undefined, author: undefined, mentioned: undefined };
   const views: IssueView[] = [
@@ -139,7 +139,7 @@ function IssueList({ repo, search }: { repo: Repo; search: IssueSearch }) {
           ))}
         </>
       }
-      search={<SearchField value={search.q ?? ""} label={t("list.search")} placeholder={t("list.searchPlaceholder")} onChange={(q) => go({ q: q || undefined })} />}
+      search={<SearchField value={search.q ?? ""} label={t("list.search")} placeholder={t("list.searchPlaceholder")} onChange={(q) => go({ q: q || undefined }, true)} />}
       actions={
         me && (
           <Link to="/$owner/$name/issues/new" params={{ owner, name }} className="ui-btn ui-btn-primary">
@@ -273,9 +273,10 @@ export function IssuePage({ owner, name, number }: { owner: string; name: string
 function IssueLoader({ repo, number }: { repo: Repo; number: number }) {
   const t = useT("issues");
   const issue = useIssue(repo.owner, repo.name, number);
+  // One for each issue: J and K go from one to the next, and a comment that is being written must not come along.
   return (
     <Gate query={issue} notFound={<EmptyState icon="issue" title={t("detail.notFound")} />}>
-      {(i) => (i.pull ? <ToPull repo={repo} number={number} /> : <IssueDetail repo={repo} issue={i} />)}
+      {(i) => (i.pull ? <ToPull repo={repo} number={number} /> : <IssueDetail key={i.id} repo={repo} issue={i} />)}
     </Gate>
   );
 }
@@ -379,6 +380,7 @@ function IssueDetail({ repo, issue }: { repo: Repo; issue: Issue }) {
         <IssueMeta
           repo={repo}
           issue={issue}
+          state={t(`state.${state}`)}
           before={
             <SideBlock title={t("side.state")}>
               <span className="wk-prow-state">
@@ -570,7 +572,7 @@ function IssueForm({ repo, template }: { repo: Repo; template?: IssueTemplate })
             setBody(initialBody);
             return;
           }
-          void navigate({ to: "/$owner/$name/issues/$number", params: { owner: repo.owner, name: repo.name, number: String(i.number) } });
+          void navigate({ to: "/$owner/$name/issues/$number", params: { owner: repo.owner, name: repo.name, number: String(i.number) }, ignoreBlocker: true });
         },
         onError: notify.fail,
       },
@@ -588,6 +590,7 @@ function IssueForm({ repo, template }: { repo: Repo; template?: IssueTemplate })
 
   return (
     <form className="wk-nc" onSubmit={submit}>
+      <LeaveGuard pending={() => body !== initialBody || title !== (template?.title ?? "")} />
       <Composer
         owner={repo.owner}
         name={repo.name}
@@ -634,7 +637,7 @@ function IssueForm({ repo, template }: { repo: Repo; template?: IssueTemplate })
           <input type="checkbox" role="switch" checked={another} onChange={(e) => setAnother(e.target.checked)} />
           {t("new.another")}
         </label>
-        <Link to="/$owner/$name/issues" params={{ owner: repo.owner, name: repo.name }}>
+        <Link to="/$owner/$name/issues" params={{ owner: repo.owner, name: repo.name }} ignoreBlocker>
           <Button variant="ghost">{t("new.cancel")}</Button>
         </Link>
         <Button variant="primary" type="submit" disabled={create.isPending || !title.trim()}>

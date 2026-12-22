@@ -18,6 +18,7 @@ import { lazyPage } from "../../lib/lazyPage.tsx";
 import { BotMark, Button, EmptyState, Icon, InitialsAvatar, Select } from "../../ui/index.ts";
 import { useSplit, useSplitKey } from "../../ui/shell/SplitView.tsx";
 import { useTrailName } from "../../ui/shell/trail.ts";
+import { useTabRow } from "../../ui/shell/useTabRow.ts";
 import { useNotify } from "../account/common.tsx";
 import { Gate, RepoFrame, shortSha, When } from "../code/common.tsx";
 import { branchOf, duration, isActive, lastRunFilter, outcomeOf, runState, StatusIcon, StatusPill, waited } from "./common.tsx";
@@ -44,7 +45,7 @@ function RunBody({ repo, runId, search }: { repo: Repo; runId: string; search: R
   useSplitKey();
   const run = useRun(repo.owner, repo.name, runId).data;
   useTrailName(run && `${run.workflowName || run.workflowPath} #${run.runNumber}`);
-  if (!useSplit()) return <RunDetail repo={repo} runId={runId} search={search} />;
+  if (!useSplit()) return <RunDetail key={runId} repo={repo} runId={runId} search={search} />;
   return (
     <Suspense fallback={null}>
       <Runs repo={repo} search={lastRunFilter(repo.id)} open={{ id: runId, search }} />
@@ -248,8 +249,11 @@ function JobActions({ repo, job }: { repo: Repo; job: ActionsJob }) {
 /** Job column: Summary, the jobs with state and duration, then the workflow file. */
 function JobNav({ repo, run: r, jobs, selected, onSelect }: { repo: Repo; run: ActionsRun; jobs: ActionsJob[]; selected: string; onSelect: (id: string) => void }) {
   const t = useT("actions");
+  // On phones the jobs are a row: the one that is open has to be in sight.
+  const row = useRef<HTMLElement>(null);
+  const onScroll = useTabRow(row, `${selected} ${jobs.length}`);
   return (
-    <nav className="ax-jn" aria-label={t("jobs.title")}>
+    <nav ref={row} className="ax-jn" aria-label={t("jobs.title")} onScroll={onScroll}>
       <button type="button" className="ax-ni" aria-current={selected === SUMMARY ? "page" : undefined} onClick={() => onSelect(SUMMARY)}>
         <Icon name="home" />
         {t("run.summary")}

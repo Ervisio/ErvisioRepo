@@ -107,7 +107,7 @@ function FileTree({ repo, refName, path, isDir, onPickRef, minimal, onClose }: {
   const flip = (dir: string) => setToggled((m) => new Map(m).set(dir, !isOpen(dir)));
   const writable = canWrite(repo.permission) && root.data?.ref.kind === "branch";
   // The open file is on screen in a long tree too: every level above it is already there.
-  const box = useRef<HTMLElement>(null);
+  const box = useRef<HTMLUListElement>(null);
   const loaded = levels && root.isSuccess;
   useLayoutEffect(() => {
     const el = box.current?.querySelector<HTMLElement>("[aria-current]");
@@ -117,7 +117,7 @@ function FileTree({ repo, refName, path, isDir, onPickRef, minimal, onClose }: {
   }, [path, loaded]);
 
   return (
-    <aside className="cx-tree" ref={box} aria-label={t("tree.files")}>
+    <aside className="cx-tree" aria-label={t("tree.files")}>
       <div className="cx-th">
         {onPickRef && !minimal ? <RefSwitcher owner={owner} name={name} current={refName} onPick={onPickRef} /> : <b>{t("tree.files")}</b>}
         <span className="ui-grow" />
@@ -145,7 +145,7 @@ function FileTree({ repo, refName, path, isDir, onPickRef, minimal, onClose }: {
       {filter.trim() ? (
         <Filtered repo={repo} refName={refName} filter={filter} current={path} />
       ) : (
-        <ul className="cx-tl" role="list">
+        <ul className="cx-tl" role="list" ref={box}>
           {root.data && <Entries repo={repo} refName={refName} tree={root.data} level={0} current={path} ready={levels} isOpen={isOpen} onFlip={flip} />}
         </ul>
       )}

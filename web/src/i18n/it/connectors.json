@@ -25,7 +25,7 @@
   "preset.full": "Tutto quello che posso fare io",
   "preset.full.hint": "Tutti i permessi, compresi impostazioni, segreti e file di workflow. L'accesso Git e le azioni distruttive hanno un interruttore a parte qui sotto.",
   "preset.last": "Come l'ultima volta",
-  "preset.last.hint": "Le stesse scelte di {name} di {app}.",
+  "preset.last.hint": "Le stesse scelte di «{name}» di {app}.",
   "preset.custom": "Personalizzata",
   "preset.custom.hint": "Scegli tu ogni permesso.",
   "profile.name": "Nome",

@@ -3,8 +3,8 @@ import { Suspense, useEffect, type ComponentType, type ReactNode } from "react";
 import { USER_ROLES } from "./api/admin.ts";
 import { isUnauthenticated, useSession } from "./api/identity.ts";
 import { Protected } from "./auth/Protected.tsx";
-import { ConfirmIdentity } from "./auth/ConfirmIdentity.tsx";
-import { SessionExpired } from "./auth/SessionExpired.tsx";
+import { ConfirmIdentity, prepareConfirm } from "./auth/ConfirmIdentity.tsx";
+import { prepareSignIn, SessionExpired } from "./auth/SessionExpired.tsx";
 import { lazyPage, type LazyPage } from "./lib/lazyPage.tsx";
 import { DialogBoundary, RouteError, RouteNotFound, RoutePending } from "./pages/RouteStates.tsx";
 import { RouteTitle } from "./pages/RouteTitle.tsx";
@@ -210,9 +210,14 @@ const shellDialogs: ShellDialogs = {
 const shellRoute = createRoute({ getParentRoute: () => rootRoute, id: "shell", component: ShellRoute });
 function ShellRoute() {
   // Ctrl+K has to open at once: its script comes after the page. A failure here must not reach the dialog, which
-  // tries again by itself, so the component is prepared only once the script is there.
+  // tries again by itself, so the component is prepared only once the script is there. The same for the forms that
+  // sign in or confirm over a page: they are not left to a moment when the server may already run another release.
   useEffect(() => {
-    const timer = setTimeout(() => void loadPalette().then(Palette.preload, () => undefined), 2500);
+    const timer = setTimeout(() => {
+      void loadPalette().then(Palette.preload, () => undefined);
+      prepareSignIn();
+      prepareConfirm();
+    }, 2500);
     return () => clearTimeout(timer);
   }, []);
   return (

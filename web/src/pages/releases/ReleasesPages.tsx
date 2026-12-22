@@ -21,7 +21,7 @@ import {
 import { useT } from "../../i18n/useT.ts";
 import { usePageTitle } from "../../ui/shell/title.ts";
 import { Markdown } from "../../lib/markdown.tsx";
-import { Button, Dialog, DialogClose, EmptyState, Icon, Input, Menu, MenuItem, Person, shownUser } from "../../ui/index.ts";
+import { Button, Dialog, DialogClose, EmptyState, Icon, Input, LeaveGuard, Menu, MenuItem, Person, shownUser } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
 import { CopyButton, formatBytes, Gate, Pager, RepoFrame, shortSha, When } from "../code/common.tsx";
 import { useInAppLinks, useMarkdownContext } from "../code/Readme.tsx";
@@ -615,7 +615,7 @@ function ReleaseForm({ repo, existing }: { repo: Repo; existing?: Release }) {
       const ok = await uploader.run(r.id, queue);
       if (ok) setQueue([]);
       notify.ok(existing ? t("form.saved") : draft ? t("form.drafted") : t("form.created"));
-      void navigate({ to: "/$owner/$name/releases/tag/$tag", params: { owner: repo.owner, name: repo.name, tag: r.tag } });
+      void navigate({ to: "/$owner/$name/releases/tag/$tag", params: { owner: repo.owner, name: repo.name, tag: r.tag }, ignoreBlocker: true });
     };
     const opts = { onSuccess: (r: Release) => void done(r), onError: notify.fail };
     if (existing) update.mutate({ ...fields, ...(tagLocked ? {} : { tag: tag.trim() }) }, opts);
@@ -628,12 +628,13 @@ function ReleaseForm({ repo, existing }: { repo: Repo; existing?: Release }) {
   const cancel = () =>
     void navigate(
       existing
-        ? { to: "/$owner/$name/releases/tag/$tag", params: { owner: repo.owner, name: repo.name, tag: existing.tag } }
-        : { to: "/$owner/$name/releases", params: { owner: repo.owner, name: repo.name } },
+        ? { to: "/$owner/$name/releases/tag/$tag", params: { owner: repo.owner, name: repo.name, tag: existing.tag }, ignoreBlocker: true }
+        : { to: "/$owner/$name/releases", params: { owner: repo.owner, name: repo.name }, ignoreBlocker: true },
     );
 
   return (
     <form className="rel-page" onSubmit={submit}>
+      <LeaveGuard pending={() => body !== (existing?.body ?? "") || title !== (existing?.name ?? "") || queue.length > 0} />
       <div className="rel-lh rel-lh-form">
         <h2>{existing ? t("form.editTitle", { name: existing.name || existing.tag }) : t("form.newTitle")}</h2>
       </div>
