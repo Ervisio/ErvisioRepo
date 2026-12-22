@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -44,7 +45,8 @@ type Preparer interface {
 	Prepared(ctx context.Context, s *Session, updates []RefUpdate, out io.Writer) error
 }
 
-// Quarantine is the incoming object directory of a push.
+// Quarantine is the incoming object directory of a push; the zero value for
+// a push that only deletes refs, which carries no objects.
 type Quarantine struct {
 	Dir     string // <repo>/objects/tmp_objdir-incoming-*
 	Objects string // <repo>/objects
@@ -52,6 +54,9 @@ type Quarantine struct {
 
 // Env returns the variables that make git see the quarantined objects.
 func (q Quarantine) Env() []string {
+	if q.Dir == "" {
+		return nil
+	}
 	return []string{
 		"GIT_QUARANTINE_PATH=" + q.Dir,
 		"GIT_OBJECT_DIRECTORY=" + q.Dir,
@@ -423,7 +428,7 @@ func (s *Server) handle(ctx context.Context, conn net.Conn) {
 	log := s.o.Log.With("repo", sess.RepoID, "hook", req.Hook)
 	switch req.Hook {
 	case HookPreReceive:
-		q, err := s.quarantine(sess, req.Quarantine)
+		q, err := s.quarantine(sess, req.Quarantine, updates)
 		if err != nil {
 			log.Warn("git hook: bad quarantine", "error", err)
 			finish(Rejectf("push quarantine missing"))
@@ -467,8 +472,12 @@ func (s *Server) handle(ctx context.Context, conn net.Conn) {
 }
 
 // quarantine validates the quarantine directory reported by git: it must
-// be an incoming object directory of the session's repository.
-func (s *Server) quarantine(sess *Session, dir string) (Quarantine, error) {
+// be an incoming object directory of the session's repository. Git makes none
+// for a push that only deletes refs.
+func (s *Server) quarantine(sess *Session, dir string, updates []RefUpdate) (Quarantine, error) {
+	if dir == "" && len(updates) > 0 && !slices.ContainsFunc(updates, func(u RefUpdate) bool { return !ZeroOID(u.New) }) {
+		return Quarantine{}, nil
+	}
 	if dir == "" || !filepath.IsAbs(dir) {
 		return Quarantine{}, fmt.Errorf("quarantine path %q", dir)
 	}

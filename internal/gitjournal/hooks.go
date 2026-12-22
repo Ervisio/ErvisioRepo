@@ -92,6 +92,9 @@ func (j *Journal) PreReceive(ctx context.Context, s *githooks.Session, updates [
 	}
 
 	if j.o.Durability == DurabilityAsync {
+		if q.Dir == "" {
+			return nil // only deletions: no objects came in
+		}
 		n, err := quarantineSize(ctx, s.RepoPath, env)
 		if err != nil {
 			return err
