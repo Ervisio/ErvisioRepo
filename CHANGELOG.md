@@ -6,6 +6,89 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **A sidebar takes the place of the top bar.** Home, Notifications and My ToDo at the top; the open repository in a block of its own, always in the same place, with its sections one click away and the state of its latest run; then the pinned and the recent repositories, each with its build mark (green, red, or pulsing while a run is in progress). `B` reduces it to icons with labels; files, diffs and runs get the reduced sidebar by themselves, and the two choices are remembered separately. Under 1280 pixels the sidebar opens over the page. On phones there is one strip at the bottom, and menus come up from the bottom.
+- **Switch repository with `R`** (or the arrows beside its name) and stay in the same section: from the Actions of one repository to the Actions of another. The list filters as you type, with pins, build marks and the repositories of every owner.
+- **Ctrl+K (or `/`) finds everything**: pages, sections, repositories, files of the open repository, single settings, and commands such as "New release", "Run a workflow" or "Theme: Black".
+- **More shortcuts**: `J` and `K` move through a list, and from one run, commit, release, issue or pull request to the next once it is open; `?` lists them all. The ones made of a single key can be turned off in Settings > Appearance.
+- **Appearance**: a black theme for OLED screens, five accent colours, comfortable or compact density, centred or full page width, and how the sidebar behaves. They follow the account on every device. API: `accent`, `density`, `width`, `sidebarNav`, `sidebarReading`, `splitView` and `singleKeys` in `GET` and `PATCH /user/preferences`.
+- **Hide the sections a repository does not use** (Settings > General > Visible sections): Actions, Releases, ToDo, Pull requests and Issues can leave the navigation, for everyone. Nothing is disabled: they stay under "Other sections" with the number of open items, in the search and at their address. API: `hiddenSections` on repositories and in `PATCH /repos/{owner}/{name}`.
+- **Settings search finds single options**, in the settings of the account, of repositories, of organizations and of the instance, and takes you to the option.
+- **New** also offers a pull request, a release, a file and "Run a workflow" inside a repository, and an invitation or a team inside an organization. The workflow can be chosen in the dialog.
+- Runs, ToDo and notifications update by themselves while the tab is visible, through one event stream (over HTTP/2 or HTTP/3; otherwise they are read every 30 or 60 seconds). API: `GET /user/repos/runs-state` answers the latest run of up to 200 repositories, and `GET /user/events` takes `events=runs,todos,notifications` beside `refs`, which stays the default.
+- **List and detail side by side.** `V` (or the button in the toolbar, or Settings > Appearance) puts the runs beside the open run and the commits beside the open commit, on windows at least 1000 pixels wide. `J` and `K` move through the list. It starts switched off, and the choice follows the account.
+- **Search the runs of a repository** by title, branch, tag, commit or `#number`, while you type. API: `q` in `GET /repos/{owner}/{name}/actions/runs`.
+- **The summary of a run draws its jobs on one time line**, so it is clear what waited for what and where the time went.
+- **An empty repository helps to begin**: create the first file in the browser, import from another server, or copy the commands ready for a new folder or an existing one.
+- **Keep me signed in**: a choice on the sign-in page, also for passkeys and external providers. On, the session lasts while it is used, up to 90 days (30 days without use); off, it ends with the browser, after 2 hours without use (`auth.session_temporary_timeout`) and in any case after 24 hours. Sessions already open stay signed in. API: `remember` in `POST /auth/login` and `POST /auth/mfa/passkey`, `remember=false` in the address of an external provider; leaving it out means yes, as before.
+- **Trusted devices**: at the second factor step people can choose not to be asked for the code on that device for 30 days (`auth.trusted_device_ttl`, 0 switches it off). The password is always asked. A change of the password or of the second factors forgets them all; so can their owner in Settings > Sessions and an administrator in Admin > Users. API: `trustDevice` in the second factor endpoints, `/user/trusted-devices`, `DELETE /admin/users/{login}/trusted-devices`.
+- **Sensitive changes ask who is there**: access tokens, SSH and GPG keys, email addresses, password, second factors, linked accounts, deleting or transferring a repository, deleting an organization, naming or inviting an owner, making a repository public, apps, programs that ask to write, AI connections with destructive actions or Git access, a build cache kept for longer than 7 days, administration settings and runner registration need the password, a passkey or a code. A dialog over the page asks for it and the change goes on by itself, with nothing to type again. One answer, or the sign-in itself, is good for 15 minutes (`auth.confirm_ttl`). Access tokens, the command line, AI connections and apps are not asked. API: `403` with the code `confirmation_required`, `GET` and `POST /user/confirmation`.
+- **Warnings before an access token expires**, 7 days and 1 day before, in the notifications and by email, with **Renew**: the same token gets its lifetime again and nothing has to change where it is used. Renew is also in Settings > Tokens. API: `POST /user/tokens/{id}/renew`, `GET` and `PUT /user/notices`, `accountNotices` in `GET /notifications/count`.
+- **Settings > Sessions says which device it is**: "Chrome on Windows" with its icon, when it was active, this device first, a name of your choice, and the trusted devices. The name lasts as long as the session or the trust. API: `PATCH /user/sessions/{id}`, `name` and `remembered` in the sessions.
+- **Agents can clone and push with Git, for an hour and one repository at a time.** With the new switch **Allow Git access** on (off for every connection until you turn it on), the `git_access` tool gives a temporary password for Git over HTTPS and LFS, with the commands to use it from the environment. It opens no other repository, page or API, and ends with its connection or when you change what the connection may do. What the connection may not do is refused in a push too: forced pushes, deletions and moved tags without destructive actions, commits that change workflow files without **Workflow files**. Each password and push is in the activity of the connection.
+- **Several connections of the same app**, each with a name, its own permissions and repositories, and a duration (1 hour, 1 day, 30 days, no expiry). The consent page offers ready-made choices (Read only, Work on code, Everything I can do, As last time, Custom) or one of the connections you have; Settings > AI connections renames, changes, renews and removes them. An expired connection tells the agent where you can renew it, and goes on without signing in again.
+- **Permissions from the chat**: a call refused for a missing permission or repository answers with a link that adds exactly that, with one click of yours; `request_access` asks in advance. The words of the agent are shown apart, as text nobody checked. Requests expire after a day, ten at most for each connection. API: `/user/connector-requests`.
+- **`explain_run`** says why a workflow run failed in one call: failed steps with their error lines, the lines of the workflow, what changed since the last green run and similar failures.
+- **`ship_change`** commits on a new branch and opens the pull request in one call, with the checks of `edit_files`.
+- **`search_code` without a repository** searches all the repositories the connection covers, for up to 25 seconds per page.
+- **`run_artifacts`** lists the artifacts of a run, reads the text files inside them and gives a download link. API: `GET /repos/{owner}/{name}/actions/artifacts/{id}/files` and `/file`.
+- The AI connector offers resources (README, agent instructions, any file) and the prompts "Review a pull request", "Fix the failed run" and "Prepare a release" to the apps that show them.
+- **Test** in Settings > AI connections tries a read of each area as the connection would and shows what works (`POST /user/connections/{id}/test`).
+- **Builds start from where the last one ended.** Each runner keeps, on its own disk, what the jobs of a repository download and compile: Cargo, npm, pnpm, Yarn, Bun, Go, pip, uv, Gradle, ccache, sccache and cargo-xwin, plus Rust's `target` folder, also with `actions/checkout`. It is on for every repository, workflows need no change, and it needs a runner from this version. In our trials the job of a small Rust service went from 117 to 6 seconds and the Go build of ErvisioRepo from 105 to 7; a job that is mostly `npm ci` on a fast network gained little. The code of the repository is always compiled again, so an old folder cannot change the result.
+- **Repository settings > Actions > Build cache**: on or off, 1 to 7 days after the last use (7 by default), and more folders to keep. Only the staff of the instance (its administrators) can keep it longer or without a time limit. API: `GET`, `PUT` and `DELETE /repos/{owner}/{name}/actions/build-cache`.
+- **Actions > Caches lists what each runner keeps**, with size, last use and the run that saved it. Maintainers delete an entry (`DELETE .../actions/build-cache/{runnerId}/{entry}`) or everything; a runner that is offline does it when it comes back.
+- The top of each job says from which run its build cache came, or why it started without one (`buildCache` in `ActionsJob`). Admin > Runners shows the space used (`buildCache` in `ActionsRunner`).
+- Settings for the space, in Admin > Settings > Actions: `actions.build_cache` (on), `actions.build_cache_repo_size` (20 GiB per repository on each runner) and `actions.build_cache_runner_size` (0: a quarter of the disk). When the disk is nearly full a runner removes more, never what a running job uses. `[build_cache]` in the runner configuration has `enabled` and `max_size`. A runner tries once whether Docker can mount the caches on its disk; where it cannot, jobs go on without and say why.
+- A cache belongs to one repository. Every branch and pull request saves its own and starts from the default or base branch. Pull requests from forks only read, and get nothing while the repository is not public. A cancelled or killed job saves nothing. In a job that starts from a cache the folders of the tools are mounts: a step can empty them, not delete the folder itself (`rm -rf ~/.npm/*`, not `rm -rf ~/.npm`).
+
+### Changed
+
+- **Flat pages.** Code, Actions, commits, branches, search, ToDo, notifications, releases, organizations, repositories, issues, pull requests and runners share one layout: one toolbar with the search, the views and the main action, then rows on the page instead of boxes inside boxes. Repository lists show the state of the latest run. Searches answer while you type.
+- **ToDo and notifications open beside the list** instead of inside it or in a separate preview; `Esc` closes the panel. A notification can be marked as read or archived from its row.
+- **Files have their folder tree on the left edge**, already scrolled to the open file, and the file name, its actions and its last commit in one line above the code.
+- **Diffs choose their layout by themselves**: side by side when there is room, one column otherwise. "Unified" and "Split" are still there and are kept.
+- **Releases start from the downloads**: a button per platform under the title, yours first, then the files, the source and the checks.
+- Runners show jobs, CPU, memory and disk in one row each.
+- Signing out also clears from the browser the list of recently opened repositories, so the next person on the same computer does not see it.
+- `GET /user/events` ends a stream after 30 minutes, so that rights are checked again. Browsers and other `EventSource` clients reconnect by themselves.
+- **Settings have one menu**: the sections of the settings take the place of the navigation in the sidebar, with a way back and the other sections in a row of icons. Under 1000 pixels the menu is a select at the top of the page.
+- Pin, Watch, Fork and Star are in the header of every page of a repository. Where a fork comes from is in the "About" column.
+- The title of a page is in the header, and pages use the room beside the sidebar: a column of 1280 pixels, or the whole width for files, diffs and runs.
+- The **OLED** theme is now **Black** and **Soft light** is **Light**. Stored preferences are converted, and clients that still send the old names keep working. `layout` in `/user/preferences` is accepted, ignored and always empty.
+- Visitors without an account who open the home page land on Explore instead of the sign-in form.
+- The list of your repositories is complete and counted beyond 100, also in the ToDo dialog and on the home page.
+- `N` opens the quick ToDo dialog on the Code page too: the floating ToDo panel is gone, as the ToDo entry is always in sight.
+- **After a few wrong passwords the website no longer makes people wait.** The browser proves by itself, in about a second while you type, that it is not a program trying passwords. The limits per account and per address still hold, so an attacker gets practically as many guesses a day as before (balanced: 1,397 instead of 1,394 on an account from one address, 12,868 instead of 12,865 from thousands of addresses; table in `docs/install.md`). Git over HTTPS and SSH, programs that use the REST API and browsers that cannot compute the proof wait as in 1.37. Admin > Authentication can go back to the waits (`auth.login_challenge = "wait"`). API: `POST /auth/login/proof` and `proof` in `POST /auth/login`.
+- **Sessions last longer by default**: up to 90 days instead of 30, and 30 days without use instead of 14, unless the instance set its own values. This applies to the sessions already open too.
+- Settings > Security no longer asks for the password at every single change, and the password change no longer has a field for the current one: the confirmation takes their place. The API still accepts the password or code in the request.
+- `currentPassword` can be left out of `PUT /user/password` when the session was confirmed; accounts without a password need a recent sign-in to set the first one.
+- **The "Workflow files" permission is now enforced.** Until now it was on the consent page but nothing checked it. Without it a connection cannot change `.github/workflows` and `.ervisio/workflows` with commits, edits, moves, merges, tags or pushes, merge workflow changes it made itself, or set an outside upstream for a repository; it can merge the changes of others. Existing connections with Code: Write or Repository settings: Write get it with the upgrade, so what works today goes on working; new ones follow the switch.
+- Without destructive actions a connection can no longer drop the approval of an Actions environment or add people who may approve.
+- A tool that a connection may not use answers what is missing instead of "unknown tool". The tool list is 44.2 KB for 79 tools (it was 40.4 KB for 74).
+- Administration > AI connectors counts users and connections apart.
+- An auto-merge no longer goes through when a rename carries the changes of the pull request into a workflow file: that merge is left to a person.
+- A job goes first to a free runner that has the build cache of its repository; the others wait for it 3 seconds at most.
+- In the repository settings, **Caches** is now **Workflow caches**: the entries of `actions/cache`, which work as before and keep their own limits.
+
+### Fixed
+
+- Closing a dialog opened with a shortcut or from a menu gives the focus back to where it was.
+- The history link of the file list had no name for screen readers on phones, and the status of users in Administration broke onto a second line.
+- A damaged copy of the interface data in the browser no longer leaves the page empty.
+- A repository that cannot be opened says why it may be so and leads back to your repositories.
+- The Ervisio Console plugin refused 0 where it means "off", as in the log and artifact retention.
+- A new password, a reset or an administrator's change also ends the sign-ins that were waiting for the second factor: they had been started with the old password.
+- Authorizing an OAuth app that asks for no scope, or only for unknown ones, failed with an internal error.
+- The consent page and the settings offered "Read" for Workflow files, which the server refused.
+- **A push or fetch over HTTPS no longer fails now and then with "transfer closed with outstanding read data remaining".** The end of an answer was cut when Git had finished before the server noticed that its input had ended, more often on a busy machine.
+- Cancelling a job in host mode on Linux and macOS stops the programs it started, not only the shell of the step.
+- A runner could keep alive, in its reports, jobs that were not its own.
+- A cancelled job whose runner disappears ends as cancelled, not as failed, and is not queued again.
+- `container.docker_host` in the runner configuration was ignored.
+- The page of an earlier attempt of a run showed the badge of the latest one.
+- On phones the caches page could be scrolled sideways.
+
 ## [1.37.0] - 2026-12-22
 
 ### Added
