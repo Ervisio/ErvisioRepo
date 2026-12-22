@@ -6,6 +6,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.37.0] - 2026-12-22
+
 ### Added
 
 - **Sign-in protection you can choose and see**: Admin > Authentication groups its settings (sign-in protection, sessions, passwords, two-factor, links) with plain labels, presets (Relaxed, Balanced, Strict, Custom, Off) and a readable preview of the waits. **Waiting now** lists the accounts and addresses slowed down on the website, over Git HTTPS and over SSH, with the last mistake (start of a token, SSH key fingerprint, client program, never a secret), the time left and an **Unlock** button. Locks and unlocks are audited (`auth.locked`, `admin.auth_unlocked`). API: `GET /admin/sign-in`, `DELETE /admin/sign-in/locks/{id}`. New settings `auth.login_protection` (on) and `auth.login_free_failures_account_all` (100).
