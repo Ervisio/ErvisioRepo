@@ -270,10 +270,24 @@ function JobNav({ repo, run: r, jobs, selected, onSelect }: { repo: Repo; run: A
   );
 }
 
+/** Where each job sits between the start of the first and the end of the last. */
+function timeline(jobs: ActionsJob[]) {
+  const span = (j: ActionsJob): [number, number] | undefined => (j.startedAt && !j.carriedOver ? [Date.parse(j.startedAt), j.completedAt ? Date.parse(j.completedAt) : Date.now()] : undefined);
+  const all = jobs.flatMap((j) => span(j) ?? []);
+  const from = Math.min(...all);
+  const total = Math.max(...all) - from;
+  return (j: ActionsJob) => {
+    const s = span(j);
+    if (!s || !(total > 0)) return null;
+    return <i data-state={runState(j.status, j.conclusion)} style={{ left: `${((s[0] - from) / total) * 100}%`, width: `${((s[1] - s[0]) / total) * 100}%` }} />;
+  };
+}
+
 function RunSummary({ repo, run: r, jobs, attempt, onSelect }: { repo: Repo; run: ActionsRun; jobs: ActionsJob[]; attempt?: number; onSelect: (id: string) => void }) {
   const t = useT("actions");
   const { owner, name } = repo;
   const names = new Map(jobs.map((j) => [j.key, j.name]));
+  const bar = timeline(jobs);
   return (
     <section className="ui-box ax-jc" aria-label={t("run.summary")}>
       <div className="ax-jh">
@@ -307,8 +321,9 @@ function RunSummary({ repo, run: r, jobs, attempt, onSelect }: { repo: Repo; run
                     <span className="ax-ell">{j.name}</span>
                     {j.carriedOver && <span className="ui-chip">{t("job.carriedChip")}</span>}
                     {j.retryOf && <span className="ui-chip ui-chip-warn">{t("job.retriedChip")}</span>}
-                    {needs && <span className="ui-tm">{t("job.needs", { jobs: needs })}</span>}
-                    <span className="ui-tm ax-push">{[waited(j) && t("job.waited", { duration: waited(j) }), duration(j.startedAt, j.completedAt)].filter(Boolean).join(" · ")}</span>
+                    {needs && <span className="ui-tm ax-ell ax-needs">{t("job.needs", { jobs: needs })}</span>}
+                    <span className="ax-tl" aria-hidden="true">{bar(j)}</span>
+                    <span className="ui-tm ax-tl-d">{[waited(j) && t("job.waited", { duration: waited(j) }), duration(j.startedAt, j.completedAt)].filter(Boolean).join(" · ")}</span>
                   </button>
                   {j.wait && j.wait.reason !== "needs" && <p className="ax-why"><WaitText owner={owner} name={name} job={j} short /></p>}
                 </li>
