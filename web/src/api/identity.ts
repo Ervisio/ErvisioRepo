@@ -232,7 +232,14 @@ export const useSetTeamMember = (org: string, team: string) =>
   );
 export const useRemoveTeamMember = (org: string, team: string) =>
   useInvalidating<string, void>([["orgs", org, "teams"]], (u) => request("DELETE", `/orgs/${enc(org)}/teams/${enc(team)}/members/${enc(u)}`));
-export const useDeleteOrg = (org: string) => useInvalidating<void, void>([["orgs"]], () => request("DELETE", `/orgs/${enc(org)}`));
+/** Nothing is loaded again here: asking for the deleted organization would replace its page before the caller leaves it. */
+export function useDeleteOrg(org: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => request("DELETE", `/orgs/${enc(org)}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["orgs"], refetchType: "none" }),
+  });
+}
 export function useAudit(filter: { action: string; actor: string }, before: string | undefined) {
   const q = new URLSearchParams({ limit: "50" });
   if (filter.action) q.set("action", filter.action);

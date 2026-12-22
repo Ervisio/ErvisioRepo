@@ -22,8 +22,8 @@
 .auth-in .ui-field > label { font-size: 13px; }
 .auth-error { margin: 0; padding: 10px 12px; border-radius: var(--r-ctl); background: var(--err-s); color: var(--err); font-size: 13px; }
 .auth-check { display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; }
-.auth-check label { display: flex; align-items: center; gap: 8px; min-height: 24px; cursor: pointer; }
-.auth-check input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--acc-fill); }
+.auth-check label { display: flex; align-items: flex-start; gap: 8px; min-height: 24px; cursor: pointer; }
+.auth-check input { flex: none; width: 16px; height: 16px; margin: 3px 0 0; accent-color: var(--acc-fill); }
 .auth-in .auth-check .ui-note { margin: 0 0 0 24px; text-align: left; }
 .auth-proof { display: flex; flex-direction: column; gap: 6px; }
 .auth-in .auth-proof .ui-note { margin: 0; text-align: left; }

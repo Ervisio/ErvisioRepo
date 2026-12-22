@@ -37,8 +37,8 @@ Whitelist:
 - server: public_url, ssh_listen, trusted_proxies (list)
 - log: level, format
 - security: registration, user_directory
-- auth: password_min_length, session_idle_timeout, session_max_age, require_verified_email,
-  login_protection, login_free_failures_account, login_free_failures_account_all, login_free_failures_ip, login_backoff_base, login_backoff_max,
+- auth: password_min_length, session_idle_timeout, session_max_age, session_temporary_timeout, confirm_ttl, trusted_device_ttl (0 = off), require_verified_email,
+  login_protection, login_challenge (proof|wait), login_free_failures_account, login_free_failures_account_all, login_free_failures_ip, login_backoff_base, login_backoff_max,
   actions_per_ip_per_hour, require_2fa, token_max_ttl, invite_ttl, verify_token_ttl, reset_token_ttl
 - mail: enabled, host, port, tls, username, password_file, from, helo_name, timeout
 - git: max_push_size, idle_timeout, max_duration, requests_per_hour

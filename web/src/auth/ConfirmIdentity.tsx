@@ -128,9 +128,11 @@ function Elsewhere() {
   return (
     <div className="auth-form">
       <p className="ui-note">{t("confirm.elsewhere")}</p>
-      {providers.map((p) => (
-        <a key={p.name} className="ui-btn ui-btn-secondary" href={oidcLoginURL(p.name, "/")} target="_blank" rel="noreferrer">{t("login.provider", { name: p.label })}</a>
-      ))}
+      <div className="auth-alt">
+        {providers.map((p) => (
+          <a key={p.name} className="ui-btn ui-btn-secondary" href={oidcLoginURL(p.name, "/")} target="_blank" rel="noreferrer">{t("login.provider", { name: p.label })}</a>
+        ))}
+      </div>
       <p className="ui-note">{t("expired.newTabHint")}</p>
     </div>
   );

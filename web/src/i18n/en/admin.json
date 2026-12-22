@@ -465,7 +465,7 @@
   "settings.locked": "Locked",
   "settings.locked.file": "Locked in config.toml. Edit the file to change it.",
   "settings.locked.env": "Set by the environment variable {name}. Change the variable to change it.",
-  "settings.hint.duration": "Duration such as 30s, 15m or 12h",
+  "settings.hint.duration": "Duration such as 30s, 15m, 12h or 30d",
   "settings.hint.size": "Size such as 512MiB or 2GiB",
   "settings.hint.list": "One entry per line",
   "settings.hint.fileValue": "config.toml value: {value}",

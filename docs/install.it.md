@@ -208,7 +208,21 @@ Se un proxy su un indirizzo privato inoltra i visitatori e non è fidato, ogni p
 
 ## Protezione dell'accesso
 
-Dopo alcune password sbagliate il server fa aspettare i tentativi successivi, sempre di più fino a un massimo. **Admin > Autenticazione** ha scelte pronte (Morbida, Equilibrata, Severa, Personalizzata, Spenta), spiega a parole cosa fanno e le applica, come ogni impostazione di quella pagina, appena salvi. Quella predefinita, Equilibrata, permette 5 errori, poi fa aspettare 1 secondo e raddoppia fino a 2 minuti.
+Dopo alcune password sbagliate il sito chiede una prova al browser: un breve calcolo che fa da solo mentre la persona scrive, circa un secondo su un computer all'inizio, fino a 3-4 secondi dopo molti errori (circa 25 su un telefono lento). Nessuno deve risolvere niente né aspettare. Con una passkey la prova non serve.
+
+La prova rende costoso indovinare; a fermare chi ci prova è un limite ai tentativi che passano con una prova: 25 per un account da uno stesso indirizzo con le impostazioni predefinite, e svaniscono piano (la metà in 12 ore). Oltre quel limite, e per chi non può dare una prova (Git via HTTPS e SSH, i programmi che usano l'API REST, i browser senza Web Worker), i tentativi successivi aspettano, sempre di più fino a un massimo.
+
+**Admin > Autenticazione** ha scelte pronte (Morbida, Equilibrata, Severa, Personalizzata, Spenta), spiega a parole cosa fanno e le applica, come ogni impostazione di quella pagina, appena salvi. Quella predefinita, Equilibrata, permette 5 errori; le sue attese partono da 1 secondo e raddoppiano fino a 2 minuti. **Dopo troppi errori, sul sito** sceglie tra la prova e le attese per tutti.
+
+Tentativi al giorno che passano, misurati sui contatori veri con un attaccante che risolve subito ogni prova. "Prima" è con le sole attese, come nella 1.37:
+
+| | Un account, un indirizzo | Molti account, un indirizzo | Un account, migliaia di indirizzi |
+|---|---|---|---|
+| Morbida | 7.006 prima, 7.011 ora | 25.989 prima, 25.997 ora | 100.026 prima, 100.026 ora |
+| Equilibrata | 1.394 prima, 1.397 ora | 3.136 prima, 3.140 ora | 12.865 prima, 12.868 ora |
+| Severa | 168 prima, 170 ora | 270 prima, 273 ora | 911 prima, 913 ora |
+
+Il primo giorno i tentativi con la prova ne aggiungono qualche decina, al massimo il 12% (Severa, molti account da un indirizzo: 319 invece di 286).
 
 - Gli errori si contano per account e indirizzo, quindi un estraneo che continua a provare il tuo nome non ti tiene fuori dal tuo indirizzo; per account da ovunque, con un limite molto più alto; e per indirizzo. Gli indirizzi IPv6 contano per rete /64.
 - Sito, Git via HTTPS (Git LFS compreso) e Git via SSH hanno conteggi separati. Un token, un token di job, una chiave SSH o una passkey validi non aspettano mai, qualunque cosa sia successa dallo stesso indirizzo. Lo stesso token morto riprovato da un programma conta una volta per finestra.
@@ -217,7 +231,18 @@ Dopo alcune password sbagliate il server fa aspettare i tentativi successivi, se
 
 **In attesa adesso**, nella stessa pagina, elenca gli account e gli indirizzi oltre i tentativi liberi con l'ultimo errore (l'inizio di un token, l'impronta di una chiave SSH, il programma) e il pulsante **Sblocca**. Blocchi e sblocchi sono nel registro di audit. Un riavvio toglie tutti i blocchi.
 
-In `config.toml`, sotto `[auth]`: `login_protection`, `login_free_failures_account`, `login_free_failures_account_all`, `login_free_failures_ip`, `login_backoff_base`, `login_backoff_max`.
+In `config.toml`, sotto `[auth]`: `login_protection`, `login_challenge` (`"proof"` o `"wait"`), `login_free_failures_account`, `login_free_failures_account_all`, `login_free_failures_ip`, `login_backoff_base`, `login_backoff_max`.
+
+## Sessioni, dispositivi fidati e conferme
+
+Tutto questo si trova in **Admin > Autenticazione** e, in `config.toml`, sotto `[auth]`.
+
+- **Resta connesso** è una scelta nella pagina di accesso, anche con una passkey o un provider esterno. Se è attiva, la sessione dura finché viene usata almeno una volta ogni 30 giorni (`session_idle_timeout`), fino a 90 giorni (`session_max_age`): un browser usato ogni giorno chiede la password quattro volte l'anno, uno dimenticato da qualche parte si chiude da solo in un mese. Se è spenta, finisce quando si chiude il browser, dopo 2 ore senza uso (`session_temporary_timeout`) e comunque dopo 24 ore, perché alcuni browser riaprono le vecchie schede. Le sessioni aperte prima della 1.38 valgono come "attiva". Un'istanza che ha impostato i propri valori li mantiene.
+- **Dispositivi fidati.** Al passaggio del secondo fattore ognuno può scegliere di non ricevere più la richiesta del codice su quel dispositivo per 30 giorni (`trusted_device_ttl`, `"0"` lo disattiva subito per tutti). La password viene sempre chiesta. Il dispositivo è riconosciuto da un cookie tutto suo; cambiare o reimpostare la password, o qualsiasi modifica ai secondi fattori, li dimentica tutti. **Impostazioni > Sessioni** li elenca insieme alle sessioni aperte, e un amministratore può dimenticare quelli di un utente in **Admin > Utenti**.
+- **Le modifiche delicate** chiedono di nuovo chi sei con la password, una passkey o un codice: token di accesso, chiavi SSH e GPG, indirizzi email, password, secondi fattori e account collegati; eliminare o trasferire un repository, eliminare un'organizzazione, nominare un proprietario; rendere pubblico un repository; le app, e autorizzare programmi che possono scrivere; le connessioni AI con azioni distruttive; impostazioni di amministrazione, utenti, storage e aggiornamenti; registrazione dei runner. Una risposta, o l'accesso stesso, vale 15 minuti (`confirm_ttl`, da `"1m"` a `"24h"`). Riguarda solo il browser: token di accesso, riga di comando, connessioni AI e app funzionano come prima.
+- **Token di accesso in scadenza.** Il proprietario viene avvisato 7 giorni e 1 giorno prima, nelle notifiche del sito e per email se l'istanza la invia (e se la persona riceve le notifiche per email). **Rinnova**, lì e in **Impostazioni > Token**, ridà allo stesso token la durata che aveva: non c'è niente da cambiare dove è in uso. Un token scaduto non si può rinnovare.
+
+Gli script che accedono con il cookie di sessione invece che con un token di accesso ricevono `403` con il codice `confirmation_required` su queste operazioni, se sono passati più di 15 minuti dall'accesso: `POST /api/v1/user/confirmation` con la password conferma la sessione.
 
 ## Recuperare un account
 

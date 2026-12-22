@@ -46,6 +46,6 @@
   "empty.review": "Nessuna richiesta di review",
   "empty.assigned": "Nulla assegnato a te",
   "notice.title": "Il tuo account",
-  "notice.token": "Il token di accesso {name} scade {when}. Dopo, i programmi che lo usano non potranno più accedere.",
+  "notice.token": "Il token di accesso \"{name}\" scade {when}. Dopo, i programmi che lo usano non potranno più accedere.",
   "notice.tokens": "Tutti i token"
 }

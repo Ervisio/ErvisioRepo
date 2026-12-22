@@ -49,8 +49,14 @@ export const useTransferRepo = (owner: string, name: string) =>
   useRepoMutation<RepoTransfer, Repo>((b) => request("POST", `${repoPath(owner, name)}/transfer`, b));
 export const useForkRepo = (owner: string, name: string) =>
   useRepoMutation<S["ForkCreate"], Repo>((b) => request("POST", `${repoPath(owner, name)}/forks`, b));
-export const useDeleteRepo = (owner: string, name: string) =>
-  useRepoMutation<void, void>(() => request("DELETE", repoPath(owner, name)));
+/** Nothing is loaded again here: asking for the deleted repository would replace its page before the caller leaves it. */
+export function useDeleteRepo(owner: string, name: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => request("DELETE", repoPath(owner, name)),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["repos"], refetchType: "none" }),
+  });
+}
 
 /** Makes an existing branch the default one; the repository and its code views follow it. */
 export function useSetDefaultBranch(owner: string, name: string) {
