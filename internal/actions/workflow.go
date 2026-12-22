@@ -117,10 +117,10 @@ func parseWorkflow(p string, raw []byte) (*parsedWorkflow, error) {
 		for i := 0; i+1 < len(jobs.Content); i += 2 {
 			id := jobs.Content[i].Value
 			if !jobIDRe.MatchString(id) {
-				return nil, fmt.Errorf("parse %s: invalid job id %q", p, id)
+				return nil, fmt.Errorf("parse %s: %w", p, errorAt(jobs.Content[i], "invalid job id %q", id))
 			}
 			if jobs.Content[i+1].Kind != yaml.MappingNode {
-				return nil, fmt.Errorf("parse %s: job %q is not a mapping", p, id)
+				return nil, fmt.Errorf("parse %s: %w", p, errorAt(jobs.Content[i+1], "job %q is not a mapping", id))
 			}
 			pw.Jobs[id] = jobs.Content[i+1]
 			pw.Order = append(pw.Order, id)
@@ -132,7 +132,7 @@ func parseWorkflow(p string, raw []byte) (*parsedWorkflow, error) {
 	for _, id := range pw.Order {
 		for _, n := range wf.Jobs[id].Needs() {
 			if _, ok := pw.Jobs[n]; !ok {
-				return nil, fmt.Errorf("parse %s: job %q needs unknown job %q", p, id, n)
+				return nil, fmt.Errorf("parse %s: %w", p, errorAt(needsNode(pw.Jobs[id], n), "job %q needs unknown job %q", id, n))
 			}
 		}
 	}
@@ -148,6 +148,20 @@ func parseWorkflow(p string, raw []byte) (*parsedWorkflow, error) {
 		return nil, fmt.Errorf("parse %s: %w", p, err)
 	}
 	return pw, nil
+}
+
+// needsNode is the entry n of the needs: of a job.
+func needsNode(job *yaml.Node, n string) *yaml.Node {
+	needs := mapGet(job, "needs")
+	if needs == nil {
+		return job
+	}
+	for _, c := range needs.Content {
+		if c.Value == n {
+			return c
+		}
+	}
+	return needs
 }
 
 var jobIDRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]{0,99}$`)
@@ -271,7 +285,7 @@ func parseOn(n *yaml.Node) (map[string]*eventFilter, error) {
 	case yaml.SequenceNode:
 		for _, c := range n.Content {
 			if c.Kind != yaml.ScalarNode {
-				return nil, errors.New("on: list entries must be event names")
+				return nil, errorAt(c, "on: list entries must be event names")
 			}
 			out[c.Value] = &eventFilter{}
 		}
@@ -282,7 +296,7 @@ func parseOn(n *yaml.Node) (map[string]*eventFilter, error) {
 			out[name] = f
 			if name == "schedule" {
 				if v.Kind != yaml.SequenceNode {
-					return nil, errors.New("on.schedule must be a list")
+					return nil, errorAt(v, "on.schedule must be a list")
 				}
 				for _, c := range v.Content {
 					if cr := mapGet(c, "cron"); cr != nil && cr.Kind == yaml.ScalarNode {
@@ -316,7 +330,7 @@ func parseOn(n *yaml.Node) (map[string]*eventFilter, error) {
 			}
 		}
 	default:
-		return nil, errors.New("on: has an invalid shape")
+		return nil, errorAt(n, "on: has an invalid shape")
 	}
 	return out, nil
 }

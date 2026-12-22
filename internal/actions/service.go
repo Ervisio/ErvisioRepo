@@ -65,6 +65,7 @@ type Browser interface {
 	Blob(ctx context.Context, repo gitbrowse.Repo, ref, path string) (gitbrowse.Blob, error)
 	Resolve(ctx context.Context, repo gitbrowse.Repo, ref string) (gitbrowse.Resolved, error)
 	ChangedFiles(ctx context.Context, repo gitbrowse.Repo, from, to string) ([]gitbrowse.FileChange, error)
+	CommitsBetween(ctx context.Context, repo gitbrowse.Repo, oldOID, newOID string, limit int) ([]gitbrowse.Commit, error)
 }
 
 // Statuses reports check runs and commit statuses.
@@ -148,6 +149,11 @@ type Service struct {
 
 	hub       *hub
 	listening atomic.Bool
+	// reports serializes the reports of a run (striped by run id).
+	reports [32]sync.Mutex
+	// started is when this process began to serve runners: the sweep gives
+	// them time to come back after a restart.
+	started time.Time
 	// device rate-limits runner device codes per IP and wrong user codes.
 	device *auth.Limiter
 }
@@ -179,7 +185,7 @@ func New(o Options) (*Service, error) {
 		return nil, err
 	}
 	s := &Service{pool: o.Pool, q: dbgen.New(o.Pool), log: o.Log.With("component", "actions"), cfg: o.Config,
-		public: strings.TrimRight(o.PublicURL, "/"), seal: sl, box: bk, jwtKey: key, now: o.Now, hub: newHub(),
+		public: strings.TrimRight(o.PublicURL, "/"), seal: sl, box: bk, jwtKey: key, now: o.Now, started: o.Now(), hub: newHub(),
 		device: auth.NewLimiter(auth.LimiterConfig{FreeFailuresAccount: 5, FreeFailuresIP: 10,
 			BackoffBase: 2 * time.Second, BackoffMax: 5 * time.Minute, ActionsPerHour: deviceCodesPerHour}, o.Now)}
 	if o.Storage != nil {

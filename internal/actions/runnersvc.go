@@ -33,6 +33,9 @@ const (
 	// runtimeTokenGrace is how long a runtime token outlives the job
 	// timeout (artifact uploads at the end of a job).
 	runtimeTokenGrace = time.Hour
+	// forgottenAfter is how long after its assignment a job must be in the
+	// heartbeats of its runner (sent every 30 s).
+	forgottenAfter = 2 * time.Minute
 	// defaultRegistrationTTL is the lifetime of registration tokens when
 	// actions.registration_token_ttl is not set.
 	defaultRegistrationTTL = time.Hour
@@ -285,16 +288,13 @@ func (r *RunnerService) claim(ctx context.Context, d *Deps, rn dbgen.ActionsRunn
 	task, err := s.buildTask(ctx, d, job, token)
 	if err != nil {
 		s.log.Error("build actions task", "job_id", job.ID, "err", err)
-		s.appendServerLog(ctx, job.ID, "The server could not prepare this job: "+err.Error())
-		if err := s.completeJob(context.WithoutCancel(ctx), job.ID, "failure"); err != nil {
-			s.log.Warn("fail job", "job_id", job.ID, "err", err)
-		}
+		s.loseJob(context.WithoutCancel(ctx), job.ID, "The server could not prepare this job: "+err.Error())
 		return nil, nil
 	}
 	if err := s.advance(context.WithoutCancel(ctx), job.RunID); err != nil {
 		s.log.Warn("advance run", "run_id", job.RunID, "err", err)
 	}
-	s.enqueue(ctx, ReportArgs{RunID: job.RunID})
+	s.reportRun(ctx, job.RunID)
 	return task, nil
 }
 
@@ -549,8 +549,6 @@ func (r *RunnerService) UpdateTask(ctx context.Context, req *connect.Request[run
 			return nil, internalErr(s, "complete job", err)
 		}
 		s.log.Info("actions job finished", "job_id", job.ID, "run_id", job.RunID, "conclusion", c)
-	} else if len(st.GetSteps()) > 0 {
-		s.enqueue(ctx, ReportArgs{RunID: job.RunID})
 	}
 	cancelled := job.CancelRequested || (job.Status == "completed" && conclusionOf(st.GetResult()) == "")
 	return connect.NewResponse(&runnerv1.UpdateTaskResponse{Cancelled: cancelled, SentOutputs: sent}), nil
@@ -628,10 +626,27 @@ func (r *RunnerService) Heartbeat(ctx context.Context, req *connect.Request[runn
 			}
 		}
 	}
+	// Jobs given to this runner that it does not know: the answer that carried
+	// them, or the report of their end, got lost.
+	forgotten, err := r.s.q.ListForgottenActionsJobs(ctx, dbgen.ListForgottenActionsJobsParams{RunnerID: rn.ID,
+		Before: ts(r.s.now().Add(-forgottenAfter)), Running: nonNilIDs(ids)})
+	if err != nil {
+		return nil, internalErr(r.s, "forgotten jobs", err)
+	}
+	for _, id := range forgotten {
+		r.s.loseJob(context.WithoutCancel(ctx), id, fmt.Sprintf("The runner %s is not running this job any more: it restarted or lost the connection.", rn.Name))
+	}
 	if out == nil {
 		out = []string{}
 	}
 	return connect.NewResponse(&runnerv1.HeartbeatResponse{CancelTaskIds: out, Paused: rn.Paused, Update: protoUpdate(rn)}), nil
+}
+
+func nonNilIDs(ids []uuid.UUID) []uuid.UUID {
+	if ids == nil {
+		return []uuid.UUID{}
+	}
+	return ids
 }
 
 // clampCapacity bounds a capacity reported by a runner (0 = unknown).
@@ -679,18 +694,8 @@ func (s *Service) LookupJobToken(ctx context.Context, token string) (auth.Princi
 	if err != nil {
 		return auth.Principal{}, fmt.Errorf("get job token: %w", err)
 	}
-	var perms map[string]string
-	_ = json.Unmarshal(row.Permissions, &perms)
-	if perms == nil {
-		perms = defaultPermissions()
-	}
-	perm := func(k string) string {
-		if v, ok := perms[k]; ok {
-			return v
-		}
-		return perms["all"]
-	}
-	contents, packages := perm("contents"), perm("packages")
+	perms := jobPermissions(row.Permissions)
+	contents, packages := perms.of("contents"), perms.of("packages")
 	if row.Fork {
 		// Fork pull requests get a read-only token.
 		if contents == "write" {

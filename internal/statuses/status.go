@@ -61,6 +61,16 @@ func (s *Service) CreateStatus(ctx context.Context, who auth.Principal, owner, n
 		if err != nil {
 			return fmt.Errorf("count statuses: %w", err)
 		}
+		if n >= MaxStatusesPerContext && in.State != StatePending {
+			// The result always lands: a commit left pending would block a
+			// required check for good.
+			freed, err := q.DeleteLastPendingCommitStatus(ctx, dbgen.DeleteLastPendingCommitStatusParams{
+				RepoID: r.ID, Sha: sha, Context: in.Context})
+			if err != nil {
+				return fmt.Errorf("replace pending status: %w", err)
+			}
+			n -= freed
+		}
 		if n >= MaxStatusesPerContext {
 			return invalid("this commit already has %d statuses for the context %q", MaxStatusesPerContext, in.Context)
 		}

@@ -29,6 +29,9 @@ const (
 	stuckRunAfter = 10 * time.Minute
 	// archiveAfter is when the sweeper archives logs a lost job left.
 	archiveAfter = 15 * time.Minute
+	// reportLostAfter is when the sweeper asks again for a report whose
+	// queue job was lost.
+	reportLostAfter = 2 * time.Minute
 )
 
 // ReportArgs reports a run to the check runs and commit statuses.
@@ -189,15 +192,20 @@ func (s *Service) sweep(ctx context.Context) error {
 	if _, err := s.q.MarkStaleActionsRunnersOffline(ctx, ts(now.Add(-off))); err != nil {
 		return fmt.Errorf("mark runners offline: %w", err)
 	}
-	vanished, err := s.q.ListVanishedActionsJobs(ctx, ts(now.Add(-2*off)))
-	if err != nil {
-		return fmt.Errorf("vanished jobs: %w", err)
-	}
-	for _, j := range vanished {
-		s.log.Warn("actions job lost its runner", "job_id", j.ID, "run_id", j.RunID)
-		s.appendServerLog(ctx, j.ID, "The runner of this job stopped responding.")
-		if err := s.completeJob(ctx, j.ID, "failure"); err != nil {
-			s.log.Warn("fail vanished job", "job_id", j.ID, "err", err)
+	// A job is lost once nobody reported it as running for twice as long as
+	// a runner may be silent. While the server was down no runner could
+	// report: after a start they get that long to come back.
+	if grace := 2 * off; now.Sub(s.started) >= grace {
+		vanished, err := s.q.ListVanishedActionsJobs(ctx, ts(now.Add(-grace)))
+		if err != nil {
+			return fmt.Errorf("vanished jobs: %w", err)
+		}
+		for _, j := range vanished {
+			msg := "The runner of this job was removed from the server."
+			if !j.RunnerDeleted {
+				msg = fmt.Sprintf("The runner %s stopped responding while running this job.", j.RunnerName)
+			}
+			s.loseJob(ctx, j.ID, msg)
 		}
 	}
 	if err := s.failQueuedTooLong(ctx, now); err != nil {
@@ -215,6 +223,13 @@ func (s *Service) sweep(ctx context.Context) error {
 		if err := s.completeJob(ctx, j.ID, "timed_out"); err != nil {
 			s.log.Warn("time out job", "job_id", j.ID, "err", err)
 		}
+	}
+	due, err := s.q.ListActionsRunsReportDue(ctx, ts(now.Add(-reportLostAfter)))
+	if err != nil {
+		return fmt.Errorf("reports due: %w", err)
+	}
+	for _, id := range due {
+		s.enqueue(ctx, ReportArgs{RunID: id})
 	}
 	stuck, err := s.q.ListStuckActionsRuns(ctx, ts(now.Add(-stuckRunAfter)))
 	if err != nil {

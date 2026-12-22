@@ -23,8 +23,9 @@ import (
 const (
 	// maxLogRowBytes truncates single log rows.
 	maxLogRowBytes = 64 << 10
-	// maxLogRowsPerUpdate bounds one UpdateLog.
-	maxLogRowsPerUpdate = 5000
+	// logInsertRows bounds the rows stored in one transaction; a larger
+	// upload is stored in several.
+	logInsertRows = 5000
 	// logPage is the read page of log rows.
 	logPage = 1000
 	// archiveGrace lets a runner flush the last rows of a job ended by the
@@ -67,14 +68,22 @@ func (s *Service) masker(jobID uuid.UUID) *strings.Replacer {
 // appendLog stores rows starting at index from and returns the length of
 // the stored log. Rows the server already has are ignored; a gap (rows the
 // server never received) is kept as is, so the runner never retries
-// forever.
+// forever. Runners before 1.37 send a burst of output in one call, however
+// long: refusing it would lose the rest of the log.
 func (s *Service) appendLog(ctx context.Context, jobID uuid.UUID, from int64, rows []logRow) (int64, error) {
 	if from < 0 {
 		return 0, invalid("negative log index")
 	}
-	if len(rows) > maxLogRowsPerUpdate {
-		return 0, invalid("at most %d log rows per update", maxLogRowsPerUpdate)
+	for len(rows) > logInsertRows {
+		if _, err := s.appendLogRows(ctx, jobID, from, rows[:logInsertRows]); err != nil {
+			return 0, err
+		}
+		from, rows = from+logInsertRows, rows[logInsertRows:]
 	}
+	return s.appendLogRows(ctx, jobID, from, rows)
+}
+
+func (s *Service) appendLogRows(ctx context.Context, jobID uuid.UUID, from int64, rows []logRow) (int64, error) {
 	mask := s.masker(jobID)
 	var length int64
 	err := s.tx(ctx, func(q *dbgen.Queries) error {

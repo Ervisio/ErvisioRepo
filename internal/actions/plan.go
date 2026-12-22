@@ -99,6 +99,46 @@ type runInput struct {
 	// read-only token.
 	Fork          bool
 	NeedsApproval bool
+	// EventKey makes the start of the workflow idempotent: a second run with
+	// the same key is not created.
+	EventKey string
+}
+
+// runTitle is the title of a run: the one of its event, else the subject of
+// its commit, else the workflow name.
+func (s *Service) runTitle(ctx context.Context, in runInput, workflow string) string {
+	title := strings.TrimSpace(in.Title)
+	if title == "" {
+		if d, err := s.d(); err == nil {
+			list, err := d.Browse.CommitsBetween(ctx, browseRepo(in.Repo), "", in.Sha, 1)
+			switch {
+			case err != nil:
+				s.log.Info("commit subject unknown", "repo_id", in.Repo.ID, "err", err)
+			case len(list) > 0:
+				title = strings.TrimSpace(list[0].Summary)
+			}
+		}
+	}
+	if title == "" {
+		title = workflow
+	}
+	return truncate(title, 1024)
+}
+
+// startedRun returns the run an earlier delivery of the same event created.
+func startedRun(ctx context.Context, q *dbgen.Queries, in runInput, path string) (uuid.UUID, error) {
+	if in.EventKey == "" {
+		return uuid.Nil, nil
+	}
+	id, err := q.GetActionsRunByEventKey(ctx, dbgen.GetActionsRunByEventKeyParams{RepoID: in.Repo.ID, WorkflowPath: path,
+		EventKey: in.EventKey})
+	if isNoRows(err) {
+		return uuid.Nil, nil
+	}
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("find started run: %w", err)
+	}
+	return id, nil
 }
 
 // createRun stores a run with one blocked row per job and starts it.
@@ -121,15 +161,20 @@ func (s *Service) createRun(ctx context.Context, in runInput) (dbgen.ActionsRun,
 	if err != nil {
 		return dbgen.ActionsRun{}, fmt.Errorf("run id: %w", err)
 	}
-	title := in.Title
-	if title == "" {
-		title = in.WF.workflowName()
-	}
-	title = truncate(title, 1024)
+	title := s.runTitle(ctx, in, in.WF.workflowName())
 	actor := s.actorName(ctx, nullID(in.ActorID), in.SystemActor)
 	var run dbgen.ActionsRun
 	var cancel []uuid.UUID
 	err = s.tx(ctx, func(q *dbgen.Queries) error {
+		cancel = nil
+		started, err := startedRun(ctx, q, in, in.WF.Path)
+		if err != nil {
+			return err
+		}
+		if started != uuid.Nil {
+			run, err = q.GetActionsRun(ctx, started)
+			return err
+		}
 		num, err := q.NextActionsRunNumber(ctx, dbgen.NextActionsRunNumberParams{RepoID: in.Repo.ID, WorkflowPath: in.WF.Path})
 		if err != nil {
 			return fmt.Errorf("run number: %w", err)
@@ -175,7 +220,7 @@ func (s *Service) createRun(ctx context.Context, in runInput) (dbgen.ActionsRun,
 			Ref: in.Ref, Sha: in.Sha, Title: title, RunNumber: num, Status: status, ActorID: nullID(in.ActorID),
 			TriggerActorID: nullID(in.ActorID), EventPayload: evJSON, ConcurrencyGroup: truncate(group, 1024),
 			ConcurrencyCancel: cancelInProgress, HeadRepoID: nullID(in.HeadRepoID), Fork: in.Fork, NeedsApproval: in.NeedsApproval,
-			SystemActor: truncate(in.SystemActor, 64)})
+			SystemActor: truncate(in.SystemActor, 64), EventKey: in.EventKey})
 		if err != nil {
 			return fmt.Errorf("insert run: %w", err)
 		}
@@ -189,6 +234,10 @@ func (s *Service) createRun(ctx context.Context, in runInput) (dbgen.ActionsRun,
 		if err := s.cancelRun(ctx, c, uuid.Nil); err != nil {
 			s.log.Warn("cancel run of the concurrency group", "run_id", c, "err", err)
 		}
+	}
+	if run.ID != id {
+		s.log.Info("workflow already started by this event", "run_id", run.ID, "repo_id", run.RepoID, "workflow", run.WorkflowPath)
+		return run, s.advance(ctx, run.ID)
 	}
 	s.log.Info("workflow run created", "run_id", run.ID, "repo_id", run.RepoID, "workflow", run.WorkflowPath,
 		"event", run.Event, "status", run.Status)
@@ -411,10 +460,10 @@ func mergedOutputs(rows []dbgen.ActionsJob) map[string]string {
 }
 
 // readyJob makes a blocked job concrete: its condition, matrix, runs-on,
-// environment, concurrency, timeout and single-job payload. It returns
-// whether any row was queued or set waiting.
+// environment, concurrency, timeout and single-job payload. eff.queued is
+// set when a row went straight to the queue.
 func (s *Service) readyJob(ctx context.Context, q *dbgen.Queries, rc *runCtx, row dbgen.ActionsJob,
-	byKey map[string][]dbgen.ActionsJob) error {
+	byKey map[string][]dbgen.ActionsJob, eff *effects) error {
 	extra := decodeExtra(row.Inputs)
 	id := strings.TrimPrefix(row.JobKey, extra.Prefix)
 	var doc yaml.Node
@@ -473,7 +522,7 @@ func (s *Service) readyJob(ctx context.Context, q *dbgen.Queries, rc *runCtx, ro
 			name = extra.Caller + " / " + name
 		}
 		name = truncate(name, 1024)
-		p := readyParams{row: row, index: i, name: name, matrix: mj, failFast: failFast, maxParallel: maxParallel}
+		p := readyParams{row: row, index: i, name: name, matrix: mj, failFast: failFast, maxParallel: maxParallel, eff: eff}
 		if job.Uses != "" {
 			err = s.expandCall(ctx, q, rc, &ci, p, extra, job, jobNode)
 		} else {
@@ -494,16 +543,29 @@ type readyParams struct {
 	matrix      []byte
 	failFast    bool
 	maxParallel int32
+	eff         *effects
 }
 
 // store writes the row of one combination: the first reuses the template
 // row, the others are new rows with the same key.
 func (s *Service) store(ctx context.Context, q *dbgen.Queries, p readyParams, status string, payload []byte,
 	runsOn []string, env, group string, cancel bool, timeout int32, extra jobExtra) error {
+	wait := ""
+	switch status {
+	case "queued":
+		p.eff.queued = true
+	case "waiting":
+		// The jobs beyond the limit stay out of their concurrency group until
+		// a slot frees (see ListWaitingActionsJobsInGroup).
+		if p.maxParallel > 0 && p.index >= int(p.maxParallel) {
+			wait = waitMaxParallel
+		}
+	}
 	if p.index == 0 {
 		_, err := q.ReadyActionsJob(ctx, dbgen.ReadyActionsJobParams{Status: status, Name: p.name, Matrix: p.matrix,
 			Payload: payload, RunsOn: runsOn, Environment: env, ConcurrencyGroup: group, ConcurrencyCancel: cancel,
-			TimeoutMinutes: timeout, FailFast: p.failFast, MaxParallel: p.maxParallel, Inputs: extra.encode(), ID: p.row.ID})
+			TimeoutMinutes: timeout, FailFast: p.failFast, MaxParallel: p.maxParallel, Inputs: extra.encode(),
+			WaitReason: wait, ID: p.row.ID})
 		if err != nil {
 			return fmt.Errorf("ready job: %w", err)
 		}
@@ -513,25 +575,46 @@ func (s *Service) store(ctx context.Context, q *dbgen.Queries, p readyParams, st
 	if err != nil {
 		return fmt.Errorf("job id: %w", err)
 	}
-	r := p.row
-	if _, err := q.InsertActionsJob(ctx, dbgen.InsertActionsJobParams{ID: id, RunID: r.RunID, RepoID: r.RepoID,
-		Attempt: r.Attempt, JobKey: r.JobKey, Name: p.name, Needs: r.Needs, Matrix: p.matrix, Payload: payload,
-		IfExpr: r.IfExpr, RunsOn: runsOn, TimeoutMinutes: timeout, Permissions: r.Permissions, Inputs: extra.encode(),
-		Environment: env, Status: status, ConcurrencyGroup: group, ConcurrencyCancel: cancel, FailFast: p.failFast,
-		MaxParallel: p.maxParallel, Outputs: []byte("{}")}); err != nil {
+	if _, err := q.InsertActionsJob(ctx, p.newRow(id, status, payload, runsOn, env, group, cancel, timeout, extra,
+		wait, ts(s.now()))); err != nil {
 		return fmt.Errorf("insert matrix job: %w", err)
 	}
 	return nil
 }
 
+// failCombo ends a matrix combination that cannot run. After the first one
+// it gets a row of its own, which fails at once: left blocked, it would be
+// planned again as the whole matrix.
+func (s *Service) failCombo(ctx context.Context, q *dbgen.Queries, p readyParams, extra jobExtra, msg string) error {
+	if p.index == 0 {
+		return s.failRow(ctx, q, p.row, msg)
+	}
+	id, err := uuid.NewV7()
+	if err != nil {
+		return fmt.Errorf("job id: %w", err)
+	}
+	row, err := q.InsertActionsJob(ctx, p.newRow(id, "blocked", p.row.Payload, []string{}, "", "", false,
+		p.row.TimeoutMinutes, extra, "", ts(s.now())))
+	if err != nil {
+		return fmt.Errorf("insert matrix job: %w", err)
+	}
+	return s.failRow(ctx, q, row, msg)
+}
+
+// newRow is the row of a matrix combination after the first one.
+func (p readyParams) newRow(id uuid.UUID, status string, payload []byte, runsOn []string, env, group string, cancel bool,
+	timeout int32, extra jobExtra, wait string, at pgtype.Timestamptz) dbgen.InsertActionsJobParams {
+	r := p.row
+	return dbgen.InsertActionsJobParams{ID: id, RunID: r.RunID, RepoID: r.RepoID,
+		Attempt: r.Attempt, JobKey: r.JobKey, Name: p.name, Needs: r.Needs, Matrix: p.matrix, Payload: payload,
+		IfExpr: r.IfExpr, RunsOn: runsOn, TimeoutMinutes: timeout, Permissions: r.Permissions, Inputs: extra.encode(),
+		Environment: env, Status: status, ConcurrencyGroup: group, ConcurrencyCancel: cancel, FailFast: p.failFast,
+		MaxParallel: p.maxParallel, Outputs: []byte("{}"), QueuedAt: at, WaitReason: wait, Template: r.Payload}
+}
+
 func (s *Service) readyCombo(ctx context.Context, q *dbgen.Queries, ec *exprCtx, p readyParams, extra jobExtra,
 	skel *yaml.Node, id string, jobNode *yaml.Node, combo map[string]any) error {
-	fail := func(msg string) error {
-		if p.index == 0 {
-			return s.failRow(ctx, q, p.row, msg)
-		}
-		return s.store(ctx, q, p, "blocked", p.row.Payload, []string{}, "", "", false, 1, extra)
-	}
+	fail := func(msg string) error { return s.failCombo(ctx, q, p, extra, msg) }
 	ron, err := ec.node(mapGet(jobNode, "runs-on"))
 	if err != nil {
 		return fail(fmt.Sprintf("Error in runs-on: %v", err))
@@ -617,7 +700,7 @@ func (s *Service) readyCombo(ctx context.Context, q *dbgen.Queries, ec *exprCtx,
 		return fail(err.Error())
 	}
 	status := "queued"
-	if env != "" || group != "" {
+	if env != "" || group != "" || p.maxParallel > 0 {
 		status = "waiting"
 	}
 	return s.store(ctx, q, p, status, payload, labels, env, group, cancel, timeout, extra)
@@ -627,12 +710,7 @@ func (s *Service) readyCombo(ctx context.Context, q *dbgen.Queries, ec *exprCtx,
 // aggregate row and inserts the jobs of the called workflow.
 func (s *Service) expandCall(ctx context.Context, q *dbgen.Queries, rc *runCtx, ec *exprCtx, p readyParams,
 	extra jobExtra, job *model.Job, jobNode *yaml.Node) error {
-	fail := func(msg string) error {
-		if p.index == 0 {
-			return s.failRow(ctx, q, p.row, msg)
-		}
-		return nil
-	}
+	fail := func(msg string) error { return s.failCombo(ctx, q, p, extra, msg) }
 	uses := strings.TrimSpace(job.Uses)
 	rel, ok := strings.CutPrefix(uses, "./")
 	if !ok || strings.Contains(uses, "@") {

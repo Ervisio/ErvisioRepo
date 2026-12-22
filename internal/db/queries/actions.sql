@@ -206,11 +206,31 @@ RETURNING last;
 -- name: InsertActionsRun :one
 INSERT INTO actions_runs (id, repo_id, workflow_path, workflow_name, workflow, event, event_action, ref, sha, title,
     run_number, status, actor_id, trigger_actor_id, event_payload, concurrency_group, concurrency_cancel,
-    head_repo_id, fork, needs_approval, system_actor)
+    head_repo_id, fork, needs_approval, system_actor, event_key, error, error_line)
 VALUES (@id, @repo_id, @workflow_path, @workflow_name, @workflow, @event, @event_action, @ref, @sha, @title,
     @run_number, @status, @actor_id, @trigger_actor_id, @event_payload, @concurrency_group, @concurrency_cancel,
-    @head_repo_id, @fork, @needs_approval, @system_actor)
+    @head_repo_id, @fork, @needs_approval, @system_actor, @event_key, @error, @error_line)
 RETURNING *;
+
+-- name: GetActionsRunByEventKey :one
+-- The run an event occurrence already started for a workflow.
+SELECT id FROM actions_runs
+WHERE repo_id = @repo_id AND workflow_path = @workflow_path AND event_key = @event_key;
+
+-- name: MarkActionsRunReport :execrows
+-- Asks for a report of the run; no row changes while one is already due.
+UPDATE actions_runs SET report_due_at = now() WHERE id = @id AND report_due_at IS NULL;
+
+-- name: TakeActionsRunReport :exec
+-- The report starts: later changes ask for another one.
+UPDATE actions_runs SET report_due_at = NULL WHERE id = @id AND report_due_at IS NOT NULL;
+
+-- name: SetActionsRunReported :exec
+UPDATE actions_runs SET reported = @reported WHERE id = @id;
+
+-- name: ListActionsRunsReportDue :many
+-- Reports asked for before the cutoff that never ran (a lost queue job).
+SELECT id FROM actions_runs WHERE report_due_at < @before ORDER BY report_due_at LIMIT 200;
 
 -- name: GetActionsRun :one
 SELECT * FROM actions_runs WHERE id = @id;
@@ -265,9 +285,10 @@ SET status = @status, conclusion = @conclusion,
 WHERE id = @id;
 
 -- name: StartActionsRunAttempt :exec
--- A re-run: the run goes back to queued under a new attempt.
+-- A re-run: the run goes back to queued under a new attempt, or waits for
+-- its concurrency group like a new run.
 UPDATE actions_runs
-SET attempt = @attempt, status = 'queued', conclusion = '', started_at = NULL, completed_at = NULL,
+SET attempt = @attempt, status = CASE WHEN concurrency_group = '' THEN 'queued' ELSE 'pending' END, conclusion = '', started_at = NULL, completed_at = NULL,
     trigger_actor_id = @trigger_actor_id, updated_at = now()
 WHERE id = @id;
 
@@ -293,10 +314,11 @@ UPDATE actions_runs SET updated_at = now() WHERE id = @id;
 -- name: InsertActionsJob :one
 INSERT INTO actions_jobs (id, run_id, repo_id, attempt, job_key, name, needs, matrix, payload, if_expr, runs_on,
     timeout_minutes, permissions, inputs, environment, status, conclusion, concurrency_group, concurrency_cancel,
-    fail_fast, max_parallel, outputs, log_length, log_key, started_at, completed_at)
+    fail_fast, max_parallel, outputs, log_length, log_key, started_at, completed_at, queued_at, wait_reason, template)
 VALUES (@id, @run_id, @repo_id, @attempt, @job_key, @name, @needs, @matrix, @payload, @if_expr, @runs_on,
     @timeout_minutes, @permissions, @inputs, @environment, @status, @conclusion, @concurrency_group,
-    @concurrency_cancel, @fail_fast, @max_parallel, @outputs, @log_length, @log_key, @started_at, @completed_at)
+    @concurrency_cancel, @fail_fast, @max_parallel, @outputs, @log_length, @log_key, @started_at, @completed_at,
+    @queued_at, @wait_reason, @template)
 RETURNING *;
 
 -- name: GetActionsJob :one
@@ -306,13 +328,21 @@ SELECT * FROM actions_jobs WHERE id = @id;
 SELECT * FROM actions_jobs WHERE id = @id FOR UPDATE;
 
 -- name: ListActionsJobs :many
-SELECT * FROM actions_jobs WHERE run_id = @run_id AND attempt = @attempt ORDER BY created_at, id;
+-- The jobs of an attempt, without the ones a retry replaced.
+SELECT * FROM actions_jobs WHERE run_id = @run_id AND attempt = @attempt AND NOT superseded ORDER BY created_at, id;
 
 -- name: ListActionsJobsForUpdate :many
-SELECT * FROM actions_jobs WHERE run_id = @run_id AND attempt = @attempt ORDER BY created_at, id FOR UPDATE;
+SELECT * FROM actions_jobs WHERE run_id = @run_id AND attempt = @attempt AND NOT superseded
+ORDER BY created_at, id FOR UPDATE;
 
--- name: SetActionsJobStatus :exec
-UPDATE actions_jobs SET status = @status, updated_at = now() WHERE id = @id AND status <> 'completed';
+-- name: QueueActionsJob :exec
+-- A waiting job becomes available to runners.
+UPDATE actions_jobs SET status = 'queued', wait_reason = '', wait_job_id = NULL, updated_at = now()
+WHERE id = @id AND status <> 'completed';
+
+-- name: SetActionsJobWait :exec
+-- Why a waiting job waits; updated_at is left alone.
+UPDATE actions_jobs SET wait_reason = @wait_reason, wait_job_id = @wait_job_id WHERE id = @id;
 
 -- name: CompleteActionsJob :exec
 -- The job ends: its token stops working at once.
@@ -355,10 +385,10 @@ RETURNING j.*;
 -- A blocked job whose needs are met becomes concrete: the evaluated
 -- matrix combination, runs-on, environment and the single-job payload.
 UPDATE actions_jobs
-SET status = @status, name = @name, matrix = @matrix, payload = @payload, runs_on = @runs_on,
-    environment = @environment, concurrency_group = @concurrency_group, concurrency_cancel = @concurrency_cancel,
-    timeout_minutes = @timeout_minutes, fail_fast = @fail_fast, max_parallel = @max_parallel, inputs = @inputs,
-    updated_at = now()
+SET status = @status, name = @name, matrix = @matrix, template = COALESCE(template, payload), payload = @payload,
+    runs_on = @runs_on, environment = @environment, concurrency_group = @concurrency_group,
+    concurrency_cancel = @concurrency_cancel, timeout_minutes = @timeout_minutes, fail_fast = @fail_fast,
+    max_parallel = @max_parallel, inputs = @inputs, wait_reason = @wait_reason, queued_at = now(), updated_at = now()
 WHERE id = @id AND status = 'blocked';
 
 -- name: RequestActionsJobCancel :exec
@@ -384,8 +414,9 @@ UPDATE actions_jobs SET log_length = @log_length, last_update_at = now() WHERE i
 -- name: SetActionsJobLogKey :exec
 UPDATE actions_jobs SET log_key = @log_key WHERE id = @id;
 
--- name: SetActionsJobCheckRun :exec
-UPDATE actions_jobs SET check_run_id = @check_run_id WHERE id = @id;
+-- name: SetActionsJobReported :exec
+-- The check run of a job and the state last written to it.
+UPDATE actions_jobs SET check_run_id = @check_run_id, reported = @reported WHERE id = @id;
 
 -- name: ApproveActionsJob :exec
 UPDATE actions_jobs SET approved_by = @approved_by, approved_at = now(), updated_at = now() WHERE id = @id;
@@ -400,12 +431,39 @@ LEFT JOIN namespaces n ON n.id = COALESCE(r.trigger_actor_id, r.actor_id)
 WHERE j.token_hash = @token_hash AND j.status = 'in_progress' AND j.token_expires_at > now();
 
 -- name: ListVanishedActionsJobs :many
--- Running jobs whose runner is gone or silent since before.
-SELECT j.id, j.run_id FROM actions_jobs j
+-- Running jobs whose runner is gone, or that nobody reported as running
+-- since before.
+SELECT j.id, j.run_id, (rn.id IS NULL)::boolean AS runner_deleted, COALESCE(rn.name, '')::text AS runner_name
+FROM actions_jobs j
 LEFT JOIN actions_runners rn ON rn.id = j.runner_id
-WHERE j.status = 'in_progress'
-  AND (rn.id IS NULL OR NOT rn.online OR COALESCE(j.last_update_at, j.started_at) < @before)
+WHERE j.status = 'in_progress' AND (rn.id IS NULL OR COALESCE(j.last_update_at, j.started_at) < @before)
 LIMIT 200;
+
+-- name: ListForgottenActionsJobs :many
+-- Jobs a runner took before the cutoff and does not list as running: their
+-- assignment or their result was lost.
+SELECT id FROM actions_jobs
+WHERE runner_id = @runner_id::uuid AND status = 'in_progress' AND started_at < @before
+  AND NOT (id = ANY(@running::uuid[]));
+
+-- name: RetryActionsJob :one
+-- Queues again a job its runner lost, as a new row that takes the place of
+-- the lost one: same position in the queue, same check run.
+INSERT INTO actions_jobs (id, run_id, repo_id, attempt, job_key, name, needs, matrix, payload, if_expr, runs_on,
+    timeout_minutes, permissions, inputs, environment, status, concurrency_group, concurrency_cancel, fail_fast,
+    max_parallel, check_run_id, created_at, queued_at, template, retry_of)
+SELECT @new_id::uuid, o.run_id, o.repo_id, o.attempt, o.job_key, o.name, o.needs, o.matrix, o.payload, o.if_expr,
+    o.runs_on, o.timeout_minutes, o.permissions, o.inputs, o.environment, 'queued', o.concurrency_group,
+    o.concurrency_cancel, o.fail_fast, o.max_parallel, o.check_run_id, o.created_at, now(), o.template, o.id
+FROM actions_jobs o WHERE o.id = @id::uuid
+RETURNING *;
+
+-- name: SupersedeActionsJob :exec
+-- The lost job no longer counts for its run; its log stays readable.
+UPDATE actions_jobs
+SET status = 'completed', conclusion = 'failure', superseded = true, check_run_id = NULL, completed_at = now(),
+    updated_at = now(), token_expires_at = CASE WHEN token_hash IS NULL THEN NULL ELSE now() END
+WHERE id = @id;
 
 -- name: ListQueueExpiredActionsJobs :many
 -- Jobs that waited for a runner since before the cutoff.
@@ -455,8 +513,10 @@ WHERE repo_id = @repo_id AND concurrency_group = @concurrency_group AND status I
 ORDER BY created_at, id;
 
 -- name: ListWaitingActionsJobsInGroup :many
+-- A job held by max-parallel joins its group only when its turn comes.
 SELECT id, run_id FROM actions_jobs
 WHERE repo_id = @repo_id AND concurrency_group = @concurrency_group AND status = 'waiting'
+  AND wait_reason <> 'max_parallel'
 ORDER BY created_at, id;
 
 -- name: ListRunningActionsJobsOfRunners :many
@@ -718,6 +778,7 @@ SELECT floor(extract(epoch FROM j.completed_at - sqlc.arg(since)::timestamptz) /
        count(*) FILTER (WHERE j.conclusion IN ('failure', 'timed_out'))::bigint AS failure
 FROM actions_jobs j
 WHERE j.status = 'completed' AND j.completed_at >= sqlc.arg(since)::timestamptz
+  AND j.origin_job_id IS NULL AND NOT j.superseded
 GROUP BY 1
 ORDER BY 1;
 

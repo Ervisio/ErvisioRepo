@@ -161,6 +161,14 @@ type ActionsJob struct {
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
 	LogExpiredAt      pgtype.Timestamptz
+	QueuedAt          pgtype.Timestamptz
+	WaitReason        string
+	WaitJobID         uuid.NullUUID
+	Template          []byte
+	OriginJobID       uuid.NullUUID
+	RetryOf           uuid.NullUUID
+	Superseded        bool
+	Reported          string
 }
 
 type ActionsLogRow struct {
@@ -212,6 +220,11 @@ type ActionsRun struct {
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
 	SystemActor       string
+	EventKey          string
+	Error             string
+	ErrorLine         int32
+	ReportDueAt       pgtype.Timestamptz
+	Reported          string
 }
 
 type ActionsRunNumber struct {

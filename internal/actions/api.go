@@ -613,7 +613,7 @@ func (s *Service) RerunRun(ctx context.Context, who auth.Principal, owner, name 
 	if err := s.advance(ctx, run.ID); err != nil {
 		s.log.Warn("advance re-run", "run_id", run.ID, "err", err)
 	}
-	s.enqueue(ctx, ReportArgs{RunID: run.ID})
+	s.reportRun(ctx, run.ID)
 	if run, err = s.q.GetActionsRun(ctx, run.ID); err != nil {
 		return Run{}, fmt.Errorf("get run: %w", err)
 	}
@@ -665,7 +665,7 @@ func (s *Service) ApproveRun(ctx context.Context, who auth.Principal, owner, nam
 	if err := s.advance(ctx, run.ID); err != nil {
 		s.log.Warn("advance approved run", "run_id", run.ID, "err", err)
 	}
-	s.enqueue(ctx, ReportArgs{RunID: run.ID})
+	s.reportRun(ctx, run.ID)
 	return nil
 }
 
@@ -701,7 +701,7 @@ func (s *Service) ApproveDeployment(ctx context.Context, who auth.Principal, own
 	if err := s.advance(ctx, j.RunID); err != nil {
 		s.log.Warn("advance approved job", "run_id", j.RunID, "err", err)
 	}
-	s.enqueue(ctx, ReportArgs{RunID: j.RunID})
+	s.reportRun(ctx, j.RunID)
 	return nil
 }
 
