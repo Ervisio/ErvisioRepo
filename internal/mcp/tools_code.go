@@ -56,7 +56,7 @@ func codeTools() []*tool {
 				"context": pInt("Lines around each match (0-10)"), "limit": pInt("Matches per page, up to 200 (default 100)"),
 				"offset": pInt("Matches to skip")}),
 			required: []string{"repo", "query"}, run: searchCode},
-		{name: "repo_overview", title: "Repository overview", method: http.MethodGet, route: "/repos/{owner}/{name}/files",
+		{name: "repo_overview", title: "Repository overview", method: http.MethodGet, route: "/repos/{owner}/{name}/tree/files",
 			desc: "First look at a repository in one call: details, languages, directories, README, agent instructions, " +
 				"latest runs and release.",
 			props: props(repoProps, map[string]any{"ref": propRef}), required: []string{"repo"}, run: repoOverview},
@@ -129,7 +129,7 @@ func listTree(c *call, a args) (any, error) {
 	return out, nil
 }
 
-// fileListPage is the answer of GET /files.
+// fileListPage is the answer of GET /tree/files.
 type fileListPage struct {
 	Ref struct {
 		Name   string `json:"name"`
@@ -168,7 +168,7 @@ func (c *call) fileList(a args, owner, name string, q url.Values) (any, error) {
 	q.Set("offset", strconv.FormatInt((page-1)*treePage, 10))
 	q.Set("limit", strconv.Itoa(treePage))
 	var list fileListPage
-	if err := c.get(path("repos", owner, name, "files"), q, &list); err != nil {
+	if err := c.get(path("repos", owner, name, "tree", "files"), q, &list); err != nil {
 		return nil, err
 	}
 	h := (&header{}).add("ref", shortRef(list.Ref.Name)).add("commit", list.Ref.Commit)
@@ -855,7 +855,7 @@ func repoOverview(c *call, a args) (any, error) {
 	q.Set("depth", "2")
 	q.Set("limit", "400")
 	var tree fileListPage
-	if err := c.get(base+"/files", q, &tree); err != nil {
+	if err := c.get(base+"/tree/files", q, &tree); err != nil {
 		o.text("files: " + err.Error())
 		return o, nil
 	}

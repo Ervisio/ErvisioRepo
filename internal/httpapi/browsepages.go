@@ -32,29 +32,29 @@ func destructiveAllowed(ctx context.Context) bool {
 	return p.AllowsDestructive()
 }
 
-func (s *v1Server) ListFiles(ctx context.Context, req v1gen.ListFilesRequestObject) (v1gen.ListFilesResponseObject, error) {
+func (s *v1Server) ListTreeFiles(ctx context.Context, req v1gen.ListTreeFilesRequestObject) (v1gen.ListTreeFilesResponseObject, error) {
 	p := req.Params
-	suffix := withQuery("/files", refQuery(p.Ref, url.Values{"path": {deref(p.Path)}, "glob": {deref(p.Glob)},
+	suffix := withQuery("/tree/files", refQuery(p.Ref, url.Values{"path": {deref(p.Path)}, "glob": {deref(p.Glob)},
 		"depth": {intParam(p.Depth)}, "offset": {intParam(p.Offset)}, "limit": {intParam(p.Limit)}}))
 	repo, fail, err := s.browseRepo(ctx, req.Owner, req.Name, http.MethodGet, suffix)
 	if fail != nil || err != nil {
 		return pageResponse(fail), err
 	}
-	list, err := s.browse.FileList(ctx, gitRepo(repo), gitbrowse.FileListQuery{Ref: deref(p.Ref), Path: deref(p.Path),
+	list, err := s.browse.TreeFiles(ctx, gitRepo(repo), gitbrowse.TreeFilesQuery{Ref: deref(p.Ref), Path: deref(p.Path),
 		Glob: deref(p.Glob), Depth: deref(p.Depth), Offset: int(deref(p.Offset)), Limit: deref(p.Limit)})
 	if err != nil {
 		return browsePageFail(err, http.MethodGet, suffix)
 	}
-	out := v1gen.FileList{Ref: resolvedDTO(list.Ref), Path: list.Path, Total: list.Total, HasMore: list.HasMore,
-		Items: make([]v1gen.FileListEntry, 0, len(list.Items))}
+	out := v1gen.TreeFileList{Ref: resolvedDTO(list.Ref), Path: list.Path, Total: list.Total, HasMore: list.HasMore,
+		Items: make([]v1gen.TreeFileEntry, 0, len(list.Items))}
 	for _, e := range list.Items {
-		item := v1gen.FileListEntry{Path: e.Path, Type: v1gen.FileListEntryType(e.Type), Size: e.Size}
+		item := v1gen.TreeFileEntry{Path: e.Path, Type: v1gen.TreeFileEntryType(e.Type), Size: e.Size}
 		if e.Type == gitbrowse.TypeTree {
 			item.Files = &e.Files
 		}
 		out.Items = append(out.Items, item)
 	}
-	return v1gen.ListFiles200JSONResponse(out), nil
+	return v1gen.ListTreeFiles200JSONResponse(out), nil
 }
 
 func (s *v1Server) GetBlobs(ctx context.Context, req v1gen.GetBlobsRequestObject) (v1gen.GetBlobsResponseObject, error) {
@@ -323,7 +323,7 @@ func (s *v1Server) DeleteTag(ctx context.Context, req v1gen.DeleteTagRequestObje
 
 // browsePageResponse is answered by problemResponse and movedResponse.
 type browsePageResponse interface {
-	v1gen.ListFilesResponseObject
+	v1gen.ListTreeFilesResponseObject
 	v1gen.GetBlobsResponseObject
 	v1gen.GetPatchResponseObject
 	v1gen.GetPullPatchResponseObject
@@ -347,20 +347,20 @@ func browsePageFail(err error, method, suffix string) (browsePageResponse, error
 	return pageResponse(r), nil
 }
 
-func (p problemResponse) VisitListFilesResponse(w http.ResponseWriter) error    { return p.write(w) }
-func (p problemResponse) VisitGetBlobsResponse(w http.ResponseWriter) error     { return p.write(w) }
-func (p problemResponse) VisitGetPatchResponse(w http.ResponseWriter) error     { return p.write(w) }
-func (p problemResponse) VisitGetPullPatchResponse(w http.ResponseWriter) error { return p.write(w) }
-func (p problemResponse) VisitCreateBranchResponse(w http.ResponseWriter) error { return p.write(w) }
-func (p problemResponse) VisitDeleteBranchResponse(w http.ResponseWriter) error { return p.write(w) }
-func (p problemResponse) VisitCreateTagResponse(w http.ResponseWriter) error    { return p.write(w) }
-func (p problemResponse) VisitDeleteTagResponse(w http.ResponseWriter) error    { return p.write(w) }
+func (p problemResponse) VisitListTreeFilesResponse(w http.ResponseWriter) error { return p.write(w) }
+func (p problemResponse) VisitGetBlobsResponse(w http.ResponseWriter) error      { return p.write(w) }
+func (p problemResponse) VisitGetPatchResponse(w http.ResponseWriter) error      { return p.write(w) }
+func (p problemResponse) VisitGetPullPatchResponse(w http.ResponseWriter) error  { return p.write(w) }
+func (p problemResponse) VisitCreateBranchResponse(w http.ResponseWriter) error  { return p.write(w) }
+func (p problemResponse) VisitDeleteBranchResponse(w http.ResponseWriter) error  { return p.write(w) }
+func (p problemResponse) VisitCreateTagResponse(w http.ResponseWriter) error     { return p.write(w) }
+func (p problemResponse) VisitDeleteTagResponse(w http.ResponseWriter) error     { return p.write(w) }
 
-func (m movedResponse) VisitListFilesResponse(w http.ResponseWriter) error    { return m.write(w) }
-func (m movedResponse) VisitGetBlobsResponse(w http.ResponseWriter) error     { return m.write(w) }
-func (m movedResponse) VisitGetPatchResponse(w http.ResponseWriter) error     { return m.write(w) }
-func (m movedResponse) VisitGetPullPatchResponse(w http.ResponseWriter) error { return m.write(w) }
-func (m movedResponse) VisitCreateBranchResponse(w http.ResponseWriter) error { return m.write(w) }
-func (m movedResponse) VisitDeleteBranchResponse(w http.ResponseWriter) error { return m.write(w) }
-func (m movedResponse) VisitCreateTagResponse(w http.ResponseWriter) error    { return m.write(w) }
-func (m movedResponse) VisitDeleteTagResponse(w http.ResponseWriter) error    { return m.write(w) }
+func (m movedResponse) VisitListTreeFilesResponse(w http.ResponseWriter) error { return m.write(w) }
+func (m movedResponse) VisitGetBlobsResponse(w http.ResponseWriter) error      { return m.write(w) }
+func (m movedResponse) VisitGetPatchResponse(w http.ResponseWriter) error      { return m.write(w) }
+func (m movedResponse) VisitGetPullPatchResponse(w http.ResponseWriter) error  { return m.write(w) }
+func (m movedResponse) VisitCreateBranchResponse(w http.ResponseWriter) error  { return m.write(w) }
+func (m movedResponse) VisitDeleteBranchResponse(w http.ResponseWriter) error  { return m.write(w) }
+func (m movedResponse) VisitCreateTagResponse(w http.ResponseWriter) error     { return m.write(w) }
+func (m movedResponse) VisitDeleteTagResponse(w http.ResponseWriter) error     { return m.write(w) }

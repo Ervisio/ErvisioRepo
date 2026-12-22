@@ -10,11 +10,11 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/git"
 )
 
-// MaxFileList bounds a page of FileList.
-const MaxFileList = 10000
+// MaxTreeFiles bounds a page of TreeFiles.
+const MaxTreeFiles = 10000
 
-// FileListQuery selects the files of FileList.
-type FileListQuery struct {
+// TreeFilesQuery selects the files of TreeFiles.
+type TreeFilesQuery struct {
 	Ref  string
 	Path string // directory; empty = the root
 	Glob string // see pathGlob, relative to Path
@@ -24,8 +24,8 @@ type FileListQuery struct {
 	Offset, Limit int
 }
 
-// FileListEntry is a file, or a directory at the depth limit.
-type FileListEntry struct {
+// TreeFile is a file, or a directory at the depth limit.
+type TreeFile struct {
 	Path string
 	Type string
 	Size int64 // blobs and symlinks only; -1 otherwise
@@ -33,18 +33,18 @@ type FileListEntry struct {
 	Files int
 }
 
-// FileList is a flat listing of a tree.
-type FileList struct {
+// TreeFileList is a flat listing of a tree.
+type TreeFileList struct {
 	Ref     Resolved
 	Path    string
-	Items   []FileListEntry
+	Items   []TreeFile
 	Total   int
 	HasMore bool
 }
 
-// FileList lists the files of a ref at any depth, in path order.
-func (s *Service) FileList(ctx context.Context, repo Repo, q FileListQuery) (FileList, error) {
-	out := FileList{Path: q.Path}
+// TreeFiles lists the files of a ref at any depth, in path order.
+func (s *Service) TreeFiles(ctx context.Context, repo Repo, q TreeFilesQuery) (TreeFileList, error) {
+	out := TreeFileList{Path: q.Path}
 	if err := git.ValidateTreePath(q.Path); err != nil {
 		return out, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
@@ -54,8 +54,8 @@ func (s *Service) FileList(ctx context.Context, repo Repo, q FileListQuery) (Fil
 	}
 	match := glob.matcher()
 	offset, limit := max(q.Offset, 0), q.Limit
-	if limit <= 0 || limit > MaxFileList {
-		limit = MaxFileList
+	if limit <= 0 || limit > MaxTreeFiles {
+		limit = MaxTreeFiles
 	}
 	err = s.read(ctx, repo, func(rp string) error {
 		r, err := s.resolve(ctx, rp, repo, q.Ref)
@@ -79,7 +79,7 @@ func (s *Service) FileList(ctx context.Context, repo Repo, q FileListQuery) (Fil
 			prefix = q.Path + "/"
 		}
 		// add returns the index of the new item, -1 outside the page.
-		add := func(e FileListEntry) int {
+		add := func(e TreeFile) int {
 			out.Total++
 			if out.Total <= offset || len(out.Items) >= limit {
 				return -1
@@ -102,7 +102,7 @@ func (s *Service) FileList(ctx context.Context, repo Repo, q FileListQuery) (Fil
 					switch {
 					case !glob.empty():
 					case d != dir:
-						dir, dirItem = d, add(FileListEntry{Path: d, Type: TypeTree, Size: -1, Files: 1})
+						dir, dirItem = d, add(TreeFile{Path: d, Type: TypeTree, Size: -1, Files: 1})
 					case dirItem >= 0:
 						out.Items[dirItem].Files++
 					}
@@ -141,13 +141,13 @@ func cutDepth(p string, depth int) (string, bool) {
 }
 
 // parseLongEntry parses "<mode> <type> <oid> <size>\t<path>".
-func parseLongEntry(rec string) (FileListEntry, bool) {
+func parseLongEntry(rec string) (TreeFile, bool) {
 	meta, name, ok := strings.Cut(rec, "\t")
 	f := strings.Fields(meta)
 	if !ok || len(f) != 4 {
-		return FileListEntry{}, false
+		return TreeFile{}, false
 	}
-	e := FileListEntry{Path: name, Type: TypeBlob, Size: -1}
+	e := TreeFile{Path: name, Type: TypeBlob, Size: -1}
 	switch {
 	case f[1] == "commit":
 		e.Type = TypeSubmodule

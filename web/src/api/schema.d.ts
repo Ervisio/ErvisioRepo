@@ -4536,7 +4536,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/repos/{owner}/{name}/files": {
+    "/repos/{owner}/{name}/tree/files": {
         parameters: {
             query?: never;
             header?: never;
@@ -4556,7 +4556,7 @@ export interface paths {
          *     directories at that depth are listed in place of what they contain,
          *     unless a glob is given.
          */
-        get: operations["listFiles"];
+        get: operations["listTreeFiles"];
         put?: never;
         post?: never;
         delete?: never;
@@ -12977,15 +12977,15 @@ export interface components {
             newLines: number;
             lines: components["schemas"]["DiffLine"][];
         };
-        FileList: {
+        TreeFileList: {
             ref: components["schemas"]["ResolvedRef"];
             path: string;
-            items: components["schemas"]["FileListEntry"][];
+            items: components["schemas"]["TreeFileEntry"][];
             /** @description Entries that match in all pages */
             total: number;
             hasMore: boolean;
         };
-        FileListEntry: {
+        TreeFileEntry: {
             path: string;
             /** @enum {string} */
             type: "blob" | "tree" | "symlink" | "submodule";
@@ -21480,7 +21480,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    listFiles: {
+    listTreeFiles: {
         parameters: {
             query?: {
                 /** @description Branch, tag or commit id; empty means the default branch */
@@ -21514,7 +21514,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["FileList"];
+                    "application/json": components["schemas"]["TreeFileList"];
                 };
             };
             301: components["responses"]["Moved"];

@@ -6887,12 +6887,12 @@ paths:
           $ref: "#/components/responses/Unavailable"
         default:
           $ref: "#/components/responses/Problem"
-  /repos/{owner}/{name}/files:
+  /repos/{owner}/{name}/tree/files:
     parameters:
       - $ref: "#/components/parameters/RepoOwner"
       - $ref: "#/components/parameters/RepoName"
     get:
-      operationId: listFiles
+      operationId: listTreeFiles
       tags: [code]
       summary: The files of a ref as a flat list
       description: |
@@ -6930,7 +6930,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/FileList"
+                $ref: "#/components/schemas/TreeFileList"
         "301":
           $ref: "#/components/responses/Moved"
         "400":
@@ -20555,7 +20555,7 @@ components:
         lines:
           type: array
           items: {$ref: "#/components/schemas/DiffLine"}
-    FileList:
+    TreeFileList:
       type: object
       required: [ref, path, items, total, hasMore]
       properties:
@@ -20563,10 +20563,10 @@ components:
         path: {type: string}
         items:
           type: array
-          items: {$ref: "#/components/schemas/FileListEntry"}
+          items: {$ref: "#/components/schemas/TreeFileEntry"}
         total: {type: integer, description: Entries that match in all pages}
         hasMore: {type: boolean}
-    FileListEntry:
+    TreeFileEntry:
       type: object
       required: [path, type, size]
       properties:
