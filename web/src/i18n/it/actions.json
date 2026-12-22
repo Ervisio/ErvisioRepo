@@ -484,7 +484,7 @@
   "bc.title": "Cache di build",
   "bc.hint": "I runner tengono sul proprio disco pacchetti scaricati, file compilati e cartelle di build tra un job e l'altro di questo repository, così una build rifà solo ciò che è cambiato. I workflow non vanno toccati.",
   "bc.enabled": "Conserva la cache di build sui runner",
-  "bc.enabledHint": "Cargo, npm, pnpm, Yarn, Bun, Go, pip, uv, Gradle, Maven, ccache e sccache, più la cartella target di Rust. Ogni branch e ogni pull request ha la propria; le pull request dai fork possono solo leggerla, e se il repository non è pubblico non la ricevono.",
+  "bc.enabledHint": "Cargo, npm, pnpm, Yarn, Bun, Go, pip, uv, Gradle, ccache e sccache, più la cartella target di Rust. Ogni branch e ogni pull request ha la propria; le pull request dai fork possono solo leggerla, e se il repository non è pubblico non la ricevono.",
   "bc.turnedOn": "Cache di build attiva",
   "bc.turnedOff": "Cache di build disattivata: i runner la stanno eliminando",
   "bc.offTitle": "Disattivare la cache di build?",

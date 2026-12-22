@@ -57,6 +57,9 @@ func (s *Store) leaseDeep(repo, task string) ([]string, error) {
 				}
 				continue
 			}
+			if err := os.MkdirAll(s.work(task), 0o700); err != nil {
+				return nil, fmt.Errorf("work folder: %w", err)
+			}
 			if err := s.saveLease(task, &lease{Repository: repo, Tools: map[string]*part{name: p}}); err != nil {
 				return nil, fmt.Errorf("lease: %w", err)
 			}

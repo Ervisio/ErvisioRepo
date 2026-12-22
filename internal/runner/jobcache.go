@@ -286,6 +286,10 @@ func (c *jobCaches) accepted(rep *runnerv1.BuildCacheReport) {
 
 // run keeps the stores within their limits until ctx ends.
 func (c *jobCaches) run(ctx context.Context) {
+	if c.off != "" {
+		c.purge(ctx)
+		return
+	}
 	t := time.NewTicker(cacheUpkeepEvery)
 	defer t.Stop()
 	last := ""
@@ -312,6 +316,30 @@ func (c *jobCaches) run(ctx context.Context) {
 		case <-c.kick:
 		}
 	}
+}
+
+// purge deletes what was kept before the build cache was switched off here.
+func (c *jobCaches) purge(ctx context.Context) {
+	dir := filepath.Join(c.cfg.Runner.CacheDir, "build-cache")
+	if _, err := os.Stat(dir); err == nil {
+		c.log.Info("the build cache is off: deleting it", "path", dir)
+		if err := os.RemoveAll(dir); err != nil {
+			c.log.Warn("build cache not deleted", "path", dir, "err", err)
+		}
+	}
+	id := filepath.Join(filepath.Dir(c.cfg.Runner.StateFile), cacheIDFile)
+	if _, err := os.Stat(id); err != nil {
+		return
+	}
+	d, err := newDockerCache(c.cfg.Runner.StateFile, c.log)
+	if err == nil {
+		err = d.remove(ctx)
+	}
+	if err != nil {
+		c.log.Warn("build cache volume not deleted", "err", err)
+		return
+	}
+	_ = os.Remove(id)
 }
 
 // trouble reports that a store does not work.
@@ -563,11 +591,11 @@ func scopeName(scope string) string {
 func byteSize(n int64) string {
 	switch {
 	case n >= 1<<30:
-		return fmt.Sprintf("%.1f GB", float64(n)/(1<<30))
+		return fmt.Sprintf("%.1f GiB", float64(n)/(1<<30))
 	case n >= 1<<20:
-		return fmt.Sprintf("%d MB", n>>20)
+		return fmt.Sprintf("%d MiB", n>>20)
 	}
-	return fmt.Sprintf("%d KB", (n+1023)>>10)
+	return fmt.Sprintf("%d KiB", (n+1023)>>10)
 }
 
 var checkoutRe = regexp.MustCompile(`(?i)(^|/)actions/checkout@`)

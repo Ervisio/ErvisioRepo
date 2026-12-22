@@ -355,6 +355,11 @@ func (r *RunnerService) saveBuildCaches(ctx context.Context, rn dbgen.ActionsRun
 	if rep == nil && !declared {
 		return rn
 	}
+	if p := rep.GetProblem(); p != "" && p != "off" && p != "ephemeral" && len(rep.GetEntries()) == 0 && len(rn.BuildCache) > 0 {
+		// It does not know yet what it keeps (it is starting, Docker is down):
+		// what is known here, and what is to be deleted, stays.
+		return rn
+	}
 	var raw []byte
 	if rep == nil {
 		// An older version was put back: it does not look after what is there.

@@ -302,6 +302,23 @@ func (d *dockerCache) clearMounts(ctx context.Context) {
 	}
 }
 
+// remove deletes the volume with everything in it.
+func (d *dockerCache) remove(ctx context.Context) error {
+	cli, err := container.GetDockerClient(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = cli.Close() }()
+	d.clearMounts(ctx)
+	if err := d.clear(ctx, cli); err != nil {
+		return err
+	}
+	if _, err := cli.VolumeRemove(ctx, d.volume(), client.VolumeRemoveOptions{Force: true}); err != nil && !errdefs.IsNotFound(err) {
+		return fmt.Errorf("remove the build cache volume: %w", err)
+	}
+	return nil
+}
+
 // close removes the helper when the runner stops.
 func (d *dockerCache) close() {
 	d.mu.Lock()

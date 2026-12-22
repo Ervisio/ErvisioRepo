@@ -7,7 +7,7 @@
 // Build folders inside the workspace (Cargo's target, folders listed in the
 // repository settings) are immutable snapshots: a job works on a copy.
 //
-// Nothing a job does touches what is stored. Its additions join the store
+// Nothing a job does touches what is stored (see dropUnchanged for times). Its additions join the store
 // in one rename, after its programs are gone and only when it ended by
 // itself: a cancelled or killed job leaves nothing behind. Jobs that run
 // side by side never see each other's files.
@@ -234,17 +234,18 @@ func (s *Store) save(repo string, idx *index) error {
 			delete(idx.Removed, o.id)
 		}
 	}
+	if err := os.MkdirAll(s.repo(repo), 0o700); err != nil {
+		return err
+	}
 	return writeJSON(filepath.Join(s.repo(repo), "index.json"), idx)
 }
 
-// writeJSON replaces a file in one step.
+// writeJSON replaces a file in one step. Its folder must exist: the end of a
+// job takes away the one of its lease, which must not come back.
 func writeJSON(path string, v any) error {
 	data, err := json.Marshal(v)
 	if err != nil {
 		return fmt.Errorf("encode %s: %w", filepath.Base(path), err)
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
 	}
 	tmp := path + ".tmp"
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600) //nolint:gosec // a path of the store
@@ -1012,14 +1013,26 @@ func (s *Store) commit(in FinishIn, l *lease, idx *index, tools, folders []ready
 // collectTools prepares the layers with what the job added to the caches.
 func (s *Store) collectTools(ctx context.Context, in FinishIn, l *lease) ([]ready, error) {
 	var out []ready
-	take := func(name, dir string) error {
+	take := func(name, dir string, below *part) error {
 		t, ok := ToolByName(name)
 		if !ok || !isDir(dir) {
 			return nil
 		}
 		for _, d := range t.Drop {
-			if err := removeTree(filepath.Join(dir, d)); err != nil {
-				return fmt.Errorf("clean %s: %w", name, err)
+			found, _ := filepath.Glob(filepath.Join(dir, filepath.FromSlash(d)))
+			for _, p := range found {
+				if err := removeTree(p); err != nil {
+					return fmt.Errorf("clean %s: %w", name, err)
+				}
+			}
+		}
+		if below != nil {
+			var dirs []string
+			for _, d := range below.Dirs {
+				dirs = append(dirs, s.content(l.Repository, d))
+			}
+			if err := dropUnchanged(ctx, dir, dirs); err != nil {
+				return fmt.Errorf("compare %s: %w", name, err)
 			}
 		}
 		size, err := sizeOf(dir)
@@ -1029,6 +1042,13 @@ func (s *Store) collectTools(ctx context.Context, in FinishIn, l *lease) ([]read
 		if size.Bytes < minSave {
 			return nil
 		}
+		if name == "go-build" {
+			// As "go clean -testcache": a job runs its tests, it does not repeat
+			// the result of another one. They may depend on more than the code.
+			if err := os.WriteFile(filepath.Join(dir, "testexpire.txt"), fmt.Appendf(nil, "%d\n", s.now().UnixNano()), 0o666); err != nil { //nolint:gosec // as Go creates it
+				return fmt.Errorf("clean %s: %w", name, err)
+			}
+		}
 		r := ready{id: newID(), name: name, size: size}
 		if err := s.stage(ctx, in.Task, r.id, dir); err != nil {
 			return fmt.Errorf("store %s: %w", name, err)
@@ -1036,8 +1056,8 @@ func (s *Store) collectTools(ctx context.Context, in FinishIn, l *lease) ([]read
 		out = append(out, r)
 		return nil
 	}
-	for name := range l.Tools {
-		if err := take(name, filepath.Join(s.work(in.Task), "t", name, "u")); err != nil {
+	for name, p := range l.Tools {
+		if err := take(name, filepath.Join(s.work(in.Task), "t", name, "u"), p); err != nil {
 			return nil, err
 		}
 	}
@@ -1045,7 +1065,7 @@ func (s *Store) collectTools(ctx context.Context, in FinishIn, l *lease) ([]read
 		if base == "" || strings.ContainsAny(base, `/\`) || base == "." || base == ".." || l.Tools[name] != nil {
 			continue
 		}
-		if err := take(name, filepath.Join(s.work(in.Task), "h", name, base)); err != nil {
+		if err := take(name, filepath.Join(s.work(in.Task), "h", name, base), nil); err != nil {
 			return nil, err
 		}
 	}

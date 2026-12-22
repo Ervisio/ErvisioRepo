@@ -7,8 +7,9 @@ import (
 
 // Tool is a download or compile cache a tool keeps in a known folder. Only
 // folders that hold no credentials are listed: ~/.cargo/registry but not
-// ~/.cargo, ~/.gradle/caches but not ~/.gradle, ~/.m2/repository but not
-// ~/.m2.
+// ~/.cargo, ~/.gradle/caches but not ~/.gradle. The repository of Maven is
+// left out: "mvn install" puts the modules of the project itself there, and a
+// later job would find old ones.
 type Tool struct {
 	// Name identifies the cache on disk and in the reports: never change it.
 	Name string
@@ -17,8 +18,8 @@ type Tool struct {
 	// Env are the variables that move it; with Sub the folder is Sub below
 	// their value.
 	Env []Var
-	// Drop are files and folders inside it that are not kept: logs, files
-	// that may hold credentials, things that go stale.
+	// Drop are files and folders inside it (glob patterns) that are not kept:
+	// logs, files that may hold credentials, things that go stale.
 	Drop []string
 	// Merge: what two jobs added at the same time can be joined, since the
 	// files are named after their content or version. Otherwise the first job
@@ -45,10 +46,11 @@ var Tools = []Tool{
 	{Name: "go-mod", Home: "go/pkg", Env: []Var{{"GOMODCACHE", ""}, {"GOPATH", "pkg"}}, Merge: true},
 	{Name: "go-build", Home: ".cache/go-build", Env: []Var{{"GOCACHE", ""}}, Merge: true},
 	{Name: "pip", Home: ".cache/pip", Env: []Var{{"PIP_CACHE_DIR", ""}}, Merge: true},
-	{Name: "uv", Home: ".cache/uv", Env: []Var{{"UV_CACHE_DIR", ""}}, Merge: true},
+	// What uv built from folders of the workspace: it only looks at the time
+	// of pyproject.toml to tell whether they changed.
+	{Name: "uv", Home: ".cache/uv", Env: []Var{{"UV_CACHE_DIR", ""}}, Drop: []string{"sdists-v*/path", "sdists-v*/editable"}, Merge: true},
 	{Name: "gradle", Home: ".gradle/caches", Env: []Var{{"GRADLE_USER_HOME", "caches"}}},
 	{Name: "gradle-wrapper", Home: ".gradle/wrapper", Env: []Var{{"GRADLE_USER_HOME", "wrapper"}}, Merge: true},
-	{Name: "maven", Home: ".m2/repository", Merge: true},
 	{Name: "ccache", Home: ".cache/ccache", Env: []Var{{"CCACHE_DIR", ""}}, Drop: []string{"ccache.conf"}, Merge: true},
 	{Name: "sccache", Home: ".cache/sccache", Env: []Var{{"SCCACHE_DIR", ""}}, Merge: true},
 	{Name: "cargo-xwin", Home: ".cache/cargo-xwin", Env: []Var{{"XWIN_CACHE_DIR", ""}}, Merge: true},
