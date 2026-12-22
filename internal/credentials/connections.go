@@ -32,9 +32,12 @@ type Connection struct {
 	Repos         []ConnectionRepo
 	Owners        []ConnectionOwner
 	Destructive   bool
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
-	LastUsedAt    *time.Time
+	// ReconnectNeeded: no sign-in of the client is valid any more; the
+	// grant waits for the next one.
+	ReconnectNeeded bool
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	LastUsedAt      *time.Time
 }
 
 // ConnectionRepo is a repository selected in a connection.
@@ -60,6 +63,7 @@ type connectionRow struct {
 	RepoIds       []uuid.UUID
 	OwnerIds      []uuid.UUID
 	Destructive   bool
+	Reconnect     bool
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 	LastUsedAt    *time.Time
@@ -73,7 +77,7 @@ func (s *Service) connection(ctx context.Context, c ConnectorClient, r connectio
 		return Connection{}, fmt.Errorf("decode connector permissions: %w", err)
 	}
 	out := Connection{ID: r.ID, Client: c, Permissions: perms, RepoSelection: r.RepoSelection, Destructive: r.Destructive,
-		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, LastUsedAt: r.LastUsedAt,
+		ReconnectNeeded: r.Reconnect, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, LastUsedAt: r.LastUsedAt,
 		Repos: []ConnectionRepo{}, Owners: []ConnectionOwner{}}
 	if len(r.RepoIds) > 0 {
 		rows, err := s.q.ListRepoNamesByIDs(ctx, r.RepoIds)
@@ -100,7 +104,7 @@ func connectionOf(r dbgen.ListUserConnectorGrantsRow) (ConnectorClient, connecti
 	c := ConnectorClient{ID: r.AppID, ClientID: r.ClientID, Name: r.ClientName, ClientURI: r.HomepageUrl,
 		LogoURI: r.LogoUrl, RedirectURIs: r.CallbackUrls}
 	return c, connectionRow{ID: r.ID, Permissions: r.Permissions, RepoSelection: r.RepoSelection, RepoIds: r.RepoIds,
-		OwnerIds: r.OwnerIds, Destructive: r.Destructive, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time,
+		OwnerIds: r.OwnerIds, Destructive: r.Destructive, Reconnect: r.ReconnectNeeded, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time,
 		LastUsedAt: ts(r.LastUsedAt)}
 }
 
@@ -133,6 +137,77 @@ func (s *Service) GetConnection(ctx context.Context, userID, id uuid.UUID) (Conn
 	}
 	c, row := connectionOf(dbgen.ListUserConnectorGrantsRow(r))
 	return s.connection(ctx, c, row)
+}
+
+// ConnectionEvent is something a connection did, or a change of its grant.
+type ConnectionEvent struct {
+	ID     uuid.UUID
+	At     time.Time
+	Action string
+	// Tool, Repo and Outcome describe a tool call; empty for the others.
+	Tool    string
+	Repo    string
+	Outcome string
+}
+
+// ConnectionUsage counts the tool calls of a connection.
+type ConnectionUsage struct {
+	LastHour, LastDay, FailedLastDay int64
+	// HourlyLimit is mcp.calls_per_hour.
+	HourlyLimit int
+}
+
+// ConnectionActivity returns up to limit events of a connection of userID,
+// newest first and older than before (uuid.Nil: the newest), whether there
+// are more, and its usage. It reads the audit log, which holds no arguments
+// and no content.
+func (s *Service) ConnectionActivity(ctx context.Context, userID, id, before uuid.UUID, limit int) ([]ConnectionEvent, bool, ConnectionUsage, error) {
+	usage := ConnectionUsage{HourlyLimit: s.callsPerHour}
+	if _, err := s.q.GetUserConnectorGrant(ctx, dbgen.GetUserConnectorGrantParams{UserID: userID, GrantID: id}); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, false, usage, ErrNotFound
+		}
+		return nil, false, usage, fmt.Errorf("get connector grant: %w", err)
+	}
+	rows, err := s.q.ListConnectorActivity(ctx, dbgen.ListConnectorActivityParams{GrantID: id.String(),
+		Before: uuid.NullUUID{UUID: before, Valid: before != uuid.Nil}, MaxRows: int32(limit + 1)}) //nolint:gosec // at most 100
+	if err != nil {
+		return nil, false, usage, fmt.Errorf("list connector activity: %w", err)
+	}
+	more := len(rows) > limit
+	rows = rows[:min(len(rows), limit)]
+	out := make([]ConnectionEvent, 0, len(rows))
+	for _, r := range rows {
+		var data struct {
+			Tool    string `json:"tool"`
+			Repo    string `json:"repo"`
+			Outcome string `json:"outcome"`
+		}
+		if err := json.Unmarshal(r.Data, &data); err != nil {
+			return nil, false, usage, fmt.Errorf("decode audit data: %w", err)
+		}
+		out = append(out, ConnectionEvent{ID: r.ID, At: r.At.Time, Action: r.Action, Tool: data.Tool, Repo: data.Repo,
+			Outcome: data.Outcome})
+	}
+	now := s.now()
+	u, err := s.q.GetConnectorUsage(ctx, dbgen.GetConnectorUsageParams{HourAgo: pgTime(now.Add(-time.Hour)),
+		GrantID: id.String(), SinceID: uuidAt(now.Add(-24 * time.Hour))})
+	if err != nil {
+		return nil, false, usage, fmt.Errorf("get connector usage: %w", err)
+	}
+	usage.LastHour, usage.LastDay, usage.FailedLastDay = u.LastHour, u.Total, u.Failed
+	return out, more, usage, nil
+}
+
+// uuidAt is the lowest UUIDv7 made at t: ids after it are newer.
+func uuidAt(t time.Time) uuid.UUID {
+	var id uuid.UUID
+	ms := t.UnixMilli()
+	for i := range 6 {
+		id[i] = byte(ms >> (40 - 8*i)) //nolint:gosec // the 48-bit timestamp, byte by byte
+	}
+	id[6], id[8] = 0x70, 0x80
+	return id
 }
 
 // ConnectionUpdate changes a connection; nil fields stay.

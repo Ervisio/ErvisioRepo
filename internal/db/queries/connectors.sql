@@ -49,9 +49,15 @@ UPDATE connector_grants SET last_used_at = now()
 WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute');
 
 -- name: ListUserConnectorGrants :many
+-- reconnect_needed: no sign-in of the client is valid any more.
 SELECT g.id, g.user_id, g.app_id, g.permissions, g.repo_selection, g.repo_ids, g.owner_ids, g.destructive,
        g.created_at, g.updated_at, g.last_used_at,
-       a.client_id, a.name AS client_name, a.homepage_url, a.logo_url, a.callback_urls
+       a.client_id, a.name AS client_name, a.homepage_url, a.logo_url, a.callback_urls,
+       (NOT EXISTS (SELECT 1 FROM oauth_refresh_tokens r
+                    WHERE r.grant_id = g.id AND r.used_at IS NULL AND r.expires_at > now())
+        AND NOT EXISTS (SELECT 1 FROM oauth_codes c
+                        WHERE c.connector_grant_id = g.id AND c.used_at IS NULL AND c.expires_at > now()))::boolean
+           AS reconnect_needed
 FROM connector_grants g
 JOIN oauth_apps a ON a.id = g.app_id
 WHERE g.user_id = $1
@@ -60,7 +66,12 @@ ORDER BY g.last_used_at DESC NULLS LAST, g.created_at DESC;
 -- name: GetUserConnectorGrant :one
 SELECT g.id, g.user_id, g.app_id, g.permissions, g.repo_selection, g.repo_ids, g.owner_ids, g.destructive,
        g.created_at, g.updated_at, g.last_used_at,
-       a.client_id, a.name AS client_name, a.homepage_url, a.logo_url, a.callback_urls
+       a.client_id, a.name AS client_name, a.homepage_url, a.logo_url, a.callback_urls,
+       (NOT EXISTS (SELECT 1 FROM oauth_refresh_tokens r
+                    WHERE r.grant_id = g.id AND r.used_at IS NULL AND r.expires_at > now())
+        AND NOT EXISTS (SELECT 1 FROM oauth_codes c
+                        WHERE c.connector_grant_id = g.id AND c.used_at IS NULL AND c.expires_at > now()))::boolean
+           AS reconnect_needed
 FROM connector_grants g
 JOIN oauth_apps a ON a.id = g.app_id
 WHERE g.user_id = $1 AND g.id = sqlc.arg(grant_id);
@@ -83,8 +94,8 @@ INSERT INTO oauth_codes (code_hash, app_id, user_id, redirect_uri, redirect_give
 VALUES ($1, $2, $3, $4, true, $5, $6, $7, $8, $9);
 
 -- name: InsertConnectorToken :exec
-INSERT INTO tokens (id, user_id, name, token_hash, hint, scopes, expires_at, connector_grant_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
+INSERT INTO tokens (id, user_id, name, token_hash, hint, scopes, expires_at, connector_grant_id, connector_family_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
 
 -- name: DeleteExpiredConnectorTokens :exec
 DELETE FROM tokens WHERE connector_grant_id = $1 AND expires_at < now();
@@ -98,10 +109,10 @@ JOIN oauth_apps a ON a.id = g.app_id
 WHERE t.token_hash = $1;
 
 -- name: InsertRefreshToken :exec
-INSERT INTO oauth_refresh_tokens (token_hash, grant_id, expires_at) VALUES ($1, $2, $3);
+INSERT INTO oauth_refresh_tokens (token_hash, grant_id, family_id, expires_at) VALUES ($1, $2, $3, $4);
 
 -- name: GetRefreshTokenForUpdate :one
-SELECT r.token_hash, r.grant_id, r.expires_at, r.used_at, g.user_id, g.app_id, a.client_id,
+SELECT r.token_hash, r.grant_id, r.family_id, r.expires_at, r.used_at, g.user_id, g.app_id, a.client_id,
        u.suspended_at
 FROM oauth_refresh_tokens r
 JOIN connector_grants g ON g.id = r.grant_id
@@ -112,6 +123,36 @@ FOR UPDATE OF r;
 
 -- name: UseRefreshToken :exec
 UPDATE oauth_refresh_tokens SET used_at = now() WHERE token_hash = $1;
+
+-- name: DeleteRefreshTokenFamily :exec
+DELETE FROM oauth_refresh_tokens WHERE grant_id = $1 AND family_id = $2;
+
+-- name: DeleteConnectorTokenFamily :exec
+DELETE FROM tokens WHERE connector_grant_id = $1 AND connector_family_id = $2;
+
+-- name: ConnectorGrantSignedIn :one
+-- Whether a sign-in of the client is still valid.
+SELECT EXISTS (SELECT 1 FROM oauth_refresh_tokens
+               WHERE grant_id = $1 AND used_at IS NULL AND expires_at > now());
+
+-- name: ListConnectorActivity :many
+-- Tool calls and grant changes of a connection, newest first.
+SELECT a.id, a.at, a.action, a.data
+FROM audit_log a
+WHERE a.target_type = 'connector_grant' AND a.target_id = sqlc.arg(grant_id)::text
+  AND (sqlc.narg(before)::uuid IS NULL OR a.id < sqlc.narg(before)::uuid)
+ORDER BY a.id DESC
+LIMIT sqlc.arg(max_rows);
+
+-- name: GetConnectorUsage :one
+-- Tool calls of a connection since the audit id since_id (UUIDv7, so in
+-- time order), and those after hour_ago.
+SELECT count(*) FILTER (WHERE a.at > sqlc.arg(hour_ago)::timestamptz)::bigint AS last_hour,
+       count(*)::bigint AS total,
+       count(*) FILTER (WHERE a.data ->> 'outcome' <> 'ok')::bigint AS failed
+FROM audit_log a
+WHERE a.target_type = 'connector_grant' AND a.target_id = sqlc.arg(grant_id)::text
+  AND a.id > sqlc.arg(since_id)::uuid AND a.action = 'connector.tool';
 
 -- name: DeleteExpiredRefreshTokens :execrows
 DELETE FROM oauth_refresh_tokens WHERE expires_at < now();

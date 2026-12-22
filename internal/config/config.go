@@ -38,7 +38,7 @@ type Config struct {
 }
 
 // MCP configures the connector for AI assistants (docs/MCP-PLAN.md): the
-// OAuth authorization server under /oauth and, later, the /mcp endpoint.
+// OAuth authorization server under /oauth and the /mcp endpoint.
 type MCP struct {
 	// Enabled turns on the OAuth discovery, registration, consent and
 	// token endpoints of the connectors.
@@ -46,6 +46,8 @@ type MCP struct {
 	// DynamicRegistration lets AI clients register themselves (RFC 7591,
 	// POST /oauth/register).
 	DynamicRegistration bool `toml:"dynamic_registration"`
+	// CallsPerHour bounds the tool calls of one connection.
+	CallsPerHour int `toml:"calls_per_hour"`
 }
 
 // Updates configures the check for new ErvisioRepo releases and the
@@ -410,7 +412,7 @@ func Default() Config {
 		UI:       UI{DefaultLayout: LayoutConsole},
 		Storage:  Storage{HotCache: HotCache{Enabled: true}},
 		Updates:  Updates{Check: true, Repository: "Ervisio/ErvisioRepo", Dir: "/run/ervisio-repo/updater"},
-		MCP:      MCP{Enabled: true, DynamicRegistration: true},
+		MCP:      MCP{Enabled: true, DynamicRegistration: true, CallsPerHour: 10_000},
 	}
 }
 

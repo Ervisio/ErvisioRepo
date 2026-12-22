@@ -12,6 +12,19 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const connectorGrantSignedIn = `-- name: ConnectorGrantSignedIn :one
+SELECT EXISTS (SELECT 1 FROM oauth_refresh_tokens
+               WHERE grant_id = $1 AND used_at IS NULL AND expires_at > now())
+`
+
+// Whether a sign-in of the client is still valid.
+func (q *Queries) ConnectorGrantSignedIn(ctx context.Context, grantID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, connectorGrantSignedIn, grantID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const deleteConnectorClient = `-- name: DeleteConnectorClient :one
 DELETE FROM oauth_apps WHERE client_id = $1 AND kind = 'connector' RETURNING id, name
 `
@@ -40,6 +53,20 @@ func (q *Queries) DeleteConnectorGrant(ctx context.Context, id uuid.UUID) (int64
 	return result.RowsAffected(), nil
 }
 
+const deleteConnectorTokenFamily = `-- name: DeleteConnectorTokenFamily :exec
+DELETE FROM tokens WHERE connector_grant_id = $1 AND connector_family_id = $2
+`
+
+type DeleteConnectorTokenFamilyParams struct {
+	ConnectorGrantID  uuid.NullUUID
+	ConnectorFamilyID uuid.NullUUID
+}
+
+func (q *Queries) DeleteConnectorTokenFamily(ctx context.Context, arg DeleteConnectorTokenFamilyParams) error {
+	_, err := q.db.Exec(ctx, deleteConnectorTokenFamily, arg.ConnectorGrantID, arg.ConnectorFamilyID)
+	return err
+}
+
 const deleteExpiredConnectorTokens = `-- name: DeleteExpiredConnectorTokens :exec
 DELETE FROM tokens WHERE connector_grant_id = $1 AND expires_at < now()
 `
@@ -59,6 +86,20 @@ func (q *Queries) DeleteExpiredRefreshTokens(ctx context.Context) (int64, error)
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deleteRefreshTokenFamily = `-- name: DeleteRefreshTokenFamily :exec
+DELETE FROM oauth_refresh_tokens WHERE grant_id = $1 AND family_id = $2
+`
+
+type DeleteRefreshTokenFamilyParams struct {
+	GrantID  uuid.UUID
+	FamilyID uuid.UUID
+}
+
+func (q *Queries) DeleteRefreshTokenFamily(ctx context.Context, arg DeleteRefreshTokenFamilyParams) error {
+	_, err := q.db.Exec(ctx, deleteRefreshTokenFamily, arg.GrantID, arg.FamilyID)
+	return err
 }
 
 const deleteStaleConnectorClients = `-- name: DeleteStaleConnectorClients :execrows
@@ -180,8 +221,38 @@ func (q *Queries) GetConnectorTokenByHash(ctx context.Context, tokenHash []byte)
 	return i, err
 }
 
+const getConnectorUsage = `-- name: GetConnectorUsage :one
+SELECT count(*) FILTER (WHERE a.at > $1::timestamptz)::bigint AS last_hour,
+       count(*)::bigint AS total,
+       count(*) FILTER (WHERE a.data ->> 'outcome' <> 'ok')::bigint AS failed
+FROM audit_log a
+WHERE a.target_type = 'connector_grant' AND a.target_id = $2::text
+  AND a.id > $3::uuid AND a.action = 'connector.tool'
+`
+
+type GetConnectorUsageParams struct {
+	HourAgo pgtype.Timestamptz
+	GrantID string
+	SinceID uuid.UUID
+}
+
+type GetConnectorUsageRow struct {
+	LastHour int64
+	Total    int64
+	Failed   int64
+}
+
+// Tool calls of a connection since the audit id since_id (UUIDv7, so in
+// time order), and those after hour_ago.
+func (q *Queries) GetConnectorUsage(ctx context.Context, arg GetConnectorUsageParams) (GetConnectorUsageRow, error) {
+	row := q.db.QueryRow(ctx, getConnectorUsage, arg.HourAgo, arg.GrantID, arg.SinceID)
+	var i GetConnectorUsageRow
+	err := row.Scan(&i.LastHour, &i.Total, &i.Failed)
+	return i, err
+}
+
 const getRefreshTokenForUpdate = `-- name: GetRefreshTokenForUpdate :one
-SELECT r.token_hash, r.grant_id, r.expires_at, r.used_at, g.user_id, g.app_id, a.client_id,
+SELECT r.token_hash, r.grant_id, r.family_id, r.expires_at, r.used_at, g.user_id, g.app_id, a.client_id,
        u.suspended_at
 FROM oauth_refresh_tokens r
 JOIN connector_grants g ON g.id = r.grant_id
@@ -194,6 +265,7 @@ FOR UPDATE OF r
 type GetRefreshTokenForUpdateRow struct {
 	TokenHash   []byte
 	GrantID     uuid.UUID
+	FamilyID    uuid.UUID
 	ExpiresAt   pgtype.Timestamptz
 	UsedAt      pgtype.Timestamptz
 	UserID      uuid.UUID
@@ -208,6 +280,7 @@ func (q *Queries) GetRefreshTokenForUpdate(ctx context.Context, tokenHash []byte
 	err := row.Scan(
 		&i.TokenHash,
 		&i.GrantID,
+		&i.FamilyID,
 		&i.ExpiresAt,
 		&i.UsedAt,
 		&i.UserID,
@@ -221,7 +294,12 @@ func (q *Queries) GetRefreshTokenForUpdate(ctx context.Context, tokenHash []byte
 const getUserConnectorGrant = `-- name: GetUserConnectorGrant :one
 SELECT g.id, g.user_id, g.app_id, g.permissions, g.repo_selection, g.repo_ids, g.owner_ids, g.destructive,
        g.created_at, g.updated_at, g.last_used_at,
-       a.client_id, a.name AS client_name, a.homepage_url, a.logo_url, a.callback_urls
+       a.client_id, a.name AS client_name, a.homepage_url, a.logo_url, a.callback_urls,
+       (NOT EXISTS (SELECT 1 FROM oauth_refresh_tokens r
+                    WHERE r.grant_id = g.id AND r.used_at IS NULL AND r.expires_at > now())
+        AND NOT EXISTS (SELECT 1 FROM oauth_codes c
+                        WHERE c.connector_grant_id = g.id AND c.used_at IS NULL AND c.expires_at > now()))::boolean
+           AS reconnect_needed
 FROM connector_grants g
 JOIN oauth_apps a ON a.id = g.app_id
 WHERE g.user_id = $1 AND g.id = $2
@@ -233,22 +311,23 @@ type GetUserConnectorGrantParams struct {
 }
 
 type GetUserConnectorGrantRow struct {
-	ID            uuid.UUID
-	UserID        uuid.UUID
-	AppID         uuid.UUID
-	Permissions   []byte
-	RepoSelection string
-	RepoIds       []uuid.UUID
-	OwnerIds      []uuid.UUID
-	Destructive   bool
-	CreatedAt     pgtype.Timestamptz
-	UpdatedAt     pgtype.Timestamptz
-	LastUsedAt    pgtype.Timestamptz
-	ClientID      string
-	ClientName    string
-	HomepageUrl   string
-	LogoUrl       string
-	CallbackUrls  []string
+	ID              uuid.UUID
+	UserID          uuid.UUID
+	AppID           uuid.UUID
+	Permissions     []byte
+	RepoSelection   string
+	RepoIds         []uuid.UUID
+	OwnerIds        []uuid.UUID
+	Destructive     bool
+	CreatedAt       pgtype.Timestamptz
+	UpdatedAt       pgtype.Timestamptz
+	LastUsedAt      pgtype.Timestamptz
+	ClientID        string
+	ClientName      string
+	HomepageUrl     string
+	LogoUrl         string
+	CallbackUrls    []string
+	ReconnectNeeded bool
 }
 
 func (q *Queries) GetUserConnectorGrant(ctx context.Context, arg GetUserConnectorGrantParams) (GetUserConnectorGrantRow, error) {
@@ -271,6 +350,7 @@ func (q *Queries) GetUserConnectorGrant(ctx context.Context, arg GetUserConnecto
 		&i.HomepageUrl,
 		&i.LogoUrl,
 		&i.CallbackUrls,
+		&i.ReconnectNeeded,
 	)
 	return i, err
 }
@@ -338,19 +418,20 @@ func (q *Queries) InsertConnectorCode(ctx context.Context, arg InsertConnectorCo
 }
 
 const insertConnectorToken = `-- name: InsertConnectorToken :exec
-INSERT INTO tokens (id, user_id, name, token_hash, hint, scopes, expires_at, connector_grant_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO tokens (id, user_id, name, token_hash, hint, scopes, expires_at, connector_grant_id, connector_family_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 `
 
 type InsertConnectorTokenParams struct {
-	ID               uuid.UUID
-	UserID           uuid.UUID
-	Name             string
-	TokenHash        []byte
-	Hint             string
-	Scopes           []string
-	ExpiresAt        pgtype.Timestamptz
-	ConnectorGrantID uuid.NullUUID
+	ID                uuid.UUID
+	UserID            uuid.UUID
+	Name              string
+	TokenHash         []byte
+	Hint              string
+	Scopes            []string
+	ExpiresAt         pgtype.Timestamptz
+	ConnectorGrantID  uuid.NullUUID
+	ConnectorFamilyID uuid.NullUUID
 }
 
 func (q *Queries) InsertConnectorToken(ctx context.Context, arg InsertConnectorTokenParams) error {
@@ -363,23 +444,78 @@ func (q *Queries) InsertConnectorToken(ctx context.Context, arg InsertConnectorT
 		arg.Scopes,
 		arg.ExpiresAt,
 		arg.ConnectorGrantID,
+		arg.ConnectorFamilyID,
 	)
 	return err
 }
 
 const insertRefreshToken = `-- name: InsertRefreshToken :exec
-INSERT INTO oauth_refresh_tokens (token_hash, grant_id, expires_at) VALUES ($1, $2, $3)
+INSERT INTO oauth_refresh_tokens (token_hash, grant_id, family_id, expires_at) VALUES ($1, $2, $3, $4)
 `
 
 type InsertRefreshTokenParams struct {
 	TokenHash []byte
 	GrantID   uuid.UUID
+	FamilyID  uuid.UUID
 	ExpiresAt pgtype.Timestamptz
 }
 
 func (q *Queries) InsertRefreshToken(ctx context.Context, arg InsertRefreshTokenParams) error {
-	_, err := q.db.Exec(ctx, insertRefreshToken, arg.TokenHash, arg.GrantID, arg.ExpiresAt)
+	_, err := q.db.Exec(ctx, insertRefreshToken,
+		arg.TokenHash,
+		arg.GrantID,
+		arg.FamilyID,
+		arg.ExpiresAt,
+	)
 	return err
+}
+
+const listConnectorActivity = `-- name: ListConnectorActivity :many
+SELECT a.id, a.at, a.action, a.data
+FROM audit_log a
+WHERE a.target_type = 'connector_grant' AND a.target_id = $1::text
+  AND ($2::uuid IS NULL OR a.id < $2::uuid)
+ORDER BY a.id DESC
+LIMIT $3
+`
+
+type ListConnectorActivityParams struct {
+	GrantID string
+	Before  uuid.NullUUID
+	MaxRows int32
+}
+
+type ListConnectorActivityRow struct {
+	ID     uuid.UUID
+	At     pgtype.Timestamptz
+	Action string
+	Data   []byte
+}
+
+// Tool calls and grant changes of a connection, newest first.
+func (q *Queries) ListConnectorActivity(ctx context.Context, arg ListConnectorActivityParams) ([]ListConnectorActivityRow, error) {
+	rows, err := q.db.Query(ctx, listConnectorActivity, arg.GrantID, arg.Before, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListConnectorActivityRow{}
+	for rows.Next() {
+		var i ListConnectorActivityRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.At,
+			&i.Action,
+			&i.Data,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listConnectorClients = `-- name: ListConnectorClients :many
@@ -499,7 +635,12 @@ func (q *Queries) ListRepoNamesByIDs(ctx context.Context, ids []uuid.UUID) ([]Li
 const listUserConnectorGrants = `-- name: ListUserConnectorGrants :many
 SELECT g.id, g.user_id, g.app_id, g.permissions, g.repo_selection, g.repo_ids, g.owner_ids, g.destructive,
        g.created_at, g.updated_at, g.last_used_at,
-       a.client_id, a.name AS client_name, a.homepage_url, a.logo_url, a.callback_urls
+       a.client_id, a.name AS client_name, a.homepage_url, a.logo_url, a.callback_urls,
+       (NOT EXISTS (SELECT 1 FROM oauth_refresh_tokens r
+                    WHERE r.grant_id = g.id AND r.used_at IS NULL AND r.expires_at > now())
+        AND NOT EXISTS (SELECT 1 FROM oauth_codes c
+                        WHERE c.connector_grant_id = g.id AND c.used_at IS NULL AND c.expires_at > now()))::boolean
+           AS reconnect_needed
 FROM connector_grants g
 JOIN oauth_apps a ON a.id = g.app_id
 WHERE g.user_id = $1
@@ -507,24 +648,26 @@ ORDER BY g.last_used_at DESC NULLS LAST, g.created_at DESC
 `
 
 type ListUserConnectorGrantsRow struct {
-	ID            uuid.UUID
-	UserID        uuid.UUID
-	AppID         uuid.UUID
-	Permissions   []byte
-	RepoSelection string
-	RepoIds       []uuid.UUID
-	OwnerIds      []uuid.UUID
-	Destructive   bool
-	CreatedAt     pgtype.Timestamptz
-	UpdatedAt     pgtype.Timestamptz
-	LastUsedAt    pgtype.Timestamptz
-	ClientID      string
-	ClientName    string
-	HomepageUrl   string
-	LogoUrl       string
-	CallbackUrls  []string
+	ID              uuid.UUID
+	UserID          uuid.UUID
+	AppID           uuid.UUID
+	Permissions     []byte
+	RepoSelection   string
+	RepoIds         []uuid.UUID
+	OwnerIds        []uuid.UUID
+	Destructive     bool
+	CreatedAt       pgtype.Timestamptz
+	UpdatedAt       pgtype.Timestamptz
+	LastUsedAt      pgtype.Timestamptz
+	ClientID        string
+	ClientName      string
+	HomepageUrl     string
+	LogoUrl         string
+	CallbackUrls    []string
+	ReconnectNeeded bool
 }
 
+// reconnect_needed: no sign-in of the client is valid any more.
 func (q *Queries) ListUserConnectorGrants(ctx context.Context, userID uuid.UUID) ([]ListUserConnectorGrantsRow, error) {
 	rows, err := q.db.Query(ctx, listUserConnectorGrants, userID)
 	if err != nil {
@@ -551,6 +694,7 @@ func (q *Queries) ListUserConnectorGrants(ctx context.Context, userID uuid.UUID)
 			&i.HomepageUrl,
 			&i.LogoUrl,
 			&i.CallbackUrls,
+			&i.ReconnectNeeded,
 		); err != nil {
 			return nil, err
 		}

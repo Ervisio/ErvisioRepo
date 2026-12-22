@@ -23,7 +23,7 @@ var Editable = []string{
 	"webhooks.allow_private", "webhooks.allowed_cidrs", "webhooks.timeout", "webhooks.max_attempts",
 	"ui.default_layout",
 	"updates.check",
-	"mcp.enabled", "mcp.dynamic_registration",
+	"mcp.enabled", "mcp.dynamic_registration", "mcp.calls_per_hour",
 }
 
 // EnvName returns the environment variable that overrides the "section.key"

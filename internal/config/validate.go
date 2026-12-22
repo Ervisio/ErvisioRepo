@@ -111,6 +111,7 @@ func (c *Config) validate() []error {
 	v.git(&c.Git)
 	v.ssh(&c.SSH)
 	v.webhooks(&c.Webhooks)
+	v.intRange("mcp.calls_per_hour", c.MCP.CallsPerHour, 1, 10_000_000)
 	for i, cidr := range c.Imports.AllowedCIDRs {
 		if _, _, err := net.ParseCIDR(cidr); err != nil {
 			v.add(fmt.Sprintf("imports.allowed_cidrs[%d]", i), "must be a CIDR such as 10.0.0.0/8, got %q", cidr)

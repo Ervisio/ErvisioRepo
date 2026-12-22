@@ -30,12 +30,18 @@ import (
 // the browser to the SPA consent page, where the user picks permissions,
 // repositories and the destructive flag (DecideConnector); the code it
 // returns is traded at /oauth/token for a one-hour access token bound to
-// <base>/mcp and a refresh token that rotates on every use.
+// <base>/mcp and a refresh token that rotates on every use. The tokens that
+// descend from one code are a family: a rotated refresh token that comes
+// back after the grace window revokes its family, never the grant.
 
 // Lifetimes and limits of the connectors.
 const (
 	ConnectorAccessTTL  = time.Hour
 	ConnectorRefreshTTL = 90 * 24 * time.Hour
+	// ConnectorRefreshGrace is how long a rotated refresh token still
+	// works: parallel sessions of a client refresh together, and an answer
+	// can be lost on the way.
+	ConnectorRefreshGrace = time.Minute
 	// ConnectorStaleAfter is how long a registered client that was never
 	// used survives.
 	ConnectorStaleAfter = 30 * 24 * time.Hour
@@ -68,6 +74,7 @@ const (
 	ActionConnectorGrantCreated     = "connector.grant_created"
 	ActionConnectorGrantUpdated     = "connector.grant_updated"
 	ActionConnectorGrantRevoked     = "connector.grant_revoked"
+	ActionConnectorRefreshReuse     = "connector.refresh_reuse"
 )
 
 // Errors of the connectors.
@@ -182,6 +189,30 @@ func connectorRedirect(s string) bool {
 		return true
 	case "http":
 		return isLoopback(u.Hostname())
+	}
+	return false
+}
+
+// connectorRedirectRegistered reports whether redirect is one of the
+// registered URIs. They must be equal, except the port of a loopback
+// address, which native clients pick at each run (RFC 8252 §7.3).
+func connectorRedirectRegistered(redirect string, registered []string) bool {
+	if slices.Contains(registered, redirect) {
+		return true
+	}
+	if !connectorRedirect(redirect) {
+		return false
+	}
+	r, err := url.Parse(redirect)
+	if err != nil || !isLoopback(r.Hostname()) {
+		return false
+	}
+	for _, reg := range registered {
+		u, err := url.Parse(reg)
+		if err == nil && strings.EqualFold(u.Scheme, r.Scheme) && strings.EqualFold(u.Hostname(), r.Hostname()) &&
+			u.EscapedPath() == r.EscapedPath() && u.RawQuery == r.RawQuery {
+			return true
+		}
 	}
 	return false
 }
@@ -367,7 +398,7 @@ func (s *Service) checkConnector(ctx context.Context, q *dbgen.Queries, req Conn
 	switch {
 	case redirect == "" && len(app.CallbackURLs) == 1:
 		redirect = app.CallbackURLs[0]
-	case redirect == "" || !slices.Contains(app.CallbackURLs, redirect):
+	case redirect == "" || !connectorRedirectRegistered(redirect, app.CallbackURLs):
 		return connectorRequest{}, &AuthorizeError{Msg: "the redirect_uri is not registered for this client"}
 	}
 	fail := func(code, desc string) (connectorRequest, error) {
@@ -381,9 +412,8 @@ func (s *Service) checkConnector(ctx context.Context, q *dbgen.Queries, req Conn
 		return fail("unsupported_response_type", "response_type must be code")
 	case req.CodeChallengeMethod != "S256" || !validChallenge(req.CodeChallenge):
 		return fail("invalid_request", "PKCE is required: code_challenge with code_challenge_method S256")
-	case req.Resource == "":
-		return fail("invalid_target", "resource is required: "+s.MCPResource())
-	case !sameResource(req.Resource, s.MCPResource()):
+	case req.Resource != "" && !sameResource(req.Resource, s.MCPResource()):
+		// Older clients send no resource: /mcp is the only one there is.
 		return fail("invalid_target", "unknown resource; use "+s.MCPResource())
 	}
 	return connectorRequest{app: app, redirect: redirect, scopes: parseConnectorScopes(req.Scope)}, nil
@@ -658,7 +688,12 @@ func (s *Service) exchangeConnectorCode(ctx context.Context, q *dbgen.Queries, a
 	if err := q.UseOAuthCode(ctx, row.CodeHash); err != nil {
 		return ConnectorTokens{}, nil, fmt.Errorf("use oauth code: %w", err)
 	}
-	out, err := s.issueConnectorTokens(ctx, q, app, row.UserID, row.ConnectorGrantID.UUID, ip, "authorization_code")
+	family, err := newID()
+	if err != nil {
+		return ConnectorTokens{}, nil, err
+	}
+	out, err := s.issueConnectorTokens(ctx, q, app, tokenFamily{userID: row.UserID, grantID: row.ConnectorGrantID.UUID, id: family},
+		ip, "authorization_code")
 	return out, nil, err
 }
 
@@ -676,29 +711,53 @@ func (s *Service) refreshConnector(ctx context.Context, q *dbgen.Queries, app OA
 	if row.AppID != app.ID {
 		return ConnectorTokens{}, errInvalidGrant, nil
 	}
-	if row.UsedAt.Valid {
-		// A rotated refresh token came back: it leaked, or the client is
-		// confused. Either way the grant goes (RFC 9700 §4.14.2).
-		if _, err := q.DeleteConnectorGrant(ctx, row.GrantID); err != nil {
-			return ConnectorTokens{}, nil, fmt.Errorf("delete connector grant: %w", err)
-		}
-		if err := audit.Record(ctx, q, audit.Event{Actor: row.UserID, Action: ActionConnectorGrantRevoked,
-			TargetType: "connector_grant", TargetID: row.GrantID.String(), IP: ip,
-			Data: map[string]any{"client_id": app.ClientID, "by": "refresh_reuse"}}); err != nil {
+	family := tokenFamily{userID: row.UserID, grantID: row.GrantID, id: row.FamilyID}
+	reused := row.UsedAt.Valid
+	if reused && s.now().Sub(row.UsedAt.Time) > ConnectorRefreshGrace {
+		// A token rotated long ago came back: it leaked, or the client is
+		// confused. Its sign-in ends (RFC 9700 §4.14.2); the grant stays,
+		// so that connecting again starts from the chosen permissions.
+		if err := revokeFamily(ctx, q, family); err != nil {
 			return ConnectorTokens{}, nil, err
 		}
-		s.log.WarnContext(ctx, "connector refresh token reused; grant revoked", "user_id", row.UserID,
+		if err := audit.Record(ctx, q, audit.Event{Actor: row.UserID, Action: ActionConnectorRefreshReuse,
+			TargetType: "connector_grant", TargetID: row.GrantID.String(), IP: ip,
+			Data: map[string]any{"client_id": app.ClientID}}); err != nil {
+			return ConnectorTokens{}, nil, err
+		}
+		s.log.WarnContext(ctx, "connector refresh token reused; sign-in revoked", "user_id", row.UserID,
 			"client_id", app.ClientID, "grant_id", row.GrantID)
 		return ConnectorTokens{}, errInvalidGrant, nil
 	}
 	if !row.ExpiresAt.Time.After(s.now()) || row.SuspendedAt.Valid {
 		return ConnectorTokens{}, errInvalidGrant, nil
 	}
-	if err := q.UseRefreshToken(ctx, row.TokenHash); err != nil {
-		return ConnectorTokens{}, nil, fmt.Errorf("use refresh token: %w", err)
+	if !reused {
+		if err := q.UseRefreshToken(ctx, row.TokenHash); err != nil {
+			return ConnectorTokens{}, nil, fmt.Errorf("use refresh token: %w", err)
+		}
 	}
-	out, err := s.issueConnectorTokens(ctx, q, app, row.UserID, row.GrantID, ip, "refresh_token")
+	out, err := s.issueConnectorTokens(ctx, q, app, family, ip, "refresh_token")
 	return out, nil, err
+}
+
+// tokenFamily is one sign-in of a client: the tokens that descend from the
+// same authorization code.
+type tokenFamily struct {
+	userID, grantID, id uuid.UUID
+}
+
+// revokeFamily deletes the access and refresh tokens of f.
+func revokeFamily(ctx context.Context, q *dbgen.Queries, f tokenFamily) error {
+	if err := q.DeleteRefreshTokenFamily(ctx, dbgen.DeleteRefreshTokenFamilyParams{GrantID: f.grantID, FamilyID: f.id}); err != nil {
+		return fmt.Errorf("delete refresh tokens: %w", err)
+	}
+	if err := q.DeleteConnectorTokenFamily(ctx, dbgen.DeleteConnectorTokenFamilyParams{
+		ConnectorGrantID:  uuid.NullUUID{UUID: f.grantID, Valid: true},
+		ConnectorFamilyID: uuid.NullUUID{UUID: f.id, Valid: true}}); err != nil {
+		return fmt.Errorf("delete access tokens: %w", err)
+	}
+	return nil
 }
 
 func validRefreshToken(s string) bool {
@@ -707,8 +766,9 @@ func validRefreshToken(s string) bool {
 }
 
 // issueConnectorTokens creates an access token and a refresh token of
-// grantID. The caller runs it in a transaction.
-func (s *Service) issueConnectorTokens(ctx context.Context, q *dbgen.Queries, app OAuthApp, userID, grantID uuid.UUID, ip, grant string) (ConnectorTokens, error) {
+// family f. The caller runs it in a transaction.
+func (s *Service) issueConnectorTokens(ctx context.Context, q *dbgen.Queries, app OAuthApp, f tokenFamily, ip, grant string) (ConnectorTokens, error) {
+	userID, grantID := f.userID, f.grantID
 	g, err := q.GetConnectorGrantAuth(ctx, grantID)
 	if err != nil {
 		return ConnectorTokens{}, fmt.Errorf("get connector grant: %w", err)
@@ -733,12 +793,12 @@ func (s *Service) issueConnectorTokens(ctx context.Context, q *dbgen.Queries, ap
 	access, hash := auth.NewAccessToken()
 	if err := q.InsertConnectorToken(ctx, dbgen.InsertConnectorTokenParams{ID: id, UserID: userID, Name: name, TokenHash: hash,
 		Hint: auth.TokenHint(access), Scopes: scopes, ExpiresAt: pgTime(s.now().Add(ConnectorAccessTTL)),
-		ConnectorGrantID: grantRef}); err != nil {
+		ConnectorGrantID: grantRef, ConnectorFamilyID: uuid.NullUUID{UUID: f.id, Valid: true}}); err != nil {
 		return ConnectorTokens{}, fmt.Errorf("insert connector token: %w", err)
 	}
 	rt, _ := auth.NewToken()
 	refresh := RefreshTokenPrefix + rt
-	if err := q.InsertRefreshToken(ctx, dbgen.InsertRefreshTokenParams{TokenHash: auth.HashToken(refresh), GrantID: grantID,
+	if err := q.InsertRefreshToken(ctx, dbgen.InsertRefreshTokenParams{TokenHash: auth.HashToken(refresh), GrantID: grantID, FamilyID: f.id,
 		ExpiresAt: pgTime(s.now().Add(ConnectorRefreshTTL))}); err != nil {
 		return ConnectorTokens{}, fmt.Errorf("insert refresh token: %w", err)
 	}
@@ -755,8 +815,9 @@ func (s *Service) issueConnectorTokens(ctx context.Context, q *dbgen.Queries, ap
 }
 
 // RevokeConnectorToken revokes a token of clientID (RFC 7009): a refresh
-// token ends the whole connection, an access token only itself. Unknown
-// tokens are ignored; an unknown client is an *OAuthError.
+// token ends its sign-in, and the connection when it was the last one; an
+// access token ends only itself. Unknown tokens are ignored; an unknown
+// client is an *OAuthError.
 func (s *Service) RevokeConnectorToken(ctx context.Context, clientID, token, ip string) error {
 	if !s.mcpEnabled {
 		return ErrConnectorsDisabled
@@ -779,6 +840,14 @@ func (s *Service) RevokeConnectorToken(ctx context.Context, clientID, token, ip 
 			}
 			if err != nil {
 				return fmt.Errorf("get refresh token: %w", err)
+			}
+			if err := revokeFamily(ctx, q, tokenFamily{userID: row.UserID, grantID: row.GrantID, id: row.FamilyID}); err != nil {
+				return err
+			}
+			if signedIn, err := q.ConnectorGrantSignedIn(ctx, row.GrantID); err != nil {
+				return fmt.Errorf("get connector sign-ins: %w", err)
+			} else if signedIn {
+				return nil
 			}
 			if _, err := q.DeleteConnectorGrant(ctx, row.GrantID); err != nil {
 				return fmt.Errorf("delete connector grant: %w", err)

@@ -1112,6 +1112,7 @@ type OauthRefreshToken struct {
 	CreatedAt pgtype.Timestamptz
 	ExpiresAt pgtype.Timestamptz
 	UsedAt    pgtype.Timestamptz
+	FamilyID  uuid.UUID
 }
 
 type OidcFlow struct {
@@ -1593,6 +1594,7 @@ type Token struct {
 	HubSessionExpiresAt   pgtype.Timestamptz
 	RemoteSessionMetadata []byte
 	ConnectorGrantID      uuid.NullUUID
+	ConnectorFamilyID     uuid.NullUUID
 }
 
 type UsageCounter struct {
