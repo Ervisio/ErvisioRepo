@@ -20,7 +20,7 @@ Gotchas:
 - Outbox rows are pruned after 7 days; delivery retries are capped at 10 per handler.
 - Tests exist but must not be extended or run (CLAUDE.md rule 6); verify with make build, go vet ./..., make lint, make check-generate.
 - Generated code (dbgen, oapi, TS client) is versioned: edit api/openapi.yaml or queries then make generate, never the output.
-- Hook chain (cmd/ervisio-repo/hook.go): events.PushHooks → ghsync.Hooks → protection.Hooks → presence.Hooks (file locks per branch, release on branch delete) → gitjournal.
+- Hook chain (cmd/ervisio-repo/hook.go): events.PushHooks → ghsync.Hooks → protection.Hooks → presence.Hooks (file locks per branch, release on branch delete) → gitjournal. A push that only deletes refs has no quarantine directory: Quarantine is then the zero value and its Env() is nil.
 Sign-in protection (2026-12-22):
 - internal/auth/limiter.go: counters by Key{Channel web|git|ssh|mfa, Kind address|account|account_all}. Passwords and codes: `Reserve` before hashing (parallel attempts hold places, the others wait), then Fail/Succeed/Cancel. Tokens, SSH keys, passkeys: look up first, `Reject` only on failure (same credential once per window). Weight halves every 4 x max wait. A good sign-in halves a shared counter once per window, whoever signs in. Second factor codes ignore the presets: at most 5 free, waits up to 15 min or more (`mfaFreeFailures`, `mfaBackoffMax`; AuthSettings.tsx repeats the numbers). IPv6 by /64. LoginWait/Fail/Reset with string keys remain for the device-code limiters.
 - State is in memory. Admin list/unlock: identity/locks.go (GET /admin/sign-in, DELETE /admin/sign-in/locks/{id}); the CLI reaches the running server with NOTIFY erepo_signin (`WatchUnlocks`).

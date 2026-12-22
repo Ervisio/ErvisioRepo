@@ -54,7 +54,7 @@ Gli amministratori vedono tutte le app registrate in Amministrazione > Connettor
 - **Leggere il codice in fretta.** Una panoramica del repository in una sola chiamata, l'elenco completo dei file filtrato per nome, fino a 20 file o intervalli di righe insieme, la ricerca con le righe attorno a ogni risultato, e le immagini. File, patch e log lunghi arrivano a pagine.
 - **Modificare il codice.** Modifiche che sostituiscono solo un pezzo di file, spostamenti di file e cartelle, e commit di molti file insieme, su un branch esistente o nuovo. Può anche creare branch e tag.
 - **Lavorare sulle pull request.** Controlli, revisioni e discussioni sulle righe, risposte, e aggiornamento del branch rispetto alla base.
-- **Seguire Actions.** Aspettare la fine di un'esecuzione invece di chiedere di continuo, e leggere i passi falliti con le loro ultime righe.
+- **Seguire Actions.** Aspettare la fine di un'esecuzione invece di chiedere di continuo, leggere i passi falliti con le loro ultime righe, sapere perché un job aspetta e rieseguire solo i job falliti o uno solo.
 
 ## Buone pratiche
 

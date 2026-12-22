@@ -18,5 +18,6 @@ Gotchas:
 - Redirects of renamed repositories may leave out the query: call.send puts it back, call.scan uses the new path.
 - An image is sent only when its bytes are PNG, JPEG, GIF or WebP: a wrong type makes some clients refuse the conversation.
 - mcp.* settings apply after a restart. The usage shown comes from the audit log, the limit is in memory.
+- get_run and wait_run pass on the `wait` of the run and of its jobs; the notice about an approval comes from its reason ("approval"), never from the status "waiting", which max-parallel and concurrency use too. Failures carried over by a partial re-run do not end a wait.
 - wait_run polls every 2 s besides the tasks notification: the end of a job that unblocks no other sends none.
 Related: map/repo-core.md, map/actions.md, map/web.md, docs/MCP-PLAN.md, docs/connectors.md

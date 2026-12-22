@@ -54,7 +54,7 @@ Administrators can see all registered apps under Administration > AI connectors 
 - **Read code quickly.** An overview of a repository in one call, the whole list of files filtered by name, up to 20 files or line ranges at once, search with the lines around each match, and images. Long files, patches and logs come in pages.
 - **Change code.** Edits that replace only a piece of a file, moves of files and directories, and commits of many files at once, on an existing branch or a new one. It can also create branches and tags.
 - **Work on pull requests.** Checks, reviews and comment threads, replies, and bringing a branch up to date with its base.
-- **Follow Actions.** Wait for a run to end instead of asking again and again, and read the failed steps with their last lines.
+- **Follow Actions.** Wait for a run to end instead of asking again and again, read the failed steps with their last lines, see why a job waits, and run again only the failed jobs or a single one.
 
 ## Good practice
 
