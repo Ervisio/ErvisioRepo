@@ -228,7 +228,7 @@ export function CommitPage({ owner, name, sha }: { owner: string; name: string; 
   return (
     <RepoFrame owner={owner} name={name} tab="commits">
       {(repo) => {
-        if (!split) return <CommitBody repo={repo} sha={sha} />;
+        if (!split) return <CommitBody key={sha} repo={repo} sha={sha} />;
         const log = lastLog.get(repo.id);
         return <Commits repo={repo} refName={log?.refName ?? repo.defaultBranch} path={log?.path ?? ""} open={sha} />;
       }}

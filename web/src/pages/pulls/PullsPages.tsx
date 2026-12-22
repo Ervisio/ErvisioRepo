@@ -282,9 +282,10 @@ export function PullPage({ owner, name, number, tab, page }: { owner: string; na
 function PullLoader({ repo, number, tab, page }: { repo: Repo; number: number; tab?: PullTab; page: number }) {
   const t = useT("pulls");
   const pr = usePull(repo.owner, repo.name, number);
+  // One for each pull request: a comment or a choice for the merge must not come along to the next (J, K).
   return (
     <Gate query={pr} notFound={<EmptyState icon="pr" title={t("detail.notFound")} />}>
-      {(p) => <PullDetail repo={repo} pr={p} tab={tab} page={page} />}
+      {(p) => <PullDetail key={p.issue.id} repo={repo} pr={p} tab={tab} page={page} />}
     </Gate>
   );
 }

@@ -1,6 +1,6 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import { Link, useLocation, useParams } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { canMaintain, isHydrating, useBranches, useHydration, usePrefetchRefs, useTags, type CommitUser } from "../../api/code.ts";
 import { ApiError } from "../../api/http.ts";
 import { keepsData } from "../../api/keepsData.ts";
@@ -18,7 +18,10 @@ export type RepoTab = "code" | "issues" | "pulls" | "todo" | "commits" | "branch
 
 export const shortSha = (sha: string) => sha.slice(0, 7);
 
-/** Repository pages: the repository query and its states. The shell carries the name, the sections and the actions. */
+/**
+ * Repository pages: the repository query and its states. The shell carries the name, the sections and the actions.
+ * The switcher (R) goes to the same page of another repository: the key leaves filters, forms and drafts behind.
+ */
 export function RepoFrame({ owner, name, tab, section = "code", children }: {
   owner: string;
   name: string;
@@ -32,7 +35,7 @@ export function RepoFrame({ owner, name, tab, section = "code", children }: {
   const title = tab === "code" ? full : `${t(`nav.${tab}`)} · ${full}`;
   return (
     <Page section={section} title={title} quiet>
-      {repo.isPending || repo.isError ? <Gate query={repo} notFound={<SignInToView />}>{() => null}</Gate> : children(repo.data)}
+      {repo.isPending || repo.isError ? <Gate query={repo} notFound={<SignInToView />}>{() => null}</Gate> : <Fragment key={repo.data.id}>{children(repo.data)}</Fragment>}
     </Page>
   );
 }

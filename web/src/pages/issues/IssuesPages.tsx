@@ -273,9 +273,10 @@ export function IssuePage({ owner, name, number }: { owner: string; name: string
 function IssueLoader({ repo, number }: { repo: Repo; number: number }) {
   const t = useT("issues");
   const issue = useIssue(repo.owner, repo.name, number);
+  // One for each issue: J and K go from one to the next, and a comment that is being written must not come along.
   return (
     <Gate query={issue} notFound={<EmptyState icon="issue" title={t("detail.notFound")} />}>
-      {(i) => (i.pull ? <ToPull repo={repo} number={number} /> : <IssueDetail repo={repo} issue={i} />)}
+      {(i) => (i.pull ? <ToPull repo={repo} number={number} /> : <IssueDetail key={i.id} repo={repo} issue={i} />)}
     </Gate>
   );
 }

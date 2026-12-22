@@ -45,7 +45,7 @@ function RunBody({ repo, runId, search }: { repo: Repo; runId: string; search: R
   useSplitKey();
   const run = useRun(repo.owner, repo.name, runId).data;
   useTrailName(run && `${run.workflowName || run.workflowPath} #${run.runNumber}`);
-  if (!useSplit()) return <RunDetail repo={repo} runId={runId} search={search} />;
+  if (!useSplit()) return <RunDetail key={runId} repo={repo} runId={runId} search={search} />;
   return (
     <Suspense fallback={null}>
       <Runs repo={repo} search={lastRunFilter(repo.id)} open={{ id: runId, search }} />
