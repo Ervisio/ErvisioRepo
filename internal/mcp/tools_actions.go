@@ -8,7 +8,7 @@ import (
 )
 
 var runKeys = []string{"id", "runNumber", "attempt", "workflowName", "workflowPath", "title", "status", "conclusion",
-	"event", "ref", "sha", "actor", "createdAt", "startedAt", "completedAt", "needsApproval"}
+	"event", "ref", "sha", "actor", "createdAt", "startedAt", "completedAt", "needsApproval", "wait", "error", "errorLine"}
 
 // Actions and release tools.
 func actionsTools() []*tool {
@@ -58,7 +58,7 @@ func actionsTools() []*tool {
 			}},
 		{name: "get_run", title: "Get a workflow run", method: http.MethodGet,
 			route: "/repos/{owner}/{name}/actions/runs/{id}",
-			desc:  "A workflow run with its jobs and, for the failed ones, the failed steps and their last error lines.",
+			desc:  "A workflow run with its jobs, why they wait and, for the failed ones, the failed steps and their last error lines.",
 			props: runProps, required: []string{"repo", "run_id"}, run: getRun},
 		{name: "wait_run", title: "Wait for a workflow run", method: http.MethodGet,
 			route: "/repos/{owner}/{name}/actions/runs/{id}/wait",
@@ -105,9 +105,12 @@ func actionsTools() []*tool {
 				return c.runResult(r)
 			}},
 		{name: "rerun", title: "Re-run a workflow run", method: http.MethodPost,
-			route: "/repos/{owner}/{name}/actions/runs/{id}/rerun", desc: "Start a new attempt of a completed run.",
-			props: runProps, required: []string{"repo", "run_id"},
-			run: func(c *call, a args) (any, error) { return runAction(c, a, "rerun") }},
+			route: "/repos/{owner}/{name}/actions/runs/{id}/rerun",
+			desc: "Start a new attempt of a completed run: all its jobs, only the failed ones, or one job, each with the jobs " +
+				"that need it.",
+			props: props(runProps, map[string]any{"failed_only": pBool("Only the jobs that did not succeed"),
+				"job_id": pStr("Only this job (from get_run)")}),
+			required: []string{"repo", "run_id"}, run: rerun},
 		{name: "cancel_run", title: "Cancel a workflow run", method: http.MethodPost,
 			route: "/repos/{owner}/{name}/actions/runs/{id}/cancel", idempotent: true, desc: "Cancel a queued or running run.",
 			props: runProps, required: []string{"repo", "run_id"},
@@ -272,6 +275,28 @@ func runPath(a args) (string, error) {
 		return "", err
 	}
 	return path("repos", owner, name, "actions", "runs", id), nil
+}
+
+// rerun repeats a run, its failed jobs or one of its jobs.
+func rerun(c *call, a args) (any, error) {
+	id := a.str("job_id")
+	switch {
+	case id != "" && a.str("failed_only") == "true":
+		return nil, errors.New("give failed_only or job_id, not both")
+	case id != "":
+		owner, name, err := a.repo()
+		if err != nil {
+			return nil, err
+		}
+		r, err := c.do(http.MethodPost, path("repos", owner, name, "actions", "jobs", id, "rerun"), nil, nil)
+		if err != nil {
+			return nil, err
+		}
+		return c.runResult(r)
+	case a.str("failed_only") == "true":
+		return runAction(c, a, "rerun-failed")
+	}
+	return runAction(c, a, "rerun")
 }
 
 func runAction(c *call, a args, action string) (any, error) {

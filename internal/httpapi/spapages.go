@@ -145,8 +145,11 @@ var spaRoutes = map[string]spaPage{
 	"/{owner}/{name}/actions/runs/{runId}": {scripts: []string{"actions/RunPage.tsx"}, data: func(c *pageCall) {
 		run := "/actions/runs/" + jsEscape(c.param("runId"))
 		c.repoFetch(run, "")
-		c.repoFetch(run+"/jobs", "")
+		if c.query.Get("attempt") == "" { // an earlier attempt asks for its own jobs
+			c.repoFetch(run+"/jobs", "")
+		}
 	}},
+	"/{owner}/{name}/actions/runs/{runId}/jobs/{jobId}": {scripts: []string{"actions/RunPage.tsx"}},
 }
 
 func treePage(c *pageCall) {

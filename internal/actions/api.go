@@ -442,24 +442,38 @@ func (s *Service) RunWorkflow(ctx context.Context, who auth.Principal, owner, na
 
 // ListJobs lists the jobs of a run attempt (0: the latest).
 func (s *Service) ListJobs(ctx context.Context, who auth.Principal, owner, name string, runID uuid.UUID, attempt int32) ([]Job, error) {
-	_, repo, err := s.repoFor(ctx, who, owner, name, authz.ActRead)
+	repo, run, rows, err := s.jobRows(ctx, who, owner, name, runID, attempt)
 	if err != nil {
 		return nil, err
 	}
+	return s.jobsFrom(ctx, repo, run, rows), nil
+}
+
+// jobRows loads a run and the jobs of one of its attempts (0: the latest)
+// for a caller who may read them.
+func (s *Service) jobRows(ctx context.Context, who auth.Principal, owner, name string, runID uuid.UUID, attempt int32) (repos.Repo, dbgen.ActionsRun, []dbgen.ActionsJob, error) {
+	_, repo, err := s.repoFor(ctx, who, owner, name, authz.ActRead)
+	if err != nil {
+		return repos.Repo{}, dbgen.ActionsRun{}, nil, err
+	}
 	run, err := s.runByID(ctx, repo, runID)
 	if err != nil {
-		return nil, err
+		return repos.Repo{}, dbgen.ActionsRun{}, nil, err
 	}
 	if attempt <= 0 {
 		attempt = run.Attempt
 	}
 	if attempt > run.Attempt {
-		return nil, ErrNotFound
+		return repos.Repo{}, dbgen.ActionsRun{}, nil, ErrNotFound
 	}
 	rows, err := s.q.ListActionsJobs(ctx, dbgen.ListActionsJobsParams{RunID: run.ID, Attempt: attempt})
 	if err != nil {
-		return nil, fmt.Errorf("list jobs: %w", err)
+		return repos.Repo{}, dbgen.ActionsRun{}, nil, fmt.Errorf("list jobs: %w", err)
 	}
+	return repo, run, rows, nil
+}
+
+func (s *Service) jobsFrom(ctx context.Context, repo repos.Repo, run dbgen.ActionsRun, rows []dbgen.ActionsJob) []Job {
 	waits := s.jobWaits(ctx, repo, rows)
 	out := make([]Job, 0, len(rows))
 	for _, j := range rows {
@@ -467,7 +481,7 @@ func (s *Service) ListJobs(ctx context.Context, who auth.Principal, owner, name 
 		job.Wait = waits[j.ID]
 		out = append(out, job)
 	}
-	return out, nil
+	return out
 }
 
 // GetJob returns one job with its steps.

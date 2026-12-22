@@ -42,13 +42,33 @@ func cleanLog(s string) string {
 }
 
 type runJob struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	Status     string `json:"status"`
-	Conclusion string `json:"conclusion"`
-	LogLength  int64  `json:"logLength"`
-	LogExpired bool   `json:"logExpired"`
-	URL        string `json:"url"`
+	ID         string    `json:"id"`
+	Name       string    `json:"name"`
+	Status     string    `json:"status"`
+	Conclusion string    `json:"conclusion"`
+	LogLength  int64     `json:"logLength"`
+	LogExpired bool      `json:"logExpired"`
+	URL        string    `json:"url"`
+	Wait       *waitInfo `json:"wait"`
+}
+
+// waitInfo is why a run or a job has not started.
+type waitInfo struct {
+	Reason string `json:"reason"`
+}
+
+func (w *waitInfo) approval() bool { return w != nil && w.Reason == "approval" }
+
+// needsApproval reports whether nothing of a run goes on until somebody
+// approves it: the run itself, or the jobs that are left.
+func needsApproval(run *waitInfo, jobs []runJob) bool {
+	if run.approval() {
+		return true
+	}
+	return slices.ContainsFunc(jobs, func(j runJob) bool { return j.Wait.approval() }) &&
+		!slices.ContainsFunc(jobs, func(j runJob) bool {
+			return j.Status == "queued" || j.Status == "in_progress" || j.Status == "waiting" && !j.Wait.approval()
+		})
 }
 
 func (j *runJob) failed() bool { return j.Conclusion == "failure" || j.Conclusion == "timed_out" }
@@ -174,8 +194,8 @@ func (c *call) runView(owner, name string, run any, jobs []any, list []runJob) m
 	if link != "" {
 		out["url"] = link
 	}
-	out["jobs"] = pick(prune(jobs), "id", "name", "status", "conclusion", "runsOn", "runner", "startedAt",
-		"completedAt", "logLength")
+	out["jobs"] = pick(prune(jobs), "id", "name", "status", "conclusion", "runsOn", "runner", "wait",
+		"carriedOver", "startedAt", "completedAt", "logLength")
 	if f := c.failures(owner, name, list); f != nil {
 		out["failures"] = f
 	}
@@ -237,6 +257,9 @@ func waitRun(c *call, a args) (any, error) {
 		Jobs []any `json:"jobs"`
 	}
 	var typed struct {
+		Run struct {
+			Wait *waitInfo `json:"wait"`
+		} `json:"run"`
 		Jobs []runJob `json:"jobs"`
 	}
 	if err := errors.Join(r.decode(&raw), r.decode(&typed)); err != nil {
@@ -249,9 +272,6 @@ func waitRun(c *call, a args) (any, error) {
 	out["done"] = done
 	if !done {
 		out["notice"] = "still running: call wait_run again"
-		if out["status"] == "waiting" {
-			out["notice"] = "the run needs the approval of a maintainer: tell the user instead of waiting"
-		}
 		failed := []any{}
 		for _, j := range typed.Jobs {
 			if j.failed() {
@@ -261,6 +281,9 @@ func waitRun(c *call, a args) (any, error) {
 		if len(failed) > 0 {
 			out["notice"] = "a job failed while the others still run: call wait_run again with seen_failures to go on waiting"
 			out["seen_failures"] = failed
+		}
+		if needsApproval(typed.Run.Wait, typed.Jobs) {
+			out["notice"] = "the run needs the approval of a maintainer: tell the user instead of waiting"
 		}
 	}
 	return out, nil
@@ -284,8 +307,7 @@ func jobLog(c *call, a args) (any, error) {
 	}
 	o := &output{}
 	if len(ids) == 0 {
-		o.text("no job of this run has failed")
-		return o, nil
+		return o, c.noFailedJob(o, a)
 	}
 	for _, id := range ids {
 		if err := c.oneJobLog(o, a, path("repos", owner, name, "actions", "jobs", id), pageBytes/len(ids)); err != nil {
@@ -293,6 +315,32 @@ func jobLog(c *call, a args) (any, error) {
 		}
 	}
 	return o, nil
+}
+
+// noFailedJob answers for a run without failed jobs, which may have failed
+// before it had any (an invalid workflow file).
+func (c *call) noFailedJob(o *output, a args) error {
+	base, err := runPath(a)
+	if err != nil {
+		return err
+	}
+	var run struct {
+		Error        string `json:"error"`
+		ErrorLine    int    `json:"errorLine"`
+		WorkflowPath string `json:"workflowPath"`
+	}
+	if err := c.get(base, nil, &run); err != nil {
+		return err
+	}
+	switch {
+	case run.Error == "":
+		o.text("no job of this run has failed")
+	case run.ErrorLine > 0:
+		o.text(fmt.Sprintf("the run failed before it had any job: %s:%d: %s", run.WorkflowPath, run.ErrorLine, run.Error))
+	default:
+		o.text(fmt.Sprintf("the run failed before it had any job: %s: %s", run.WorkflowPath, run.Error))
+	}
+	return nil
 }
 
 func (c *call) failedJobIDs(a args) ([]string, error) {
