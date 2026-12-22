@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -608,8 +609,9 @@ func (j *jobCache) workspace() string {
 }
 
 // beforeStep puts the build folders aside before a checkout, whose clean-up
-// would delete them.
-func (j *jobCache) beforeStep(ctx context.Context, uses string) {
+// would delete them. The others stay as they are: the job may still need what
+// it built.
+func (j *jobCache) beforeStep(ctx context.Context, uses string, env map[string]string) {
 	if j.begun == nil || j.parked || !checkoutRe.MatchString(uses) {
 		return
 	}
@@ -617,7 +619,11 @@ func (j *jobCache) beforeStep(ctx context.Context, uses string) {
 		// There is nothing in the workspace yet, normally.
 		return
 	}
-	in := buildcache.TaskIn{Task: j.task, Workspace: j.workspace(), JobWorkspace: j.env.Workspace, Folders: j.policy.Folders}
+	if clean := strings.TrimSpace(env["INPUT_CLEAN"]); clean != "" && !strings.EqualFold(clean, "true") {
+		return
+	}
+	in := buildcache.TaskIn{Task: j.task, Workspace: j.workspace(), JobWorkspace: j.env.Workspace, Folders: j.policy.Folders,
+		Below: path.Clean(strings.ReplaceAll(strings.TrimSpace(env["INPUT_PATH"]), `\`, "/"))}
 	if err := j.b.call(ctx, buildcache.OpPark, in, nil); err != nil {
 		j.c.log.Warn("build folders not put aside", "task_id", j.task, "err", err)
 		return

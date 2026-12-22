@@ -762,7 +762,8 @@ func (s *Store) moveOut(ctx context.Context, root *os.Root, rel, dst string) (bo
 }
 
 // Park puts the build folders aside before a checkout, which deletes the
-// files that do not belong to the repository; Place brings them back. The
+// files below in.Below that do not belong to the repository; Place brings them
+// back. The
 // ones the job made itself are treated like the ones it was given. Of a
 // folder of Cargo only the third-party part survives, as between two jobs:
 // what an earlier checkout built must not mix with what the next one builds.
@@ -785,13 +786,13 @@ func (s *Store) Park(ctx context.Context, in TaskIn) error {
 	}
 	cargo := findCargoTargets(in.Workspace)
 	for _, rel := range slices.Concat(cargo, in.Folders) {
-		if CheckFolder(rel) == nil && !slices.ContainsFunc(l.Folders, func(f leasedFolder) bool { return f.Path == rel }) {
+		if CheckFolder(rel) == nil && cleaned(rel) && !slices.ContainsFunc(l.Folders, func(f leasedFolder) bool { return f.Path == rel }) {
 			l.Folders = append(l.Folders, leasedFolder{Path: rel, Cargo: slices.Contains(cargo, rel), Placed: true})
 		}
 	}
 	for i := range l.Folders {
 		f := &l.Folders[i]
-		if !f.Placed || f.Parked {
+		if !f.Placed || f.Parked || !cleaned(f.Path) {
 			continue
 		}
 		dst := s.clone(in.Task, i)
@@ -802,6 +803,7 @@ func (s *Store) Park(ctx context.Context, in TaskIn) error {
 		if !ok {
 			continue
 		}
+	cleaned := func(rel string) bool { return in.Below == "." || inside(in.Below, rel) }
 		f.Parked = true
 		if !f.Cargo {
 			continue
