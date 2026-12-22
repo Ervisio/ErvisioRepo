@@ -133,8 +133,9 @@ func ConnectorCheck(p Principal, method, path string) error {
 // reopensThread reports whether path is the resolved state of a review
 // thread: its DELETE deletes nothing.
 func reopensThread(path string) bool {
-	path = strings.Trim(path, "/")
-	return strings.Contains(path, "/pulls/comments/") && strings.HasSuffix(path, "/resolve")
+	path, _ = strings.CutPrefix(path, "/api/v1")
+	seg := strings.Split(strings.Trim(path, "/"), "/")
+	return len(seg) == 7 && seg[0] == "repos" && seg[3] == "pulls" && seg[4] == "comments" && seg[6] == "resolve"
 }
 
 // connectorBlocked are /api/v1 prefixes a connector never reaches:

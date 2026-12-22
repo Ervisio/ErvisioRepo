@@ -706,10 +706,13 @@ func (s *v1Server) PutOrgTodo(ctx context.Context, req v1gen.PutOrgTodoRequestOb
 	return v1gen.PutOrgTodo200JSONResponse{TodoBoardJSONResponse: out}, nil
 }
 
-// todoDrops reports whether saving next deletes an item of board.
+// todoDrops reports whether saving next deletes an item or a category of
+// board.
 func todoDrops(board v1gen.TodoBoard, next v1gen.TodoBoardWrite) bool {
 	return slices.ContainsFunc(board.Items, func(old v1gen.TodoItem) bool {
 		return !slices.ContainsFunc(next.Items, func(i v1gen.TodoItemWrite) bool { return i.Id == old.Id })
+	}) || slices.ContainsFunc(board.Categories, func(old v1gen.TodoCategory) bool {
+		return !slices.ContainsFunc(next.Categories, func(c v1gen.TodoCategory) bool { return c.Id == old.Id })
 	})
 }
 
