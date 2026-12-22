@@ -249,7 +249,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, ln net.Lis
 	creds := credentials.New(credentials.Options{Pool: pool, Log: log,
 		TokenMaxTTL: time.Duration(cfg.Auth.TokenMaxTTL), PublicURL: cfg.Server.PublicURL,
 		AppRegistration: cfg.Security.AppRegistration, MCPEnabled: cfg.MCP.Enabled,
-		MCPDynamicRegistration: cfg.MCP.DynamicRegistration})
+		MCPDynamicRegistration: cfg.MCP.DynamicRegistration, MCPCallsPerHour: cfg.MCP.CallsPerHour})
 	var git *gitTransports
 	var repoSvc *repos.Service
 	if gitTier != nil {
@@ -418,7 +418,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, ln net.Lis
 		}
 	}
 	deps.MCP = mcp.New(mcp.Options{Store: dbgen.New(pool), Log: log.With("component", "mcp"),
-		Version: info.Version}).Handler
+		Version: info.Version, PublicURL: cfg.Server.PublicURL, CallsPerHour: cfg.MCP.CallsPerHour}).Handler
 	handler := httpapi.NewRouter(deps)
 
 	if cfg.Server.PluginSocket != "" {

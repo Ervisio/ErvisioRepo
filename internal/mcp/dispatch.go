@@ -34,6 +34,8 @@ type call struct {
 	client clientInfo
 	store  Store
 	tool   string
+	// web is the public URL, for links.
+	web string
 	// denied is set when a request was refused for lack of permission.
 	denied bool
 	// covered caches the coverage of repositories by "owner/name".
@@ -64,6 +66,8 @@ type recorder struct {
 	status    int
 	buf       bytes.Buffer
 	truncated bool
+	// sink receives the body of a successful answer instead of buf.
+	sink io.Writer
 }
 
 func (w *recorder) Header() http.Header { return w.h }
@@ -76,6 +80,9 @@ func (w *recorder) WriteHeader(status int) {
 
 func (w *recorder) Write(b []byte) (int, error) {
 	w.WriteHeader(http.StatusOK)
+	if w.sink != nil && w.status < 300 {
+		return w.sink.Write(b)
+	}
 	n := len(b)
 	if room := maxResponse - w.buf.Len(); room < len(b) {
 		w.truncated = true
@@ -135,7 +142,11 @@ func (c *call) send(method, p string, q url.Values, body any) (*response, error)
 		if err != nil || !strings.HasPrefix(u.Path, apiPrefix+"/") {
 			return nil, errors.New("invalid API path")
 		}
-		r := c.serve(method, u, data)
+		var denied *auth.ConnectorDenied
+		if err := auth.ConnectorCheck(c.p, method, u.Path); errors.As(err, &denied) {
+			return nil, c.deniedError(denied.Msg + ".")
+		}
+		r := c.serve(method, u, data, nil)
 		loc := r.header.Get("Location")
 		if (r.status == http.StatusMovedPermanently || r.status == http.StatusTemporaryRedirect ||
 			r.status == http.StatusPermanentRedirect) && strings.HasPrefix(loc, apiPrefix+"/") {
@@ -150,7 +161,35 @@ func (c *call) send(method, p string, q url.Values, body any) (*response, error)
 	return nil, errors.New("too many redirects")
 }
 
-func (c *call) serve(method string, u *url.URL, data []byte) *response {
+// scan serves a GET whose answer is text and gives it to fn as it comes.
+// An error answer is returned like do does.
+func (c *call) scan(p string, fn func(io.Reader) error) error {
+	u, err := url.Parse(apiPrefix + p)
+	if err != nil {
+		return errors.New("invalid API path")
+	}
+	var denied *auth.ConnectorDenied
+	if err := auth.ConnectorCheck(c.p, http.MethodGet, u.Path); errors.As(err, &denied) {
+		return c.deniedError(denied.Msg + ".")
+	}
+	pr, pw := io.Pipe()
+	done := make(chan *response, 1)
+	go func() {
+		r := c.serve(http.MethodGet, u, nil, pw)
+		_ = pw.Close()
+		done <- r
+	}()
+	err = fn(pr)
+	_, _ = io.Copy(io.Discard, pr) // let the handler finish
+	if r := <-done; !r.ok() {
+		return c.problem(r)
+	}
+	return err
+}
+
+// serve runs the request on the root router. The body of a successful
+// answer goes to sink when there is one.
+func (c *call) serve(method string, u *url.URL, data []byte, sink io.Writer) *response {
 	// A fresh chi routing context: the root router routes the request
 	// from the start, as it would a new one.
 	ctx := context.WithValue(c.ctx, chi.RouteCtxKey, (*chi.Context)(nil))
@@ -172,7 +211,7 @@ func (c *call) serve(method string, u *url.URL, data []byte) *response {
 		req.Header.Set("Content-Type", "application/json")
 		req.ContentLength = int64(len(data))
 	}
-	w := &recorder{h: http.Header{}}
+	w := &recorder{h: http.Header{}, sink: sink}
 	c.api.ServeHTTP(w, req)
 	if w.status == 0 {
 		w.status = http.StatusOK
@@ -182,8 +221,7 @@ func (c *call) serve(method string, u *url.URL, data []byte) *response {
 
 // widenHint ends the message of a request the connection's permissions
 // refused.
-const widenHint = " The connection does not allow this: the user can widen its permissions in " +
-	"Settings > AI connections."
+const widenHint = " Do not retry: the user can widen the permissions of this connection in Settings > AI connections."
 
 // problem turns an error answer into a tool error message.
 func (c *call) problem(r *response) error {
@@ -201,8 +239,7 @@ func (c *call) problem(r *response) error {
 	}
 	msg = fmt.Sprintf("%d %s: %s", r.status, http.StatusText(r.status), msg)
 	if r.status == http.StatusForbidden && connectorRefusal(r, p.Detail) {
-		c.denied = true
-		msg += widenHint
+		return c.deniedError(strings.TrimSuffix(msg, ".") + ".")
 	}
 	return errors.New(msg)
 }
