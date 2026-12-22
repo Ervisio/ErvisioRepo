@@ -6,6 +6,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.38.0] - 2026-12-22
+
 ### Added
 
 - **A sidebar takes the place of the top bar.** Home, Notifications and My ToDo at the top; the open repository in a block of its own, always in the same place, with its sections one click away and the state of its latest run; then the pinned and the recent repositories, each with its build mark (green, red, or pulsing while a run is in progress). `B` reduces it to icons with labels; files, diffs and runs get the reduced sidebar by themselves, and the two choices are remembered separately. Under 1280 pixels the sidebar opens over the page. On phones there is one strip at the bottom, and menus come up from the bottom.
@@ -44,6 +46,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Before the update, keep a copy of the database.** Version 1.37 cannot save the consent of an AI connection on a database that 1.38 has used, so going back needs the copy. The Docker updater makes one by itself in `backups/`; with the packages, dump it by hand.
 - **Flat pages.** Code, Actions, commits, branches, search, ToDo, notifications, releases, organizations, repositories, issues, pull requests and runners share one layout: one toolbar with the search, the views and the main action, then rows on the page instead of boxes inside boxes. Repository lists show the state of the latest run. Searches answer while you type.
 - **ToDo and notifications open beside the list** instead of inside it or in a separate preview; `Esc` closes the panel. A notification can be marked as read or archived from its row.
 - **Files have their folder tree on the left edge**, already scrolled to the open file, and the file name, its actions and its last commit in one line above the code.
