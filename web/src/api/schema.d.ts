@@ -28047,6 +28047,8 @@ export interface operations {
                 /** @description Branch name or full ref */
                 branch?: components["parameters"]["ActionsBranch"];
                 sha?: components["parameters"]["ActionsShaFilter"];
+                /** @description Text to find in the title, the workflow name or the branch or tag, the start of a commit SHA, or a run number as "#46". */
+                q?: string;
                 page?: components["parameters"]["ActionsPage"];
                 perPage?: components["parameters"]["ActionsPerPage"];
             };

@@ -11596,10 +11596,13 @@ type ListActionsRunsParams struct {
 	Status *ActionsStatusFilter `form:"status,omitempty" json:"status,omitempty"`
 
 	// Branch Branch name or full ref
-	Branch  *ActionsBranch    `form:"branch,omitempty" json:"branch,omitempty"`
-	Sha     *ActionsShaFilter `form:"sha,omitempty" json:"sha,omitempty"`
-	Page    *ActionsPage      `form:"page,omitempty" json:"page,omitempty"`
-	PerPage *ActionsPerPage   `form:"perPage,omitempty" json:"perPage,omitempty"`
+	Branch *ActionsBranch    `form:"branch,omitempty" json:"branch,omitempty"`
+	Sha    *ActionsShaFilter `form:"sha,omitempty" json:"sha,omitempty"`
+
+	// Q Text to find in the title, the workflow name or the branch or tag, the start of a commit SHA, or a run number as "#46".
+	Q       *string         `form:"q,omitempty" json:"q,omitempty"`
+	Page    *ActionsPage    `form:"page,omitempty" json:"page,omitempty"`
+	PerPage *ActionsPerPage `form:"perPage,omitempty" json:"perPage,omitempty"`
 }
 
 // ListActionsRunArtifactsParams defines parameters for ListActionsRunArtifacts.
@@ -25441,6 +25444,19 @@ func (siw *ServerInterfaceWrapper) ListActionsRuns(w http.ResponseWriter, r *htt
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sha"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sha", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
 		}
 		return
 	}

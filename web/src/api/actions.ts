@@ -46,21 +46,24 @@ export const scopeBase = (s: ActionsScope) =>
   s.kind === "repo" ? `${repoBase(s.owner, s.name)}/actions` : s.kind === "org" ? `/orgs/${enc(s.org)}/actions` : "/admin/actions";
 const scopeKey = (s: ActionsScope) => (s.kind === "repo" ? `${s.owner}/${s.name}` : s.kind === "org" ? `org:${s.org}` : "instance");
 
-export type RunFilter = { workflow?: string; event?: string; status?: string; branch?: string; page?: number };
+/** `q`: text in the title, the workflow or the branch, the start of a sha, or "#46". */
+export type RunFilter = { workflow?: string; event?: string; status?: string; branch?: string; sha?: string; q?: string; page?: number };
 
 export const useWorkflows = (owner: string, name: string) =>
   useQuery({ queryKey: ["actions", owner, name, "workflows"], queryFn: () => request<ActionsWorkflow[]>("GET", `${repoBase(owner, name)}/actions/workflows`) });
 
-export const useRuns = (owner: string, name: string, f: RunFilter) =>
+/** `poll` in milliseconds; false when the live events say when the runs change, or nobody waits for them. */
+export const useRuns = (owner: string, name: string, f: RunFilter, poll: number | false = 10_000, enabled = true) =>
   useQuery({
+    enabled,
     queryKey: ["actions", owner, name, "runs", f],
     queryFn: () =>
       request<ActionsRunList>(
         "GET",
-        `${repoBase(owner, name)}/actions/runs${qs({ workflow: f.workflow, event: f.event, status: f.status, branch: f.branch, page: f.page, perPage: RUNS_PER_PAGE })}`,
+        `${repoBase(owner, name)}/actions/runs${qs({ workflow: f.workflow, event: f.event, status: f.status, branch: f.branch, sha: f.sha, q: f.q, page: f.page, perPage: RUNS_PER_PAGE })}`,
       ),
     placeholderData: keepPreviousData,
-    refetchInterval: 10_000,
+    refetchInterval: poll,
   });
 
 const live = (run?: ActionsRun) => run !== undefined && run.status !== "completed";

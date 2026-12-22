@@ -13071,6 +13071,12 @@ paths:
         - $ref: "#/components/parameters/ActionsStatusFilter"
         - $ref: "#/components/parameters/ActionsBranch"
         - $ref: "#/components/parameters/ActionsShaFilter"
+        - name: q
+          in: query
+          description: Text to find in the title, the workflow name or the branch or tag, the start of a commit SHA, or a run number as "#46".
+          schema:
+            type: string
+            maxLength: 200
         - $ref: "#/components/parameters/ActionsPage"
         - $ref: "#/components/parameters/ActionsPerPage"
       responses:

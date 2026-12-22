@@ -391,7 +391,7 @@ func (s *v1Server) ListActionsRuns(ctx context.Context, req v1gen.ListActionsRun
 	}
 	p := req.Params
 	f := actions.RunFilter{Workflow: deref(p.Workflow), Event: deref(p.Event), Status: deref(p.Status),
-		Ref: deref(p.Branch), Sha: deref(p.Sha), Page: deref(p.Page), PerPage: deref(p.PerPage), External: true}
+		Ref: deref(p.Branch), Sha: deref(p.Sha), Query: deref(p.Q), Page: deref(p.Page), PerPage: deref(p.PerPage), External: true}
 	list, total, err := s.actions.ListRuns(ctx, principal(ctx), req.Owner, req.Name, f)
 	if err != nil {
 		return actionsFail(err, http.MethodGet, "/actions/runs")
