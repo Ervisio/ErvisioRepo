@@ -64,7 +64,7 @@ Decisioni prese con l'utente il 2026-12-22, dopo un'analisi in sola lettura del 
 ## Binario F: piattaforma pubblica
 
 - **Gruppi di utenti e quote:** Free, Plus, Pro e Staff, modificabili da Admin. Limiti per spazio, minuti di Actions, artifact, pacchetti e cache, con pagina dei consumi. Lo staff non ha limiti.
-- **AI integrata:** chiave dell'istanza configurata in Admin. Ogni utente parte **senza credito**; l'admin lo assegna al singolo o al gruppo (Plus 10 $, Pro 40 $, Staff illimitato). Periodo del credito da confermare: ipotesi mensile.
+- **AI integrata:** chiave dell'istanza configurata in Admin. Ogni utente parte **senza credito**; l'admin lo assegna al singolo o al gruppo (Plus 10 $ al mese, Pro 40 $ al mese, Staff illimitato).
 - **Registro pacchetti:** prima le immagini OCI (Fase 7 del piano), poi npm, Cargo, PyPI e Maven.
 - **Ervisio Pages** con dominio personale e anteprime per branch.
 - **Sicurezza del codice:** blocco dei segreti nel push, dipendenze vulnerabili con PR di aggiornamento, elenco dei componenti firmato.
