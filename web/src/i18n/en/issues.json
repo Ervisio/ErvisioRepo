@@ -2,7 +2,6 @@
   "state.open": "Open",
   "state.closed": "Closed",
   "filters.views": "Views",
-  "filters.labels": "Labels",
   "filters.noLabels": "No labels yet",
   "view.open": "Open",
   "view.assigned": "Assigned to me",
@@ -59,14 +58,12 @@
   "detail.more": "More actions",
   "detail.side": "Status and details",
   "view.closed": "Closed",
-  "list.count": "{count} issues",
   "list.assignee": "Assignee",
   "list.anyAssignee": "Anyone",
   "list.group": "Group",
   "group.milestone": "milestone",
   "group.none": "none",
   "group.noMilestone": "No milestone",
-  "detail.crumb": "Breadcrumb",
   "crumb.issues": "Issues",
   "crumb.pulls": "Pull requests",
   "side.state": "State",
@@ -74,5 +71,6 @@
   "new.titleHint": "Title",
   "new.bodyHint": "Describe the problem and how to reproduce it. Markdown is supported; drop or paste files to attach them.",
   "new.another": "Create another",
-  "new.created": "Issue #{number} created"
+  "new.created": "Issue #{number} created",
+  "ghost": "deleted user"
 }

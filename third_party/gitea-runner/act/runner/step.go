@@ -155,7 +155,9 @@ func runStepExecutor(step step, stage stepStage, executor common.Executor) commo
 
 		timeoutctx, cancelTimeOut := evaluateStepTimeout(ctx, rc.ExprEval, stepModel)
 		defer cancelTimeOut()
+		rc.Config.Hooks.beforeStep(ctx, stage, stepModel.Uses, *step.getEnv()) // Ervisio patch
 		err = executor(timeoutctx)
+		rc.Config.Hooks.afterStep(ctx, stage, stepModel.Uses) // Ervisio patch
 
 		if err == nil {
 			logger.WithField("stepResult", stepResult.Outcome).Infof("Success - %s %s", stage, stepString)
@@ -183,6 +185,7 @@ func runStepExecutor(step step, stage stepStage, executor common.Executor) commo
 		}
 		// Process Runner File Commands
 		orgerr := err
+		collectStepSummary(ctx, rc, summaryFileCommand) // Ervisio patch
 		err = processRunnerEnvFileCommand(ctx, envFileCommand, rc, rc.setEnv)
 		if err != nil {
 			return err

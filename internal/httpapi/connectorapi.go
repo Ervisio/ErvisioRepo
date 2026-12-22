@@ -4,12 +4,16 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/google/uuid"
 
+	"github.com/Ervisio/ErvisioRepo/internal/auth"
 	"github.com/Ervisio/ErvisioRepo/internal/authz"
 	"github.com/Ervisio/ErvisioRepo/internal/credentials"
 	"github.com/Ervisio/ErvisioRepo/internal/httpapi/v1gen"
+	"github.com/Ervisio/ErvisioRepo/internal/mcp"
+	"github.com/Ervisio/ErvisioRepo/internal/repos"
 )
 
 // MCP connectors in /api/v1 (docs/MCP-PLAN.md M2): the consent page of
@@ -46,6 +50,8 @@ func connectorProblem(err error) (problemResponse, bool) {
 		return problemResponse{status: http.StatusNotFound, detail: err.Error()}, true
 	case errors.Is(err, credentials.ErrNotFound):
 		return problemResponse{status: http.StatusNotFound, detail: "connection not found"}, true
+	case errors.Is(err, credentials.ErrAccessDecided):
+		return problemResponse{status: http.StatusConflict, code: credentials.CodeAccessRequestClosed, detail: err.Error()}, true
 	}
 	return oauthProblem(err)
 }
@@ -63,9 +69,10 @@ func connectorClientDTO(c credentials.ConnectorClient) v1gen.ConnectorClient {
 }
 
 func aiConnectionDTO(c credentials.Connection) v1gen.Connection {
-	out := v1gen.Connection{Id: c.ID, Client: connectorClientDTO(c.Client), Permissions: v1gen.ConnectorPermissions(c.Permissions),
-		RepoSelection: v1gen.ConnectionRepoSelection(c.RepoSelection), Destructive: c.Destructive,
-		CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, LastUsedAt: c.LastUsedAt,
+	out := v1gen.Connection{Id: c.ID, Name: c.Name, Client: connectorClientDTO(c.Client),
+		Permissions: v1gen.ConnectorPermissions(c.Permissions), RepoSelection: v1gen.ConnectionRepoSelection(c.RepoSelection),
+		Destructive: c.Destructive, GitAccess: c.GitAccess, ExpiresAt: c.ExpiresAt, Expired: c.Expired(),
+		ReconnectNeeded: c.ReconnectNeeded, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, LastUsedAt: c.LastUsedAt,
 		Repos: make([]v1gen.ConnectionRepo, 0, len(c.Repos)), Owners: make([]v1gen.ConnectionOwner, 0, len(c.Owners))}
 	if out.Permissions == nil {
 		out.Permissions = v1gen.ConnectorPermissions{}
@@ -122,6 +129,15 @@ func (s *v1Server) GetConnectorConsent(ctx context.Context, req v1gen.GetConnect
 		e := aiConnectionDTO(*c.Existing)
 		out.Existing = &e
 	}
+	if c.LastChoice != nil {
+		l := aiConnectionDTO(*c.LastChoice)
+		out.LastChoice = &l
+	}
+	profiles := mapList(c.Profiles, aiConnectionDTO)
+	presets := mapList(authz.ConnectorPresets, func(id string) v1gen.ConnectorPreset {
+		return v1gen.ConnectorPreset{Id: id, Permissions: v1gen.ConnectorPermissions(authz.ConnectorPresetPermissions(id, c.AdminAvailable))}
+	})
+	out.Profiles, out.Presets = &profiles, &presets
 	return out, nil
 }
 
@@ -138,7 +154,8 @@ func (s *v1Server) DecideConnectorConsent(ctx context.Context, req v1gen.DecideC
 	}
 	b := req.Body
 	d := credentials.ConnectorDecision{Approve: b.Approve, RepoIDs: uuids(b.RepoIds), OwnerIDs: uuids(b.OwnerIds),
-		Destructive: deref(b.Destructive), RepoSelection: string(deref(b.RepoSelection))}
+		Destructive: deref(b.Destructive), RepoSelection: string(deref(b.RepoSelection)), ConnectionID: deref(b.ConnectionId),
+		Name: deref(b.Name), GitAccess: b.GitAccess, Lifetime: string(deref(b.ExpiresIn))}
 	if b.Permissions != nil {
 		d.Permissions = authz.AppPermissions(*b.Permissions)
 	}
@@ -204,7 +221,8 @@ func (s *v1Server) UpdateConnection(ctx context.Context, req v1gen.UpdateConnect
 		return badRequest("missing body"), nil
 	}
 	b := req.Body
-	in := credentials.ConnectionUpdate{RepoIDs: b.RepoIds, OwnerIDs: b.OwnerIds, Destructive: b.Destructive}
+	in := credentials.ConnectionUpdate{Name: b.Name, RepoIDs: b.RepoIds, OwnerIDs: b.OwnerIds, Destructive: b.Destructive,
+		GitAccess: b.GitAccess, Lifetime: string(deref(b.ExpiresIn))}
 	if b.Permissions != nil {
 		in.Permissions = authz.AppPermissions(*b.Permissions)
 	}
@@ -220,6 +238,43 @@ func (s *v1Server) UpdateConnection(ctx context.Context, req v1gen.UpdateConnect
 		return nil, err
 	}
 	return v1gen.UpdateConnection200JSONResponse(aiConnectionDTO(c)), nil
+}
+
+func (p problemResponse) VisitListConnectionActivityResponse(w http.ResponseWriter) error {
+	return p.write(w)
+}
+
+func (s *v1Server) ListConnectionActivity(ctx context.Context, req v1gen.ListConnectionActivityRequestObject) (v1gen.ListConnectionActivityResponseObject, error) {
+	if s.creds == nil {
+		return errCredentialsUnavailable, nil
+	}
+	p, ok := caller(ctx)
+	if !ok {
+		return errAuthRequired, nil
+	}
+	limit := 20
+	if req.Params.Limit != nil {
+		limit = min(max(*req.Params.Limit, 1), 100)
+	}
+	list, more, usage, err := s.creds.ConnectionActivity(ctx, p.UserID, req.Id, deref(req.Params.Before), limit)
+	if prob, ok := connectorProblem(err); ok {
+		return prob, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := v1gen.ConnectionActivity{Items: make([]v1gen.ConnectionEvent, 0, len(list)), HasMore: more,
+		Usage: v1gen.ConnectionUsage{LastHour: usage.LastHour, LastDay: usage.LastDay, FailedLastDay: usage.FailedLastDay,
+			HourlyLimit: usage.HourlyLimit}}
+	for _, e := range list {
+		ev := v1gen.ConnectionEvent{Id: e.ID, At: e.At, Action: e.Action, Tool: e.Tool, Repo: e.Repo, Outcome: e.Outcome,
+			Refs: optStrings(e.Refs), RefCount: optInt(e.RefCount), Reason: optString(e.Reason)}
+		if e.Write {
+			ev.Write = &e.Write
+		}
+		out.Items = append(out.Items, ev)
+	}
+	return v1gen.ListConnectionActivity200JSONResponse(out), nil
 }
 
 func (s *v1Server) RevokeConnection(ctx context.Context, req v1gen.RevokeConnectionRequestObject) (v1gen.RevokeConnectionResponseObject, error) {
@@ -251,8 +306,8 @@ func (s *v1Server) ListConnectorClients(ctx context.Context, _ v1gen.ListConnect
 	out := make(v1gen.ListConnectorClients200JSONResponse, 0, len(list))
 	for _, c := range list {
 		dto := connectorClientDTO(c)
-		users := c.Users
-		dto.Users = &users
+		users, connections := c.Users, c.Connections
+		dto.Users, dto.Connections = &users, &connections
 		out = append(out, dto)
 	}
 	return out, nil
@@ -274,4 +329,181 @@ func (s *v1Server) DeleteConnectorClient(ctx context.Context, req v1gen.DeleteCo
 		return nil, err
 	}
 	return v1gen.DeleteConnectorClient204Response{}, nil
+}
+
+// ---- requests for more access ----
+
+func (p problemResponse) VisitListConnectorAccessRequestsResponse(w http.ResponseWriter) error {
+	return p.write(w)
+}
+func (p problemResponse) VisitGetConnectorAccessRequestResponse(w http.ResponseWriter) error {
+	return p.write(w)
+}
+func (p problemResponse) VisitDecideConnectorAccessRequestResponse(w http.ResponseWriter) error {
+	return p.write(w)
+}
+func (p problemResponse) VisitTestConnectionResponse(w http.ResponseWriter) error { return p.write(w) }
+
+// accessRepos finds the repositories a request names as p, the user, and
+// not as the connection, which may be told nothing about them.
+func (s *v1Server) accessRepos(ctx context.Context, p auth.Principal, names []string) ([]v1gen.ConnectorAccessRepo, []uuid.UUID, error) {
+	out := make([]v1gen.ConnectorAccessRepo, 0, len(names))
+	var ids []uuid.UUID
+	for _, full := range names {
+		owner, name, _ := strings.Cut(full, "/")
+		r, err := s.findRepo(ctx, p, owner, name)
+		switch {
+		case err == nil:
+			ids = append(ids, r.ID)
+			out = append(out, v1gen.ConnectorAccessRepo{Name: r.FullName(), Found: true})
+		case errors.Is(err, repos.ErrNotFound):
+			out = append(out, v1gen.ConnectorAccessRepo{Name: full})
+		default:
+			return nil, nil, err
+		}
+	}
+	return out, ids, nil
+}
+
+// findRepo is a repository by its current name or an older one.
+func (s *v1Server) findRepo(ctx context.Context, p auth.Principal, owner, name string) (repos.Repo, error) {
+	if s.repos == nil {
+		return repos.Repo{}, repos.ErrNotFound
+	}
+	r, err := s.repos.Get(ctx, p, owner, name)
+	var moved *repos.MovedError
+	if errors.As(err, &moved) {
+		return s.repos.Get(ctx, p, moved.Owner, moved.Name)
+	}
+	return r, err
+}
+
+func (s *v1Server) accessRequestDTO(ctx context.Context, p auth.Principal, r credentials.AccessRequest) (v1gen.ConnectorAccessRequest, error) {
+	list, _, err := s.accessRepos(ctx, p, r.Repos)
+	return v1gen.ConnectorAccessRequest{Id: r.ID, ConnectionId: r.ConnectionID, ConnectionName: r.ConnectionName,
+		Client: connectorClientDTO(r.Client), Permissions: v1gen.ConnectorPermissions(r.Permissions), Repos: list,
+		Destructive: r.Destructive, GitAccess: r.GitAccess, Reason: r.Reason, Tool: optString(r.Tool),
+		State: v1gen.ConnectorAccessRequestState(r.State), CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt}, err
+}
+
+func (s *v1Server) ListConnectorAccessRequests(ctx context.Context, _ v1gen.ListConnectorAccessRequestsRequestObject) (v1gen.ListConnectorAccessRequestsResponseObject, error) {
+	if s.creds == nil {
+		return errCredentialsUnavailable, nil
+	}
+	p, ok := caller(ctx)
+	if !ok {
+		return errAuthRequired, nil
+	}
+	list, err := s.creds.ListAccessRequests(ctx, p.UserID)
+	if err != nil {
+		return nil, err
+	}
+	out := make(v1gen.ListConnectorAccessRequests200JSONResponse, 0, len(list))
+	for _, r := range list {
+		dto, err := s.accessRequestDTO(ctx, p, r)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, dto)
+	}
+	return out, nil
+}
+
+func (s *v1Server) GetConnectorAccessRequest(ctx context.Context, req v1gen.GetConnectorAccessRequestRequestObject) (v1gen.GetConnectorAccessRequestResponseObject, error) {
+	if s.creds == nil {
+		return errCredentialsUnavailable, nil
+	}
+	p, ok := caller(ctx)
+	if !ok {
+		return errAuthRequired, nil
+	}
+	r, err := s.creds.GetAccessRequest(ctx, p.UserID, req.Id)
+	if errors.Is(err, credentials.ErrNotFound) {
+		return errAccessRequestNotFound, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	dto, err := s.accessRequestDTO(ctx, p, r)
+	return v1gen.GetConnectorAccessRequest200JSONResponse(dto), err
+}
+
+var errAccessRequestNotFound = problemResponse{status: http.StatusNotFound, detail: "request not found"}
+
+func (s *v1Server) DecideConnectorAccessRequest(ctx context.Context, req v1gen.DecideConnectorAccessRequestRequestObject) (v1gen.DecideConnectorAccessRequestResponseObject, error) {
+	if s.creds == nil {
+		return errCredentialsUnavailable, nil
+	}
+	p, ok := caller(ctx)
+	if !ok {
+		return errAuthRequired, nil
+	}
+	if req.Body == nil {
+		return badRequest("missing body"), nil
+	}
+	r, err := s.creds.GetAccessRequest(ctx, p.UserID, req.Id)
+	if errors.Is(err, credentials.ErrNotFound) {
+		return errAccessRequestNotFound, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	_, ids, err := s.accessRepos(ctx, p, r.Repos)
+	if err != nil {
+		return nil, err
+	}
+	r, err = s.creds.DecideAccessRequest(ctx, p, req.Id, req.Body.Approve, ids, clientOf(ctx).IP)
+	if prob, ok := connectorProblem(err); ok {
+		return prob, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	dto, err := s.accessRequestDTO(ctx, p, r)
+	return v1gen.DecideConnectorAccessRequest200JSONResponse(dto), err
+}
+
+// ---- test of a connection ----
+
+func (s *v1Server) TestConnection(ctx context.Context, req v1gen.TestConnectionRequestObject) (v1gen.TestConnectionResponseObject, error) {
+	if s.creds == nil {
+		return errCredentialsUnavailable, nil
+	}
+	p, ok := caller(ctx)
+	if !ok {
+		return errAuthRequired, nil
+	}
+	conn, err := s.creds.GetConnection(ctx, p.UserID, req.Id)
+	if prob, ok := connectorProblem(err); ok {
+		return prob, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if s.testConnection == nil || !s.creds.ConnectorsEnabled() {
+		return problemResponse{status: http.StatusServiceUnavailable, detail: credentials.ErrConnectorsDisabled.Error()}, nil
+	}
+	who, err := s.creds.ConnectionCaller(ctx, p, req.Id)
+	if err != nil {
+		return nil, err
+	}
+	signin := v1gen.ConnectionCheck{Id: "signin", State: v1gen.ConnectionCheckOk}
+	switch {
+	case conn.Expired():
+		signin.State, signin.Detail = v1gen.ConnectionCheckFailed, optString("expired")
+	case conn.ReconnectNeeded:
+		signin.State, signin.Detail = v1gen.ConnectionCheckFailed, optString("reconnect")
+	}
+	out := v1gen.TestConnection200JSONResponse{Checks: []v1gen.ConnectionCheck{signin}, Ok: signin.State == v1gen.ConnectionCheckOk}
+	if conn.Expired() {
+		return out, nil
+	}
+	res := s.testConnection(ctx, who)
+	out.Tools = res.Tools
+	for _, c := range res.Checks {
+		out.Checks = append(out.Checks, v1gen.ConnectionCheck{Id: c.ID, State: v1gen.ConnectionCheckState(c.State), Level: optString(c.Level),
+			Detail: optString(c.Detail)})
+		out.Ok = out.Ok && c.State != mcp.CheckFailed
+	}
+	return out, nil
 }

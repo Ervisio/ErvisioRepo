@@ -33,6 +33,7 @@ const (
 	TemplateRegistrationNotice = "registration_notice"
 	TemplateOrgInvite          = "org_invite"
 	TemplateNotification       = "notification"
+	TemplateTokenExpiring      = "token_expiring" //nolint:gosec // template name, not a credential
 )
 
 // Locales with templates; anything else falls back to DefaultLocale.

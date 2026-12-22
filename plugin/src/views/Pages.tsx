@@ -27,9 +27,8 @@ function Simple({ id, cards }: { id: PageId; cards: [string, string[]][] }) {
 export const AccessPage = () => (
   <Simple id="access" cards={[
     ['card.signup', ['security.registration', 'security.user_directory', 'auth.require_verified_email', 'auth.invite_ttl', 'auth.verify_token_ttl', 'auth.reset_token_ttl']],
-    ['card.sessions', ['auth.password_min_length', 'auth.require_2fa', 'auth.session_idle_timeout', 'auth.session_max_age', 'auth.token_max_ttl']],
-    ['card.limits', ['auth.login_free_failures_account', 'auth.login_free_failures_ip', 'auth.login_backoff_base', 'auth.login_backoff_max', 'auth.actions_per_ip_per_hour']],
-    ['card.web', ['ui.default_layout']],
+    ['card.sessions', ['auth.password_min_length', 'auth.require_2fa', 'auth.trusted_device_ttl', 'auth.session_idle_timeout', 'auth.session_max_age', 'auth.session_temporary_timeout', 'auth.confirm_ttl', 'auth.token_max_ttl']],
+    ['card.limits', ['auth.login_protection', 'auth.login_challenge', 'auth.login_free_failures_account', 'auth.login_free_failures_account_all', 'auth.login_free_failures_ip', 'auth.login_backoff_base', 'auth.login_backoff_max', 'auth.actions_per_ip_per_hour']],
   ]} />
 );
 
@@ -101,8 +100,8 @@ export function ActionsPage({ srv }: { srv: Server }) {
   return (
     <SettingsPage id="actions">
       <Cards cards={[
-        ['card.actions', ['actions.enabled', 'actions.default_actions_url', 'actions.max_job_timeout', 'actions.max_jobs_per_run', 'actions.runner_offline_after', 'actions.max_queue_time', 'actions.registration_token_ttl']],
-        ['card.cache', ['actions.cache_max_repo_size', 'actions.cache_ttl', 'actions.artifact_retention', 'actions.unreleased_retention']],
+        ['card.actions', ['actions.enabled', 'actions.default_actions_url', 'actions.max_job_timeout', 'actions.max_jobs_per_run', 'actions.runner_offline_after', 'actions.max_queue_time', 'actions.registration_token_ttl', 'actions.runner_auto_update']],
+        ['card.cache', ['actions.cache_max_repo_size', 'actions.cache_ttl', 'actions.artifact_retention', 'actions.unreleased_retention', 'actions.log_retention', 'actions.build_cache', 'actions.build_cache_repo_size', 'actions.build_cache_runner_size']],
       ]} />
       <Runners on={!!srv.status?.actionsEnabled} />
     </SettingsPage>

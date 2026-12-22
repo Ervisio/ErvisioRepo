@@ -3,9 +3,9 @@ import { useState } from "react";
 import { useMyOrgs, useOrgMembers, useOrgTeams, type Org } from "../api/identity.ts";
 import { useOwnerRepos } from "../api/repos.ts";
 import { useT } from "../i18n/useT.ts";
-import { Button, Page } from "../ui/index.ts";
+import { Button, EmptyState, Page } from "../ui/index.ts";
 import { AvatarImg } from "../ui/AvatarImg.tsx";
-import { Avatar } from "../ui/shell/ConsoleShell.tsx";
+import { Avatar } from "../ui/Avatar.tsx";
 import { Async } from "./account/common.tsx";
 import { CreateOrgDialog } from "./account/CreateOrgDialog.tsx";
 
@@ -53,7 +53,7 @@ export function OrgsPage() {
   const [open, setOpen] = useState(false);
   return (
     <Page section="pr" title={t("orgs.title")} actions={<Button variant="primary" icon="plus" onClick={() => setOpen(true)}>{t("orgs.create")}</Button>}>
-      <Async query={orgs} empty={t("orgs.empty")}>
+      <Async query={orgs} empty={<EmptyState icon="users" title={t("orgs.empty")} />}>
         {(rows) => (
           <ul className="og-grid">
             {rows.map((o) => <OrgCard key={o.name} org={o} />)}

@@ -44,12 +44,13 @@ type Skipped struct {
 	Reason string
 }
 
-// Overlay returns a copy of base with the stored overrides applied, in key
-// order. Overrides of locked or unknown keys, and those that would make the
+// Overlay returns a copy of base with the stored overrides applied.
+// Overrides of locked or unknown keys, and those that would make the
 // configuration invalid, are skipped and returned. base is not modified.
 func Overlay(base *config.Config, overrides map[string]json.RawMessage, lookupEnv func(string) (string, bool)) (*config.Config, []Skipped) {
-	out := *base
 	var skipped []Skipped
+	values := make(map[string]any, len(overrides))
+	keys := make([]string, 0, len(overrides))
 	for _, k := range slices.Sorted(maps.Keys(overrides)) {
 		if !Editable(k) {
 			skipped = append(skipped, Skipped{k, "not an editable setting"})
@@ -64,8 +65,19 @@ func Overlay(base *config.Config, overrides map[string]json.RawMessage, lookupEn
 			skipped = append(skipped, Skipped{k, err.Error()})
 			continue
 		}
+		values[k] = v
+		keys = append(keys, k)
+	}
+	// All together first: settings that bound each other were valid as a
+	// set when they were saved, whatever their order.
+	if out, ok := overlayAll(base, keys, values); ok {
+		return out, skipped
+	}
+	// Something is wrong: keep what still makes a valid configuration.
+	out := *base
+	for _, k := range keys {
 		next := out
-		if err := set(&next, k, v); err != nil {
+		if err := set(&next, k, values[k]); err != nil {
 			skipped = append(skipped, Skipped{k, err.Error()})
 			continue
 		}
@@ -76,4 +88,27 @@ func Overlay(base *config.Config, overrides map[string]json.RawMessage, lookupEn
 		out = next
 	}
 	return &out, skipped
+}
+
+func overlayAll(base *config.Config, keys []string, values map[string]any) (*config.Config, bool) {
+	out := *base
+	for _, k := range keys {
+		if err := set(&out, k, values[k]); err != nil {
+			return nil, false
+		}
+	}
+	// Limits left at their default follow a stored value they bound: the
+	// default of the longest wait used to be higher, the one of idle sessions
+	// lower, and the threshold per account did not exist.
+	def := config.Default().Auth
+	if out.Auth.LoginBackoffMax == def.LoginBackoffMax {
+		out.Auth.LoginBackoffMax = max(out.Auth.LoginBackoffMax, out.Auth.LoginBackoffBase)
+	}
+	if out.Auth.LoginFreeFailuresAccountAll == def.LoginFreeFailuresAccountAll {
+		out.Auth.LoginFreeFailuresAccountAll = max(out.Auth.LoginFreeFailuresAccountAll, out.Auth.LoginFreeFailuresAccount)
+	}
+	if out.Auth.SessionIdleTimeout == def.SessionIdleTimeout {
+		out.Auth.SessionIdleTimeout = min(out.Auth.SessionIdleTimeout, out.Auth.SessionMaxAge)
+	}
+	return &out, out.Validate() == nil
 }

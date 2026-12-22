@@ -111,6 +111,7 @@ func (c *Config) validate() []error {
 	v.git(&c.Git)
 	v.ssh(&c.SSH)
 	v.webhooks(&c.Webhooks)
+	v.intRange("mcp.calls_per_hour", c.MCP.CallsPerHour, 1, 10_000_000)
 	for i, cidr := range c.Imports.AllowedCIDRs {
 		if _, _, err := net.ParseCIDR(cidr); err != nil {
 			v.add(fmt.Sprintf("imports.allowed_cidrs[%d]", i), "must be a CIDR such as 10.0.0.0/8, got %q", cidr)
@@ -326,6 +327,12 @@ func (v *validator) actions(a *Actions) {
 	if a.CacheMaxRepoSize < 1<<20 {
 		v.add("actions.cache_max_repo_size", "must be at least 1MiB")
 	}
+	for path, size := range map[string]Size{"actions.build_cache_repo_size": a.BuildCacheRepoSize,
+		"actions.build_cache_runner_size": a.BuildCacheRunnerSize} {
+		if size != 0 && size < 100<<20 {
+			v.add(path, "must be 0 or at least 100MiB")
+		}
+	}
 	if a.CacheTTL < Duration(time.Hour) {
 		v.add("actions.cache_ttl", "must be at least 1h")
 	}
@@ -334,6 +341,9 @@ func (v *validator) actions(a *Actions) {
 	}
 	if u := a.UnreleasedRetention; u != 0 && (u < Duration(time.Hour) || u > a.ArtifactRetention) {
 		v.add("actions.unreleased_retention", "must be 0 (off) or between 1h and actions.artifact_retention")
+	}
+	if l := a.LogRetention; l != 0 && (l < Duration(time.Hour) || l > Duration(3650*24*time.Hour)) {
+		v.add("actions.log_retention", "must be 0 (keep) or between 1h and 3650d")
 	}
 }
 
@@ -350,7 +360,19 @@ func (v *validator) auth(a *Auth) {
 	if a.SessionIdleTimeout > a.SessionMaxAge {
 		v.add("auth.session_idle_timeout", "must not exceed auth.session_max_age")
 	}
+	v.positive("auth.session_temporary_timeout", a.SessionTemporaryTimeout)
+	if a.ConfirmTTL < Duration(time.Minute) || a.ConfirmTTL > Duration(24*time.Hour) {
+		v.add("auth.confirm_ttl", "must be between 1m and 24h")
+	}
+	if d := a.TrustedDeviceTTL; d != 0 && (d < Duration(time.Hour) || d > Duration(366*24*time.Hour)) {
+		v.add("auth.trusted_device_ttl", "must be 0 (off) or between 1h and 366d")
+	}
+	v.oneOf("auth.login_challenge", a.LoginChallenge, LoginChallengeProof, LoginChallengeWait)
 	v.intRange("auth.login_free_failures_account", a.LoginFreeFailuresAccount, 1, 1000)
+	v.intRange("auth.login_free_failures_account_all", a.LoginFreeFailuresAccountAll, 1, 100000)
+	if a.LoginFreeFailuresAccountAll < a.LoginFreeFailuresAccount {
+		v.add("auth.login_free_failures_account_all", "must be at least auth.login_free_failures_account")
+	}
 	v.intRange("auth.login_free_failures_ip", a.LoginFreeFailuresIP, 1, 100000)
 	v.positive("auth.login_backoff_base", a.LoginBackoffBase)
 	if a.LoginBackoffMax < a.LoginBackoffBase {

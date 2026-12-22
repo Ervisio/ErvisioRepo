@@ -5,7 +5,6 @@
   "notFound.explore": "Esplora i repository",
   "notFound.back": "Torna alle mie organizzazioni",
   "verified": "Verificata",
-  "tabs": "Sezioni dell'organizzazione",
   "tab.members": "Membri",
   "tab.teams": "Team",
   "tab.invites": "Inviti",
@@ -18,9 +17,7 @@
   "permission.admin": "Amministrazione",
   "members.title": "Membri",
   "members.empty": "Nessun membro",
-  "members.user": "Utente",
   "members.role": "Ruolo",
-  "members.actions": "Azioni",
   "members.roleOf": "Ruolo di {user}",
   "members.roleSaved": "Ruolo aggiornato",
   "members.remove": "Rimuovi {user}",
@@ -51,7 +48,6 @@
   "tab.hooks": "Webhook",
   "role.admin": "Amministratore",
   "permission.none": "Nessuno",
-  "members.since": "Membro dal",
   "invites.by": "invitato da {user}",
   "invites.link": "Link di invito (condividilo se l'email non arriva)",
   "settings.title": "Impostazioni dell'organizzazione",
@@ -112,8 +108,6 @@
   "tab.apps": "App",
   "tab.installations": "App installate",
   "settings.group.developer": "Impostazioni sviluppatore",
-  "settings.header": "Impostazioni dell'organizzazione",
-  "settings.toOrg": "Vai all'organizzazione",
   "repos.popular": "Repository popolari",
   "repos.title": "Repository",
   "members.count": "{count} membri",
@@ -128,5 +122,7 @@
   "settings.image.remove": "Rimuovi",
   "settings.image.uploaded": "Immagine aggiornata",
   "settings.image.removed": "Immagine rimossa",
-  "tab.credentials": "Credenziali Git"
+  "tab.credentials": "Credenziali Git",
+  "members.sinceDay": "nell'organizzazione dal {date}",
+  "members.count.one": "{count} membro"
 }

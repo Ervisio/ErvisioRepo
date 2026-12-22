@@ -498,7 +498,7 @@ func getEvaluatorInputs(ctx context.Context, rc *RunContext, step step, ghc *mod
 					value = v.Default
 				}
 				if v.Type == "boolean" {
-					inputs[k] = value == "true"
+					inputs[k] = value == "true" || value == true // Ervisio patch: the server sends typed values
 				} else {
 					inputs[k] = value
 				}
@@ -506,16 +506,21 @@ func getEvaluatorInputs(ctx context.Context, rc *RunContext, step step, ghc *mod
 		}
 	}
 
-	if ghc.EventName == "workflow_call" {
+	// Ervisio patch: a called workflow sees the event of its caller, as on
+	// GitHub, and the server puts its inputs into it, defaults included.
+	if ghc.EventName == "workflow_call" || ghc.Event["inputs"] != nil {
 		config := rc.Run.Workflow.WorkflowCallConfig()
 		if config != nil && config.Inputs != nil {
 			for k, v := range config.Inputs {
 				value := nestedMapLookup(ghc.Event, "inputs", k)
 				if value == nil {
+					if ghc.EventName != "workflow_call" {
+						continue
+					}
 					value = v.Default
 				}
 				if v.Type == "boolean" {
-					inputs[k] = value == "true"
+					inputs[k] = value == "true" || value == true
 				} else {
 					inputs[k] = value
 				}

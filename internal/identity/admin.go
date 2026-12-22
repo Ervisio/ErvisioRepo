@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"strings"
 	"time"
@@ -33,17 +34,21 @@ const (
 
 // AdminUser is an account as listed by the instance admin.
 type AdminUser struct {
-	ID           uuid.UUID
-	Username     string
-	DisplayName  string
-	AvatarURL    string
-	Email        string
-	Role         string
-	IsBot        bool
-	SuspendedAt  *time.Time
-	Has2FA       bool
-	CreatedAt    time.Time
-	LastActivity *time.Time
+	ID          uuid.UUID
+	Username    string
+	DisplayName string
+	AvatarURL   string
+	Email       string
+	// EmailVerified tells whether Email, the primary address, is verified.
+	EmailVerified bool
+	Role          string
+	IsBot         bool
+	SuspendedAt   *time.Time
+	Has2FA        bool
+	CreatedAt     time.Time
+	LastActivity  *time.Time
+	// TrustedDevices skip the second factor; AdminListUsers leaves it at 0.
+	TrustedDevices int64
 }
 
 // AdminUserFilter selects the users of AdminListUsers.
@@ -116,7 +121,7 @@ func (s *Service) AdminListUsers(ctx context.Context, f AdminUserFilter) ([]Admi
 	var total int64
 	for _, r := range rows {
 		total = r.Total
-		out = append(out, AdminUser{ID: r.ID, Username: r.Username, DisplayName: r.DisplayName, AvatarURL: r.AvatarUrl, Email: r.Email,
+		out = append(out, AdminUser{ID: r.ID, Username: r.Username, DisplayName: r.DisplayName, AvatarURL: r.AvatarUrl, Email: r.Email, EmailVerified: r.EmailVerified,
 			Role: r.Role, IsBot: r.IsBot, SuspendedAt: timePtr(r.SuspendedAt), Has2FA: r.Has2fa, CreatedAt: r.CreatedAt.Time,
 			LastActivity: timePtr(r.LastActivity)})
 	}
@@ -146,16 +151,21 @@ func (s *Service) AdminCountUsers(ctx context.Context) (AdminUserCounts, error) 
 
 // AdminGetUser returns one account by username.
 func (s *Service) AdminGetUser(ctx context.Context, username string) (AdminUser, error) {
-	r, err := s.q.AdminGetUser(ctx, username)
+	r, err := s.q.AdminGetUser(ctx, s.adminUserParams(username))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return AdminUser{}, ErrNotFound
 	}
 	if err != nil {
 		return AdminUser{}, fmt.Errorf("get user: %w", err)
 	}
-	return AdminUser{ID: r.ID, Username: r.Username, DisplayName: r.DisplayName, AvatarURL: r.AvatarUrl, Email: r.Email,
+	return AdminUser{ID: r.ID, Username: r.Username, DisplayName: r.DisplayName, AvatarURL: r.AvatarUrl, Email: r.Email, EmailVerified: r.EmailVerified,
 		Role: r.Role, IsBot: r.IsBot, SuspendedAt: timePtr(r.SuspendedAt), Has2FA: r.Has2fa, CreatedAt: r.CreatedAt.Time,
-		LastActivity: timePtr(r.LastActivity)}, nil
+		LastActivity: timePtr(r.LastActivity), TrustedDevices: r.TrustedDevices}, nil
+}
+
+func (s *Service) adminUserParams(username string) dbgen.AdminGetUserParams {
+	after, _ := s.trustedSince()
+	return dbgen.AdminGetUserParams{Username: username, TrustedAfter: after}
 }
 
 // AdminUpdateUser changes the role and/or suspension of an account. A
@@ -169,7 +179,7 @@ func (s *Service) AdminUpdateUser(ctx context.Context, actor uuid.UUID, username
 		if err := q.LockAdminChanges(ctx); err != nil {
 			return fmt.Errorf("lock: %w", err)
 		}
-		u, err := q.AdminGetUser(ctx, username)
+		u, err := q.AdminGetUser(ctx, s.adminUserParams(username))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -198,8 +208,10 @@ func (s *Service) AdminUpdateUser(ctx context.Context, actor uuid.UUID, username
 			if err := q.SetUserRole(ctx, dbgen.SetUserRoleParams{ID: u.ID, Role: *in.Role}); err != nil {
 				return fmt.Errorf("set role: %w", err)
 			}
+			data := map[string]any{"from": u.Role, "to": *in.Role}
+			maps.Copy(data, recoveryData(actor))
 			err := audit.Record(ctx, q, audit.Event{Actor: actor, Action: audit.ActionAdminUserRole, TargetType: "user",
-				TargetID: target, IP: c.IP, Data: map[string]any{"from": u.Role, "to": *in.Role}})
+				TargetID: target, IP: c.IP, Data: data})
 			if err != nil {
 				return err
 			}
@@ -233,6 +245,9 @@ func revokeAccess(ctx context.Context, q *dbgen.Queries, id uuid.UUID) error {
 	if _, err := q.DeleteUserSessions(ctx, id); err != nil {
 		return fmt.Errorf("revoke sessions: %w", err)
 	}
+	if err := dropSignIns(ctx, q, id); err != nil {
+		return err
+	}
 	if _, err := q.DeleteUserTokens(ctx, id); err != nil {
 		return fmt.Errorf("revoke tokens: %w", err)
 	}
@@ -242,25 +257,18 @@ func revokeAccess(ctx context.Context, q *dbgen.Queries, id uuid.UUID) error {
 	if err := q.DeleteUserOneTimeTokens(ctx, id); err != nil {
 		return fmt.Errorf("revoke one-time tokens: %w", err)
 	}
-	if err := q.DeleteUserMFAChallenges(ctx, id); err != nil {
-		return fmt.Errorf("revoke mfa challenges: %w", err)
-	}
 	return nil
 }
 
 // AdminReset2FA removes the TOTP, recovery codes and passkeys of an account.
 func (s *Service) AdminReset2FA(ctx context.Context, actor uuid.UUID, username string, c Client) error {
-	return s.tx(ctx, func(q *dbgen.Queries) error {
-		u, err := q.GetUserByUsername(ctx, username)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
-		}
+	var n unlockNotice
+	err := s.tx(ctx, func(q *dbgen.Queries) error {
+		u, err := s.humanAccount(ctx, q, username)
 		if err != nil {
-			return fmt.Errorf("get user: %w", err)
+			return err
 		}
-		if u.IsBot {
-			return ErrBotAccount
-		}
+		n.Account = u.ID.String()
 		if _, err := q.DeleteTOTP(ctx, u.ID); err != nil {
 			return fmt.Errorf("delete totp: %w", err)
 		}
@@ -270,12 +278,17 @@ func (s *Service) AdminReset2FA(ctx context.Context, actor uuid.UUID, username s
 		if _, err := q.DeleteUserWebAuthnCredentials(ctx, u.ID); err != nil {
 			return fmt.Errorf("delete passkeys: %w", err)
 		}
-		if err := q.DeleteUserMFAChallenges(ctx, u.ID); err != nil {
-			return fmt.Errorf("delete mfa challenges: %w", err)
+		if err := dropSignIns(ctx, q, u.ID); err != nil {
+			return err
 		}
 		return audit.Record(ctx, q, audit.Event{Actor: actor, Action: audit.ActionAdminUser2FAReset, TargetType: "user",
-			TargetID: u.ID.String(), IP: c.IP})
+			TargetID: u.ID.String(), IP: c.IP, Data: recoveryData(actor)})
 	})
+	if err != nil {
+		return err
+	}
+	s.unlocked(n) // wrong codes of the removed factor count no more
+	return s.notifyUnlock(ctx, n)
 }
 
 // AdminListInvites returns a page of invitations and their total.

@@ -33,6 +33,9 @@ var (
 // MaxPushSize on the pack (receive.maxInputSize) with a clean message.
 const pushSlack = 1 << 20
 
+// inputGrace is how long the input may still be read once git has exited.
+const inputGrace = 200 * time.Millisecond
+
 // Options configure a Server.
 type Options struct {
 	Tier *gitstore.Tier
@@ -186,9 +189,18 @@ func (s *Server) Run(ctx context.Context, lease *gitstore.Lease, req *Request) (
 	waitErr := proc.Wait()
 	outErr := <-stdoutDone
 	var inErr error
+	// The copier has usually ended, but on a busy machine it may not have
+	// said so yet: aborting then would cut the end of a good answer. An SSH
+	// client keeps its channel open instead, and nothing is aborted there.
+	wait := time.Duration(0)
+	if req.Abort != nil {
+		wait = inputGrace
+	}
+	grace := time.NewTimer(wait)
+	defer grace.Stop()
 	select {
 	case inErr = <-stdinDone:
-	default:
+	case <-grace.C:
 		// git exited with input pending (an error, or an SSH client keeping
 		// the channel open). Close our end so the copier stops on its next
 		// write; the transport unblocks or ends its read.

@@ -1,8 +1,11 @@
+import { Link } from "@tanstack/react-router";
+import { useState } from "react";
+import { canWrite } from "../../api/code.ts";
 import { useMeta } from "../../api/useMeta.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
-import { Card } from "../../ui/index.ts";
-import { Secret } from "../account/common.tsx";
+import { EmptyState, Icon } from "../../ui/index.ts";
+import { CopyButton } from "../code/common.tsx";
 
 /** Clone URLs derived from the public URL; the SSH form is provisional until the server reports its SSH endpoint. */
 export function cloneUrls(publicUrl: string, owner: string, name: string) {
@@ -23,27 +26,55 @@ function useCloneUrls(r: Repo) {
   return cloneUrls(meta.data?.publicUrl ?? window.location.origin, r.owner, r.name);
 }
 
-/** Shown in place of the tree while the repository has no commits. */
-export function EmptyRepoCard({ repo: r }: { repo: Repo }) {
+type Protocol = "http" | "ssh";
+
+/** The page of a repository without commits: start it here, or push to it. */
+export function EmptyRepo({ repo: r }: { repo: Repo }) {
   const t = useT("repos");
+  const tc = useT("code");
   const urls = useCloneUrls(r);
+  const [protocol, setProtocol] = useState<Protocol>("http");
+  const url = protocol === "ssh" && urls.ssh ? urls.ssh : urls.http;
+  const remote = [`git remote add origin ${url}`, `git push -u origin ${r.defaultBranch}`];
+  if (!canWrite(r.permission)) return <EmptyState icon="code" title={t("empty.title")} description={t("empty.reader")} />;
   return (
-    <Card title={t("empty.title")}>
-      <p className="ui-note acc-pad">{t("empty.intro")}</p>
-      <Secret label={t("empty.http")} value={urls.http} />
-      {urls.ssh && <Secret label={t("empty.ssh")} value={urls.ssh} />}
-      <Secret
-        label={t("empty.init")}
-        multiline
-        value={[
-          `git init -b ${r.defaultBranch}`,
-          "git add .",
-          'git commit -m "Initial commit"',
-          `git remote add origin ${urls.http}`,
-          `git push -u origin ${r.defaultBranch}`,
-        ].join("\n")}
-      />
-      <p className="ui-note acc-pad">{t("empty.auth")}</p>
-    </Card>
+    <div className="er">
+      <h2>{t("empty.title")}</h2>
+      <p className="er-p">{t("empty.intro")}</p>
+      <div className="er-a">
+        <Link to="/$owner/$name/new" params={{ owner: r.owner, name: r.name }} search={{ ref: r.defaultBranch }} className="ui-btn ui-btn-primary">
+          <Icon name="edit" />
+          {t("empty.newFile")}
+        </Link>
+        <Link to="/new/import" className="ui-btn ui-btn-secondary">
+          <Icon name="download" />
+          {t("empty.import")}
+        </Link>
+      </div>
+      <div className="er-u">
+        {urls.ssh && (
+          <div className="ui-seg" role="group" aria-label={tc("clone.protocol")}>
+            {(["http", "ssh"] as const).map((p) => <button key={p} type="button" className="ui-segi" aria-pressed={protocol === p} onClick={() => setProtocol(p)}>{p === "http" ? "HTTPS" : "SSH"}</button>)}
+          </div>
+        )}
+        <code>{url}</code>
+        <CopyButton value={url} label={t("empty.copyUrl")} />
+      </div>
+      <Commands title={t("empty.fromNew")} lines={["git init -b " + r.defaultBranch, `echo "# ${r.name}" >> README.md`, "git add README.md", 'git commit -m "Initial commit"', ...remote]} />
+      <Commands title={t("empty.fromLocal")} lines={remote} />
+      {protocol === "http" && <p className="ui-note">{t("empty.auth")}</p>}
+    </div>
+  );
+}
+
+function Commands({ title, lines }: { title: string; lines: string[] }) {
+  const t = useT("repos");
+  const text = lines.join("\n");
+  return (
+    <section className="er-c" aria-label={title}>
+      <h3>{title}</h3>
+      <CopyButton value={text} label={t("empty.copy", { name: title })} />
+      <pre tabIndex={0}>{text}</pre>
+    </section>
   );
 }

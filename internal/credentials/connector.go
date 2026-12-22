@@ -28,14 +28,21 @@ import (
 // server AI clients (Claude, ChatGPT) use. Clients register themselves
 // (RFC 7591) as public oauth_apps of kind connector. /oauth/authorize sends
 // the browser to the SPA consent page, where the user picks permissions,
-// repositories and the destructive flag (DecideConnector); the code it
+// repositories and the destructive flag (DecideConnector). A user may have
+// several connections with a client, each with a name. The code it
 // returns is traded at /oauth/token for a one-hour access token bound to
-// <base>/mcp and a refresh token that rotates on every use.
+// <base>/mcp and a refresh token that rotates on every use. The tokens that
+// descend from one code are a family: a rotated refresh token that comes
+// back after the grace window revokes its family, never the grant.
 
 // Lifetimes and limits of the connectors.
 const (
 	ConnectorAccessTTL  = time.Hour
 	ConnectorRefreshTTL = 90 * 24 * time.Hour
+	// ConnectorRefreshGrace is how long a rotated refresh token still
+	// works: parallel sessions of a client refresh together, and an answer
+	// can be lost on the way.
+	ConnectorRefreshGrace = time.Minute
 	// ConnectorStaleAfter is how long a registered client that was never
 	// used survives.
 	ConnectorStaleAfter = 30 * 24 * time.Hour
@@ -46,6 +53,8 @@ const (
 	maxConnectorRedirects         = 10
 	maxConnectorRepos             = 1000
 	maxConnectorOwners            = 100
+	maxConnectionsPerApp          = 50
+	maxConnectionName             = 60
 	defaultConnectorName          = "MCP client"
 )
 
@@ -68,6 +77,14 @@ const (
 	ActionConnectorGrantCreated     = "connector.grant_created"
 	ActionConnectorGrantUpdated     = "connector.grant_updated"
 	ActionConnectorGrantRevoked     = "connector.grant_revoked"
+	ActionConnectorRefreshReuse     = "connector.refresh_reuse"
+)
+
+// Codes of the errors the web interface translates.
+const (
+	CodeConnectionNameTaken = "connection_name_taken"
+	CodeConnectionExpired   = "connection_expired"
+	CodeAccessRequestClosed = "access_request_closed"
 )
 
 // Errors of the connectors.
@@ -118,8 +135,9 @@ type ConnectorClient struct {
 	RedirectURIs []string
 	CreatedAt    time.Time
 	LastUsedAt   *time.Time
-	// Users is the number of connections (filled by ListConnectorClients).
-	Users int
+	// Users and Connections count who connected it (filled by
+	// ListConnectorClients).
+	Users, Connections int
 }
 
 // RedirectHosts are the hosts of the redirect URIs, shown on the consent
@@ -182,6 +200,30 @@ func connectorRedirect(s string) bool {
 		return true
 	case "http":
 		return isLoopback(u.Hostname())
+	}
+	return false
+}
+
+// connectorRedirectRegistered reports whether redirect is one of the
+// registered URIs. They must be equal, except the port of a loopback
+// address, which native clients pick at each run (RFC 8252 §7.3).
+func connectorRedirectRegistered(redirect string, registered []string) bool {
+	if slices.Contains(registered, redirect) {
+		return true
+	}
+	if !connectorRedirect(redirect) {
+		return false
+	}
+	r, err := url.Parse(redirect)
+	if err != nil || !isLoopback(r.Hostname()) {
+		return false
+	}
+	for _, reg := range registered {
+		u, err := url.Parse(reg)
+		if err == nil && strings.EqualFold(u.Scheme, r.Scheme) && strings.EqualFold(u.Hostname(), r.Hostname()) &&
+			u.EscapedPath() == r.EscapedPath() && u.RawQuery == r.RawQuery {
+			return true
+		}
 	}
 	return false
 }
@@ -367,7 +409,7 @@ func (s *Service) checkConnector(ctx context.Context, q *dbgen.Queries, req Conn
 	switch {
 	case redirect == "" && len(app.CallbackURLs) == 1:
 		redirect = app.CallbackURLs[0]
-	case redirect == "" || !slices.Contains(app.CallbackURLs, redirect):
+	case redirect == "" || !connectorRedirectRegistered(redirect, app.CallbackURLs):
 		return connectorRequest{}, &AuthorizeError{Msg: "the redirect_uri is not registered for this client"}
 	}
 	fail := func(code, desc string) (connectorRequest, error) {
@@ -381,9 +423,8 @@ func (s *Service) checkConnector(ctx context.Context, q *dbgen.Queries, req Conn
 		return fail("unsupported_response_type", "response_type must be code")
 	case req.CodeChallengeMethod != "S256" || !validChallenge(req.CodeChallenge):
 		return fail("invalid_request", "PKCE is required: code_challenge with code_challenge_method S256")
-	case req.Resource == "":
-		return fail("invalid_target", "resource is required: "+s.MCPResource())
-	case !sameResource(req.Resource, s.MCPResource()):
+	case req.Resource != "" && !sameResource(req.Resource, s.MCPResource()):
+		// Older clients send no resource: /mcp is the only one there is.
 		return fail("invalid_target", "unknown resource; use "+s.MCPResource())
 	}
 	return connectorRequest{app: app, redirect: redirect, scopes: parseConnectorScopes(req.Scope)}, nil
@@ -400,8 +441,13 @@ type ConnectorConsent struct {
 	// Permissions are those the page starts from: the current grant of
 	// the user, or the defaults of the scopes.
 	Permissions authz.AppPermissions
-	// Existing is the user's current connection with the client, if any.
+	// Existing is the user's connection with the client that was used last,
+	// if any, and Profiles are all of them.
 	Existing *Connection
+	Profiles []Connection
+	// LastChoice is the connection of the user, with any client, that was
+	// made or changed last: a new one may start from it.
+	LastChoice *Connection
 	// AdminAvailable is whether the user may grant the admin area.
 	AdminAvailable bool
 }
@@ -414,19 +460,21 @@ func (s *Service) ConnectorConsent(ctx context.Context, p auth.Principal, req Co
 	}
 	c := ConnectorConsent{Client: clientOfApp(cr.app), RedirectURI: cr.redirect, Resource: s.MCPResource(),
 		RequestedScopes: cr.scopes, Permissions: authz.ConnectorDefaults(cr.scopes, p.IsAdmin()), AdminAvailable: p.IsAdmin()}
-	g, err := s.q.GetConnectorGrantByUser(ctx, dbgen.GetConnectorGrantByUserParams{AppID: cr.app.ID, UserID: p.UserID})
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-	case err != nil:
-		return ConnectorConsent{}, fmt.Errorf("get connector grant: %w", err)
-	default:
-		conn, err := s.connection(ctx, c.Client, connectionRow{ID: g.ID, Permissions: g.Permissions,
-			RepoSelection: g.RepoSelection, RepoIds: g.RepoIds, OwnerIds: g.OwnerIds, Destructive: g.Destructive,
-			CreatedAt: g.CreatedAt.Time, UpdatedAt: g.UpdatedAt.Time, LastUsedAt: ts(g.LastUsedAt)})
-		if err != nil {
-			return ConnectorConsent{}, err
+	all, err := s.ListConnections(ctx, p.UserID)
+	if err != nil {
+		return ConnectorConsent{}, err
+	}
+	for i := range all {
+		conn := &all[i]
+		if conn.Client.ID == cr.app.ID {
+			c.Profiles = append(c.Profiles, *conn)
 		}
-		c.Existing, c.Permissions = &conn, conn.Permissions
+		if c.LastChoice == nil || conn.UpdatedAt.After(c.LastChoice.UpdatedAt) {
+			c.LastChoice = conn
+		}
+	}
+	if len(c.Profiles) > 0 { // the first is the one used last
+		c.Existing, c.Permissions = &c.Profiles[0], c.Profiles[0].Permissions
 	}
 	return c, nil
 }
@@ -434,21 +482,70 @@ func (s *Service) ConnectorConsent(ctx context.Context, p auth.Principal, req Co
 // ConnectorDecision is what the user chose on the consent page.
 type ConnectorDecision struct {
 	Approve bool
+	// ConnectionID is the connection to update. Without it Name makes a new
+	// one; without both the one used last is updated, or made.
+	ConnectionID uuid.UUID
+	Name         string
 	// Permissions nil means the defaults of the requested scopes.
 	Permissions   authz.AppPermissions
 	RepoSelection string
 	RepoIDs       []uuid.UUID
 	OwnerIDs      []uuid.UUID
 	Destructive   bool
+	// GitAccess and Lifetime keep the current values when nil and "".
+	GitAccess *bool
+	Lifetime  string
 }
+
+// Lifetimes of a connection.
+const (
+	LifetimeHour  = "1h"
+	LifetimeDay   = "1d"
+	LifetimeMonth = "30d"
+	LifetimeNone  = "none"
+)
 
 // grantSpec is a validated connector grant.
 type grantSpec struct {
+	name        string
 	perms       authz.AppPermissions
 	selection   string
 	repoIDs     []uuid.UUID
 	ownerIDs    []uuid.UUID
 	destructive bool
+	gitAccess   bool
+	expiresAt   *time.Time
+}
+
+// expiry is when a connection given lifetime now ends; cur is what "" keeps.
+func (s *Service) expiry(lifetime string, cur *time.Time) (*time.Time, error) {
+	var d time.Duration
+	switch lifetime {
+	case "":
+		return cur, nil
+	case LifetimeNone:
+		return nil, nil
+	case LifetimeHour:
+		d = time.Hour
+	case LifetimeDay:
+		d = 24 * time.Hour
+	case LifetimeMonth:
+		d = 30 * 24 * time.Hour
+	default:
+		return nil, inputErr("expiresIn must be 1h, 1d, 30d or none")
+	}
+	t := s.now().Add(d)
+	return &t, nil
+}
+
+// connectionName checks a name chosen by the user.
+func connectionName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || utf8.RuneCountInString(name) > maxConnectionName || !utf8.ValidString(name) ||
+		strings.ContainsFunc(name, isControl) {
+		return "", inputErr("the name must be 1 to %d characters", maxConnectionName)
+	}
+	return name, nil
 }
 
 // grantInput validates the grant fields chosen by p: known permissions
@@ -495,8 +592,8 @@ func (s *Service) grantInput(ctx context.Context, p auth.Principal, perms authz.
 
 // DecideConnector records the decision of p on a connector authorization
 // request and returns the URL the browser goes to: the redirect URI with a
-// code, or with an error. Approving creates or replaces the grant of p for
-// the client.
+// code, or with an error. Approving creates or updates a grant of p for the
+// client.
 func (s *Service) DecideConnector(ctx context.Context, p auth.Principal, req ConnectorAuthorizeRequest, d ConnectorDecision, ip string) (string, error) {
 	cr, err := s.checkConnector(ctx, s.q, req)
 	var ae *ConnectorAuthorizeError
@@ -518,9 +615,14 @@ func (s *Service) DecideConnector(ctx context.Context, p auth.Principal, req Con
 	if err != nil {
 		return "", err
 	}
+	if d.Name != "" {
+		if spec.name, err = connectionName(d.Name); err != nil {
+			return "", err
+		}
+	}
 	raw, codeHash := newClientSecret()
 	err = s.tx(ctx, func(q *dbgen.Queries) error {
-		grantID, err := s.saveGrant(ctx, q, p.UserID, cr.app, spec, ip)
+		grantID, err := s.saveGrant(ctx, q, p.UserID, cr.app, d, spec, ip)
 		if err != nil {
 			return err
 		}
@@ -540,34 +642,119 @@ func (s *Service) DecideConnector(ctx context.Context, p auth.Principal, req Con
 
 // grantData is the audit data of a grant.
 func grantData(clientID string, g grantSpec) map[string]any {
-	return map[string]any{"client_id": clientID, "permissions": g.perms, "repo_selection": g.selection,
-		"repos": len(g.repoIDs), "owners": len(g.ownerIDs), "destructive": g.destructive}
+	out := map[string]any{"client_id": clientID, "name": g.name, "permissions": g.perms, "repo_selection": g.selection,
+		"repos": len(g.repoIDs), "owners": len(g.ownerIDs), "destructive": g.destructive, "git_access": g.gitAccess}
+	if g.expiresAt != nil {
+		out["expires_at"] = g.expiresAt.UTC().Format(time.RFC3339)
+	}
+	return out
 }
 
-// saveGrant creates or replaces the grant of userID for app.
-func (s *Service) saveGrant(ctx context.Context, q *dbgen.Queries, userID uuid.UUID, app OAuthApp, g grantSpec, ip string) (uuid.UUID, error) {
-	id, err := newID()
-	if err != nil {
+// saveGrant creates the connection of userID with app that d describes, or
+// updates the one it names. g holds the validated choices.
+func (s *Service) saveGrant(ctx context.Context, q *dbgen.Queries, userID uuid.UUID, app OAuthApp, d ConnectorDecision, g grantSpec, ip string) (uuid.UUID, error) {
+	id := d.ConnectionID
+	if id == uuid.Nil && d.Name == "" {
+		last, err := q.LastConnectorGrantOfApp(ctx, dbgen.LastConnectorGrantOfAppParams{AppID: app.ID, UserID: userID})
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return uuid.Nil, fmt.Errorf("get last connector grant: %w", err)
+		}
+		id = last
+	}
+	if id != uuid.Nil {
+		cur, err := q.GetConnectorGrantForUpdate(ctx, dbgen.GetConnectorGrantForUpdateParams{GrantID: id, UserID: userID})
+		if errors.Is(err, pgx.ErrNoRows) || err == nil && cur.AppID != app.ID {
+			return uuid.Nil, ErrNotFound
+		}
+		if err != nil {
+			return uuid.Nil, fmt.Errorf("get connector grant: %w", err)
+		}
+		if g.name == "" {
+			g.name = cur.Name
+		}
+		g.gitAccess = cur.GitAccess
+		if d.GitAccess != nil {
+			g.gitAccess = *d.GitAccess
+		}
+		if g.expiresAt, err = s.expiry(d.Lifetime, ts(cur.ExpiresAt)); err != nil {
+			return uuid.Nil, err
+		}
+		if g.expiresAt != nil && !g.expiresAt.After(s.now()) {
+			return uuid.Nil, &AppInputError{Msg: "this connection has expired: choose how long it works from now on",
+				Code: CodeConnectionExpired}
+		}
+		return id, updateGrant(ctx, q, cur, app.ClientID, g, ip)
+	}
+	var err error
+	if g.expiresAt, err = s.expiry(d.Lifetime, nil); err != nil {
+		return uuid.Nil, err
+	}
+	g.gitAccess = d.GitAccess != nil && *d.GitAccess
+	if n, err := q.CountConnectorGrantsOfApp(ctx, dbgen.CountConnectorGrantsOfAppParams{AppID: app.ID, UserID: userID}); err != nil {
+		return uuid.Nil, fmt.Errorf("count connector grants: %w", err)
+	} else if n >= maxConnectionsPerApp {
+		return uuid.Nil, inputErr("at most %d connections with the same app: remove one in Settings > AI connections", maxConnectionsPerApp)
+	}
+	if id, err = newID(); err != nil {
 		return uuid.Nil, err
 	}
 	perms, err := json.Marshal(g.perms)
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("encode permissions: %w", err)
 	}
-	row, err := q.UpsertConnectorGrant(ctx, dbgen.UpsertConnectorGrantParams{ID: id, UserID: userID, AppID: app.ID,
-		Permissions: perms, RepoSelection: g.selection, RepoIds: g.repoIDs, OwnerIds: g.ownerIDs, Destructive: g.destructive})
+	err = q.InsertConnectorGrant(ctx, dbgen.InsertConnectorGrantParams{ID: id, UserID: userID, AppID: app.ID, Name: g.name,
+		Permissions: perms, RepoSelection: g.selection, RepoIds: g.repoIDs, OwnerIds: g.ownerIDs, Destructive: g.destructive,
+		GitAccess: g.gitAccess, ExpiresAt: pgTimeOf(g.expiresAt)})
+	if isUniqueViolation(err) {
+		return uuid.Nil, errNameTaken(g.name)
+	}
 	if err != nil {
-		return uuid.Nil, fmt.Errorf("upsert connector grant: %w", err)
+		return uuid.Nil, fmt.Errorf("insert connector grant: %w", err)
 	}
-	action := ActionConnectorGrantUpdated
-	if row.Inserted {
-		action = ActionConnectorGrantCreated
+	return id, audit.Record(ctx, q, audit.Event{Actor: userID, Action: ActionConnectorGrantCreated, TargetType: "connector_grant",
+		TargetID: id.String(), IP: ip, Data: grantData(app.ClientID, g)})
+}
+
+func errNameTaken(name string) error {
+	return &AppInputError{Msg: fmt.Sprintf("this app already has a connection called %q: choose another name", name),
+		Code: CodeConnectionNameTaken}
+}
+
+// updateGrant writes g over cur, which the caller has locked. The Git
+// credentials end when what the connection may do changes.
+func updateGrant(ctx context.Context, q *dbgen.Queries, cur dbgen.ConnectorGrant, clientID string, g grantSpec, ip string) error {
+	perms, err := json.Marshal(g.perms)
+	if err != nil {
+		return fmt.Errorf("encode permissions: %w", err)
 	}
-	if err := audit.Record(ctx, q, audit.Event{Actor: userID, Action: action, TargetType: "connector_grant",
-		TargetID: row.ID.String(), IP: ip, Data: grantData(app.ClientID, g)}); err != nil {
-		return uuid.Nil, err
+	n, err := q.UpdateConnectorGrant(ctx, dbgen.UpdateConnectorGrantParams{Name: g.name, Permissions: perms,
+		RepoSelection: g.selection, RepoIds: g.repoIDs, OwnerIds: g.ownerIDs, Destructive: g.destructive,
+		GitAccess: g.gitAccess, ExpiresAt: pgTimeOf(g.expiresAt), UserID: cur.UserID, GrantID: cur.ID})
+	if isUniqueViolation(err) {
+		return errNameTaken(g.name)
 	}
-	return row.ID, nil
+	if err != nil {
+		return fmt.Errorf("update connector grant: %w", err)
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	old := authz.AppPermissions{}
+	if err := json.Unmarshal(cur.Permissions, &old); err != nil {
+		return fmt.Errorf("decode connector permissions: %w", err)
+	}
+	if !old.Equal(g.perms) || cur.RepoSelection != g.selection || cur.Destructive != g.destructive || cur.GitAccess != g.gitAccess ||
+		!sameIDs(cur.RepoIds, g.repoIDs) || !sameIDs(cur.OwnerIds, g.ownerIDs) {
+		if err := q.DeleteGitCredentialsOfGrant(ctx, cur.ID); err != nil {
+			return fmt.Errorf("delete git credentials: %w", err)
+		}
+	}
+	return audit.Record(ctx, q, audit.Event{Actor: cur.UserID, Action: ActionConnectorGrantUpdated, TargetType: "connector_grant",
+		TargetID: cur.ID.String(), IP: ip, Data: grantData(clientID, g)})
+}
+
+func sameIDs(a, b []uuid.UUID) bool {
+	return len(a) == len(b) && !slices.ContainsFunc(a, func(id uuid.UUID) bool { return !slices.Contains(b, id) })
 }
 
 // ---- Token endpoint ----
@@ -658,7 +845,12 @@ func (s *Service) exchangeConnectorCode(ctx context.Context, q *dbgen.Queries, a
 	if err := q.UseOAuthCode(ctx, row.CodeHash); err != nil {
 		return ConnectorTokens{}, nil, fmt.Errorf("use oauth code: %w", err)
 	}
-	out, err := s.issueConnectorTokens(ctx, q, app, row.UserID, row.ConnectorGrantID.UUID, ip, "authorization_code")
+	family, err := newID()
+	if err != nil {
+		return ConnectorTokens{}, nil, err
+	}
+	out, err := s.issueConnectorTokens(ctx, q, app, tokenFamily{userID: row.UserID, grantID: row.ConnectorGrantID.UUID, id: family},
+		ip, "authorization_code")
 	return out, nil, err
 }
 
@@ -666,39 +858,81 @@ func (s *Service) refreshConnector(ctx context.Context, q *dbgen.Queries, app OA
 	if !validRefreshToken(req.RefreshToken) {
 		return ConnectorTokens{}, errInvalidGrant, nil
 	}
-	row, err := q.GetRefreshTokenForUpdate(ctx, auth.HashToken(req.RefreshToken))
+	row, err := lockRefreshToken(ctx, q, req.RefreshToken)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ConnectorTokens{}, errInvalidGrant, nil
 	}
 	if err != nil {
-		return ConnectorTokens{}, nil, fmt.Errorf("get refresh token: %w", err)
+		return ConnectorTokens{}, nil, err
 	}
 	if row.AppID != app.ID {
 		return ConnectorTokens{}, errInvalidGrant, nil
 	}
-	if row.UsedAt.Valid {
-		// A rotated refresh token came back: it leaked, or the client is
-		// confused. Either way the grant goes (RFC 9700 §4.14.2).
-		if _, err := q.DeleteConnectorGrant(ctx, row.GrantID); err != nil {
-			return ConnectorTokens{}, nil, fmt.Errorf("delete connector grant: %w", err)
-		}
-		if err := audit.Record(ctx, q, audit.Event{Actor: row.UserID, Action: ActionConnectorGrantRevoked,
-			TargetType: "connector_grant", TargetID: row.GrantID.String(), IP: ip,
-			Data: map[string]any{"client_id": app.ClientID, "by": "refresh_reuse"}}); err != nil {
+	family := tokenFamily{userID: row.UserID, grantID: row.GrantID, id: row.FamilyID}
+	reused := row.UsedAt.Valid
+	if reused && s.now().Sub(row.UsedAt.Time) > ConnectorRefreshGrace {
+		// A token rotated long ago came back: it leaked, or the client is
+		// confused. Its sign-in ends (RFC 9700 §4.14.2); the grant stays,
+		// so that connecting again starts from the chosen permissions.
+		if err := revokeFamily(ctx, q, family); err != nil {
 			return ConnectorTokens{}, nil, err
 		}
-		s.log.WarnContext(ctx, "connector refresh token reused; grant revoked", "user_id", row.UserID,
+		if err := audit.Record(ctx, q, audit.Event{Actor: row.UserID, Action: ActionConnectorRefreshReuse,
+			TargetType: "connector_grant", TargetID: row.GrantID.String(), IP: ip,
+			Data: map[string]any{"client_id": app.ClientID}}); err != nil {
+			return ConnectorTokens{}, nil, err
+		}
+		s.log.WarnContext(ctx, "connector refresh token reused; sign-in revoked", "user_id", row.UserID,
 			"client_id", app.ClientID, "grant_id", row.GrantID)
 		return ConnectorTokens{}, errInvalidGrant, nil
 	}
 	if !row.ExpiresAt.Time.After(s.now()) || row.SuspendedAt.Valid {
 		return ConnectorTokens{}, errInvalidGrant, nil
 	}
-	if err := q.UseRefreshToken(ctx, row.TokenHash); err != nil {
-		return ConnectorTokens{}, nil, fmt.Errorf("use refresh token: %w", err)
+	if !reused {
+		if err := q.UseRefreshToken(ctx, row.TokenHash); err != nil {
+			return ConnectorTokens{}, nil, fmt.Errorf("use refresh token: %w", err)
+		}
 	}
-	out, err := s.issueConnectorTokens(ctx, q, app, row.UserID, row.GrantID, ip, "refresh_token")
+	out, err := s.issueConnectorTokens(ctx, q, app, family, ip, "refresh_token")
 	return out, nil, err
+}
+
+// lockRefreshToken returns the row of a refresh token. The rotations and
+// revocations of a connection run one at a time: the lock is on its grant,
+// taken first. pgx.ErrNoRows when the token is unknown.
+func lockRefreshToken(ctx context.Context, q *dbgen.Queries, token string) (dbgen.GetRefreshTokenForUpdateRow, error) {
+	hash := auth.HashToken(token)
+	if err := q.LockConnectorGrantOfToken(ctx, hash); err != nil {
+		return dbgen.GetRefreshTokenForUpdateRow{}, fmt.Errorf("lock connector grant: %w", err)
+	}
+	row, err := q.GetRefreshTokenForUpdate(ctx, hash)
+	if err != nil {
+		return row, fmt.Errorf("get refresh token: %w", err)
+	}
+	return row, nil
+}
+
+// tokenFamily is one sign-in of a client: the tokens that descend from the
+// same authorization code.
+type tokenFamily struct {
+	userID, grantID, id uuid.UUID
+}
+
+// revokeFamily deletes the access and refresh tokens of f.
+func revokeFamily(ctx context.Context, q *dbgen.Queries, f tokenFamily) error {
+	if err := q.DeleteRefreshTokenFamily(ctx, dbgen.DeleteRefreshTokenFamilyParams{GrantID: f.grantID, FamilyID: f.id}); err != nil {
+		return fmt.Errorf("delete refresh tokens: %w", err)
+	}
+	if err := q.DeleteGitCredentialsOfFamily(ctx, dbgen.DeleteGitCredentialsOfFamilyParams{GrantID: f.grantID, FamilyID: f.id}); err != nil {
+		return fmt.Errorf("delete git credentials: %w", err)
+	}
+	if err := q.DeleteConnectorTokenFamily(ctx, dbgen.DeleteConnectorTokenFamilyParams{
+		ConnectorGrantID:  uuid.NullUUID{UUID: f.grantID, Valid: true},
+		ConnectorFamilyID: uuid.NullUUID{UUID: f.id, Valid: true}}); err != nil {
+		return fmt.Errorf("delete access tokens: %w", err)
+	}
+	return nil
 }
 
 func validRefreshToken(s string) bool {
@@ -707,8 +941,9 @@ func validRefreshToken(s string) bool {
 }
 
 // issueConnectorTokens creates an access token and a refresh token of
-// grantID. The caller runs it in a transaction.
-func (s *Service) issueConnectorTokens(ctx context.Context, q *dbgen.Queries, app OAuthApp, userID, grantID uuid.UUID, ip, grant string) (ConnectorTokens, error) {
+// family f. The caller runs it in a transaction.
+func (s *Service) issueConnectorTokens(ctx context.Context, q *dbgen.Queries, app OAuthApp, f tokenFamily, ip, grant string) (ConnectorTokens, error) {
+	userID, grantID := f.userID, f.grantID
 	g, err := q.GetConnectorGrantAuth(ctx, grantID)
 	if err != nil {
 		return ConnectorTokens{}, fmt.Errorf("get connector grant: %w", err)
@@ -733,12 +968,12 @@ func (s *Service) issueConnectorTokens(ctx context.Context, q *dbgen.Queries, ap
 	access, hash := auth.NewAccessToken()
 	if err := q.InsertConnectorToken(ctx, dbgen.InsertConnectorTokenParams{ID: id, UserID: userID, Name: name, TokenHash: hash,
 		Hint: auth.TokenHint(access), Scopes: scopes, ExpiresAt: pgTime(s.now().Add(ConnectorAccessTTL)),
-		ConnectorGrantID: grantRef}); err != nil {
+		ConnectorGrantID: grantRef, ConnectorFamilyID: uuid.NullUUID{UUID: f.id, Valid: true}}); err != nil {
 		return ConnectorTokens{}, fmt.Errorf("insert connector token: %w", err)
 	}
 	rt, _ := auth.NewToken()
 	refresh := RefreshTokenPrefix + rt
-	if err := q.InsertRefreshToken(ctx, dbgen.InsertRefreshTokenParams{TokenHash: auth.HashToken(refresh), GrantID: grantID,
+	if err := q.InsertRefreshToken(ctx, dbgen.InsertRefreshTokenParams{TokenHash: auth.HashToken(refresh), GrantID: grantID, FamilyID: f.id,
 		ExpiresAt: pgTime(s.now().Add(ConnectorRefreshTTL))}); err != nil {
 		return ConnectorTokens{}, fmt.Errorf("insert refresh token: %w", err)
 	}
@@ -755,8 +990,9 @@ func (s *Service) issueConnectorTokens(ctx context.Context, q *dbgen.Queries, ap
 }
 
 // RevokeConnectorToken revokes a token of clientID (RFC 7009): a refresh
-// token ends the whole connection, an access token only itself. Unknown
-// tokens are ignored; an unknown client is an *OAuthError.
+// token ends its sign-in, and the connection when it was the last one; an
+// access token ends only itself. Unknown tokens are ignored; an unknown
+// client is an *OAuthError.
 func (s *Service) RevokeConnectorToken(ctx context.Context, clientID, token, ip string) error {
 	if !s.mcpEnabled {
 		return ErrConnectorsDisabled
@@ -773,12 +1009,20 @@ func (s *Service) RevokeConnectorToken(ctx context.Context, clientID, token, ip 
 		}
 		switch {
 		case validRefreshToken(token):
-			row, err := q.GetRefreshTokenForUpdate(ctx, auth.HashToken(token))
+			row, err := lockRefreshToken(ctx, q, token)
 			if errors.Is(err, pgx.ErrNoRows) || err == nil && row.AppID != app.ID {
 				return nil
 			}
 			if err != nil {
-				return fmt.Errorf("get refresh token: %w", err)
+				return err
+			}
+			if err := revokeFamily(ctx, q, tokenFamily{userID: row.UserID, grantID: row.GrantID, id: row.FamilyID}); err != nil {
+				return err
+			}
+			if signedIn, err := q.ConnectorGrantSignedIn(ctx, row.GrantID); err != nil {
+				return fmt.Errorf("get connector sign-ins: %w", err)
+			} else if signedIn {
+				return nil
 			}
 			if _, err := q.DeleteConnectorGrant(ctx, row.GrantID); err != nil {
 				return fmt.Errorf("delete connector grant: %w", err)
@@ -812,10 +1056,35 @@ func (s *Service) RevokeConnectorToken(ctx context.Context, clientID, token, ip 
 // ConnectorGrant resolves the grant of a connector token for the auth
 // middleware (auth.ConnectorLookup) and records its use.
 func (s *Service) ConnectorGrant(ctx context.Context, grantID uuid.UUID) (*auth.ConnectorGrant, error) {
-	row, err := s.q.GetConnectorGrantAuth(ctx, grantID)
+	g, err := s.loadGrant(ctx, grantID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, auth.ErrNoToken
 	}
+	if err != nil {
+		return nil, err
+	}
+	if err := s.q.TouchConnectorGrant(ctx, g.ID); err != nil {
+		return nil, fmt.Errorf("touch connector grant: %w", err)
+	}
+	if err := s.q.TouchOAuthApp(ctx, g.AppID); err != nil {
+		return nil, fmt.Errorf("touch connector client: %w", err)
+	}
+	return g, nil
+}
+
+// ConnectionCaller returns user p as connection id of theirs acts, for the
+// test of the connection.
+func (s *Service) ConnectionCaller(ctx context.Context, p auth.Principal, id uuid.UUID) (auth.Principal, error) {
+	g, err := s.loadGrant(ctx, id)
+	if err != nil {
+		return auth.Principal{}, err
+	}
+	return auth.Principal{UserID: p.UserID, Username: p.Username, Role: p.Role, Method: auth.MethodToken, Connector: g,
+		Scopes: authz.ConnectorTokenScopes(g.Permissions, p.IsAdmin())}, nil
+}
+
+func (s *Service) loadGrant(ctx context.Context, id uuid.UUID) (*auth.ConnectorGrant, error) {
+	row, err := s.q.GetConnectorGrantAuth(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("get connector grant: %w", err)
 	}
@@ -823,13 +1092,7 @@ func (s *Service) ConnectorGrant(ctx context.Context, grantID uuid.UUID) (*auth.
 	if err := json.Unmarshal(row.Permissions, &perms); err != nil {
 		return nil, fmt.Errorf("decode connector permissions: %w", err)
 	}
-	if err := s.q.TouchConnectorGrant(ctx, row.ID); err != nil {
-		return nil, fmt.Errorf("touch connector grant: %w", err)
-	}
-	if err := s.q.TouchOAuthApp(ctx, row.AppID); err != nil {
-		return nil, fmt.Errorf("touch connector client: %w", err)
-	}
-	return &auth.ConnectorGrant{ID: row.ID, AppID: row.AppID, ClientID: row.ClientID, Permissions: perms,
+	return &auth.ConnectorGrant{ID: row.ID, AppID: row.AppID, ClientID: row.ClientID, Name: row.Name, Permissions: perms,
 		AllRepos: row.RepoSelection == RepoSelectionAll, RepoIDs: row.RepoIds, OwnerIDs: row.OwnerIds,
-		Destructive: row.Destructive}, nil
+		Destructive: row.Destructive, GitAccess: row.GitAccess, ExpiresAt: row.ExpiresAt.Time}, nil
 }

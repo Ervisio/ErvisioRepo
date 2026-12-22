@@ -122,6 +122,31 @@ func (q *Queries) CountSuiteRuns(ctx context.Context, suiteIds []uuid.UUID) ([]C
 	return items, nil
 }
 
+const deleteLastPendingCommitStatus = `-- name: DeleteLastPendingCommitStatus :execrows
+DELETE FROM commit_statuses c
+WHERE c.state = 'pending' AND c.id = (
+    SELECT s.id FROM commit_statuses s
+    WHERE s.repo_id = $1 AND s.sha = $2 AND s.context = $3
+    ORDER BY s.created_at DESC, s.id DESC
+    LIMIT 1)
+`
+
+type DeleteLastPendingCommitStatusParams struct {
+	RepoID  uuid.UUID
+	Sha     string
+	Context string
+}
+
+// Makes room for a final state in a context that reached its limit: the
+// newest status goes, when it is a pending one.
+func (q *Queries) DeleteLastPendingCommitStatus(ctx context.Context, arg DeleteLastPendingCommitStatusParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteLastPendingCommitStatus, arg.RepoID, arg.Sha, arg.Context)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getCheckRun = `-- name: GetCheckRun :one
 SELECT r.id, r.suite_id, r.repo_id, r.head_sha, r.name, r.status, r.conclusion, r.external_id, r.details_url, r.output_title, r.output_summary, r.output_text, r.annotations, r.creator_id, r.started_at, r.completed_at, r.created_at, r.updated_at, s.app, s.head_branch, s.app_id AS suite_app_id
 FROM check_runs r JOIN check_suites s ON s.id = r.suite_id

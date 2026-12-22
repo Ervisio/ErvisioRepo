@@ -1,6 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
 import { ApiError } from "../api/http.ts";
+import { keepsData } from "../api/keepsData.ts";
 import {
   useCancelInvite,
   useCreateTeam,
@@ -46,23 +47,12 @@ import {
   SettingsCard,
   SettingsLayout,
   SettingsSection,
-  Table,
-  TableBody,
-  TableHead,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-  Td,
-  Th,
   Toggle,
-  Tr,
   useDraft,
   type SettingsNavGroup,
   type SettingsNavItem,
 } from "../ui/index.ts";
-import { useLayout } from "../ui/shell/layout.ts";
-import { Avatar } from "../ui/shell/ConsoleShell.tsx";
+import { Avatar } from "../ui/Avatar.tsx";
 import { AvatarImg } from "../ui/AvatarImg.tsx";
 import { ImagePicker } from "./settings/ImagePicker.tsx";
 import { useOwnerRepos } from "../api/repos.ts";
@@ -81,8 +71,10 @@ import { InstalledApps, type InstalledNav } from "./apps/Installed.tsx";
 import { RemoteCredentials } from "./imports/Credentials.tsx";
 import { isOrgSettingsTab, orgTabs, type OrgSettingsTab, type OrgTab } from "../ui/shell/nav.tsx";
 import { SharedTodo } from "./todo/SharedTodo.tsx";
+import { optionsOf } from "./settingsIndex.ts";
 
 const roles: OrgRole[] = ["owner", "admin", "member"];
+const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
 const permissions: Permission[] = ["none", "read", "triage", "write", "maintain", "admin"];
 
 function Members({ org, canManage }: { org: string; canManage: boolean }) {
@@ -94,58 +86,46 @@ function Members({ org, canManage }: { org: string; canManage: boolean }) {
   const roleOptions = roles.map((r) => ({ value: r, label: t(`role.${r}`) }));
 
   return (
-    <Card title={t("members.title")}>
-      <Async query={members} empty={t("members.empty")}>
-        {(rows) => (
-          <Table>
-            <TableHead>
-              <Tr>
-                <Th>{t("members.user")}</Th>
-                <Th>{t("members.role")}</Th>
-                <Th>{t("members.since")}</Th>
-                {canManage && <Th><span className="sr-only">{t("members.actions")}</span></Th>}
-              </Tr>
-            </TableHead>
-            <TableBody>
-              {rows.map((m) => (
-                <Tr key={m.username}>
-                  <Td>
-                    <b>{m.displayName || m.username}</b> <span className="ui-mono">@{m.username}</span>
-                  </Td>
-                  <Td>
-                    {canManage ? (
-                      <Select
-                        label={t("members.roleOf", { user: m.username })}
-                        value={m.role}
-                        options={roleOptions}
-                        onValueChange={(role) =>
-                          setRole.mutate({ username: m.username, role: role as OrgRole }, { onSuccess: () => notify.ok(t("members.roleSaved")), onError: notify.fail })
-                        }
-                      />
-                    ) : (
-                      <Badge>{t(`role.${m.role}`)}</Badge>
-                    )}
-                  </Td>
-                  <Td>{formatDate(m.since)}</Td>
-                  {canManage && (
-                    <Td>
-                      <ConfirmDialog
-                        trigger={<Button variant="ghost" aria-label={t("members.remove", { user: m.username })}>{t("members.removeButton")}</Button>}
-                        title={t("members.removeTitle", { user: m.username })}
-                        description={t("members.removeHint")}
-                        confirmLabel={t("members.removeButton")}
-                        pending={remove.isPending}
-                        onConfirm={() => remove.mutate(m.username, { onSuccess: () => notify.ok(t("members.removed")), onError: notify.fail })}
-                      />
-                    </Td>
-                  )}
-                </Tr>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </Async>
-    </Card>
+    <Async query={members} empty={t("members.empty")}>
+      {(rows) => (
+        <ul className="ui-rows" aria-label={t("members.title")}>
+          {rows.map((m) => (
+            <li key={m.username} className="ui-rw">
+              <Avatar user={{ username: m.username, avatarUrl: m.avatarUrl ?? "" }} size="lg" />
+              <span className="ui-rw-t">
+                <Link to="/$owner" params={{ owner: m.username }} className="ui-rw-n">{m.displayName || m.username}</Link>
+                <span className="ui-rw-s"><span>@{m.username}</span><span>{t("members.sinceDay", { date: day(m.since) })}</span></span>
+              </span>
+              <span className="oh-role ui-rw-x">
+                {canManage ? (
+                  <Select
+                    label={t("members.roleOf", { user: m.username })}
+                    hideLabel
+                    value={m.role}
+                    options={roleOptions}
+                    onValueChange={(role) =>
+                      setRole.mutate({ username: m.username, role: role as OrgRole }, { onSuccess: () => notify.ok(t("members.roleSaved")), onError: notify.fail })
+                    }
+                  />
+                ) : (
+                  <Badge>{t(`role.${m.role}`)}</Badge>
+                )}
+                {canManage && (
+                  <ConfirmDialog
+                    trigger={<Button variant="ghost" icon="x" className="rp-ib" aria-label={t("members.remove", { user: m.username })} title={t("members.remove", { user: m.username })} />}
+                    title={t("members.removeTitle", { user: m.username })}
+                    description={t("members.removeHint")}
+                    confirmLabel={t("members.removeButton")}
+                    pending={remove.isPending}
+                    onConfirm={() => remove.mutate(m.username, { onSuccess: () => notify.ok(t("members.removed")), onError: notify.fail })}
+                  />
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Async>
   );
 }
 
@@ -267,7 +247,6 @@ function Teams({ org, canManage }: { org: string; canManage: boolean }) {
 
   return (
     <>
-      <Card title={t("teams.title")}>
         <Async query={teams} empty={t("teams.empty")}>
           {(rows) => (
             <div className="st-list">
@@ -280,7 +259,7 @@ function Teams({ org, canManage }: { org: string; canManage: boolean }) {
                   <div className="st-item-a">
                     <Dialog
                       title={t("teams.membersTitle", { name: tm.name })}
-                      trigger={<Button variant="ghost" icon="users">{t("teams.members", { count: tm.members })}</Button>}
+                      trigger={<Button variant="ghost" icon="users">{t(tm.members === 1 ? "members.count.one" : "teams.members", { count: tm.members })}</Button>}
                     >
                       <TeamMembers org={org} team={tm.name} canManage={canManage} />
                     </Dialog>
@@ -301,9 +280,8 @@ function Teams({ org, canManage }: { org: string; canManage: boolean }) {
             </div>
           )}
         </Async>
-      </Card>
       {canManage && (
-        <Card title={t("teams.new")}>
+        <Card title={t("teams.new")} className="oh-new">
           <form className="acc-form" onSubmit={submit}>
             <Input label={t("teams.name")} required maxLength={39} value={name} onChange={(e) => setName(e.target.value)} />
             <Input label={t("teams.description")} maxLength={200} value={description} onChange={(e) => setDescription(e.target.value)} />
@@ -345,12 +323,11 @@ function Invites({ org, canManage }: { org: string; canManage: boolean }) {
 
   return (
     <>
-      <Card title={t("invites.title")}>
         {link && <Secret label={t("invites.link")} value={link} />}
         <Async query={invites} empty={t("invites.empty")}>
           {(rows) =>
             rows.map((i) => (
-              <div key={i.id} className="ui-row acc-wrap">
+              <div key={i.id} className="ui-rw acc-wrap">
                 <div className="acc-grow">
                   <div className="acc-title">{i.email}</div>
                   <div className="ui-note">
@@ -373,9 +350,8 @@ function Invites({ org, canManage }: { org: string; canManage: boolean }) {
             ))
           }
         </Async>
-      </Card>
       {canManage && (
-        <Card title={t("invites.new")}>
+        <Card title={t("invites.new")} className="oh-new">
           <form className="acc-form" onSubmit={submit}>
             <Input label={t("invites.email")} type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
             <Select label={t("members.role")} value={role} onValueChange={(v) => setRole(v as OrgRole)} options={roles.map((r) => ({ value: r, label: t(`role.${r}`) }))} />
@@ -405,40 +381,37 @@ function OrgRepos({ org, member }: { org: string; member: boolean }) {
         </section>
       )}
       <section aria-labelledby="oh-repos-h">
-        <div className="ui-sech"><h2 id="oh-repos-h">{t("repos.title")}</h2></div>
+        <h2 id="oh-repos-h" className="sr-only">{t("repos.title")}</h2>
         <RepoRows query={repos} languages={languages} />
       </section>
     </>
   );
 }
 
-/** GitHub-style organization header: square avatar, name, description, members and verified mark; Settings and New repository on the right. */
-function OrgHead({ org, isOwner, member, onTab }: { org: Org; isOwner: boolean; member: boolean; onTab: (tab: OrgTab) => void }) {
+/** Who the organization is, over its repositories: image, name, description, members and verified mark. */
+function OrgHead({ org, member }: { org: Org; member: boolean }) {
   const t = useT("org");
   const members = useOrgMembers(org.name, member);
   return (
     <header className="oh">
-      <AvatarImg src={org.avatarUrl} className="oh-av" zoom>{(org.displayName || org.name).slice(0, 1).toUpperCase()}</AvatarImg>
+      <AvatarImg src={org.avatarUrl} className="oh-av" px={120} zoom>{(org.displayName || org.name).slice(0, 1).toUpperCase()}</AvatarImg>
       <div className="oh-m">
-        <p className="oh-name">{org.displayName || org.name}</p>
+        <h2 className="oh-name">{org.displayName || org.name}</h2>
         {org.description && <p className="oh-desc">{org.description}</p>}
         <p className="oh-meta">
           <span className="ui-mono">@{org.name}</span>
-          {member && members.data && <span><Icon name="users" />{t("members.count", { count: members.data.length })}</span>}
+          {member && members.data && <span><Icon name="users" />{t(members.data.length === 1 ? "members.count.one" : "members.count", { count: members.data.length })}</span>}
           {org.verified && <span className="ui-chip ui-chip-ok"><Icon name="check" />{t("verified")}</span>}
           {member && org.role && <span className="ui-chip">{t(`role.${org.role}`)}</span>}
         </p>
       </div>
-      <div className="oh-act">
-        {isOwner && <Button icon="gear" onClick={() => onTab("settings")}>{t("tab.settings")}</Button>}
-        {member && <CreateRepoDialog org={org.name} />}
-      </div>
+      {member && <div className="oh-act"><CreateRepoDialog org={org.name} /></div>}
     </header>
   );
 }
 
 /** Side column of the repositories tab: people in a row, top languages with a split bar, teams with member counts. */
-function OrgAside({ org, canManage, onTab, showTodo }: { org: string; canManage: boolean; onTab: (tab: OrgTab) => void; showTodo: boolean }) {
+function OrgAside({ org, canManage, onTab }: { org: string; canManage: boolean; onTab: (tab: OrgTab) => void }) {
   const t = useT("org");
   const members = useOrgMembers(org);
   const teams = useOrgTeams(org);
@@ -448,6 +421,7 @@ function OrgAside({ org, canManage, onTab, showTodo }: { org: string; canManage:
   const rest = items.slice(6).reduce((a, l) => a + l.percent, 0);
   return (
     <>
+      <SharedTodo scope={{ org }} />
       {members.data && members.data.length > 0 && (
         <section className="oh-side" aria-labelledby="oh-ppl-h">
           <h2 id="oh-ppl-h">
@@ -490,7 +464,6 @@ function OrgAside({ org, canManage, onTab, showTodo }: { org: string; canManage:
           </ul>
         </section>
       )}
-      {showTodo && <SharedTodo scope={{ org }} />}
       {teams.data && teams.data.length > 0 && (
         <section className="oh-side" aria-labelledby="oh-teams-h">
           <h2 id="oh-teams-h">{t("teams.title")} <span className="ui-n">{teams.data.length}</span></h2>
@@ -535,7 +508,7 @@ function Settings({ org }: { org: OrgWithSettings }) {
 
   return (
     <>
-      <SettingsSection title={t("settings.title")}>
+      <SettingsSection title={t("settings.general")}>
         <SettingsCard>
           <SettingRow label={t("settings.image")} description={t("settings.image.hint")}>
             <ImagePicker
@@ -630,15 +603,10 @@ function OrgSettings({ org, tab, app, installation }: { org: OrgWithSettings; ta
   ];
   return (
     <SettingsLayout
+      options={optionsOf("org")}
       label={t("settings.sections")}
       groups={groups}
       active={tab}
-      header={{
-        avatar: <AvatarImg src={org.avatarUrl} className="st-ph-org">{(org.displayName || org.name).slice(0, 1).toUpperCase()}</AvatarImg>,
-        name: org.displayName || org.name,
-        label: t("settings.header"),
-        action: <Link to="/orgs/$org" params={{ org: org.name }} className="ui-btn ui-btn-secondary">{t("settings.toOrg")}</Link>,
-      }}
       renderLink={(it, props) => <Link to="/orgs/$org" params={{ org: org.name }} search={{ tab: it.id as OrgTab }} {...props} />}
     >
       {tab === "settings" && <Settings key={org.updatedAt} org={org} />}
@@ -663,7 +631,6 @@ export function OrgPage({ name, tab, app, installation, onTab }: { name: string;
   const t = useT("org");
   const tc = useT("common");
   const org = useOrg(name);
-  const layout = useLayout();
   const session = useSession();
   const instanceAdmin = session.data?.role === "admin";
 
@@ -686,7 +653,7 @@ export function OrgPage({ name, tab, app, installation, onTab }: { name: string;
       </Page>
     );
   }
-  if (org.isError) {
+  if (org.isError && !keepsData(org)) {
     return (
       <Page section="pr" title={name}>
         <div role="alert">
@@ -712,24 +679,21 @@ export function OrgPage({ name, tab, app, installation, onTab }: { name: string;
   }
   return (
     <Page section="pr" title={o.displayName || o.name} quiet>
-      <div className="oa">
-        <aside className="oa-id">
-          <OrgHead org={o} isOwner={isOwner} member={member} onTab={onTab} />
-          {member && <OrgAside org={o.name} canManage={canManage} onTab={onTab} showTodo={current === "repos"} />}
-        </aside>
-        {member ? <Tabs value={current} onValueChange={(v) => onTab(v as OrgTab)}>
-          {/* The console sidebar already lists these sections. */}
-          {layout !== "console" && (
-            <TabsList aria-label={t("tabs")}>
-              {tabs.map((it) => <TabsTrigger key={it.tab} value={it.tab}>{t(`tab.${it.tab}`)}</TabsTrigger>)}
-            </TabsList>
-          )}
-          <TabsContent value="repos"><OrgRepos org={o.name} member={member} /></TabsContent>
-          <TabsContent value="members"><Members org={o.name} canManage={canManage} /></TabsContent>
-          <TabsContent value="teams"><Teams org={o.name} canManage={canManage} /></TabsContent>
-          {canManage && <TabsContent value="invites"><Invites org={o.name} canManage={canManage} /></TabsContent>}
-        </Tabs> : <div><OrgRepos org={o.name} member={false} /></div>}
-      </div>
+      {current === "repos" ? (
+        <>
+          <OrgHead org={o} member={member} />
+          <div className={member ? "oh-grid" : undefined}>
+            <div><OrgRepos org={o.name} member={member} /></div>
+            {member && <aside className="oh-aside"><OrgAside org={o.name} canManage={canManage} onTab={onTab} /></aside>}
+          </div>
+        </>
+      ) : (
+        <div className="oh-tab">
+          {current === "members" && <Members org={o.name} canManage={canManage} />}
+          {current === "teams" && <Teams org={o.name} canManage={canManage} />}
+          {current === "invites" && <Invites org={o.name} canManage={canManage} />}
+        </div>
+      )}
     </Page>
   );
 }

@@ -25,17 +25,29 @@ import (
 
 // Connection is a connector grant of a user.
 type Connection struct {
-	ID            uuid.UUID
+	ID uuid.UUID
+	// Name tells the connections with the same client apart; "" for the
+	// ones made before connections had a name.
+	Name          string
 	Client        ConnectorClient
 	Permissions   authz.AppPermissions
 	RepoSelection string
 	Repos         []ConnectionRepo
 	Owners        []ConnectionOwner
 	Destructive   bool
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
-	LastUsedAt    *time.Time
+	GitAccess     bool
+	// ExpiresAt is nil for a connection that does not expire.
+	ExpiresAt *time.Time
+	// ReconnectNeeded: no sign-in of the client is valid any more; the
+	// grant waits for the next one.
+	ReconnectNeeded bool
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	LastUsedAt      *time.Time
 }
+
+// Expired reports whether the connection waits for its user to renew it.
+func (c *Connection) Expired() bool { return c.ExpiresAt != nil && !c.ExpiresAt.After(time.Now()) }
 
 // ConnectionRepo is a repository selected in a connection.
 type ConnectionRepo struct {
@@ -55,11 +67,15 @@ type ConnectionOwner struct {
 // connectionRow holds the grant columns shared by the queries.
 type connectionRow struct {
 	ID            uuid.UUID
+	Name          string
 	Permissions   []byte
 	RepoSelection string
 	RepoIds       []uuid.UUID
 	OwnerIds      []uuid.UUID
 	Destructive   bool
+	GitAccess     bool
+	ExpiresAt     *time.Time
+	Reconnect     bool
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 	LastUsedAt    *time.Time
@@ -72,8 +88,8 @@ func (s *Service) connection(ctx context.Context, c ConnectorClient, r connectio
 	if err := json.Unmarshal(r.Permissions, &perms); err != nil {
 		return Connection{}, fmt.Errorf("decode connector permissions: %w", err)
 	}
-	out := Connection{ID: r.ID, Client: c, Permissions: perms, RepoSelection: r.RepoSelection, Destructive: r.Destructive,
-		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, LastUsedAt: r.LastUsedAt,
+	out := Connection{ID: r.ID, Name: r.Name, Client: c, Permissions: perms, RepoSelection: r.RepoSelection,
+		Destructive: r.Destructive, GitAccess: r.GitAccess, ExpiresAt: r.ExpiresAt, ReconnectNeeded: r.Reconnect, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, LastUsedAt: r.LastUsedAt,
 		Repos: []ConnectionRepo{}, Owners: []ConnectionOwner{}}
 	if len(r.RepoIds) > 0 {
 		rows, err := s.q.ListRepoNamesByIDs(ctx, r.RepoIds)
@@ -99,8 +115,8 @@ func (s *Service) connection(ctx context.Context, c ConnectorClient, r connectio
 func connectionOf(r dbgen.ListUserConnectorGrantsRow) (ConnectorClient, connectionRow) {
 	c := ConnectorClient{ID: r.AppID, ClientID: r.ClientID, Name: r.ClientName, ClientURI: r.HomepageUrl,
 		LogoURI: r.LogoUrl, RedirectURIs: r.CallbackUrls}
-	return c, connectionRow{ID: r.ID, Permissions: r.Permissions, RepoSelection: r.RepoSelection, RepoIds: r.RepoIds,
-		OwnerIds: r.OwnerIds, Destructive: r.Destructive, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time,
+	return c, connectionRow{ID: r.ID, Name: r.Name, Permissions: r.Permissions, RepoSelection: r.RepoSelection,
+		RepoIds: r.RepoIds, OwnerIds: r.OwnerIds, Destructive: r.Destructive, GitAccess: r.GitAccess, ExpiresAt: ts(r.ExpiresAt), Reconnect: r.ReconnectNeeded, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time,
 		LastUsedAt: ts(r.LastUsedAt)}
 }
 
@@ -135,70 +151,155 @@ func (s *Service) GetConnection(ctx context.Context, userID, id uuid.UUID) (Conn
 	return s.connection(ctx, c, row)
 }
 
-// ConnectionUpdate changes a connection; nil fields stay.
+// ConnectionEvent is something a connection did, or a change of its grant.
+type ConnectionEvent struct {
+	ID     uuid.UUID
+	At     time.Time
+	Action string
+	// Tool, Repo and Outcome describe a tool call; empty for the others.
+	Tool    string
+	Repo    string
+	Outcome string
+	// Refs are the first branches and tags of a Git push, RefCount how many
+	// there were and Reason why it was refused.
+	Refs     []string
+	RefCount int
+	Reason   string
+	// Write is set for a Git credential that may push.
+	Write bool
+}
+
+// ConnectionUsage counts the tool calls of a connection.
+type ConnectionUsage struct {
+	LastHour, LastDay, FailedLastDay int64
+	// HourlyLimit is mcp.calls_per_hour.
+	HourlyLimit int
+}
+
+// ConnectionActivity returns up to limit events of a connection of userID,
+// newest first and older than before (uuid.Nil: the newest), whether there
+// are more, and its usage. It reads the audit log, which holds no arguments
+// and no content.
+func (s *Service) ConnectionActivity(ctx context.Context, userID, id, before uuid.UUID, limit int) ([]ConnectionEvent, bool, ConnectionUsage, error) {
+	usage := ConnectionUsage{HourlyLimit: s.callsPerHour}
+	if _, err := s.q.GetUserConnectorGrant(ctx, dbgen.GetUserConnectorGrantParams{UserID: userID, GrantID: id}); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, false, usage, ErrNotFound
+		}
+		return nil, false, usage, fmt.Errorf("get connector grant: %w", err)
+	}
+	rows, err := s.q.ListConnectorActivity(ctx, dbgen.ListConnectorActivityParams{GrantID: id.String(),
+		Before: uuid.NullUUID{UUID: before, Valid: before != uuid.Nil}, MaxRows: int32(limit + 1)}) //nolint:gosec // at most 100
+	if err != nil {
+		return nil, false, usage, fmt.Errorf("list connector activity: %w", err)
+	}
+	more := len(rows) > limit
+	rows = rows[:min(len(rows), limit)]
+	out := make([]ConnectionEvent, 0, len(rows))
+	for _, r := range rows {
+		var data struct {
+			Tool     string   `json:"tool"`
+			Repo     string   `json:"repo"`
+			Outcome  string   `json:"outcome"`
+			Refs     []string `json:"refs"`
+			RefCount int      `json:"ref_count"`
+			Reason   string   `json:"reason"`
+			Write    bool     `json:"write"`
+		}
+		if err := json.Unmarshal(r.Data, &data); err != nil {
+			return nil, false, usage, fmt.Errorf("decode audit data: %w", err)
+		}
+		out = append(out, ConnectionEvent{ID: r.ID, At: r.At.Time, Action: r.Action, Tool: data.Tool, Repo: data.Repo,
+			Outcome: data.Outcome, Refs: data.Refs, RefCount: data.RefCount, Reason: data.Reason, Write: data.Write})
+	}
+	now := s.now()
+	u, err := s.q.GetConnectorUsage(ctx, dbgen.GetConnectorUsageParams{HourAgo: pgTime(now.Add(-time.Hour)),
+		GrantID: id.String(), SinceID: uuidAt(now.Add(-24 * time.Hour))})
+	if err != nil {
+		return nil, false, usage, fmt.Errorf("get connector usage: %w", err)
+	}
+	usage.LastHour, usage.LastDay, usage.FailedLastDay = u.LastHour, u.Total, u.Failed
+	return out, more, usage, nil
+}
+
+// uuidAt is the lowest UUIDv7 made at t: ids after it are newer.
+func uuidAt(t time.Time) uuid.UUID {
+	var id uuid.UUID
+	ms := t.UnixMilli()
+	for i := range 6 {
+		id[i] = byte(ms >> (40 - 8*i)) //nolint:gosec // the 48-bit timestamp, byte by byte
+	}
+	id[6], id[8] = 0x70, 0x80
+	return id
+}
+
+// ConnectionUpdate changes a connection; nil fields and "" stay.
 type ConnectionUpdate struct {
+	Name          *string
 	Permissions   authz.AppPermissions
 	RepoSelection *string
 	RepoIDs       *[]uuid.UUID
 	OwnerIDs      *[]uuid.UUID
 	Destructive   *bool
+	GitAccess     *bool
+	// Lifetime sets a new expiry, counted from now (LifetimeHour...).
+	Lifetime string
 }
 
 // UpdateConnection changes a connection of p. Its tokens keep working with
 // the new permissions from their next request.
 func (s *Service) UpdateConnection(ctx context.Context, p auth.Principal, id uuid.UUID, in ConnectionUpdate, ip string) (Connection, error) {
-	cur, err := s.GetConnection(ctx, p.UserID, id)
-	if err != nil {
-		return Connection{}, err
-	}
-	perms, selection, destructive := cur.Permissions, cur.RepoSelection, cur.Destructive
-	repoIDs := make([]uuid.UUID, 0, len(cur.Repos))
-	for _, r := range cur.Repos {
-		repoIDs = append(repoIDs, r.ID)
-	}
-	ownerIDs := make([]uuid.UUID, 0, len(cur.Owners))
-	for _, o := range cur.Owners {
-		ownerIDs = append(ownerIDs, o.ID)
-	}
-	if in.Permissions != nil {
-		perms = in.Permissions
-	}
-	if in.RepoSelection != nil {
-		selection = *in.RepoSelection
-	}
-	if in.RepoIDs != nil {
-		repoIDs = *in.RepoIDs
-	}
-	if in.OwnerIDs != nil {
-		ownerIDs = *in.OwnerIDs
-	}
-	if in.Destructive != nil {
-		destructive = *in.Destructive
-	}
-	spec, err := s.grantInput(ctx, p, perms, selection, repoIDs, ownerIDs, destructive)
-	if err != nil {
-		return Connection{}, err
-	}
-	raw, err := json.Marshal(spec.perms)
-	if err != nil {
-		return Connection{}, fmt.Errorf("encode permissions: %w", err)
-	}
-	err = s.tx(ctx, func(q *dbgen.Queries) error {
-		n, err := q.UpdateConnectorGrant(ctx, dbgen.UpdateConnectorGrantParams{Permissions: raw, RepoSelection: spec.selection,
-			RepoIds: spec.repoIDs, OwnerIds: spec.ownerIDs, Destructive: spec.destructive, UserID: p.UserID, GrantID: id})
-		if err != nil {
-			return fmt.Errorf("update connector grant: %w", err)
-		}
-		if n == 0 {
+	err := s.tx(ctx, func(q *dbgen.Queries) error {
+		cur, err := q.GetConnectorGrantForUpdate(ctx, dbgen.GetConnectorGrantForUpdateParams{GrantID: id, UserID: p.UserID})
+		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
-		return audit.Record(ctx, q, audit.Event{Actor: p.UserID, Action: ActionConnectorGrantUpdated,
-			TargetType: "connector_grant", TargetID: id.String(), IP: ip, Data: grantData(cur.Client.ClientID, spec)})
+		if err != nil {
+			return fmt.Errorf("get connector grant: %w", err)
+		}
+		return s.changeGrant(ctx, q, p, cur, in, ip)
 	})
 	if err != nil {
 		return Connection{}, err
 	}
 	return s.GetConnection(ctx, p.UserID, id)
+}
+
+// changeGrant applies in to cur, which the caller has locked.
+func (s *Service) changeGrant(ctx context.Context, q *dbgen.Queries, p auth.Principal, cur dbgen.ConnectorGrant, in ConnectionUpdate, ip string) error {
+	perms := authz.AppPermissions{}
+	if err := json.Unmarshal(cur.Permissions, &perms); err != nil {
+		return fmt.Errorf("decode connector permissions: %w", err)
+	}
+	if in.Permissions != nil {
+		perms = in.Permissions
+	}
+	spec, err := s.grantInput(ctx, p, perms, or(in.RepoSelection, cur.RepoSelection), or(in.RepoIDs, cur.RepoIds),
+		or(in.OwnerIDs, cur.OwnerIds), or(in.Destructive, cur.Destructive))
+	if err != nil {
+		return err
+	}
+	spec.name, spec.gitAccess = cur.Name, or(in.GitAccess, cur.GitAccess)
+	if in.Name != nil {
+		if spec.name, err = connectionName(*in.Name); err != nil {
+			return err
+		}
+	}
+	if spec.expiresAt, err = s.expiry(in.Lifetime, ts(cur.ExpiresAt)); err != nil {
+		return err
+	}
+	app, err := q.GetConnectorClientID(ctx, cur.AppID)
+	if err != nil {
+		return fmt.Errorf("get connector client: %w", err)
+	}
+	return updateGrant(ctx, q, cur, app, spec, ip)
+}
+
+func or[T any](v *T, def T) T {
+	if v != nil {
+		return *v
+	}
+	return def
 }
 
 // RevokeConnection deletes a connection of userID with its tokens.
@@ -227,7 +328,7 @@ func (s *Service) ListConnectorClients(ctx context.Context) ([]ConnectorClient, 
 	for _, r := range rows {
 		out = append(out, ConnectorClient{ID: r.ID, ClientID: r.ClientID, Name: r.Name, ClientURI: r.HomepageUrl,
 			LogoURI: r.LogoUrl, RedirectURIs: r.CallbackUrls, CreatedAt: r.CreatedAt.Time, LastUsedAt: ts(r.LastUsedAt),
-			Users: int(r.Users)})
+			Users: int(r.Users), Connections: int(r.Connections)})
 	}
 	return out, nil
 }
@@ -248,11 +349,15 @@ func (s *Service) DeleteConnectorClient(ctx context.Context, actor uuid.UUID, cl
 	})
 }
 
-// ConnectorCleanupArgs removes the connector clients never used and the
-// expired refresh tokens.
+// ConnectorCleanupArgs removes the connector clients never used, the
+// connections expired for long and the expired tokens and requests.
 type ConnectorCleanupArgs struct{}
 
 func (ConnectorCleanupArgs) Kind() string { return "connector_cleanup" }
+
+// ConnectionKeptExpired is how long an expired connection waits for its user
+// to renew it.
+const ConnectionKeptExpired = 90 * 24 * time.Hour
 
 // ConnectorCleanupInterval is how often ConnectorCleanupArgs runs.
 const ConnectorCleanupInterval = 24 * time.Hour
@@ -285,8 +390,21 @@ func (w *connectorCleanupWorker) Work(ctx context.Context, _ *river.Job[Connecto
 	if err != nil {
 		return fmt.Errorf("delete expired refresh tokens: %w", err)
 	}
-	if clients+refresh > 0 {
-		w.log.InfoContext(ctx, "connector cleanup", "clients", clients, "refresh_tokens", refresh)
+	expired, err := w.q.DeleteExpiredConnectorGrants(ctx, pgTime(time.Now().Add(-ConnectionKeptExpired)))
+	if err != nil {
+		return fmt.Errorf("delete expired connections: %w", err)
+	}
+	git, err := w.q.DeleteExpiredGitCredentials(ctx)
+	if err != nil {
+		return fmt.Errorf("delete expired git credentials: %w", err)
+	}
+	requests, err := w.q.DeleteOldAccessRequests(ctx)
+	if err != nil {
+		return fmt.Errorf("delete old access requests: %w", err)
+	}
+	if clients+refresh+expired+git+requests > 0 {
+		w.log.InfoContext(ctx, "connector cleanup", "clients", clients, "refresh_tokens", refresh, "connections", expired,
+			"git_credentials", git, "access_requests", requests)
 	}
 	return nil
 }

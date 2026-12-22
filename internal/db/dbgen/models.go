@@ -23,6 +23,34 @@ type ActionsArtifact struct {
 	ExpiresAt   pgtype.Timestamptz
 	CreatedAt   pgtype.Timestamptz
 	FinalizedAt pgtype.Timestamptz
+	Attempt     int32
+}
+
+type ActionsBuildCache struct {
+	RunnerID  uuid.UUID
+	Entry     string
+	RepoID    uuid.UUID
+	Kind      string
+	Scope     string
+	JobKey    string
+	Bytes     int64
+	Parts     []byte
+	RunID     uuid.NullUUID
+	RunNumber int64
+	Workflow  string
+	SavedAt   pgtype.Timestamptz
+	UsedAt    pgtype.Timestamptz
+	DeletedAt pgtype.Timestamptz
+}
+
+type ActionsBuildCacheSetting struct {
+	RepoID    uuid.UUID
+	Enabled   bool
+	KeepDays  int32
+	Folders   []string
+	Epoch     int64
+	UpdatedBy uuid.NullUUID
+	UpdatedAt pgtype.Timestamptz
 }
 
 type ActionsCache struct {
@@ -161,6 +189,15 @@ type ActionsJob struct {
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
 	LogExpiredAt      pgtype.Timestamptz
+	QueuedAt          pgtype.Timestamptz
+	WaitReason        string
+	WaitJobID         uuid.NullUUID
+	Template          []byte
+	OriginJobID       uuid.NullUUID
+	RetryOf           uuid.NullUUID
+	Superseded        bool
+	Reported          string
+	BuildCache        []byte
 }
 
 type ActionsLogRow struct {
@@ -212,6 +249,11 @@ type ActionsRun struct {
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
 	SystemActor       string
+	EventKey          string
+	Error             string
+	ErrorLine         int32
+	ReportDueAt       pgtype.Timestamptz
+	Reported          string
 }
 
 type ActionsRunNumber struct {
@@ -221,42 +263,45 @@ type ActionsRunNumber struct {
 }
 
 type ActionsRunner struct {
-	ID                uuid.UUID
-	Name              string
-	Scope             string
-	OwnerID           uuid.NullUUID
-	RepoID            uuid.NullUUID
-	Labels            []string
-	RawLabels         []string
-	Version           string
-	Ephemeral         bool
-	CredentialHash    []byte
-	Online            bool
-	LastSeenAt        pgtype.Timestamptz
-	CreatedBy         uuid.NullUUID
-	CreatedAt         pgtype.Timestamptz
-	UpdatedAt         pgtype.Timestamptz
-	Paused            bool
-	Capacity          int32
-	Metrics           []byte
-	MetricsAt         pgtype.Timestamptz
-	UpdateVersion     string
-	UpdateRequestedAt pgtype.Timestamptz
-	UpdateError       string
-	SelfUpdate        bool
-	WakeEnabled       bool
-	WakeUrl           string
-	WakeHeader        string
-	WakeToken         []byte
-	WakeCooldown      int32
-	WakeNextAt        pgtype.Timestamptz
-	LastWakeAt        pgtype.Timestamptz
-	WakeStatus        int32
-	WakeError         string
-	JobID             uuid.NullUUID
-	CustomLabels      []string
-	AutoLabels        []string
-	MatchLabels       []string
+	ID                  uuid.UUID
+	Name                string
+	Scope               string
+	OwnerID             uuid.NullUUID
+	RepoID              uuid.NullUUID
+	Labels              []string
+	RawLabels           []string
+	Version             string
+	Ephemeral           bool
+	CredentialHash      []byte
+	Online              bool
+	LastSeenAt          pgtype.Timestamptz
+	CreatedBy           uuid.NullUUID
+	CreatedAt           pgtype.Timestamptz
+	UpdatedAt           pgtype.Timestamptz
+	Paused              bool
+	Capacity            int32
+	Metrics             []byte
+	MetricsAt           pgtype.Timestamptz
+	UpdateVersion       string
+	UpdateRequestedAt   pgtype.Timestamptz
+	UpdateError         string
+	SelfUpdate          bool
+	WakeEnabled         bool
+	WakeUrl             string
+	WakeHeader          string
+	WakeToken           []byte
+	WakeCooldown        int32
+	WakeNextAt          pgtype.Timestamptz
+	LastWakeAt          pgtype.Timestamptz
+	WakeStatus          int32
+	WakeError           string
+	JobID               uuid.NullUUID
+	CustomLabels        []string
+	AutoLabels          []string
+	MatchLabels         []string
+	UpdatePinned        bool
+	UpdateFailedVersion string
+	BuildCache          []byte
 }
 
 type ActionsRunnerDevice struct {
@@ -318,6 +363,13 @@ type ActionsStep struct {
 	LogLength   int64
 	StartedAt   pgtype.Timestamptz
 	CompletedAt pgtype.Timestamptz
+}
+
+type ActionsStepSummary struct {
+	JobID     uuid.UUID
+	Idx       int32
+	Content   string
+	UpdatedAt pgtype.Timestamptz
 }
 
 type ActionsTasksVersion struct {
@@ -508,6 +560,33 @@ type CommitStatus struct {
 	CreatedAt   pgtype.Timestamptz
 }
 
+type ConnectorAccessRequest struct {
+	ID          uuid.UUID
+	GrantID     uuid.UUID
+	Permissions []byte
+	Repos       []string
+	Destructive bool
+	GitAccess   bool
+	Reason      string
+	Tool        string
+	CreatedAt   pgtype.Timestamptz
+	ExpiresAt   pgtype.Timestamptz
+	DecidedAt   pgtype.Timestamptz
+	Approved    pgtype.Bool
+}
+
+type ConnectorGitCredential struct {
+	ID         uuid.UUID
+	GrantID    uuid.UUID
+	FamilyID   uuid.UUID
+	RepoID     uuid.UUID
+	TokenHash  []byte
+	Write      bool
+	CreatedAt  pgtype.Timestamptz
+	ExpiresAt  pgtype.Timestamptz
+	LastUsedAt pgtype.Timestamptz
+}
+
 type ConnectorGrant struct {
 	ID            uuid.UUID
 	UserID        uuid.UUID
@@ -520,6 +599,14 @@ type ConnectorGrant struct {
 	CreatedAt     pgtype.Timestamptz
 	UpdatedAt     pgtype.Timestamptz
 	LastUsedAt    pgtype.Timestamptz
+	Name          string
+	ExpiresAt     pgtype.Timestamptz
+	GitAccess     bool
+}
+
+type ConnectorWorkflowCommit struct {
+	GrantID   uuid.UUID
+	CommitSha string
 }
 
 type Email struct {
@@ -967,17 +1054,18 @@ type LfsToken struct {
 }
 
 type MfaChallenge struct {
-	ID        uuid.UUID
-	TokenHash []byte
-	Kind      string
-	UserID    uuid.NullUUID
-	Enroll    bool
-	Webauthn  []byte
-	Attempts  int32
-	Ip        string
-	UserAgent string
-	ExpiresAt pgtype.Timestamptz
-	CreatedAt pgtype.Timestamptz
+	ID         uuid.UUID
+	TokenHash  []byte
+	Kind       string
+	UserID     uuid.NullUUID
+	Enroll     bool
+	Webauthn   []byte
+	Attempts   int32
+	Ip         string
+	UserAgent  string
+	ExpiresAt  pgtype.Timestamptz
+	CreatedAt  pgtype.Timestamptz
+	Persistent bool
 }
 
 type MfaRecoveryCode struct {
@@ -1112,6 +1200,7 @@ type OauthRefreshToken struct {
 	CreatedAt pgtype.Timestamptz
 	ExpiresAt pgtype.Timestamptz
 	UsedAt    pgtype.Timestamptz
+	FamilyID  uuid.UUID
 }
 
 type OidcFlow struct {
@@ -1124,6 +1213,7 @@ type OidcFlow struct {
 	SessionID    uuid.NullUUID
 	ReturnTo     string
 	ExpiresAt    pgtype.Timestamptz
+	Persistent   bool
 }
 
 type OidcLink struct {
@@ -1392,6 +1482,7 @@ type Repo struct {
 	PresenceEnabled        bool
 	RefsSeq                int64
 	RefsUpdatedAt          pgtype.Timestamptz
+	HiddenSections         []string
 }
 
 type RepoCollaborator struct {
@@ -1470,15 +1561,18 @@ type RepoUpstream struct {
 }
 
 type Session struct {
-	ID         uuid.UUID
-	TokenHash  []byte
-	UserID     uuid.UUID
-	CsrfToken  string
-	Ip         string
-	UserAgent  string
-	CreatedAt  pgtype.Timestamptz
-	LastSeenAt pgtype.Timestamptz
-	ExpiresAt  pgtype.Timestamptz
+	ID          uuid.UUID
+	TokenHash   []byte
+	UserID      uuid.UUID
+	CsrfToken   string
+	Ip          string
+	UserAgent   string
+	CreatedAt   pgtype.Timestamptz
+	LastSeenAt  pgtype.Timestamptz
+	ExpiresAt   pgtype.Timestamptz
+	Persistent  bool
+	ConfirmedAt pgtype.Timestamptz
+	Name        string
 }
 
 type Setting struct {
@@ -1593,6 +1687,22 @@ type Token struct {
 	HubSessionExpiresAt   pgtype.Timestamptz
 	RemoteSessionMetadata []byte
 	ConnectorGrantID      uuid.NullUUID
+	ConnectorFamilyID     uuid.NullUUID
+	RenewedAt             pgtype.Timestamptz
+	ExpiryNotice          int16
+	ExpiryNoticeAt        pgtype.Timestamptz
+	ExpiryNoticeReadAt    pgtype.Timestamptz
+}
+
+type TrustedDevice struct {
+	ID         uuid.UUID
+	TokenHash  []byte
+	UserID     uuid.UUID
+	Name       string
+	Ip         string
+	UserAgent  string
+	CreatedAt  pgtype.Timestamptz
+	LastUsedAt pgtype.Timestamptz
 }
 
 type UsageCounter struct {
@@ -1622,10 +1732,17 @@ type UserPinnedRepo struct {
 }
 
 type UserPreference struct {
-	UserID    uuid.UUID
-	Theme     string
-	Layout    string
-	UpdatedAt pgtype.Timestamptz
+	UserID         uuid.UUID
+	Theme          string
+	Layout         string
+	UpdatedAt      pgtype.Timestamptz
+	Accent         string
+	Density        string
+	Width          string
+	SidebarNav     string
+	SidebarReading string
+	SplitView      bool
+	SingleKeys     bool
 }
 
 type UserProfile struct {

@@ -1,21 +1,26 @@
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 import { useSession } from "../../api/identity.ts";
-import { useUserPreferences } from "../../api/preferences.ts";
-import { useMeta } from "../../api/useMeta.ts";
-import { applyAppearance } from "./layout.ts";
+import { useSavePreferences, useUserPreferences } from "../../api/preferences.ts";
+import { applyPrefs, type Prefs } from "./prefs.ts";
 
-/** Keeps <html> in step with the server: user preference, then instance default, then console. */
+/** Keeps this page in step with the preferences of the account. */
 export function useAppearance() {
-  const session = useSession();
-  const signedIn = !!session.data;
-  const meta = useMeta();
-  const prefs = useUserPreferences(signedIn);
-  const waiting = session.isPending || (signedIn && prefs.isPending) || meta.isPending;
-  const layout = prefs.data?.layout;
-  const theme = prefs.data?.theme;
-  const instanceLayout = meta.data?.defaultLayout;
+  const prefs = useUserPreferences(!!useSession().data).data;
   useEffect(() => {
-    if (waiting) return;
-    applyAppearance({ layout, theme, instanceLayout });
-  }, [waiting, layout, theme, instanceLayout]);
+    if (prefs) applyPrefs(prefs);
+  }, [prefs]);
+}
+
+/** Changes preferences: at once on this page, then on the account of a signed-in user. A change the server refuses is undone. */
+export function useSetPrefs() {
+  const signedIn = !!useSession().data;
+  const { mutate } = useSavePreferences();
+  return useCallback(
+    (patch: Partial<Prefs>, on?: { onSuccess?: () => void; onError?: (e: Error) => void }) => {
+      applyPrefs(patch);
+      if (signedIn) mutate(patch, on);
+      else on?.onSuccess?.();
+    },
+    [signedIn, mutate],
+  );
 }

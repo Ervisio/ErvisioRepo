@@ -1,100 +1,14 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { fetchLogPage, logRawUrl, logStreamUrl, useJob, type ActionsJob, type ActionsLogLine, type ActionsLogPage, type ActionsStep } from "../../api/actions.ts";
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { logRawUrl, useJob, useLogSearch, type ActionsJob, type ActionsStep } from "../../api/actions.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Button, Icon } from "../../ui/index.ts";
-import { duration, isActive, runState, StatusIcon, type RunState } from "./common.tsx";
-
-// Terminal colour escapes are dropped: the log shows plain text.
-const ESC = String.fromCharCode(27);
-const ansi = new RegExp(`${ESC}\\[[0-9;]*[A-Za-z]`, "g");
-const MAX_RETRIES = 5;
-// The server writes its own failures (planning, scheduling) as "##[error]" rows.
-const ERROR_MARK = "##[error]";
-const GROUP_MARK = "##[group]";
-const END_GROUP_MARK = "##[endgroup]";
-const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
-
-type LogState = { lines: ActionsLogLine[]; complete: boolean; loading: boolean; failed: boolean };
-
-/**
- * Pages of a job log. A finished job is read page by page on demand; a running one is read once
- * and then followed over server-sent events (events "log" and "end"). The stream resumes from the
- * next row index: the browser sends Last-Event-ID on its own reconnects, and a stream that was
- * closed is reopened by hand with from=<next row>.
- */
-function useJobLog(owner: string, name: string, jobId: string, live: boolean, onEnd: () => void) {
-  const [state, setState] = useState<LogState>({ lines: [], complete: false, loading: true, failed: false });
-  const next = useRef(0);
-  const onEndRef = useRef(onEnd);
-  useEffect(() => {
-    onEndRef.current = onEnd;
-  }, [onEnd]);
-
-  const append = useCallback((p: ActionsLogPage) => {
-    const fresh = p.lines.filter((l) => l.index >= next.current);
-    next.current = Math.max(next.current, p.next);
-    setState((s) => ({ ...s, lines: fresh.length ? s.lines.concat(fresh) : s.lines, complete: s.complete || p.complete, loading: false }));
-  }, []);
-
-  const loadMore = useCallback(async () => {
-    setState((s) => ({ ...s, loading: true, failed: false }));
-    try {
-      append(await fetchLogPage(owner, name, jobId, next.current));
-    } catch {
-      setState((s) => ({ ...s, loading: false, failed: true }));
-    }
-  }, [owner, name, jobId, append]);
-
-  useEffect(() => {
-    let closed = false;
-    let source: EventSource | undefined;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let retries = 0;
-
-    function follow() {
-      if (closed) return;
-      const src = new EventSource(logStreamUrl(owner, name, jobId, next.current));
-      source = src;
-      src.addEventListener("log", (ev) => {
-        retries = 0;
-        append(JSON.parse((ev as MessageEvent<string>).data) as ActionsLogPage);
-      });
-      src.addEventListener("end", () => {
-        src.close();
-        setState((s) => ({ ...s, complete: true }));
-        onEndRef.current();
-      });
-      src.onerror = () => {
-        if (src.readyState !== EventSource.CLOSED) return; // the browser is reconnecting with Last-Event-ID
-        if (retries++ >= MAX_RETRIES) {
-          setState((s) => ({ ...s, failed: true }));
-          return;
-        }
-        timer = setTimeout(follow, 3000);
-      };
-    }
-
-    void (async () => {
-      try {
-        const first = await fetchLogPage(owner, name, jobId, 0);
-        if (closed) return;
-        append(first);
-        if (live && !first.complete) follow();
-      } catch {
-        if (!closed) setState((s) => ({ ...s, loading: false, failed: true }));
-      }
-    })();
-
-    return () => {
-      closed = true;
-      source?.close();
-      clearTimeout(timer);
-    };
-  }, [owner, name, jobId, live, append]);
-
-  return { ...state, loadMore };
-}
+import { duration, isActive, runState, StatusIcon, waited, type RunState } from "./common.tsx";
+import { LogRows, type LogView } from "./LogRows.tsx";
+import { parseRow } from "./logtext.ts";
+import { useLogRows, type LogRows as Rows } from "./useLogRows.ts";
+import { WaitText } from "./WaitText.tsx";
+import { BuildCacheLine } from "./BuildCache.tsx";
 
 const PHRASES: Partial<Record<RunState, string>> = {
   success: "job.after.success",
@@ -104,43 +18,113 @@ const PHRASES: Partial<Record<RunState, string>> = {
   in_progress: "job.after.in_progress",
 };
 
-const isFailure = (s: RunState) => s === "failure" || s === "timed_out";
-type Tail = RefObject<HTMLDivElement | null>;
+/** Rows shown when a block opens, and added by each "show more". */
+const FIRST = 500;
+const MORE = 1000;
+/** A running step keeps this many rows on the page while it is followed, and this many once it is not. */
+const FOLLOWED = 2000;
+const UNFOLLOWED = 5000;
 
-export function JobLog({ owner, name, job, actions }: { owner: string; name: string; job: ActionsJob; actions?: ReactNode }) {
+const isFailure = (s: RunState) => s === "failure" || s === "timed_out";
+
+/** A stretch of the log under one heading: a step, or what the runner did before and after them. */
+type Block = { id: string; name: string; from: number; to: number; step?: ActionsStep; state: RunState; live: boolean };
+
+/**
+ * Splits the log by the row ranges of the steps. Rows between two steps go with the earlier one; while
+ * the job runs, the rows past the last known range belong to the step in progress, since the ranges
+ * arrive later than the rows.
+ */
+function blocksOf(job: ActionsJob, steps: ActionsStep[], length: number, names: { setup: string; complete: string }): Block[] {
+  const running = isActive(job.status);
+  const ran = steps.filter((s) => s.logLength > 0).sort((a, b) => a.logIndex - b.logIndex);
+  const current = running ? steps.findLast((s) => s.status === "in_progress") : undefined;
+  const begun = ran.length > 0 || current !== undefined;
+  const last = ran[ran.length - 1];
+  const setupEnd = ran[0]?.logIndex ?? length;
+  const lastEnd = last ? last.logIndex + last.logLength : setupEnd;
+  const outcome = runState(job.status, job.conclusion);
+  const out: Block[] = [
+    { id: "setup", name: names.setup, from: 0, to: setupEnd, state: begun ? "success" : running ? "in_progress" : outcome, live: running && !begun },
+  ];
+  for (const s of steps) {
+    const i = ran.indexOf(s);
+    const live = s === current;
+    let from = i >= 0 ? s.logIndex : lastEnd;
+    let to = i >= 0 ? (ran[i + 1]?.logIndex ?? s.logIndex + s.logLength) : lastEnd;
+    if (live) {
+      from = i >= 0 ? s.logIndex : lastEnd;
+      to = Math.max(length, from);
+    }
+    out.push({ id: String(s.index), name: s.name, from, to, step: s, state: runState(s.status, s.conclusion), live });
+  }
+  if (!running || (begun && !current && steps.every((s) => s.status === "completed"))) {
+    if (length > lastEnd && begun) out.push({ id: "complete", name: names.complete, from: lastEnd, to: length, state: running ? "in_progress" : "success", live: running });
+  }
+  return out;
+}
+
+const hashLine = () => {
+  const m = /^#L(\d+)$/.exec(window.location.hash);
+  return m ? Number(m[1]) - 1 : undefined;
+};
+
+export function JobLog({ owner, name, job, attempt, tools, actions }: { owner: string; name: string; job: ActionsJob; /** Attempt the job is shown in. */ attempt: number; /** Buttons of the header. */ tools?: ReactNode; /** Notes and decisions above the log. */ actions?: ReactNode }) {
   const t = useT("actions");
   const qc = useQueryClient();
   const running = isActive(job.status);
+  const started = job.status === "in_progress" || !running;
   const detail = useJob(owner, name, job.id, running);
-  const log = useJobLog(owner, name, job.id, running, () => void qc.invalidateQueries({ queryKey: ["actions", owner, name] }));
+  const known = detail.data?.job.logLength ?? job.logLength;
+  const rows = useLogRows(owner, name, job.id, job.logExpired ? 0 : known, running, () => void qc.invalidateQueries({ queryKey: ["actions", owner, name] }));
   const [follow, setFollow] = useState(true);
   const [stamps, setStamps] = useState(false);
   const [query, setQuery] = useState("");
-  // Log body of the step being followed: only that box scrolls, never the page.
-  const tail = useRef<HTMLDivElement>(null);
+  const [target, setTarget] = useState(hashLine);
   useEffect(() => {
-    if (running && follow && tail.current && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) tail.current.scrollTop = tail.current.scrollHeight;
-  }, [log.lines.length, running, follow]);
+    const on = () => setTarget(hashLine());
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  const view = useMemo<LogView>(
+    () => ({
+      stamps,
+      target,
+      onPick: (index) => {
+        // The job and the attempt too: the link must hold after a re-run.
+        const url = new URL(window.location.href);
+        url.searchParams.set("job", job.id);
+        url.searchParams.set("attempt", String(attempt));
+        url.hash = `L${index + 1}`;
+        window.history.replaceState(window.history.state, "", url);
+        setQuery("");
+        setTarget(index);
+      },
+    }),
+    [stamps, target, job.id, attempt],
+  );
 
   const steps = detail.data?.steps ?? [];
+  const blocks = steps.length > 0 ? blocksOf(job, steps, rows.length, { setup: t("log.setup"), complete: t("log.complete") }) : [];
+  const failing = blocks.find((b) => isFailure(b.state));
   const state = runState(job.status, job.conclusion);
   const took = duration(job.startedAt, job.completedAt);
   const phrase = took && PHRASES[state] ? t(PHRASES[state], { duration: took }) : t(`state.${state}`);
-  const inStep = (i: number) => steps.some((s) => i >= s.logIndex && i < s.logIndex + s.logLength);
-  const loose = steps.length > 0 ? log.lines.filter((l) => !inStep(l.index)) : log.lines;
-  const flat = steps.length === 0;
-  const view: LogView = { stamps, query: query.trim().toLowerCase() };
+  const queue = waited(job);
+  const text = useDeferredValue(query.trim());
 
   return (
     <section className="ui-box ax-jc" aria-label={t("log.title", { job: job.name })}>
       <header className="ax-jh">
-        <StatusIcon status={job.status} conclusion={job.conclusion} bare />
+        <StatusIcon status={job.status} conclusion={job.conclusion} wait={job.wait?.reason} bare />
         <h2 className="ax-jt">{job.name}</h2>
-        <span className="ui-tm">{[phrase, job.runner || job.runsOn.join(", ")].filter(Boolean).join(" · ")}</span>
+        <span className="ui-tm">
+          {[started ? phrase : "", queue && t("job.waited", { duration: queue }), job.runner || job.runsOn.join(", ")].filter(Boolean).join(" · ")}
+        </span>
         <span className="ax-jr">
           <label className="ax-search">
             <Icon name="search" />
-            <input type="search" value={query} placeholder={t("log.search")} aria-label={t("log.search")} onChange={(e) => setQuery(e.target.value)} />
+            <input type="search" value={query} placeholder={t("log.search")} aria-label={t("log.search")} maxLength={200} onChange={(e) => setQuery(e.target.value)} />
           </label>
           <Button size="sm" icon="clock" aria-pressed={stamps} aria-label={t("log.timestamps")} title={t("log.timestamps")} onClick={() => setStamps(!stamps)} />
           {running && (
@@ -149,99 +133,207 @@ export function JobLog({ owner, name, job, actions }: { owner: string; name: str
               <span>{t("log.follow")}</span>
             </label>
           )}
-          <a className="ui-btn ui-btn-secondary ui-btn-sm" href={logRawUrl(owner, name, job.id)} download>
-            <Icon name="download" />
-            {t("log.raw")}
-          </a>
+          {!job.logExpired && (
+            <a className="ui-btn ui-btn-secondary ui-btn-sm" href={logRawUrl(owner, name, job.id)} download>
+              <Icon name="download" />
+              {t("log.raw")}
+            </a>
+          )}
+          {tools}
         </span>
       </header>
       {actions}
+      {job.retryOf && (
+        <p className="ax-jobact ax-info">
+          <span>{t("job.retried")}</span>
+          <a href={logRawUrl(owner, name, job.retryOf)} target="_blank" rel="noreferrer">{t("job.retriedLog")}</a>
+        </p>
+      )}
+      {job.wait && <p role="status" className="ax-jobact ax-info"><WaitText owner={owner} name={name} job={job} /></p>}
+      <BuildCacheLine owner={owner} name={name} job={job} />
       {job.logExpired && <p role="status" className="ax-logmsg">{t("log.expired")}</p>}
       <div className="ui-in">
-        {!flat && (
+        {text !== "" && !job.logExpired ? (
+          <SearchResults owner={owner} name={name} job={job} text={text} view={view} />
+        ) : blocks.length > 0 ? (
           <ol className="ax-steps" aria-label={t("log.steps")}>
-            {steps.map((s) => (
-              <StepRow
-                key={s.index}
-                step={s}
-                view={view}
-                lines={log.lines.filter((l) => l.index >= s.logIndex && l.index < s.logIndex + s.logLength)}
-                empty={log.loading ? t("log.loading") : s.status === "in_progress" ? t("log.waiting") : t("log.stepEmpty")}
-                tail={s.status === "in_progress" ? tail : undefined}
-              />
+            {blocks.map((b) => (
+              <BlockRow key={b.id} block={b} rows={rows} view={view} expired={job.logExpired} first={b === failing} follow={follow} />
             ))}
           </ol>
+        ) : detail.isPending ? (
+          <p role="status" className="ax-logmsg">{t("log.loading")}</p>
+        ) : (
+          !job.logExpired && started && (
+            <BlockBody block={{ id: "all", name: job.name, from: 0, to: rows.length, state, live: running }} rows={rows} view={view} expired={false} follow={follow} />
+          )
         )}
-        {loose.length > 0 && <LogLines lines={loose} view={view} label={t("log.lines")} tail={flat ? tail : undefined} live={flat && running} />}
-        {flat && loose.length === 0 && !log.failed && <p role="status" className="ax-logmsg">{log.loading ? t("log.loading") : running ? t("log.waiting") : t("log.empty")}</p>}
-        {log.failed && (
-          <p role="alert" className="ax-logmsg ax-err">
-            {t("log.failed")} <Button size="sm" onClick={() => void log.loadMore()}>{t("log.retry")}</Button>
-          </p>
-        )}
-        {!running && !log.complete && !log.loading && !log.failed && (
-          <div className="ax-logmore">
-            <Button onClick={() => void log.loadMore()}>{t("log.more")}</Button>
-          </div>
-        )}
+        {!running && blocks.length === 0 && !detail.isPending && !job.logExpired && rows.length === 0 && state !== "skipped" && <p role="status" className="ax-logmsg">{t("log.empty")}</p>}
       </div>
     </section>
   );
 }
 
-/** What the job header controls: timestamps and the search filter apply to every step. */
-type LogView = { stamps: boolean; query: string };
-
-/** One expandable step: open at first when it failed or is running, or when the search matches it. */
-function StepRow({ step, lines, view, empty, tail }: { step: ActionsStep; lines: ActionsLogLine[]; view: LogView; empty: string; tail?: Tail }) {
-  const t = useT("actions");
-  const state = runState(step.status, step.conclusion);
+/** One expandable block: open at first when it is the failing step, is running or holds the linked row. */
+function BlockRow({ block: b, rows, view, expired, first, follow }: { block: Block; rows: Rows; view: LogView; expired: boolean; first: boolean; follow: boolean }) {
   const [picked, setPicked] = useState<boolean>();
-  const hit = view.query !== "" && lines.some((l) => l.content.toLowerCase().includes(view.query));
-  const open = picked ?? (isFailure(state) || state === "in_progress" || hit);
-  const body = `ax-step-${step.index}`;
+  const linked = view.target !== undefined && view.target >= b.from && view.target < b.to;
+  // A new link opens its block again, also after it was closed by hand.
+  const [seen, setSeen] = useState(view.target);
+  if (seen !== view.target) {
+    setSeen(view.target);
+    if (linked) setPicked(undefined);
+  }
+  const open = picked ?? (linked || (view.target === undefined && first) || b.live);
+  const body = `ax-step-${b.id}`;
   return (
     <li className="ax-step">
       <button type="button" className="ax-sum" aria-expanded={open} aria-controls={body} onClick={() => setPicked(!open)}>
         <span className="ax-chv" aria-hidden="true"><Icon name="right" /></span>
-        <StatusIcon status={step.status} conclusion={step.conclusion} bare />
-        <span className="ax-sn">{step.name}</span>
-        <span className="ui-tm">{duration(step.startedAt, step.completedAt)}</span>
+        <StatusIcon status={b.live ? "in_progress" : "completed"} conclusion={b.live ? "" : b.state} bare />
+        <span className="ax-sn">{b.name}</span>
+        {b.step && <span className="ui-tm">{duration(b.step.startedAt, b.step.completedAt)}</span>}
       </button>
       {open && (
         <div className="ax-sp" id={body}>
-          {lines.length > 0 ? <LogLines lines={lines} view={view} label={t("log.stepLines", { step: step.name })} tail={tail} live={state === "in_progress"} /> : <p className="ax-note">{empty}</p>}
+          <BlockBody block={b} rows={rows} view={view} expired={expired} follow={follow} />
         </div>
       )}
     </li>
   );
 }
 
-/** Log rows in a dark mono block: "##[group]" rows in the accent, "##[error]" rows highlighted. */
-function LogLines({ lines, view, label, tail, live }: { lines: ActionsLogLine[]; view: LogView; label: string; tail?: Tail; live?: boolean }) {
+/** Part of a block shown at first: around the linked row, the end of a failed or running one, else its start. */
+function firstWindow(b: Block, target?: number): [number, number] {
+  if (target !== undefined && target >= b.from && target < b.to) return [Math.max(b.from, target - 100), Math.min(b.to, target + FIRST - 100)];
+  if (b.live || isFailure(b.state)) return [Math.max(b.from, b.to - FIRST), b.to];
+  return [b.from, Math.min(b.to, b.from + FIRST)];
+}
+
+/**
+ * The rows of a block. It says which of the three empty states it is in: deleted with the log, still
+ * loading, or really without output.
+ */
+function BlockBody({ block: b, rows, view, expired, follow }: { block: Block; rows: Rows; view: LogView; expired: boolean; follow: boolean }) {
   const t = useT("actions");
-  const rows = lines
-    .map((l) => {
-      const raw = l.content.replace(ansi, "");
-      const error = raw.startsWith(ERROR_MARK);
-      const group = raw.startsWith(GROUP_MARK) || raw.startsWith(END_GROUP_MARK);
-      return { l, error, group, text: error ? raw.slice(ERROR_MARK.length) : raw };
-    })
-    .filter((r) => !view.query || r.text.toLowerCase().includes(view.query));
+  const [range, setRange] = useState(() => firstWindow(b, view.target));
+  const [aim, setAim] = useState(view.target);
+  if (aim !== view.target) {
+    setAim(view.target);
+    if (view.target !== undefined && view.target >= b.from && view.target < b.to && (view.target < range[0] || view.target >= range[1])) setRange(firstWindow(b, view.target));
+  }
+  // A step that just ended goes on showing its last rows.
+  const [live, setLive] = useState(b.live);
+  if (live !== b.live) {
+    setLive(b.live);
+    if (!b.live) setRange([Math.max(b.from, b.to - FOLLOWED), b.to]);
+  }
+  const start = Math.max(b.from, Math.min(range[0], b.to));
+  const from = b.live && follow ? Math.max(start, b.to - FOLLOWED) : start;
+  const to = !b.live ? Math.min(range[1], b.to) : follow ? b.to : Math.min(b.to, Math.max(range[1], from + UNFOLLOWED));
+  const { load, version } = rows;
+  useEffect(() => {
+    if (!expired && to > from) load(from, to);
+  }, [expired, load, from, to]);
+
+  const box = useRef<HTMLDivElement>(null);
+  const shown = useMemo(() => rows.slice(from, to), [rows, from, to]);
+  // Only the box scrolls: to the linked row, to the end of a failed or running step.
+  const placed = useRef<string>(undefined);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || shown.length === 0) return;
+    if (b.live) {
+      if (follow) el.scrollTop = el.scrollHeight;
+      return;
+    }
+    const key = view.target !== undefined && view.target >= from && view.target < to ? `L${view.target}` : isFailure(b.state) ? "end" : "start";
+    if (placed.current === key || !rows.has(from, to)) return;
+    placed.current = key;
+    if (key === "end") el.scrollTop = el.scrollHeight;
+    else if (key !== "start") {
+      const line = el.querySelector<HTMLElement>(`#L${(view.target ?? 0) + 1}`);
+      if (line) {
+        el.scrollTop += line.getBoundingClientRect().top - el.getBoundingClientRect().top - el.clientHeight / 3;
+        el.scrollIntoView({ block: "nearest" });
+      }
+    }
+  }, [shown, version, b.live, b.state, follow, view.target, from, to, rows]);
+
+  if (expired) return <p className="ax-note">{t("log.expiredStep")}</p>;
+  if (rows.failed && shown.length === 0) {
+    return (
+      <p role="alert" className="ax-logmsg ax-err">
+        {t("log.failed")} <Button size="sm" onClick={rows.retry}>{t("log.retry")}</Button>
+      </p>
+    );
+  }
+  if (b.to <= b.from || shown.length === 0) {
+    const loading = b.to > b.from && !b.live;
+    return <p role="status" className="ax-note">{t(loading ? "log.loading" : b.live ? "log.waiting" : b.state === "skipped" ? "log.stepSkipped" : "log.stepEmpty")}</p>;
+  }
+  const earlier = from - b.from;
+  const later = b.to - to;
   return (
-    <div ref={tail} className="ax-log" role="log" aria-label={label} tabIndex={0}>
-      {rows.map(({ l, error, group, text }) => {
-        const at = new Date(l.time);
-        return (
-          <div key={l.index} className={error ? "ax-l ax-e" : group ? "ax-l ax-g" : "ax-l"}>
-            <span className="ax-n" aria-hidden="true">{l.index + 1}</span>
-            {view.stamps && !Number.isNaN(at.getTime()) && <span className="ax-t">{clock.format(at)}</span>}
-            <span className="ax-tx">{text}</span>
-          </div>
-        );
-      })}
-      {rows.length === 0 && <p className="ax-logmsg">{t("log.noMatch")}</p>}
-      {live && <span className="ax-cur" aria-hidden="true" />}
-    </div>
+    <LogRows
+      rows={shown}
+      view={view}
+      label={t("log.stepLines", { step: b.name })}
+      boxRef={box}
+      live={b.live}
+      before={
+        earlier > 0 && (
+          <button type="button" className="ax-more" onClick={() => {
+            const next = Math.max(b.from, from - MORE);
+            load(next, from);
+            setRange([next, to]);
+          }}>
+            {t("log.earlier", { n: Math.min(MORE, earlier), left: earlier })}
+          </button>
+        )
+      }
+      after={
+        <>
+          {later > 0 && (
+            <button type="button" className="ax-more" onClick={() => setRange([from, Math.min(b.to, to + MORE)])}>
+              {t("log.later", { n: Math.min(MORE, later), left: later })}
+            </button>
+          )}
+          {rows.failed && (
+            <p role="alert" className="ax-logmsg ax-err">
+              {t("log.failed")} <Button size="sm" onClick={rows.retry}>{t("log.retry")}</Button>
+            </p>
+          )}
+        </>
+      }
+    />
+  );
+}
+
+/** Matches in the whole log, also in the parts not on the page; a line number goes to its place. */
+function SearchResults({ owner, name, job, text, view }: { owner: string; name: string; job: ActionsJob; text: string; view: LogView }) {
+  const t = useT("actions");
+  const found = useLogSearch(owner, name, job.id, text);
+  const rows = useMemo(() => (found.data?.pages ?? []).flatMap((p) => p.lines.map(parseRow)).filter((r) => r.kind !== "hidden"), [found.data]);
+  if (found.isPending) return <p role="status" className="ax-logmsg">{t("log.searching")}</p>;
+  if (found.isError) {
+    return (
+      <p role="alert" className="ax-logmsg ax-err">
+        {t("log.failed")} <Button size="sm" onClick={() => void found.refetch()}>{t("log.retry")}</Button>
+      </p>
+    );
+  }
+  if (rows.length === 0) return <p role="status" className="ax-logmsg">{t("log.noMatch")}</p>;
+  return (
+    <>
+      <p role="status" className="ax-logmsg">{t(rows.length === 1 ? "log.matches.one" : "log.matches.other", { n: found.hasNextPage ? `${rows.length}+` : rows.length })}</p>
+      <LogRows
+        rows={rows}
+        view={view}
+        label={t("log.search")}
+        fold={false}
+        after={found.hasNextPage && <button type="button" className="ax-more" disabled={found.isFetchingNextPage} onClick={() => void found.fetchNextPage()}>{t("log.moreMatches")}</button>}
+      />
+    </>
   );
 }

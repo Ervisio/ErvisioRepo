@@ -32,12 +32,16 @@ type MergeResult struct {
 // database but no ref. base forces the merge base (a commit); empty lets
 // git compute it.
 func MergeTree(ctx context.Context, repoPath string, env []string, ours, theirs, base string) (MergeResult, error) {
+	return mergeTree(ctx, repoPath, env, ours, theirs, base)
+}
+
+func mergeTree(ctx context.Context, repoPath string, env []string, ours, theirs, base string, flags ...string) (MergeResult, error) {
 	for _, id := range []string{ours, theirs} {
 		if err := ValidateObjectID(id); err != nil {
 			return MergeResult{}, err
 		}
 	}
-	args := []string{"merge-tree", "--write-tree", "-z", "--name-only", "--no-messages"}
+	args := append([]string{"merge-tree", "--write-tree", "-z", "--name-only", "--no-messages"}, flags...)
 	if base != "" {
 		if err := ValidateObjectID(base); err != nil {
 			return MergeResult{}, err

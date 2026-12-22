@@ -196,7 +196,7 @@ its place.
 | `GET .../actions/runs/{id}`, `.../attempts/{n}` | yes | |
 | `GET .../actions/runs/{id}/jobs`, `.../attempts/{n}/jobs` | yes | With steps (`number` from 1). Jobs waiting for their `needs` are `pending`. |
 | `POST .../actions/runs/{id}/rerun`, `/cancel` | yes | `rerun` needs a completed run, `cancel` a running one (`409` otherwise). |
-| `POST .../actions/runs/{id}/rerun-failed-jobs` | no | `422`: only whole runs can be re-run. |
+| `POST .../actions/runs/{id}/rerun-failed-jobs`, `POST .../actions/jobs/{id}/rerun` | yes | A new attempt with those jobs and the ones that need them; the others are carried over. The run must be completed, the job of its last attempt. |
 | `DELETE .../actions/runs/{id}` | no | Runs cannot be deleted. |
 | `GET .../actions/runs/{id}/logs` | yes | Zip of the latest attempt: `<n>_<job>.txt` and `<job>/<step>_<name>.txt`, as GitHub. Served directly (no redirect). |
 | `GET .../actions/jobs/{id}`, `GET .../actions/jobs/{id}/logs` | yes | The log is plain text, served directly. |
@@ -260,6 +260,29 @@ See [GitHub Apps](#github-apps) below for the authentication.
 Commit search, gists, notifications, events, packages, projects,
 deployments, webhooks (use `/api/v1/.../hooks`), collaborators management,
 teams, App manifests and the marketplace.
+
+### Web addresses
+
+The web UI also understands the addresses of GitHub's pages, so links in
+READMEs, scripts and answers of AI assistants keep working when only the host
+changes. Pages:
+
+| Address | Opens |
+|---|---|
+| `/{owner}/{repo}/blob/{ref}/{path}`, `/tree/…`, `/blame/…`, `/edit/…`, `/commits/…` | the file, folder, blame, editor or history; branch and tag names may contain slashes or be written in full (`refs/heads/main`), the line in `#L10` is kept |
+| `/{owner}/{repo}/pull/{n}`, `/pull/{n}/files`, `/commits`, `/checks` | the pull request and its tab |
+| `/{owner}/{repo}/compare/{base}...{head}` | the comparison |
+| `/{owner}/{repo}/releases/latest`, `/actions/workflows/{file}`, `/labels/{name}` | the latest release, the runs of a workflow, the issues with a label |
+| `/{owner}` | the profile, or the organization |
+
+Files, with the permissions of the session or access token that asks:
+
+| Address | Answers |
+|---|---|
+| `/{owner}/{repo}/raw/{ref}/{path}` | redirect to the raw file |
+| `/{owner}/{repo}/archive/{ref}.zip`, `.tar.gz` | redirect to the source archive |
+| `/{owner}/{repo}/releases/download/{tag}/{file}`, `/releases/latest/download/{file}` | redirect to the release file |
+| `/{owner}/{repo}/pull/{n}.diff`, `.patch` | the changes as text |
 
 ## GraphQL (`/api/graphql`)
 
@@ -342,7 +365,7 @@ environment work as well. Inside a clone whose remote points at the host,
 | `gh label create`, `edit`, `delete`, `clone` | yes | REST. |
 | `gh api <REST path>` (also `--paginate`), `gh api graphql` | yes | |
 | `gh search repos`, `issues`, `prs`, `code` | partial | REST `/search/*`; `issues`, `prs` and `code` need `--repo`. `gh search commits` is not available. |
-| `gh run list`, `view` (also `--log`), `watch`, `rerun`, `cancel`, `download` | yes | REST `/actions/*`. `rerun --failed` is refused (`422`). Imported GitHub runs show their GitHub link only. |
+| `gh run list`, `view` (also `--log`), `watch`, `rerun`, `cancel`, `download` | yes | REST `/actions/*`. `rerun --failed` and `rerun --job` repeat only those jobs and the ones that need them. Imported GitHub runs show their GitHub link only. |
 | `gh workflow list`, `view`, `run` | yes | `enable`/`disable` are not available. |
 | `gh secret list`, `set`, `delete`; `gh variable list`, `get`, `set`, `delete` | yes | Repository scope only. |
 | `gh gist`, `gh codespace`, `gh project` | no | Not implemented. |

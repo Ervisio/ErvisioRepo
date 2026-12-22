@@ -4,7 +4,7 @@ import { useSession } from "../../api/identity.ts";
 import { useUserStarred } from "../../api/profile.ts";
 import { useMyRepos, type Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
-import { Page } from "../../ui/index.ts";
+import { Icon, Page } from "../../ui/index.ts";
 import { CreateRepoDialog, RepoRows } from "./RepoList.tsx";
 
 export type MyReposView = "personal" | "orgs" | "stars";
@@ -29,19 +29,30 @@ export function MyReposPage({ view }: { view?: MyReposView }) {
   const query = view === "stars" ? pick(stars, starred) : view === "personal" ? pick(repos.data && personal, repos) : view === "orgs" ? pick(repos.data && orgs, repos) : repos;
   return (
     <Page section="code" title={t("mine.title")} quiet>
-      <header className="px-h">
-        <p className="px-t" aria-hidden="true">{t("mine.title")}</p>
-        <nav className="ui-seg" aria-label={t("mine.views")}>
-          {views.map((v) => (
-            <Link key={v.id ?? "all"} to="/repos" search={{ view: v.id }} className="ui-segi" aria-current={view === v.id ? "page" : undefined}>
-              {v.label}
-              {v.count !== undefined && <span className="ui-n">{v.count}</span>}
+      <RepoRows
+        key={view ?? "all"}
+        query={query}
+        showOwner
+        lead={
+          <nav className="ui-seg" aria-label={t("mine.views")}>
+            {views.map((v) => (
+              <Link key={v.id ?? "all"} to="/repos" search={{ view: v.id }} className="ui-segi" aria-current={view === v.id ? "page" : undefined}>
+                {v.label}
+                {v.count !== undefined && <span className="ui-n">{v.count}</span>}
+              </Link>
+            ))}
+          </nav>
+        }
+        action={
+          <>
+            <Link to="/new/import" className="ui-btn ui-btn-secondary" aria-label={t("create.importShort")} title={t("create.importShort")}>
+              <Icon name="download" />
+              <span className="rl-imp">{t("create.importShort")}</span>
             </Link>
-          ))}
-        </nav>
-        <span className="px-new"><CreateRepoDialog /></span>
-      </header>
-      <RepoRows key={view ?? "all"} query={query} showOwner pin={view !== "stars"} />
+            <CreateRepoDialog />
+          </>
+        }
+      />
     </Page>
   );
 }

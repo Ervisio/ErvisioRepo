@@ -146,6 +146,7 @@ type RepoAccess interface {
 type Browser interface {
 	DiffRange(ctx context.Context, repo gitbrowse.Repo, from, to string, paths []string) (gitbrowse.Diff, error)
 	ChangedFiles(ctx context.Context, repo gitbrowse.Repo, from, to string) ([]gitbrowse.FileChange, error)
+	Patch(ctx context.Context, repo gitbrowse.Repo, q gitbrowse.PatchQuery) (gitbrowse.PatchPage, error)
 	CommitRange(ctx context.Context, repo gitbrowse.Repo, from, to string, offset, limit int) ([]gitbrowse.Commit, bool, error)
 	Identity(ctx context.Context, userID uuid.UUID) ([]string, error)
 	Blob(ctx context.Context, repo gitbrowse.Repo, ref, path string) (gitbrowse.Blob, error)
@@ -163,6 +164,9 @@ type Issues interface {
 // Protection evaluates the merge requirements (*protection.Engine).
 type Protection interface {
 	PullRequestStatus(ctx context.Context, in protection.PRInput) (protection.PRStatus, error)
+	// CheckConnectorMerge refuses an AI connection the merge of workflow
+	// changes it made itself and may not make any more.
+	CheckConnectorMerge(ctx context.Context, who auth.Principal, path, base, head string) error
 }
 
 // Options configures a Service.

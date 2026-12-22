@@ -1,7 +1,6 @@
 package mcp
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,27 +23,50 @@ type tool struct {
 	method, route string
 	// always lists the tool whatever the grant (it checks each request).
 	always bool
+	// also is a permission ("name:level") needed besides the one of route.
+	also string
+	// git tools need the Git switch of the connection.
+	git bool
+	// writes marks a tool that is not read-only although its route is.
+	writes bool
 	// destructive tools also need the grant's destructive flag.
 	destructive bool
-	idempotent  bool
-	props       map[string]any
-	required    []string
-	run         func(c *call, a args) (any, error)
+	// mayDestroy tools do something destructive with some arguments: the
+	// API refuses those without the flag, and the hint follows it.
+	mayDestroy bool
+	idempotent bool
+	props      map[string]any
+	required   []string
+	// fix adapts arguments of other tools before they are checked.
+	fix func(a args)
+	run func(c *call, a args) (any, error)
 }
 
 // allowed reports whether the grant of p lets it use t.
 func (t *tool) allowed(p auth.Principal) bool {
+	return (!t.git || p.Connector != nil && p.Connector.GitAccess) && t.missing(p) == nil
+}
+
+// missing is what the grant of p lacks to use t, apart from the Git switch;
+// nil when nothing.
+func (t *tool) missing(p auth.Principal) *auth.ConnectorDenied {
 	if t.destructive && !p.AllowsDestructive() {
-		return false
+		return auth.DeniedDestructive("")
 	}
 	if t.always {
-		return true
+		return nil
 	}
 	need, ok := auth.ConnectorNeed(t.method, samplePath(t.route))
 	if !ok {
-		return false
+		return &auth.ConnectorDenied{Status: http.StatusForbidden, Msg: "this operation is not available to connectors"}
 	}
-	return need == "" || p.ConnectorAllows(need, levelOf(t.method))
+	if level := levelOf(t.method); need != "" && !p.ConnectorAllows(need, level) {
+		return auth.DeniedPermission(need, level, "")
+	}
+	if name, level, ok := strings.Cut(t.also, ":"); ok && !p.ConnectorAllows(name, level) {
+		return auth.DeniedPermission(name, level, "")
+	}
+	return nil
 }
 
 func levelOf(method string) string {
@@ -72,34 +94,25 @@ func samplePath(route string) string {
 	return b.String()
 }
 
-func (t *tool) sdkTool() *sdk.Tool {
-	read := t.method != "" && levelOf(t.method) == authz.AppRead
-	destructive := t.destructive
-	openWorld := false
-	schema := map[string]any{"type": "object", "properties": t.props, "additionalProperties": false}
+// sdkTool is the entry of tools/list for a grant with or without the
+// destructive flag. Hints equal to their default are left out.
+func (t *tool) sdkTool(destructive bool) *sdk.Tool {
+	hints := &sdk.ToolAnnotations{ReadOnlyHint: t.method != "" && !t.writes && levelOf(t.method) == authz.AppRead}
+	if !hints.ReadOnlyHint {
+		destroys, openWorld := t.destructive || t.mayDestroy && destructive, false
+		hints.DestructiveHint, hints.OpenWorldHint, hints.IdempotentHint = &destroys, &openWorld, t.idempotent
+	}
+	// Unknown arguments are refused by parseArgs, which says more than
+	// additionalProperties would.
+	schema := map[string]any{"type": "object", "properties": t.props}
 	if len(t.required) > 0 {
 		schema["required"] = t.required
 	}
-	return &sdk.Tool{Name: t.name, Title: t.title, Description: t.desc, InputSchema: schema,
-		Annotations: &sdk.ToolAnnotations{Title: t.title, ReadOnlyHint: read, DestructiveHint: &destructive,
-			IdempotentHint: t.idempotent || read, OpenWorldHint: &openWorld}}
+	return &sdk.Tool{Name: t.name, Title: t.title, Description: t.desc, InputSchema: schema, Annotations: hints}
 }
 
 // args are the decoded arguments of a tool call.
 type args map[string]any
-
-func parseArgs(raw []byte) (args, error) {
-	a := args{}
-	if len(bytes.TrimSpace(raw)) == 0 || string(bytes.TrimSpace(raw)) == "null" {
-		return a, nil
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	if err := dec.Decode(&a); err != nil {
-		return nil, errors.New("the arguments must be a JSON object")
-	}
-	return a, nil
-}
 
 func (a args) has(k string) bool { _, ok := a[k]; return ok && a[k] != nil }
 
@@ -120,6 +133,18 @@ func (a args) str(k string) string {
 func (a args) raw(k string) string {
 	s, _ := a[k].(string)
 	return s
+}
+
+// strs returns the non-empty strings of the list argument k.
+func (a args) strs(k string) []string {
+	list, _ := a[k].([]any)
+	var out []string
+	for _, v := range list {
+		if s, _ := v.(string); strings.TrimSpace(s) != "" {
+			out = append(out, strings.TrimSpace(s))
+		}
+	}
+	return out
 }
 
 // need returns argument k, which must be a non-empty string.
@@ -178,49 +203,39 @@ func (a args) repo() (string, string, error) {
 	return owner, strings.TrimSuffix(name, ".git"), nil
 }
 
-func textResult(v any) *sdk.CallToolResult {
-	var text string
-	switch t := v.(type) {
-	case string:
-		text = t
-	case json.RawMessage:
-		text = string(t)
-	default:
-		b, err := json.Marshal(v)
-		if err != nil {
-			return errorResult("cannot encode the result")
-		}
-		text = string(b)
-	}
-	return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: text}}}
-}
-
-func errorResult(msg string) *sdk.CallToolResult {
-	return &sdk.CallToolResult{IsError: true, Content: []sdk.Content{&sdk.TextContent{Text: msg}}}
-}
-
 // Schema helpers.
 
-func pStr(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
-
-func pEnum(desc string, values ...string) map[string]any {
-	return map[string]any{"type": "string", "description": desc, "enum": values}
+func pType(typ, desc string) map[string]any {
+	if desc == "" {
+		return map[string]any{"type": typ} // the name says it all
+	}
+	return map[string]any{"type": typ, "description": desc}
 }
 
-func pInt(desc string) map[string]any { return map[string]any{"type": "integer", "description": desc} }
+func pStr(desc string) map[string]any { return pType("string", desc) }
 
-func pBool(desc string) map[string]any { return map[string]any{"type": "boolean", "description": desc} }
+func pEnum(desc string, values ...string) map[string]any {
+	p := pType("string", desc)
+	p["enum"] = values
+	return p
+}
+
+func pInt(desc string) map[string]any { return pType("integer", desc) }
+
+func pBool(desc string) map[string]any { return pType("boolean", desc) }
 
 func pStrs(desc string) map[string]any {
-	return map[string]any{"type": "array", "description": desc, "items": map[string]any{"type": "string"}}
+	p := pType("array", desc)
+	p["items"] = map[string]any{"type": "string"}
+	return p
 }
 
 var (
-	propRepo    = pStr(`Repository as "owner/name"`)
-	propRef     = pStr("Branch, tag or commit SHA; the default branch when omitted")
-	propPage    = pInt("Page number, from 1 (default 1)")
-	propPerPage = pInt("Items per page, 1-100 (default 30)")
-	propNumber  = pInt("Issue or pull request number")
+	propRepo    = pStr("owner/name")
+	propRef     = pStr("Branch, tag or SHA; default branch if omitted")
+	propPage    = pInt("")
+	propPerPage = pInt("Max 100, default 30")
+	propNumber  = pInt("")
 )
 
 // props merges property maps.

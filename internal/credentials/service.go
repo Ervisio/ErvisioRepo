@@ -20,6 +20,7 @@ import (
 
 	"github.com/Ervisio/ErvisioRepo/internal/audit"
 	"github.com/Ervisio/ErvisioRepo/internal/auth"
+	"github.com/Ervisio/ErvisioRepo/internal/config"
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
 )
 
@@ -58,7 +59,7 @@ type Service struct {
 	pool   *pgxpool.Pool
 	q      *dbgen.Queries
 	log    *slog.Logger
-	maxTTL time.Duration
+	maxTTL func() time.Duration
 	now    func() time.Time
 	// device limits wrong user codes and device code requests.
 	device *auth.Limiter
@@ -71,6 +72,9 @@ type Service struct {
 	// mcpEnabled and dynamicRegistration are mcp.enabled and
 	// mcp.dynamic_registration.
 	mcpEnabled, dynamicRegistration bool
+	// callsPerHour is mcp.calls_per_hour, shown with the usage of a
+	// connection (internal/mcp enforces it).
+	callsPerHour int
 	// register limits the dynamic client registrations per IP.
 	register *auth.Limiter
 }
@@ -81,6 +85,8 @@ type Options struct {
 	Log  *slog.Logger
 	// TokenMaxTTL bounds the lifetime of access tokens (auth.token_max_ttl).
 	TokenMaxTTL time.Duration
+	// Policy, when set, replaces TokenMaxTTL with the value in force.
+	Policy *config.AuthPolicy
 	// PublicURL is the external base URL of the server.
 	PublicURL string
 	// AppRegistration is who may register OAuth apps
@@ -91,7 +97,10 @@ type Options struct {
 	// themselves (mcp.dynamic_registration).
 	MCPEnabled             bool
 	MCPDynamicRegistration bool
-	Now                    func() time.Time
+	// MCPCallsPerHour is the tool call limit of a connection
+	// (mcp.calls_per_hour).
+	MCPCallsPerHour int
+	Now             func() time.Time
 }
 
 // New returns a Service.
@@ -108,16 +117,21 @@ func New(o Options) *Service {
 	if u, err := url.Parse(o.PublicURL); err == nil {
 		host = u.Hostname()
 	}
+	maxTTL := func() time.Duration { return o.TokenMaxTTL }
+	if o.Policy != nil {
+		maxTTL = func() time.Duration { return time.Duration(o.Policy.Get().TokenMaxTTL) }
+	}
 	device := auth.NewLimiter(auth.LimiterConfig{FreeFailuresAccount: 5, FreeFailuresIP: 10,
 		BackoffBase: 2 * time.Second, BackoffMax: 5 * time.Minute, ActionsPerHour: 60}, now)
 	register := auth.NewLimiter(auth.LimiterConfig{ActionsPerHour: connectorRegistrationsPerHour}, now)
-	return &Service{pool: o.Pool, q: dbgen.New(o.Pool), log: log, maxTTL: o.TokenMaxTTL, now: now,
+	return &Service{pool: o.Pool, q: dbgen.New(o.Pool), log: log, maxTTL: maxTTL, now: now,
 		device: device, host: host, appRegistration: o.AppRegistration, issuer: strings.TrimRight(o.PublicURL, "/"),
-		mcpEnabled: o.MCPEnabled, dynamicRegistration: o.MCPDynamicRegistration, register: register}
+		mcpEnabled: o.MCPEnabled, dynamicRegistration: o.MCPDynamicRegistration, register: register,
+		callsPerHour: o.MCPCallsPerHour}
 }
 
 // MaxTokenTTL is the longest lifetime of a new token.
-func (s *Service) MaxTokenTTL() time.Duration { return s.maxTTL }
+func (s *Service) MaxTokenTTL() time.Duration { return s.maxTTL() }
 
 func (s *Service) tx(ctx context.Context, fn func(*dbgen.Queries) error) error {
 	tx, err := s.pool.Begin(ctx)
@@ -159,6 +173,14 @@ func ts(t pgtype.Timestamptz) *time.Time {
 
 func pgTime(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
 
+// pgTimeOf is pgTime for an optional time.
+func pgTimeOf(t *time.Time) pgtype.Timestamptz {
+	if t == nil {
+		return pgtype.Timestamptz{}
+	}
+	return pgTime(*t)
+}
+
 func newID() (uuid.UUID, error) {
 	id, err := uuid.NewV7()
 	if err != nil {
@@ -185,6 +207,7 @@ type Token struct {
 	ExpiresAt  time.Time
 	LastUsedAt *time.Time
 	CreatedAt  time.Time
+	RenewedAt  *time.Time // last time its expiry was extended
 }
 
 // NewTokenInput is a request for a token.
@@ -222,7 +245,7 @@ func (s *Service) CreateToken(ctx context.Context, p auth.Principal, in NewToken
 		return CreatedToken{}, ErrAdminScope
 	}
 	now := s.now()
-	if !in.ExpiresAt.After(now) || in.ExpiresAt.After(now.Add(s.maxTTL)) {
+	if !in.ExpiresAt.After(now) || in.ExpiresAt.After(now.Add(s.maxTTL())) {
 		return CreatedToken{}, ErrExpiry
 	}
 	id, err := newID()
@@ -276,7 +299,7 @@ func (s *Service) ListTokens(ctx context.Context, userID uuid.UUID) ([]Token, er
 	out := make([]Token, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, Token{ID: r.ID, Name: r.Name, Hint: r.Hint, Scopes: r.Scopes, ExpiresAt: r.ExpiresAt.Time,
-			LastUsedAt: ts(r.LastUsedAt), CreatedAt: r.CreatedAt.Time})
+			LastUsedAt: ts(r.LastUsedAt), CreatedAt: r.CreatedAt.Time, RenewedAt: ts(r.RenewedAt)})
 	}
 	return out, nil
 }

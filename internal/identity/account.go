@@ -52,11 +52,15 @@ type ProfileInput struct {
 // SessionInfo is an active session of an account.
 type SessionInfo struct {
 	ID         uuid.UUID
+	Name       string // given by the user
 	IP         string
 	UserAgent  string
 	CreatedAt  time.Time
 	LastSeenAt time.Time
-	ExpiresAt  time.Time
+	// ExpiresAt is when the session ends if it is not used before.
+	ExpiresAt time.Time
+	// Temporary sessions end with the browser.
+	Temporary bool
 }
 
 // EmailAddress is an address of an account.
@@ -107,21 +111,24 @@ func (s *Service) UpdateProfile(ctx context.Context, userID uuid.UUID, in Profil
 	return s.User(ctx, userID)
 }
 
-// ChangePassword sets a new password. Accounts that have one must present
-// it; accounts created through an external identity may set a first one.
-// Every session except keep is revoked.
-func (s *Service) ChangePassword(ctx context.Context, userID, keep uuid.UUID, current, next string, c Client) error {
+// ChangePassword sets a new password for p. It needs the current one, or a
+// session confirmed a moment ago. Every other session is revoked and every
+// trusted device forgotten.
+func (s *Service) ChangePassword(ctx context.Context, p auth.Principal, current, next string, c Client) error {
+	userID := p.UserID
 	if err := s.checkPassword(next); err != nil {
 		return err
 	}
-	has, err := s.q.UserHasPassword(ctx, userID)
-	if err != nil {
-		return fmt.Errorf("check password: %w", err)
-	}
-	if has {
-		if err := s.VerifyPassword(ctx, userID, current); err != nil {
+	switch {
+	case current != "":
+		if err := s.VerifyPassword(ctx, userID, current, c); err != nil {
 			return err
 		}
+		if err := s.ConfirmSession(ctx, p); err != nil {
+			return err
+		}
+	case !p.Confirmed(s.now()):
+		return ErrConfirm
 	}
 	hash, err := s.hasher.Hash(ctx, next)
 	if err != nil {
@@ -131,8 +138,11 @@ func (s *Service) ChangePassword(ctx context.Context, userID, keep uuid.UUID, cu
 		if err := q.UpsertPassword(ctx, dbgen.UpsertPasswordParams{UserID: userID, Hash: hash}); err != nil {
 			return fmt.Errorf("store password: %w", err)
 		}
-		if _, err := q.DeleteUserSessionsExcept(ctx, dbgen.DeleteUserSessionsExceptParams{UserID: userID, Keep: keep}); err != nil {
+		if _, err := q.DeleteUserSessionsExcept(ctx, dbgen.DeleteUserSessionsExceptParams{UserID: userID, Keep: p.SessionID}); err != nil {
 			return fmt.Errorf("revoke sessions: %w", err)
+		}
+		if err := dropSignIns(ctx, q, userID); err != nil {
+			return err
 		}
 		return audit.Record(ctx, q, audit.Event{Actor: userID, Action: actionPasswordChanged, TargetType: "user",
 			TargetID: userID.String(), IP: c.IP})
@@ -140,7 +150,7 @@ func (s *Service) ChangePassword(ctx context.Context, userID, keep uuid.UUID, cu
 	if err != nil {
 		return err
 	}
-	s.limiter.Reset(auth.AccountKey(userID.String()))
+	s.limiter.ClearAccount(userID.String())
 	return nil
 }
 
@@ -151,13 +161,20 @@ func (s *Service) ListSessions(ctx context.Context, userID uuid.UUID) ([]Session
 		return nil, fmt.Errorf("list sessions: %w", err)
 	}
 	out := make([]SessionInfo, 0, len(rows))
-	now := s.now()
+	now, life := s.now(), s.sessions.InForce()
 	for _, r := range rows {
-		if r.ExpiresAt.Valid && !r.ExpiresAt.Time.After(now) {
+		idle, maxAge := life.Of(!r.Persistent)
+		ends := r.LastSeenAt.Time.Add(idle)
+		for _, last := range []time.Time{r.CreatedAt.Time.Add(maxAge), r.ExpiresAt.Time} {
+			if last.Before(ends) {
+				ends = last
+			}
+		}
+		if !ends.After(now) {
 			continue
 		}
-		out = append(out, SessionInfo{ID: r.ID, IP: r.Ip, UserAgent: r.UserAgent, CreatedAt: r.CreatedAt.Time,
-			LastSeenAt: r.LastSeenAt.Time, ExpiresAt: r.ExpiresAt.Time})
+		out = append(out, SessionInfo{ID: r.ID, Name: r.Name, IP: r.Ip, UserAgent: r.UserAgent, CreatedAt: r.CreatedAt.Time,
+			LastSeenAt: r.LastSeenAt.Time, ExpiresAt: ends, Temporary: !r.Persistent})
 	}
 	return out, nil
 }
@@ -303,6 +320,9 @@ func (s *Service) ResendEmailVerification(ctx context.Context, userID, emailID u
 	}
 	if err != nil {
 		return fmt.Errorf("get email: %w", err)
+	}
+	if !s.mailOn {
+		return ErrMailDisabled
 	}
 	if err := s.allowAction(c); err != nil {
 		return err

@@ -34,6 +34,7 @@ type Identity interface {
 // problemResponse is an error answer usable by every operation.
 type problemResponse struct {
 	status     int
+	code       string // stable reason, see problem.go
 	detail     string
 	retryAfter int // seconds, sent as Retry-After when > 0
 }
@@ -42,7 +43,11 @@ func (p problemResponse) write(w http.ResponseWriter) error {
 	if p.retryAfter > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(p.retryAfter))
 	}
-	writeProblem(w, p.status, p.detail)
+	code := p.code
+	if code == "" && p.status == http.StatusUnauthorized {
+		code = auth.CodeAuthRequired
+	}
+	writeProblemCode(w, p.status, code, p.detail)
 	return nil
 }
 
@@ -80,30 +85,60 @@ var errIdentityUnavailable = problemResponse{status: http.StatusServiceUnavailab
 // 500 without details.
 func identityProblem(err error) (problemResponse, bool) {
 	var rl *identity.RateLimitError
-	switch {
-	case errors.As(err, &rl):
-		return problemResponse{status: http.StatusTooManyRequests, detail: rl.Error(),
+	if errors.As(err, &rl) {
+		return problemResponse{status: http.StatusTooManyRequests, code: codeRateLimited, detail: rl.Error(),
 			retryAfter: max(1, int(math.Ceil(rl.RetryAfter.Seconds())))}, true
-	case errors.Is(err, identity.ErrInvalidName), errors.Is(err, identity.ErrReservedName),
-		errors.Is(err, identity.ErrInvalidEmail), errors.Is(err, identity.ErrWeakPassword),
-		errors.Is(err, identity.ErrInvalidToken):
-		return problemResponse{status: http.StatusBadRequest, detail: err.Error()}, true
-	case errors.Is(err, identity.ErrInvalidCredentials):
-		return problemResponse{status: http.StatusUnauthorized, detail: err.Error()}, true
-	case errors.Is(err, identity.ErrRegistrationClosed), errors.Is(err, identity.ErrInviteRequired),
-		errors.Is(err, identity.ErrSuspended), errors.Is(err, identity.ErrEmailNotVerified):
-		return problemResponse{status: http.StatusForbidden, detail: err.Error()}, true
-	case errors.Is(err, identity.ErrUsernameTaken):
-		return problemResponse{status: http.StatusConflict, detail: err.Error()}, true
-	case errors.Is(err, identity.ErrNotFound):
+	}
+	if errors.Is(err, identity.ErrNotFound) {
 		return problemResponse{status: http.StatusUnauthorized, detail: "authentication required"}, true
+	}
+	if errors.Is(err, identity.ErrConfirm) {
+		return errConfirm, true
+	}
+	return coded(err, []codedError{
+		{identity.ErrInvalidName, http.StatusBadRequest, codeUsernameInvalid},
+		{identity.ErrReservedName, http.StatusBadRequest, codeUsernameReserved},
+		{identity.ErrInvalidEmail, http.StatusBadRequest, codeEmailInvalid},
+		{identity.ErrWeakPassword, http.StatusBadRequest, codeWeakPassword},
+		{identity.ErrInvalidToken, http.StatusBadRequest, codeLinkInvalid},
+		{identity.ErrInvalidCredentials, http.StatusUnauthorized, codeInvalidCredentials},
+		{identity.ErrRegistrationClosed, http.StatusForbidden, codeRegistrationClosed},
+		{identity.ErrInviteRequired, http.StatusForbidden, codeInviteRequired},
+		{identity.ErrSuspended, http.StatusForbidden, codeSuspended},
+		{identity.ErrEmailNotVerified, http.StatusForbidden, codeEmailNotVerified},
+		{identity.ErrUsernameTaken, http.StatusConflict, codeUsernameTaken},
+		{identity.ErrMailDisabled, http.StatusConflict, codeMailDisabled},
+	})
+}
+
+// codedError is the answer to one known error.
+type codedError struct {
+	err    error
+	status int
+	code   string
+}
+
+// coded finds err in list; the message of a listed error is safe to show.
+func coded(err error, list []codedError) (problemResponse, bool) {
+	for _, c := range list {
+		if errors.Is(err, c.err) {
+			return problemResponse{status: c.status, code: c.code, detail: err.Error()}, true
+		}
 	}
 	return problemResponse{}, false
 }
 
 func clientOf(ctx context.Context) identity.Client {
 	ri := auth.RequestInfoFrom(ctx)
-	return identity.Client{IP: ri.IP, UserAgent: ri.UserAgent}
+	return identity.Client{IP: ri.IP, UserAgent: ri.UserAgent, Devices: ri.Devices}
+}
+
+// signInClient is clientOf with the "keep me signed in" choice of a sign-in
+// request; leaving it out means yes.
+func signInClient(ctx context.Context, remember *bool) identity.Client {
+	c := clientOf(ctx)
+	c.Temporary = remember != nil && !*remember
+	return c
 }
 
 func badRequest(detail string) problemResponse {
@@ -156,7 +191,7 @@ type loginResponse struct {
 }
 
 func (l loginResponse) VisitLoginResponse(w http.ResponseWriter) error {
-	l.cookies.SetSession(w, l.session.Token, l.session.ExpiresAt)
+	l.cookies.SetSession(w, l.session.Token, l.session.CookieExpiry())
 	l.cookies.SetCSRF(w, l.session.CSRFToken)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
@@ -172,8 +207,10 @@ func (s *v1Server) Login(ctx context.Context, req v1gen.LoginRequestObject) (v1g
 		return badRequest("missing body"), nil
 	}
 	ri := auth.RequestInfoFrom(ctx)
+	client := signInClient(ctx, req.Body.Remember)
+	client.Proof = proofOf(req.Body.Proof)
 	if s.mfa != nil {
-		out, err := s.mfa.Login(ctx, req.Body.Login, req.Body.Password, ri.SessionToken, clientOf(ctx))
+		out, err := s.mfa.Login(ctx, req.Body.Login, req.Body.Password, ri.SessionToken, client)
 		if p, ok := mfaProblem(err); ok {
 			return p, nil
 		}
@@ -185,7 +222,7 @@ func (s *v1Server) Login(ctx context.Context, req v1gen.LoginRequestObject) (v1g
 		}
 		return loginResponse{user: userDTO(out.Session.User), session: out.Session.Session, cookies: s.cookies}, nil
 	}
-	res, err := s.identity.Login(ctx, req.Body.Login, req.Body.Password, ri.SessionToken, clientOf(ctx))
+	res, err := s.identity.Login(ctx, req.Body.Login, req.Body.Password, ri.SessionToken, client)
 	if p, ok := identityProblem(err); ok {
 		return p, nil
 	}

@@ -60,7 +60,11 @@ const (
 var ErrForbidden = errors.New("not allowed")
 
 // AppInputError is an invalid field of an OAuth app; the message is shown.
-type AppInputError struct{ Msg string }
+type AppInputError struct {
+	Msg string
+	// Code is a stable reason for the web interface, "" for most.
+	Code string
+}
 
 func (e *AppInputError) Error() string { return e.Msg }
 
@@ -688,7 +692,7 @@ func (s *Service) issueGrantToken(ctx context.Context, q *dbgen.Queries, app OAu
 	}
 	idText := id.String()
 	name += " (OAuth " + idText[len(idText)-8:] + ")"
-	ttl := s.maxTTL
+	ttl := s.maxTTL()
 	if ttl <= 0 {
 		ttl = 90 * 24 * time.Hour
 	}

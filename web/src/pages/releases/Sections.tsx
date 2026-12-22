@@ -81,12 +81,9 @@ function Command({ value, label }: { value: string; label: string }) {
   );
 }
 
-function SectionHead({ id, icon, title, sub, ok, children }: { id: string; icon: IconName; title: string; sub?: ReactNode; ok?: boolean; children?: ReactNode }) {
+function SectionHead({ id, title, sub, children }: { id: string; title: string; sub?: ReactNode; children?: ReactNode }) {
   return (
     <div className="rel-sh">
-      <span className={ok ? "rel-si rel-si-ok" : "rel-si"}>
-        <Icon name={icon} />
-      </span>
       <div className="rel-st">
         <h3 id={id}>{title}</h3>
         {sub && <small>{sub}</small>}
@@ -96,69 +93,39 @@ function SectionHead({ id, icon, title, sub, ok, children }: { id: string; icon:
   );
 }
 
-/** One button for the visitor's platform, one row per other platform, then a link to the file table. */
+/** One button per platform, the one of the visitor first. */
 export function QuickDownload({ repo, r, files }: { repo: Repo; r: Release; files: ReleaseFile[] }) {
   const t = useT("releases");
-  const picks = desktops.map((p) => ({ p, f: preferred(files, p) }));
-  if (picks.every((x) => !x.f)) return null;
+  const picks = desktops.map((p) => ({ p, f: preferred(files, p) })).filter((x) => x.f !== undefined);
+  if (picks.length === 0) return null;
   const order = visitor ? [...picks.filter((x) => x.p === visitor), ...picks.filter((x) => x.p !== visitor)] : picks;
-  const main = order.find((x) => x.f)?.p;
   return (
-    <aside className="ui-box rel-card rel-qk" aria-labelledby="rel-qk-h">
-      <h3 id="rel-qk-h" className="rel-qkl">{t("quick.title")}</h3>
-      {order.map(({ p, f }) => {
-        const os = t(`os.${p}`);
-        if (!f) {
-          return (
-            <div key={p} className="rel-alt rel-off">
-              <Icon name={osIcon[p]} />
-              {os}
-              <span className="ui-tm">{t("quick.unavailable")}</span>
-            </div>
-          );
-        }
-        const href = assetDownloadUrl(repo.owner, repo.name, r.id, f.asset.id);
-        if (p === main) {
-          return (
-            <a key={p} className="ui-btn ui-btn-primary rel-qp" href={href} download={f.asset.name} title={f.asset.name}>
-              <Icon name={osIcon[p]} />
-              {t("quick.primary", { os, size: formatBytes(f.asset.size) })}
-            </a>
-          );
-        }
-        return (
-          <a key={p} className="rel-alt" href={href} download={f.asset.name} title={`${f.asset.name} · ${formatBytes(f.asset.size)}`} aria-label={t("quick.other", { name: f.asset.name, os })}>
-            <Icon name={osIcon[p]} />
-            {os}
-            <ExtLabel f={f} />
-          </a>
-        );
-      })}
-      <a className="rel-more" href={`#${sectionIds.files}`}>{files.length === 1 ? t("quick.all.one") : t("quick.all", { count: files.length })}</a>
-    </aside>
+    <div className="rel-qk" role="group" aria-label={t("quick.title")}>
+      {order.map(({ p, f }, i) => f && (
+        <a key={p} className={i === 0 ? "ui-btn ui-btn-primary" : "ui-btn ui-btn-secondary"} href={assetDownloadUrl(repo.owner, repo.name, r.id, f.asset.id)} download={f.asset.name} title={f.asset.name} aria-label={t("quick.other", { name: f.asset.name, os: t(`os.${p}`) })}>
+          <Icon name={osIcon[p]} />
+          {t(`os.${p}`)}
+          <span>{formatBytes(f.asset.size)}</span>
+        </a>
+      ))}
+    </div>
   );
 }
 
-/** Pills that jump to the sections of the page. */
+/** Links that jump to the sections of the page. */
 export function SectionNav({ files, source, verify, previous }: { files: number; source: boolean; verify: boolean; previous?: string }) {
   const t = useT("releases");
   return (
-    <nav className="rel-nav" aria-label={t("nav.label")}>
+    <nav className="ui-lnks rel-nav" aria-label={t("nav.label")}>
       <a href={`#${sectionIds.files}`}>
         {t("files.title")}
         <span className="rel-nn">{files}</span>
       </a>
       {source && (
-        <a href={`#${sectionIds.source}`}>
-          <Icon name="code" />
-          {t("source.title")}
-        </a>
+        <a href={`#${sectionIds.source}`}>{t("source.title")}</a>
       )}
       {verify && (
-        <a href={`#${sectionIds.verify}`}>
-          <Icon name="shield" />
-          {t("verify.title")}
-        </a>
+        <a href={`#${sectionIds.verify}`}>{t("verify.title")}</a>
       )}
       {previous && (
         <a href={`#${sectionIds.previous}`}>
@@ -182,7 +149,7 @@ export function FilesSection({ repo, r, files, onUpload }: { repo: Repo; r: Rele
   const copySums = () => void navigator.clipboard.writeText(sums).then(() => notify.ok(t("detail.copied")), notify.fail);
   return (
     <section id={sectionIds.files} className="ui-box rel-sec" aria-labelledby="rel-files-h">
-      <SectionHead id="rel-files-h" icon="pkg" title={t("files.title")} sub={sub}>
+      <SectionHead id="rel-files-h" title={t("files.title")} sub={sub}>
         {onUpload && <Button icon="upload" onClick={onUpload}>{t("upload.submit")}</Button>}
         {sums && <Button icon="copy" onClick={copySums}>{t("files.copySums")}</Button>}
       </SectionHead>
@@ -276,7 +243,7 @@ export function SourceSection({ repo, r }: { repo: Repo; r: Release }) {
   );
   return (
     <section id={sectionIds.source} className="ui-box rel-sec" aria-labelledby="rel-source-h">
-      <SectionHead id="rel-source-h" icon="code" title={t("source.title")} sub={sub}>
+      <SectionHead id="rel-source-h" title={t("source.title")} sub={sub}>
         <Link to="/$owner/$name" params={{ owner, name }} search={{ ref: r.tag }} className="ui-btn ui-btn-ghost">
           <Icon name="folder" />
           {t("source.browse")}
@@ -307,7 +274,7 @@ export function VerifySection({ repo, r, verify }: { repo: Repo; r: Release; ver
   const sums = verify.find((f) => isSha256Sums(f.asset.name));
   return (
     <section id={sectionIds.verify} className="ui-box rel-sec" aria-labelledby="rel-verify-h">
-      <SectionHead id="rel-verify-h" icon="shield" ok title={t("verify.title")} sub={verify.length > 0 ? t("verify.sub") : t("verify.subNone")} />
+      <SectionHead id="rel-verify-h" title={t("verify.title")} sub={verify.length > 0 ? t("verify.sub") : t("verify.subNone")} />
       <div className="ui-in rel-sin">
         {verify.length > 0 ? (
           <ul className="rel-rows">

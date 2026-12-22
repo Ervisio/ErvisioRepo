@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { request, toError } from "./http.ts";
 import type { components } from "./schema";
 
@@ -13,12 +13,20 @@ export type Connection = S["Connection"];
 export type ConnectionUpdate = S["ConnectionUpdate"];
 export type ConnectionRepo = S["ConnectionRepo"];
 export type ConnectionOwner = S["ConnectionOwner"];
+export type ConnectionEvent = S["ConnectionEvent"];
+export type ConnectionTest = S["ConnectionTest"];
+export type ConnectorAccessRequest = S["ConnectorAccessRequest"];
+/** How long a connection works from now on. */
+export type Lifetime = S["ConnectorLifetime"];
+export const LIFETIMES: readonly Lifetime[] = ["1h", "1d", "30d", "none"];
 
 export type Level = "none" | "read" | "write";
 export const LEVELS: readonly Level[] = ["none", "read", "write"];
 
 /** Areas the settings page offers (the consent page gets its own list from the server), in display order. */
 export const REPOSITORY_AREAS = ["contents", "issues", "pull_requests", "checks", "statuses", "actions", "secrets", "variables", "administration", "workflows", "deployments"] as const;
+/** Areas the server grants for writing only. */
+export const WRITE_ONLY_AREAS: readonly string[] = ["workflows"];
 export const ACCOUNT_AREAS = ["profile", "notifications", "todos", "orgs", "admin"] as const;
 
 const enc = encodeURIComponent;
@@ -61,6 +69,15 @@ export function parseConnectorQuery(search: string): Omit<ConnectorConsentDecisi
 export const useConnections = () =>
   useQuery({ queryKey: ["user", "connections"], queryFn: () => request<Connection[]>("GET", "/user/connections") });
 
+/** Tool calls and grant changes of a connection, newest first, with its usage. */
+export const useConnectionActivity = (id: string) =>
+  useInfiniteQuery({
+    queryKey: ["user", "connection-activity", id],
+    initialPageParam: "",
+    queryFn: ({ pageParam }) => request<S["ConnectionActivity"]>("GET", `${connectionPath(id)}/activity${pageParam && `?before=${enc(pageParam)}`}`),
+    getNextPageParam: (last) => (last.hasMore ? last.items.at(-1)?.id : undefined),
+  });
+
 export function useUpdateConnection(id: string) {
   const qc = useQueryClient();
   return useMutation({
@@ -77,6 +94,29 @@ export function useRevokeConnection() {
       qc.invalidateQueries({ queryKey: ["user", "connections"] }),
       qc.invalidateQueries({ queryKey: ["admin", "connectors"] }),
     ]),
+  });
+}
+
+/** Tries a read of each area as the connection; nothing changes. */
+export const useTestConnection = (id: string) =>
+  useMutation({ mutationFn: () => request<ConnectionTest>("POST", `${connectionPath(id)}/test`) });
+
+/** Requests of the apps for more access that wait for an answer. */
+export const useAccessRequests = () =>
+  useQuery({ queryKey: ["user", "connector-requests"], queryFn: () => request<ConnectorAccessRequest[]>("GET", "/user/connector-requests") });
+
+export const useAccessRequest = (id: string, enabled: boolean) =>
+  useQuery({ queryKey: ["user", "connector-requests", id], queryFn: () => request<ConnectorAccessRequest>("GET", `/user/connector-requests/${enc(id)}`), enabled });
+
+export function useDecideAccessRequest(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (approve: boolean) => request<ConnectorAccessRequest>("POST", `/user/connector-requests/${enc(id)}`, { approve }),
+    onSuccess: (r) => {
+      qc.setQueryData(["user", "connector-requests", id], r);
+      void qc.invalidateQueries({ queryKey: ["user", "connector-requests"], exact: true });
+      void qc.invalidateQueries({ queryKey: ["user", "connections"] });
+    },
   });
 }
 

@@ -18,6 +18,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/authz"
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
 	"github.com/Ervisio/ErvisioRepo/internal/events"
+	"github.com/Ervisio/ErvisioRepo/internal/gitbrowse"
 )
 
 // obj is a JSON object of a payload.
@@ -73,6 +74,8 @@ type builder struct {
 	org      obj
 	fullName string
 	html     string
+	// gitRepo is the repository for the history reader.
+	gitRepo gitbrowse.Repo
 }
 
 func (s *Service) newBuilder(ctx context.Context) *builder {
@@ -131,6 +134,7 @@ func (b *builder) loadRepo(id uuid.UUID) error {
 		return fmt.Errorf("webhook repository: %w", err)
 	}
 	r := row.Repo
+	b.gitRepo = gitbrowse.Repo{ID: r.ID, OwnerID: r.OwnerID, Name: r.Name, DefaultBranch: r.DefaultBranch}
 	ownerType := "User"
 	if row.OwnerKind == "org" {
 		ownerType = "Organization"
@@ -465,10 +469,21 @@ func (b *builder) items(ev events.Event) ([]item, error) {
 		}
 		for _, u := range p.Updates {
 			created, deleted := zeroSHA(u.Old), zeroSHA(u.New)
+			commits, head, forced := []any{}, any(nil), false
+			if !deleted && len(p.Updates) <= maxPushRefs {
+				commits, head, forced = b.pushCommits(u)
+			}
+			compare := "/compare/" + shortSHA(u.Old) + "..." + shortSHA(u.New)
+			switch { // a side without a commit has nothing to compare with
+			case created:
+				compare = "/commit/" + u.New
+			case deleted:
+				compare = "/commit/" + u.Old
+			}
 			add(events.KindPush, obj{"ref": u.Ref, "before": u.Old, "after": u.New, "created": created,
-				"deleted": deleted, "forced": false, "base_ref": nil,
-				"compare": b.html + "/compare/" + shortSHA(u.Old) + "..." + shortSHA(u.New),
-				"commits": []any{}, "head_commit": nil, "pusher": obj{"name": pusherName, "email": nil}})
+				"deleted": deleted, "forced": forced, "base_ref": nil,
+				"compare": b.html + compare,
+				"commits": commits, "head_commit": head, "pusher": obj{"name": pusherName, "email": nil}})
 			refType, short := refKind(u.Ref)
 			if refType == "" || (!created && !deleted) {
 				continue

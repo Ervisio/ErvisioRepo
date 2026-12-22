@@ -46,6 +46,32 @@ All code changes are marked `Ervisio patch`; new code is in
    to the `git` on PATH, then the usual install folders) goes first in the
    job's PATH, so `shell: bash` finds Git Bash as on GitHub's images.
 
+7. `act/runner/step.go` (`runStepExecutor`), `collectStepSummary` in
+   `ervisio.go`: after each step the content of `GITHUB_STEP_SUMMARY` goes to
+   the logger hooks in the `stepSummary` field. Upstream creates the file and
+   never reads it.
+8. `act/common/git/git.go` (`NewGitCloneExecutor`): no fetch when the action
+   is pinned to a full commit id the clone already has, and the existing copy
+   is used, with a warning, when the fetch fails. Upstream fetches every
+   action in every job, so a GitHub outage failed them all.
+
+9. `Hooks` in `act/runner/ervisio.go`, called from `run_context.go`
+   (`startHostEnvironment`, `startJobContainer`, the clean-up), `step.go`
+   (`runStepExecutor`) and `job_executor.go`: ervisio-runner acts before the
+   job environment is created (it may add volumes to the job container),
+   around every step, when the steps are done, and once the programs of the
+   job are gone but its workspace still exists. The build cache needs them.
+   The clean-up gets a new minute after the last one, which may take longer.
+10. `act/container/host_environment.go`, `process_group_ervisio_unix.go`,
+   `process_tracked_ervisio_linux.go`: cancelling a job on a Linux or macOS
+   host stops the process group of the running step (SIGTERM, SIGKILL after
+   five seconds) instead of its shell only, and on Linux also what earlier
+   steps left in the background, found by `RUNNER_TRACKING_ID` as on GitHub.
+11. `act/runner/expression.go` (`getEvaluatorInputs`): the `inputs` context of
+   a called workflow comes from `event.inputs` whatever the event, since it
+   sees the event of its caller, and boolean inputs may be booleans, not only
+   the text "true".
+
 ## Updating
 
 Copy the new release over this directory, apply the same trimming, re-apply

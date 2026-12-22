@@ -21,6 +21,16 @@
 :root:root .auth-in .ui-input:focus-visible { outline: 0; box-shadow: 0 0 0 2px var(--acc-fill); }
 .auth-in .ui-field > label { font-size: 13px; }
 .auth-error { margin: 0; padding: 10px 12px; border-radius: var(--r-ctl); background: var(--err-s); color: var(--err); font-size: 13px; }
+.auth-check { display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; }
+.auth-check label { display: flex; align-items: flex-start; gap: 8px; min-height: 24px; cursor: pointer; }
+.auth-check input { flex: none; width: 16px; height: 16px; margin: 3px 0 0; accent-color: var(--acc-fill); }
+.auth-in .auth-check .ui-note { margin: 0 0 0 24px; text-align: left; }
+.auth-proof { display: flex; flex-direction: column; gap: 6px; }
+.auth-in .auth-proof .ui-note { margin: 0; text-align: left; }
+.auth-proof progress { width: 100%; height: 4px; border: 0; border-radius: 2px; overflow: hidden; background: var(--raise); accent-color: var(--acc-fill); }
+.auth-proof progress::-webkit-progress-bar { background: var(--raise); }
+.auth-proof progress::-webkit-progress-value { background: var(--acc-fill); }
+.auth-proof progress::-moz-progress-bar { background: var(--acc-fill); }
 .auth-link { color: var(--accent); font-size: 13px; font-weight: 500; }
 .auth-link:hover { text-decoration: underline; }
 .auth-pw { position: relative; }
@@ -73,7 +83,8 @@
 .auth-scope small { color: var(--ink3); font-size: 12.5px; }
 
 /* ---------- Account, organization, audit ---------- */
-.acc-pad { padding: 8px 10px; }
+.acc-pad { padding: 10px 0; }
+:is(.ui-card, .cx-tree, .ui-dialog) .acc-pad { padding: 8px 10px; }
 .acc-form { display: flex; flex-direction: column; gap: 12px; padding: 6px 10px 10px; max-width: 520px; }
 .acc-form.acc-pad { padding: 8px 10px; }
 .acc-inline { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; padding: 6px 10px; }
@@ -82,6 +93,8 @@
 .acc-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .acc-grow { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
 .acc-wrap { flex-wrap: wrap; }
+/* On phones what a row says takes the first line, its buttons the next. */
+@container main (max-width: 520px) { .acc-wrap > .acc-grow:first-child { flex-basis: 100%; } }
 .acc-title { font-weight: 700; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .acc-desc { margin: 0 0 12px; color: var(--ink2); }
 .acc-block { display: flex; flex-direction: column; gap: 10px; padding: 10px; margin: 6px; border-radius: var(--r-ctl); background: var(--raise); font-size: 13.5px; }
@@ -93,7 +106,8 @@
 .acc-code-multi { white-space: pre; overflow-x: auto; }
 .acc-scopes { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px 12px; }
 .acc-scopes legend { padding: 0; margin-bottom: 6px; font-size: 13px; font-weight: 700; }
-.acc-check { display: flex; align-items: center; gap: 8px; font: 500 12.5px var(--mono); }
+.acc-check { display: flex; align-items: center; gap: 8px; font: 400 13.5px var(--font); }
+.acc-device > .ui-icon { flex: none; color: var(--ink2); }
 .acc-toggle { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
 .acc-area { width: 100%; resize: vertical; height: auto; }
 
@@ -178,3 +192,19 @@
 .rn-scope { display: grid; gap: 8px; border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 10px 12px; margin: 0; }
 .rn-scope legend { padding: 0 4px; color: var(--ink2); font-size: 13px; }
 .rn-scope .acc-check { font-family: var(--font); font-size: 13.5px; }
+
+/* ---------- Session expired: sign-in over the page, and the reminder left when it is closed ---------- */
+.auth-notice { margin: 0; padding: 10px 12px; border-radius: var(--r-ctl); background: var(--warn-s); color: var(--ink); font-size: 13px; }
+.auth-dialog { max-width: 440px; }
+.auth-dialog .auth-in { padding: 0; background: transparent; }
+.auth-dialog .ui-note { margin: 0; text-align: center; }
+:root:root .auth-dialog .auth-alt .ui-btn { background: var(--bg); }
+.auth-step { margin: 0; font-size: 15px; font-weight: 600; }
+.auth-expired { position: fixed; left: 50%; bottom: 16px; z-index: 40; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 32px); padding: 8px 8px 8px 14px; border-radius: var(--b-r); background: var(--surface); box-shadow: 0 10px 30px rgba(1, 4, 9, .35), inset 0 0 0 1px var(--line); font-size: 13.5px; }
+.auth-expired > .ui-icon { flex: none; color: var(--warn); }
+
+/* ---------- Notices of the account, above the inbox ---------- */
+.nt-own { display: flex; flex-direction: column; gap: 8px; margin: 0 0 10px; }
+.nt-own-i { display: flex; gap: 10px; padding: 12px; border-radius: var(--b-rc); background: var(--warn-s); font-size: 13.5px; }
+.nt-own-i > .ui-icon { flex: none; margin-top: 2px; color: var(--warn); }
+.nt-own-i p { margin: 0 0 8px; overflow-wrap: anywhere; }

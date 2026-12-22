@@ -1,0 +1,10 @@
+Subject: Il token di accesso "{{.Token}}" scade tra {{.Left}}
+Ciao {{.Username}},
+
+il token di accesso personale "{{.Token}}" ({{.Hint}}…) del tuo account su {{.Instance}} scade tra {{.Left}}, il {{.Date}}.{{if .LastUsed}} È stato usato l'ultima volta il {{.LastUsed}}.{{else}} Non è mai stato usato.{{end}} Dopo quella data i programmi che lo usano non potranno più accedere.
+
+Per tenerlo, apri i tuoi token e scegli Rinnova: il token resta lo stesso, quindi non devi cambiare niente dove è in uso.
+
+{{.Link}}
+
+Se non ti serve più puoi revocarlo dalla stessa pagina, oppure lasciarlo scadere.

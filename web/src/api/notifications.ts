@@ -56,11 +56,20 @@ export function useSetSubjectSubscription(r: SubjectRef) {
   });
 }
 
-export const useUnreadCount = () =>
+/**
+ * Unread notifications: `unread` counts the threads and the notices of the account, `threads` only the first.
+ * `poll`: how often to ask, in milliseconds, while the tab is visible.
+ */
+export const useUnreadCount = (enabled = true, poll: number | false = 60_000) =>
   useQuery({
     queryKey: ["notifications", "count"],
-    queryFn: () => request<S["NotificationCount"]>("GET", "/notifications/count"),
-    refetchInterval: 60_000,
+    queryFn: async () => {
+      const n = await request<S["NotificationCount"]>("GET", "/notifications/count");
+      return { unread: n.unread + (n.accountNotices ?? 0), threads: n.unread };
+    },
+    enabled,
+    refetchInterval: poll,
+    refetchOnWindowFocus: "always",
     retry: false,
   });
 

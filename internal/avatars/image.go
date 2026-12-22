@@ -22,6 +22,24 @@ const (
 	Size = 460
 )
 
+// Variants are the sides, in pixels, of the smaller copies served with ?s=:
+// the ones shown at 20 to 96 CSS pixels on normal and high density screens.
+var Variants = []int{48, 96, 192}
+
+// VariantFor returns the smallest copy that covers px pixels, 0 for the
+// stored image.
+func VariantFor(px int) int {
+	if px <= 0 {
+		return 0
+	}
+	for _, v := range Variants {
+		if px <= v {
+			return v
+		}
+	}
+	return 0
+}
+
 // ErrInvalidImage is returned for a body that is not a PNG, JPEG or GIF image
 // within the limits.
 var ErrInvalidImage = errors.New("avatar must be a PNG, JPEG or GIF image of at most 4096x4096 pixels")
@@ -96,6 +114,27 @@ func scale(src *image.RGBA, n int) *image.RGBA {
 		}
 	}
 	return dst
+}
+
+// resize scales a stored avatar down to n x n and encodes it as PNG.
+func resize(data []byte, n int) ([]byte, error) {
+	src, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("decode avatar: %w", err)
+	}
+	b := src.Bounds()
+	side := min(b.Dx(), b.Dy())
+	if side <= 0 || side > maxSide {
+		return nil, ErrInvalidImage
+	}
+	sq := image.NewRGBA(image.Rect(0, 0, side, side))
+	draw.Draw(sq, sq.Bounds(), src, b.Min, draw.Src)
+	var buf bytes.Buffer
+	enc := png.Encoder{CompressionLevel: png.BestCompression}
+	if err := enc.Encode(&buf, scale(sq, n)); err != nil {
+		return nil, fmt.Errorf("encode avatar: %w", err)
+	}
+	return buf.Bytes(), nil
 }
 
 // avg is the mean of cnt byte values summing to sum, which fits in a byte.

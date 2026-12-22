@@ -1,16 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { api } from "./client.ts";
+import { request } from "./http.ts";
 import type { components } from "./schema";
 
 export type Meta = components["schemas"]["Meta"];
 
-export function useMeta() {
-  return useQuery({
-    queryKey: ["meta"],
-    queryFn: async (): Promise<Meta> => {
-      const { data, error, response } = await api.GET("/meta");
-      if (data) return data;
-      throw new Error(error?.title ?? `HTTP ${response.status}`);
-    },
-  });
-}
+/** What the instance says of itself (version, public URL, registration): it changes only with a restart. */
+export const useMeta = () => useQuery({ queryKey: ["meta"], staleTime: 5 * 60_000, queryFn: () => request<Meta>("GET", "/meta") });

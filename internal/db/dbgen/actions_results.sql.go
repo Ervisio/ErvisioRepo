@@ -46,10 +46,12 @@ func (q *Queries) CompleteActionsCache(ctx context.Context, arg CompleteActionsC
 }
 
 const countRepoActionsArtifacts = `-- name: CountRepoActionsArtifacts :one
-SELECT count(*) FROM actions_artifacts
-WHERE repo_id = $1 AND finalized
-  AND ($2::uuid IS NULL OR run_id = $2::uuid)
-  AND ($3::text IS NULL OR name = $3::text)
+SELECT count(*) FROM actions_artifacts a
+WHERE a.repo_id = $1 AND a.finalized
+  AND ($2::uuid IS NULL OR (a.run_id = $2::uuid AND NOT EXISTS (
+      SELECT 1 FROM actions_artifacts n
+      WHERE n.run_id = a.run_id AND n.name = a.name AND n.finalized AND n.attempt > a.attempt)))
+  AND ($3::text IS NULL OR a.name = $3::text)
 `
 
 type CountRepoActionsArtifactsParams struct {
@@ -94,18 +96,20 @@ func (q *Queries) CountRepoActionsCaches(ctx context.Context, arg CountRepoActio
 
 const createActionsArtifact = `-- name: CreateActionsArtifact :one
 
-INSERT INTO actions_artifacts (repo_id, run_id, job_id, name, mime_type, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6)
-ON CONFLICT (run_id, name) DO UPDATE
+INSERT INTO actions_artifacts (repo_id, run_id, attempt, job_id, name, mime_type, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT (run_id, name, attempt) DO UPDATE
 SET job_id = EXCLUDED.job_id, mime_type = EXCLUDED.mime_type, expires_at = EXCLUDED.expires_at,
-    size = 0, digest = '', storage_key = '', created_at = now()
+    size = 0, digest = '', storage_key = '', finalized = false, finalized_at = NULL, created_at = now()
 WHERE NOT actions_artifacts.finalized
-RETURNING id, repo_id, run_id, job_id, name, mime_type, size, digest, storage_key, finalized, expires_at, created_at, finalized_at
+   OR EXISTS (SELECT 1 FROM actions_jobs j WHERE j.id = actions_artifacts.job_id AND j.superseded)
+RETURNING id, repo_id, run_id, job_id, name, mime_type, size, digest, storage_key, finalized, expires_at, created_at, finalized_at, attempt
 `
 
 type CreateActionsArtifactParams struct {
 	RepoID    uuid.UUID
 	RunID     uuid.UUID
+	Attempt   int32
 	JobID     uuid.NullUUID
 	Name      string
 	MimeType  string
@@ -113,12 +117,14 @@ type CreateActionsArtifactParams struct {
 }
 
 // ---- artifacts ----
-// Creates an artifact, or restarts an upload not finalized yet. A
-// finalized artifact of the same name returns no row.
+// Creates an artifact of a run attempt, or restarts an upload not finalized
+// yet or left by a job that was lost and runs again. Any other finalized
+// artifact of the same name returns no row.
 func (q *Queries) CreateActionsArtifact(ctx context.Context, arg CreateActionsArtifactParams) (ActionsArtifact, error) {
 	row := q.db.QueryRow(ctx, createActionsArtifact,
 		arg.RepoID,
 		arg.RunID,
+		arg.Attempt,
 		arg.JobID,
 		arg.Name,
 		arg.MimeType,
@@ -139,6 +145,7 @@ func (q *Queries) CreateActionsArtifact(ctx context.Context, arg CreateActionsAr
 		&i.ExpiresAt,
 		&i.CreatedAt,
 		&i.FinalizedAt,
+		&i.Attempt,
 	)
 	return i, err
 }
@@ -173,7 +180,7 @@ func (q *Queries) DeleteActionsUploadParts(ctx context.Context, owner string) er
 const finalizeActionsArtifact = `-- name: FinalizeActionsArtifact :one
 UPDATE actions_artifacts SET finalized = true, finalized_at = now()
 WHERE id = $1 AND NOT finalized AND storage_key <> ''
-RETURNING id, repo_id, run_id, job_id, name, mime_type, size, digest, storage_key, finalized, expires_at, created_at, finalized_at
+RETURNING id, repo_id, run_id, job_id, name, mime_type, size, digest, storage_key, finalized, expires_at, created_at, finalized_at, attempt
 `
 
 func (q *Queries) FinalizeActionsArtifact(ctx context.Context, id int64) (ActionsArtifact, error) {
@@ -193,6 +200,7 @@ func (q *Queries) FinalizeActionsArtifact(ctx context.Context, id int64) (Action
 		&i.ExpiresAt,
 		&i.CreatedAt,
 		&i.FinalizedAt,
+		&i.Attempt,
 	)
 	return i, err
 }
@@ -239,7 +247,7 @@ func (q *Queries) FindActionsCache(ctx context.Context, arg FindActionsCachePara
 }
 
 const getActionsArtifact = `-- name: GetActionsArtifact :one
-SELECT id, repo_id, run_id, job_id, name, mime_type, size, digest, storage_key, finalized, expires_at, created_at, finalized_at FROM actions_artifacts WHERE id = $1
+SELECT id, repo_id, run_id, job_id, name, mime_type, size, digest, storage_key, finalized, expires_at, created_at, finalized_at, attempt FROM actions_artifacts WHERE id = $1
 `
 
 func (q *Queries) GetActionsArtifact(ctx context.Context, id int64) (ActionsArtifact, error) {
@@ -259,21 +267,23 @@ func (q *Queries) GetActionsArtifact(ctx context.Context, id int64) (ActionsArti
 		&i.ExpiresAt,
 		&i.CreatedAt,
 		&i.FinalizedAt,
+		&i.Attempt,
 	)
 	return i, err
 }
 
 const getActionsArtifactByName = `-- name: GetActionsArtifactByName :one
-SELECT id, repo_id, run_id, job_id, name, mime_type, size, digest, storage_key, finalized, expires_at, created_at, finalized_at FROM actions_artifacts WHERE run_id = $1 AND name = $2
+SELECT id, repo_id, run_id, job_id, name, mime_type, size, digest, storage_key, finalized, expires_at, created_at, finalized_at, attempt FROM actions_artifacts WHERE run_id = $1 AND name = $2 AND attempt = $3
 `
 
 type GetActionsArtifactByNameParams struct {
-	RunID uuid.UUID
-	Name  string
+	RunID   uuid.UUID
+	Name    string
+	Attempt int32
 }
 
 func (q *Queries) GetActionsArtifactByName(ctx context.Context, arg GetActionsArtifactByNameParams) (ActionsArtifact, error) {
-	row := q.db.QueryRow(ctx, getActionsArtifactByName, arg.RunID, arg.Name)
+	row := q.db.QueryRow(ctx, getActionsArtifactByName, arg.RunID, arg.Name, arg.Attempt)
 	var i ActionsArtifact
 	err := row.Scan(
 		&i.ID,
@@ -289,6 +299,7 @@ func (q *Queries) GetActionsArtifactByName(ctx context.Context, arg GetActionsAr
 		&i.ExpiresAt,
 		&i.CreatedAt,
 		&i.FinalizedAt,
+		&i.Attempt,
 	)
 	return i, err
 }
@@ -355,7 +366,7 @@ func (q *Queries) GetActionsCacheByKey(ctx context.Context, arg GetActionsCacheB
 }
 
 const getActionsResultsJob = `-- name: GetActionsResultsJob :one
-SELECT j.id AS job_id, j.run_id, j.repo_id, j.status AS job_status, r.ref, r.event,
+SELECT j.id AS job_id, j.run_id, j.repo_id, j.attempt, j.status AS job_status, r.ref, r.event,
        coalesce(r.event_payload -> 'pull_request' -> 'base' ->> 'ref', '')::text AS base_ref,
        p.default_branch
 FROM actions_jobs j
@@ -374,6 +385,7 @@ type GetActionsResultsJobRow struct {
 	JobID         uuid.UUID
 	RunID         uuid.UUID
 	RepoID        uuid.UUID
+	Attempt       int32
 	JobStatus     string
 	Ref           string
 	Event         string
@@ -389,6 +401,7 @@ func (q *Queries) GetActionsResultsJob(ctx context.Context, arg GetActionsResult
 		&i.JobID,
 		&i.RunID,
 		&i.RepoID,
+		&i.Attempt,
 		&i.JobStatus,
 		&i.Ref,
 		&i.Event,
@@ -398,22 +411,66 @@ func (q *Queries) GetActionsResultsJob(ctx context.Context, arg GetActionsResult
 	return i, err
 }
 
+const getNewestActionsArtifactByName = `-- name: GetNewestActionsArtifactByName :one
+SELECT id, repo_id, run_id, job_id, name, mime_type, size, digest, storage_key, finalized, expires_at, created_at, finalized_at, attempt FROM actions_artifacts
+WHERE run_id = $1 AND name = $2 AND attempt <= $3 AND finalized AND expires_at > now()
+ORDER BY attempt DESC
+LIMIT 1
+`
+
+type GetNewestActionsArtifactByNameParams struct {
+	RunID   uuid.UUID
+	Name    string
+	Attempt int32
+}
+
+// What a job of an attempt downloads: the artifact of that attempt, else the
+// one of the closest earlier attempt.
+func (q *Queries) GetNewestActionsArtifactByName(ctx context.Context, arg GetNewestActionsArtifactByNameParams) (ActionsArtifact, error) {
+	row := q.db.QueryRow(ctx, getNewestActionsArtifactByName, arg.RunID, arg.Name, arg.Attempt)
+	var i ActionsArtifact
+	err := row.Scan(
+		&i.ID,
+		&i.RepoID,
+		&i.RunID,
+		&i.JobID,
+		&i.Name,
+		&i.MimeType,
+		&i.Size,
+		&i.Digest,
+		&i.StorageKey,
+		&i.Finalized,
+		&i.ExpiresAt,
+		&i.CreatedAt,
+		&i.FinalizedAt,
+		&i.Attempt,
+	)
+	return i, err
+}
+
 const listActionsArtifacts = `-- name: ListActionsArtifacts :many
-SELECT id, repo_id, run_id, job_id, name, mime_type, size, digest, storage_key, finalized, expires_at, created_at, finalized_at FROM actions_artifacts
-WHERE run_id = $1 AND finalized AND expires_at > now()
-  AND ($2::text IS NULL OR name = $2)
-  AND ($3::bigint IS NULL OR id = $3)
-ORDER BY id
+SELECT DISTINCT ON (name) id, repo_id, run_id, job_id, name, mime_type, size, digest, storage_key, finalized, expires_at, created_at, finalized_at, attempt FROM actions_artifacts
+WHERE run_id = $1 AND attempt <= $2 AND finalized AND expires_at > now()
+  AND ($3::text IS NULL OR name = $3)
+  AND ($4::bigint IS NULL OR id = $4)
+ORDER BY name, attempt DESC
 `
 
 type ListActionsArtifactsParams struct {
-	RunID uuid.UUID
-	Name  pgtype.Text
-	ID    pgtype.Int8
+	RunID   uuid.UUID
+	Attempt int32
+	Name    pgtype.Text
+	ID      pgtype.Int8
 }
 
+// The artifacts a job of an attempt sees: the newest of each name up to it.
 func (q *Queries) ListActionsArtifacts(ctx context.Context, arg ListActionsArtifactsParams) ([]ActionsArtifact, error) {
-	rows, err := q.db.Query(ctx, listActionsArtifacts, arg.RunID, arg.Name, arg.ID)
+	rows, err := q.db.Query(ctx, listActionsArtifacts,
+		arg.RunID,
+		arg.Attempt,
+		arg.Name,
+		arg.ID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -435,6 +492,7 @@ func (q *Queries) ListActionsArtifacts(ctx context.Context, arg ListActionsArtif
 			&i.ExpiresAt,
 			&i.CreatedAt,
 			&i.FinalizedAt,
+			&i.Attempt,
 		); err != nil {
 			return nil, err
 		}
@@ -556,7 +614,7 @@ func (q *Queries) ListActionsUploadParts(ctx context.Context, owner string) ([]A
 }
 
 const listExpiredActionsArtifacts = `-- name: ListExpiredActionsArtifacts :many
-SELECT id, repo_id, run_id, job_id, name, mime_type, size, digest, storage_key, finalized, expires_at, created_at, finalized_at FROM actions_artifacts
+SELECT id, repo_id, run_id, job_id, name, mime_type, size, digest, storage_key, finalized, expires_at, created_at, finalized_at, attempt FROM actions_artifacts
 WHERE expires_at < now() OR (NOT finalized AND created_at < $1)
 ORDER BY id
 LIMIT $2
@@ -591,6 +649,7 @@ func (q *Queries) ListExpiredActionsArtifacts(ctx context.Context, arg ListExpir
 			&i.ExpiresAt,
 			&i.CreatedAt,
 			&i.FinalizedAt,
+			&i.Attempt,
 		); err != nil {
 			return nil, err
 		}
@@ -651,11 +710,13 @@ func (q *Queries) ListExpiredActionsCaches(ctx context.Context, arg ListExpiredA
 }
 
 const listRepoActionsArtifacts = `-- name: ListRepoActionsArtifacts :many
-SELECT id, repo_id, run_id, job_id, name, mime_type, size, digest, storage_key, finalized, expires_at, created_at, finalized_at FROM actions_artifacts
-WHERE repo_id = $1 AND finalized
-  AND ($2::uuid IS NULL OR run_id = $2::uuid)
-  AND ($3::text IS NULL OR name = $3::text)
-ORDER BY id DESC
+SELECT a.id, a.repo_id, a.run_id, a.job_id, a.name, a.mime_type, a.size, a.digest, a.storage_key, a.finalized, a.expires_at, a.created_at, a.finalized_at, a.attempt FROM actions_artifacts a
+WHERE a.repo_id = $1 AND a.finalized
+  AND ($2::uuid IS NULL OR (a.run_id = $2::uuid AND NOT EXISTS (
+      SELECT 1 FROM actions_artifacts n
+      WHERE n.run_id = a.run_id AND n.name = a.name AND n.finalized AND n.attempt > a.attempt)))
+  AND ($3::text IS NULL OR a.name = $3::text)
+ORDER BY a.id DESC
 LIMIT $5 OFFSET $4
 `
 
@@ -667,7 +728,8 @@ type ListRepoActionsArtifactsParams struct {
 	Lim    int32
 }
 
-// Finalized artifacts of a repository, newest first (/api/v3 listings).
+// Finalized artifacts of a repository, newest first (/api/v3 listings). For
+// one run, an artifact uploaded again by a later attempt shows once.
 func (q *Queries) ListRepoActionsArtifacts(ctx context.Context, arg ListRepoActionsArtifactsParams) ([]ActionsArtifact, error) {
 	rows, err := q.db.Query(ctx, listRepoActionsArtifacts,
 		arg.RepoID,
@@ -697,6 +759,7 @@ func (q *Queries) ListRepoActionsArtifacts(ctx context.Context, arg ListRepoActi
 			&i.ExpiresAt,
 			&i.CreatedAt,
 			&i.FinalizedAt,
+			&i.Attempt,
 		); err != nil {
 			return nil, err
 		}
@@ -863,6 +926,65 @@ func (q *Queries) ListRepoActionsCachesForDelete(ctx context.Context, arg ListRe
 	return items, nil
 }
 
+const listRunActionsArtifacts = `-- name: ListRunActionsArtifacts :many
+SELECT DISTINCT ON (a.name) a.id, a.repo_id, a.run_id, a.job_id, a.name, a.mime_type, a.size, a.digest, a.storage_key, a.finalized, a.expires_at, a.created_at, a.finalized_at, a.attempt,
+    (r.event = 'release' OR r.ref LIKE 'refs/tags/%'
+     OR EXISTS (SELECT 1 FROM releases rel WHERE rel.repo_id = r.repo_id AND rel.commit_sha = r.sha))::boolean AS released
+FROM actions_artifacts a
+JOIN actions_runs r ON r.id = a.run_id
+WHERE a.repo_id = $1 AND a.run_id = $2 AND a.attempt <= $3 AND a.finalized
+ORDER BY a.name, a.attempt DESC
+`
+
+type ListRunActionsArtifactsParams struct {
+	RepoID  uuid.UUID
+	RunID   uuid.UUID
+	Attempt int32
+}
+
+type ListRunActionsArtifactsRow struct {
+	ActionsArtifact ActionsArtifact
+	Released        bool
+}
+
+// The artifacts of a run as of an attempt, the newest of each name, and
+// whether the run is tied to a release (see ListUnreleasedActionsArtifacts).
+func (q *Queries) ListRunActionsArtifacts(ctx context.Context, arg ListRunActionsArtifactsParams) ([]ListRunActionsArtifactsRow, error) {
+	rows, err := q.db.Query(ctx, listRunActionsArtifacts, arg.RepoID, arg.RunID, arg.Attempt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRunActionsArtifactsRow{}
+	for rows.Next() {
+		var i ListRunActionsArtifactsRow
+		if err := rows.Scan(
+			&i.ActionsArtifact.ID,
+			&i.ActionsArtifact.RepoID,
+			&i.ActionsArtifact.RunID,
+			&i.ActionsArtifact.JobID,
+			&i.ActionsArtifact.Name,
+			&i.ActionsArtifact.MimeType,
+			&i.ActionsArtifact.Size,
+			&i.ActionsArtifact.Digest,
+			&i.ActionsArtifact.StorageKey,
+			&i.ActionsArtifact.Finalized,
+			&i.ActionsArtifact.ExpiresAt,
+			&i.ActionsArtifact.CreatedAt,
+			&i.ActionsArtifact.FinalizedAt,
+			&i.ActionsArtifact.Attempt,
+			&i.Released,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStaleActionsUploadOwners = `-- name: ListStaleActionsUploadOwners :many
 SELECT DISTINCT owner FROM actions_upload_parts WHERE created_at < $1 LIMIT $2
 `
@@ -893,7 +1015,7 @@ func (q *Queries) ListStaleActionsUploadOwners(ctx context.Context, arg ListStal
 }
 
 const listUnreleasedActionsArtifacts = `-- name: ListUnreleasedActionsArtifacts :many
-SELECT a.id, a.repo_id, a.run_id, a.job_id, a.name, a.mime_type, a.size, a.digest, a.storage_key, a.finalized, a.expires_at, a.created_at, a.finalized_at FROM actions_artifacts a
+SELECT a.id, a.repo_id, a.run_id, a.job_id, a.name, a.mime_type, a.size, a.digest, a.storage_key, a.finalized, a.expires_at, a.created_at, a.finalized_at, a.attempt FROM actions_artifacts a
 JOIN actions_runs r ON r.id = a.run_id
 WHERE a.finalized AND a.created_at < $1
   AND r.event <> 'release' AND r.ref NOT LIKE 'refs/tags/%'
@@ -933,6 +1055,7 @@ func (q *Queries) ListUnreleasedActionsArtifacts(ctx context.Context, arg ListUn
 			&i.ExpiresAt,
 			&i.CreatedAt,
 			&i.FinalizedAt,
+			&i.Attempt,
 		); err != nil {
 			return nil, err
 		}
@@ -996,7 +1119,7 @@ func (q *Queries) ReserveActionsCache(ctx context.Context, arg ReserveActionsCac
 const setActionsArtifactBlob = `-- name: SetActionsArtifactBlob :one
 UPDATE actions_artifacts SET storage_key = $1, size = $2, digest = $3
 WHERE id = $4 AND NOT finalized
-RETURNING id, repo_id, run_id, job_id, name, mime_type, size, digest, storage_key, finalized, expires_at, created_at, finalized_at
+RETURNING id, repo_id, run_id, job_id, name, mime_type, size, digest, storage_key, finalized, expires_at, created_at, finalized_at, attempt
 `
 
 type SetActionsArtifactBlobParams struct {
@@ -1028,6 +1151,7 @@ func (q *Queries) SetActionsArtifactBlob(ctx context.Context, arg SetActionsArti
 		&i.ExpiresAt,
 		&i.CreatedAt,
 		&i.FinalizedAt,
+		&i.Attempt,
 	)
 	return i, err
 }

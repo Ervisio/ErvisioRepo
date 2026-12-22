@@ -1,11 +1,12 @@
-import { useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { memo, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { rawUrl, type Diff, type DiffLine, type FileDiff } from "../../api/code.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Icon } from "../Icon.tsx";
 import { columns, ROW } from "./CodeView.tsx";
 import { mediaKindOfPath, type MediaKind } from "./media.ts";
 import { MediaView } from "./MediaView.tsx";
-import { useVirtualRows } from "./virtual.ts";
+import { RENDER_ALL, useVirtualRows } from "./virtual.ts";
+import { useBoxWidth } from "../shell/width.ts";
 
 /** Changed span of a line [start, end) for the word-level highlight. */
 type Span = [number, number];
@@ -15,46 +16,39 @@ type Row =
   | { k: "line"; line: DiffLine; x?: Span }
   | { k: "pair"; l?: DiffLine; r?: DiffLine; lx?: Span; rx?: Span };
 
-export type DiffMode = "unified" | "split";
+type DiffMode = "unified" | "split";
+/** auto: side by side where the two halves can be read. */
+const choices = ["auto", "unified", "split"] as const;
+type DiffChoice = (typeof choices)[number];
 
 const MODE_KEY = "erepo.diffMode";
-const NARROW = "(max-width: 900px)";
+/** Width of the box of the diff from which two sides fit, and the least for somebody who asked for them. */
+const SPLIT_FROM = 720;
+const SPLIT_LEAST = 480;
 
-function readMode(): DiffMode {
+function readMode(): DiffChoice {
   try {
-    return localStorage.getItem(MODE_KEY) === "unified" ? "unified" : "split";
+    return choices.find((c) => c === localStorage.getItem(MODE_KEY)) ?? "auto";
   } catch {
-    return "split";
+    return "auto";
   }
 }
 
-function useNarrow(): boolean {
-  return useSyncExternalStore(
-    (fn) => {
-      const mq = window.matchMedia(NARROW);
-      mq.addEventListener("change", fn);
-      return () => mq.removeEventListener("change", fn);
-    },
-    () => window.matchMedia(NARROW).matches,
-  );
-}
-
-/**
- * Side by side is the default (round 020) on wide screens; below 900 px only unified
- * fits. The choice is remembered per browser.
- */
-export function useDiffMode(): [DiffMode, (m: DiffMode) => void, boolean] {
-  const narrow = useNarrow();
-  const [mode, setMode] = useState<DiffMode>(readMode);
-  const set = (m: DiffMode) => {
-    setMode(m);
+/** How a diff is shown in the box it is in. The choice is remembered per browser. */
+function useDiffMode(box: RefObject<HTMLElement | null>): { mode: DiffMode; choice: DiffChoice; choose: (c: DiffChoice) => void; tight: boolean } {
+  const width = useBoxWidth(box);
+  const [choice, setChoice] = useState<DiffChoice>(readMode);
+  const choose = (c: DiffChoice) => {
+    setChoice(c);
     try {
-      localStorage.setItem(MODE_KEY, m);
+      localStorage.setItem(MODE_KEY, c);
     } catch {
       // storage unavailable: keep the choice for this page only
     }
   };
-  return [narrow ? "unified" : mode, set, narrow];
+  const tight = width < SPLIT_LEAST;
+  const split = choice === "split" ? !tight : choice === "auto" && width >= SPLIT_FROM;
+  return { mode: split ? "split" : "unified", choice, choose, tight };
 }
 
 /** Changed middle of two similar lines: common prefix and suffix are left plain. */
@@ -137,6 +131,23 @@ function splitRows(f: FileDiff): Row[] {
   return rows;
 }
 
+/** How many rows a file takes in a mode, without building them. */
+function countRows(f: FileDiff, mode: DiffMode): number {
+  let n = 0;
+  for (const h of f.hunks) {
+    n++;
+    if (mode === "unified") n += h.lines.length;
+    else runs(h.lines, (dels, adds) => (n += Math.max(dels.length, adds.length)), () => n++);
+  }
+  return n;
+}
+
+/**
+ * Side by side, each side takes half the width and long lines wrap, so that both are always on screen. Rows of
+ * different heights cannot be virtualized: a file too long to render whole is shown unified, with a note.
+ */
+const effectiveMode = (f: FileDiff, mode: DiffMode): DiffMode => (mode === "split" && countRows(f, "split") > RENDER_ALL ? "unified" : mode);
+
 const cls = (l: DiffLine | undefined) =>
   !l ? "dv-none" : l.type === "add" ? "dv-add" : l.type === "delete" ? "dv-del" : l.type === "no-newline" ? "dv-nn" : "";
 const mark = (l: DiffLine) => (l.type === "add" ? "+" : l.type === "delete" ? "−" : "");
@@ -165,8 +176,10 @@ function Side({ line, x }: { line?: DiffLine; x?: Span }) {
   );
 }
 
-function FileBody({ file, mode }: { file: FileDiff; mode: DiffMode }) {
+/** Memoized: the page around it renders again for each answer that arrives (branches, checks, comments), the lines never change. */
+const FileBody = memo(function FileBody({ file, mode: wanted }: { file: FileDiff; mode: DiffMode }) {
   const t = useT("code");
+  const mode = useMemo(() => effectiveMode(file, wanted), [file, wanted]);
   const rows = useMemo(() => (mode === "split" ? splitRows(file) : unifiedRows(file)), [file, mode]);
   const { ref, start, end, height } = useVirtualRows(rows.length, ROW);
   const geo = useMemo(() => {
@@ -182,7 +195,8 @@ function FileBody({ file, mode }: { file: FileDiff; mode: DiffMode }) {
   if (file.binary) return <p className="ui-note acc-pad">{t("diff.binary")}</p>;
   if (rows.length === 0) return <p className="ui-note acc-pad">{file.truncated ? t("diff.fileTruncated") : t("diff.noChanges")}</p>;
 
-  const style = { "--ln-w": `${geo.digits}ch`, "--dv-cols": `${geo.cols}ch`, height } as CSSProperties;
+  const split = mode === "split";
+  const style = { "--ln-w": `${geo.digits}ch`, "--dv-cols": `${geo.cols}ch`, height: split ? undefined : height } as CSSProperties;
   const out: ReactNode[] = [];
   for (let i = start; i < end; i++) {
     const r = rows[i]!;
@@ -208,22 +222,26 @@ function FileBody({ file, mode }: { file: FileDiff; mode: DiffMode }) {
       );
     }
   }
+  // Unified lines scroll sideways inside the card: the keyboard has to reach the scroller.
+  const scroller = split ? {} : { tabIndex: 0, role: "region", "aria-label": t("diff.scroller", { file: filePath(file) }) };
   return (
-    <div className={mode === "split" ? "dv dv-split" : "dv"}>
+    <div className={split ? "dv dv-split" : "dv"} {...scroller}>
+      {mode !== wanted && <p className="dv-note">{t("diff.longUnified")}</p>}
       <div ref={ref} className="dv-body" style={style}>
-        <div className="dv-win" style={{ transform: `translateY(${start * ROW}px)` }}>
+        <div className="dv-win" style={split ? undefined : { transform: `translateY(${start * ROW}px)` }}>
           {out}
         </div>
       </div>
       {file.truncated && <p className="ui-note acc-pad">{t("diff.fileTruncated")}</p>}
     </div>
   );
-}
+});
 
 /** Body of one file's diff in the remembered layout (the editor's "Preview changes"). */
 export function DiffBody({ file }: { file: FileDiff }) {
-  const [mode] = useDiffMode();
-  return <FileBody file={file} mode={mode} />;
+  const box = useRef<HTMLDivElement>(null);
+  const { mode } = useDiffMode(box);
+  return <div ref={box}><FileBody file={file} mode={mode} /></div>;
 }
 
 export const filePath = (f: FileDiff) => (f.status === "deleted" ? f.oldPath : f.newPath);
@@ -257,6 +275,9 @@ function MediaDiff({ file, kind, source }: { file: FileDiff; kind: MediaKind; so
   );
 }
 
+/** Height of a file without its rows: its header. */
+const FILE_HEAD = 48;
+
 const statusIcon: Record<FileDiff["status"], string> = {
   added: "ui-st-open",
   modified: "ui-st-warn",
@@ -286,9 +307,12 @@ function FileCard({ file, index, mode, actions, source }: { file: FileDiff; inde
   // An SVG has a source diff too: show it first, the picture on request.
   const [rendered, setRendered] = useState(false);
   const media = kind && (kind !== "svg" || rendered || file.binary);
+  // Files out of the window are neither laid out nor painted (content-visibility): their height comes from the row
+  // count, so that the scroll bar and the jumps from the file list are right before they are drawn.
+  const height = useMemo(() => FILE_HEAD + (open ? (media ? 420 : Math.max(2, countRows(file, effectiveMode(file, mode))) * ROW) : 0), [file, mode, open, media]);
   const renamed = (file.status === "renamed" || file.status === "copied") && file.oldPath !== file.newPath;
   return (
-    <section className="dv-file" id={`diff-${index}`} aria-label={filePath(file)}>
+    <section className="dv-file" id={`diff-${index}`} aria-label={filePath(file)} style={{ containIntrinsicBlockSize: `auto ${height}px` }}>
       <div className="dv-fh">
         <button type="button" className="ui-iconbtn" aria-expanded={open} aria-label={open ? t("diff.collapse") : t("diff.expand")} onClick={() => setOpen(!open)}>
           <Icon name={open ? "down" : "right"} />
@@ -333,9 +357,10 @@ function groups(files: FileDiff[], filter: string) {
 
 /**
  * Diff layout of the commit detail, the compare page and the PR "Files changed" tab
- * (round 020): a full-height file column (filter, grouped by folder, +/−) beside the
- * main column, which shows `header`, a bar (summary, `toolbar`, Unified / Split) and one
- * card per file. `fileActions` adds controls to each file header.
+ * (round 020): with more than one file a full-height column of files (filter, grouped by
+ * folder, +/−), and the main column, which shows `header`, a bar (summary, `toolbar`,
+ * Automatic / Unified / Split) and the files, flat on the page under a header each.
+ * `fileActions` adds controls to each file header.
  */
 export function DiffView({ diff, source, fileActions, header, toolbar }: {
   diff: Diff;
@@ -345,7 +370,8 @@ export function DiffView({ diff, source, fileActions, header, toolbar }: {
   toolbar?: ReactNode;
 }) {
   const t = useT("code");
-  const [mode, setMode, narrow] = useDiffMode();
+  const box = useRef<HTMLDivElement>(null);
+  const { mode, choice, choose, tight } = useDiffMode(box);
   const [filter, setFilter] = useState("");
   const [active, setActive] = useState(-1);
   const grouped = useMemo(() => groups(diff.files, filter), [diff.files, filter]);
@@ -354,8 +380,8 @@ export function DiffView({ diff, source, fileActions, header, toolbar }: {
     document.getElementById(`diff-${i}`)?.scrollIntoView({ block: "start" });
   };
   return (
-    <div className="dv-page">
-      {diff.files.length > 0 && (
+    <div className={diff.files.length > 1 ? "dv-page" : "dv-page dv-one"}>
+      {diff.files.length > 1 && (
         <nav className="dv-files" aria-label={t("diff.files", { count: diff.files.length })}>
           <label className="cx-find">
             <Icon name="search" />
@@ -387,19 +413,19 @@ export function DiffView({ diff, source, fileActions, header, toolbar }: {
           ))}
         </nav>
       )}
-      <div className="dv-main">
+      <div className="dv-main" ref={box}>
         {header}
         <div className="dv-bar">
           <span className="dv-sum">
-            {t("diff.summary", { files: diff.files.length })} <span className="dv-p">+{diff.additions}</span> <span className="dv-m">−{diff.deletions}</span>
+            {t(diff.files.length === 1 ? "diff.summary.one" : "diff.summary", { files: diff.files.length })} <span className="dv-p">+{diff.additions}</span> <span className="dv-m">−{diff.deletions}</span>
           </span>
-          <span className="acc-grow" />
+          <span className="ui-grow" />
           {toolbar}
-          {!narrow && diff.files.length > 0 && (
+          {!tight && diff.files.length > 0 && (
             <div className="ui-seg" role="group" aria-label={t("diff.mode")}>
-              {(["unified", "split"] as const).map((m) => (
-                <button key={m} type="button" className="ui-segi" aria-pressed={mode === m} onClick={() => setMode(m)}>
-                  {t(`diff.mode.${m}`)}
+              {choices.map((c) => (
+                <button key={c} type="button" className="ui-segi" aria-pressed={choice === c} onClick={() => choose(c)}>
+                  {t(`diff.mode.${c}`)}
                 </button>
               ))}
             </div>

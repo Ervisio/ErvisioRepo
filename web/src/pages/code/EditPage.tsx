@@ -1,11 +1,11 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { canWrite, useBlob, useEditFile, useTree, type BlobFile, type ResolvedRef } from "../../api/code.ts";
+import { canWrite, useBlob, useEditFile, useTreeNames, type BlobFile, type ResolvedRef } from "../../api/code.ts";
 import { ApiError } from "../../api/http.ts";
 import { useSession } from "../../api/identity.ts";
 import type { Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
-import { Button, Dialog, DialogClose, EmptyState, Icon, Input, Menu, MenuItem } from "../../ui/index.ts";
+import { Button, Dialog, DialogClose, EmptyState, Icon, Input, LeaveGuard, Menu, MenuItem } from "../../ui/index.ts";
 import type { EditorOptions, Indent } from "../../ui/code/cm.ts";
 import { DiffBody } from "../../ui/code/DiffView.tsx";
 import { Editor } from "../../ui/code/Editor.tsx";
@@ -19,7 +19,7 @@ import { CodeLayout } from "./FileTree.tsx";
 /** Web editor: `edit` changes the file at `path`, `new` creates a file inside directory `path`. */
 export function EditPage({ owner, name, refName, path = "", mode }: { owner: string; name: string; refName?: string; path?: string; mode: "edit" | "new" }) {
   return (
-    <RepoFrame owner={owner} name={name} tab="code" head={false}>
+    <RepoFrame owner={owner} name={name} tab="code">
       {(repo) =>
         mode === "edit" ? (
           <EditExisting repo={repo} refName={refName || repo.defaultBranch} path={path} />
@@ -42,9 +42,10 @@ const shortBranch = (name: string) => name.replace(/^refs\/heads\//, "");
 const writable = (repo: Repo, ref: ResolvedRef) => canWrite(repo.permission) && ref.kind === "branch";
 
 function EditExisting({ repo, refName, path }: { repo: Repo; refName: string; path: string }) {
+  const t = useT("code");
   const blob = useBlob(repo.owner, repo.name, refName, path);
   return (
-    <Gate query={blob}>
+    <Gate query={blob} notFound={<EmptyState icon="file" title={t("tree.notFound")} description={t("tree.notFoundHint", { ref: refName })} />}>
       {(b) =>
         !writable(repo, b.ref) || b.binary || b.truncated || b.lfs || b.content === undefined ? (
           <NotAllowed />
@@ -57,8 +58,16 @@ function EditExisting({ repo, refName, path }: { repo: Repo; refName: string; pa
 }
 
 function EditNew({ repo, refName, dir }: { repo: Repo; refName: string; dir: string }) {
-  const tree = useTree(repo.owner, repo.name, refName, dir);
-  return <Gate query={tree}>{(tr) => (writable(repo, tr.ref) ? <EditorForm repo={repo} branch={shortBranch(tr.ref.name)} dir={dir} /> : <NotAllowed />)}</Gate>;
+  const t = useT("code");
+  const tree = useTreeNames(repo.owner, repo.name, refName, dir);
+  // The default branch has no root folder: the repository is empty, and this is its first file. Once known it stays
+  // so: the column of files asks again, and the editor must not go away with the question.
+  const [first, setFirst] = useState(false);
+  const missing = tree.error instanceof ApiError && tree.error.status === 404;
+  if (missing && !first && refName === repo.defaultBranch && dir === "" && canWrite(repo.permission)) setFirst(true);
+  if (first) return <EditorForm repo={repo} branch={refName} dir="" />;
+  const notFound = <EmptyState icon="folder" title={t("tree.notFound")} description={t("tree.notFoundHint", { ref: refName })} />;
+  return <Gate query={tree} notFound={notFound}>{(tr) => (writable(repo, tr.ref) ? <EditorForm repo={repo} branch={shortBranch(tr.ref.name)} dir={dir} /> : <NotAllowed />)}</Gate>;
 }
 
 /** Problem with a new file name, or undefined when it is acceptable. */
@@ -113,10 +122,10 @@ function EditorForm({ repo, branch, dir, existing, refetch }: {
           setSaving(false);
           notify.ok(t("edit.committed"));
           if (target.mode === "branch") {
-            void navigate({ to: "/$owner/$name/compare", params: { owner: repo.owner, name: repo.name }, search: { base: branch, head: res.branch } });
+            void navigate({ to: "/$owner/$name/compare", params: { owner: repo.owner, name: repo.name }, search: { base: branch, head: res.branch }, ignoreBlocker: true });
             return;
           }
-          void navigate({ to: "/$owner/$name/blob", params: { owner: repo.owner, name: repo.name }, search: { ref: res.branch, path } });
+          void navigate({ to: "/$owner/$name/blob", params: { owner: repo.owner, name: repo.name }, search: { ref: res.branch, path }, ignoreBlocker: true });
         },
         onError: (e) => {
           if (e instanceof ApiError && e.status === 409 && existing) {
@@ -147,8 +156,8 @@ function EditorForm({ repo, branch, dir, existing, refetch }: {
   const cancel = () =>
     void navigate(
       existing
-        ? { to: "/$owner/$name/blob", params: { owner: repo.owner, name: repo.name }, search: { ref: branch, path } }
-        : { to: "/$owner/$name", params: { owner: repo.owner, name: repo.name }, search: { ref: branch, path: dir || undefined } },
+        ? { to: "/$owner/$name/blob", params: { owner: repo.owner, name: repo.name }, search: { ref: branch, path }, ignoreBlocker: true }
+        : { to: "/$owner/$name", params: { owner: repo.owner, name: repo.name }, search: { ref: branch, path: dir || undefined }, ignoreBlocker: true },
     );
 
   const unchanged = !!existing && doc === base.content;
@@ -181,15 +190,16 @@ function EditorForm({ repo, branch, dir, existing, refetch }: {
           <span className="ui-note">
             {t("edit.inBranch")} <code className="ui-mono">{branch}</code>
           </span>
-          <span className="acc-grow" />
-          <Button onClick={cancel}>{t("edit.cancel")}</Button>
-          <Button variant="primary" disabled={problem !== undefined || unchanged} onClick={openSave}>
-            {t("edit.save")}
-          </Button>
+          <span className="ed-acts">
+            <Button onClick={cancel}>{t("edit.cancel")}</Button>
+            <Button variant="primary" disabled={problem !== undefined || unchanged} onClick={openSave}>
+              {t("edit.save")}
+            </Button>
+          </span>
         </>
       }
     >
-      <div className="ui-box">
+      <div>
         <div className="cx-code">
           <div className="cx-tb">
             <div className="ui-seg" role="group" aria-label={t("edit.viewLabel")}>
@@ -239,6 +249,7 @@ function EditorForm({ repo, branch, dir, existing, refetch }: {
           {changes && (changes.hunks.length === 0 ? <p className="ui-note acc-pad">{t("edit.noChanges")}</p> : <DiffBody file={changes} />)}
         </div>
       </div>
+      <LeaveGuard pending={() => doc !== base.content} />
       <Dialog
         open={saving}
         onOpenChange={setSaving}

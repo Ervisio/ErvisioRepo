@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -81,21 +80,17 @@ func parseLFSPath(p string) (owner, name, rest string, ok bool) {
 
 func (h *Handler) serveLFS(w http.ResponseWriter, r *http.Request, owner, name, rest string) {
 	ctx := r.Context()
+	h.o.Proxies.See(r, h.o.TrustedProxies)
 	ip := auth.ClientIP(r, h.o.TrustedProxies)
 	var tok *LFSToken
 	var who auth.Principal
 	if scheme, cred, found := strings.Cut(r.Header.Get("Authorization"), " "); found && strings.EqualFold(scheme, LFSAuthScheme) {
-		if h.o.Failures != nil {
-			if wait := h.o.Failures.LoginWait(auth.IPKey(ip)); wait > 0 {
-				LFSError(w, http.StatusTooManyRequests, "too many failed authentications; retry in "+wait.Round(time.Second).String())
-				return
-			}
-		}
-		t, err := h.o.LFS.LookupToken(ctx, strings.TrimSpace(cred))
+		cred = strings.TrimSpace(cred)
+		t, err := h.o.LFS.LookupToken(ctx, cred)
 		switch {
 		case errors.Is(err, ErrNoLFSToken):
-			h.fail(ip)
-			LFSUnauthorized(w, "invalid or expired LFS token; run the command again")
+			lfsRefused(w, h.reject(r, ip, cred, auth.Detail{Reason: auth.ReasonLFSToken},
+				"invalid or expired LFS token; run the command again"))
 			return
 		case err != nil:
 			h.o.Log.ErrorContext(ctx, "git lfs: look up token", "error", err)
@@ -104,13 +99,9 @@ func (h *Handler) serveLFS(w http.ResponseWriter, r *http.Request, owner, name, 
 		}
 		tok, who = &t, t.Principal
 	} else {
-		p, status, msg := h.authenticate(ctx, r, ip)
-		if status != 0 {
-			if status == http.StatusUnauthorized {
-				LFSUnauthorized(w, msg)
-				return
-			}
-			LFSError(w, status, msg)
+		p, refused := h.authenticate(ctx, r, ip)
+		if refused != nil {
+			lfsRefused(w, refused)
 			return
 		}
 		who = p
@@ -148,11 +139,26 @@ func (h *Handler) serveLFS(w http.ResponseWriter, r *http.Request, owner, name, 
 		LFSError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
+	if !who.GitCredential.For(repo.ID) {
+		LFSError(w, http.StatusForbidden, msgOtherRepo)
+		return
+	}
 	if tok != nil && tok.RepoID != repo.ID {
 		LFSError(w, http.StatusForbidden, "the LFS token is not valid for this repository")
 		return
 	}
 	h.o.LFS.ServeLFS(w, r, LFSRequest{Repo: repo, Caller: who, RemoteIP: ip, Path: rest, Token: tok})
+}
+
+func lfsRefused(w http.ResponseWriter, r *refusal) {
+	if r.wait > 0 {
+		retryAfter(w, r.wait)
+	}
+	if r.status == http.StatusUnauthorized {
+		LFSUnauthorized(w, r.msg)
+		return
+	}
+	LFSError(w, r.status, r.msg)
 }
 
 // LFSUnauthorized asks the client for credentials.

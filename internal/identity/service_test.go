@@ -372,7 +372,7 @@ func TestLoginRotationLogoutCleanup(t *testing.T) {
 	}
 
 	// Cleanup removes idle sessions.
-	if _, err := f.Sessions.Create(ctx, a.Session.Principal(), "", ""); err != nil {
+	if _, err := f.Sessions.Create(ctx, a.Session.Principal(), auth.Browser{}); err != nil {
 		t.Fatal(err)
 	}
 	f.now = time.Now().Add(2 * time.Hour)

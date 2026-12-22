@@ -198,7 +198,7 @@ dal percorso del workflow; al suo posto funziona anche il nome del file.
 | `GET .../actions/runs/{id}`, `.../attempts/{n}` | sì | |
 | `GET .../actions/runs/{id}/jobs`, `.../attempts/{n}/jobs` | sì | Con gli step (`number` da 1). I job in attesa dei loro `needs` sono `pending`. |
 | `POST .../actions/runs/{id}/rerun`, `/cancel` | sì | `rerun` richiede un'esecuzione conclusa, `cancel` una in corso (altrimenti `409`). |
-| `POST .../actions/runs/{id}/rerun-failed-jobs` | no | `422`: si può rieseguire solo l'intera esecuzione. |
+| `POST .../actions/runs/{id}/rerun-failed-jobs`, `POST .../actions/jobs/{id}/rerun` | sì | Un nuovo tentativo con quei job e quelli che ne dipendono; gli altri restano com'erano. L'esecuzione deve essere conclusa, il job del suo ultimo tentativo. |
 | `DELETE .../actions/runs/{id}` | no | Le esecuzioni non si possono eliminare. |
 | `GET .../actions/runs/{id}/logs` | sì | Zip dell'ultimo tentativo: `<n>_<job>.txt` e `<job>/<step>_<nome>.txt`, come GitHub. Servito direttamente (senza redirect). |
 | `GET .../actions/jobs/{id}`, `GET .../actions/jobs/{id}/logs` | sì | Il log è testo semplice, servito direttamente. |
@@ -262,6 +262,29 @@ L'autenticazione è descritta più sotto in [GitHub App](#github-app-1).
 Ricerca nei commit, gist, notifiche, eventi, package, project, deployment,
 webhook (usare `/api/v1/.../hooks`), gestione dei collaboratori, team,
 manifest delle App e marketplace.
+
+### Indirizzi web
+
+L'interfaccia web capisce anche gli indirizzi delle pagine di GitHub: i link
+nei README, negli script e nelle risposte degli assistenti AI continuano a
+funzionare cambiando solo l'host. Pagine:
+
+| Indirizzo | Apre |
+|---|---|
+| `/{owner}/{repo}/blob/{ref}/{path}`, `/tree/…`, `/blame/…`, `/edit/…`, `/commits/…` | il file, la cartella, il blame, l'editor o la cronologia; i nomi di branch e tag possono contenere barre o essere scritti per intero (`refs/heads/main`), la riga in `#L10` resta |
+| `/{owner}/{repo}/pull/{n}`, `/pull/{n}/files`, `/commits`, `/checks` | la pull request e la sua scheda |
+| `/{owner}/{repo}/compare/{base}...{head}` | il confronto |
+| `/{owner}/{repo}/releases/latest`, `/actions/workflows/{file}`, `/labels/{name}` | l'ultima release, le esecuzioni di un workflow, le issue con un'etichetta |
+| `/{owner}` | il profilo, o l'organizzazione |
+
+File, con i permessi della sessione o del token di accesso che li chiede:
+
+| Indirizzo | Risponde |
+|---|---|
+| `/{owner}/{repo}/raw/{ref}/{path}` | redirect al file raw |
+| `/{owner}/{repo}/archive/{ref}.zip`, `.tar.gz` | redirect all'archivio del sorgente |
+| `/{owner}/{repo}/releases/download/{tag}/{file}`, `/releases/latest/download/{file}` | redirect al file della release |
+| `/{owner}/{repo}/pull/{n}.diff`, `.patch` | le modifiche come testo |
 
 ## GraphQL (`/api/graphql`)
 
@@ -343,7 +366,7 @@ nell'ambiente. In un clone il cui remote punta all'host, `-R` non serve.
 | `gh label create`, `edit`, `delete`, `clone` | sì | REST. |
 | `gh api <percorso REST>` (anche `--paginate`), `gh api graphql` | sì | |
 | `gh search repos`, `issues`, `prs`, `code` | parziale | REST `/search/*`; `issues`, `prs` e `code` richiedono `--repo`. `gh search commits` non è disponibile. |
-| `gh run list`, `view` (anche `--log`), `watch`, `rerun`, `cancel`, `download` | sì | REST `/actions/*`. `rerun --failed` è rifiutato (`422`). Le esecuzioni importate da GitHub mostrano solo il link a GitHub. |
+| `gh run list`, `view` (anche `--log`), `watch`, `rerun`, `cancel`, `download` | sì | REST `/actions/*`. `rerun --failed` e `rerun --job` ripetono solo quei job e quelli che ne dipendono. Le esecuzioni importate da GitHub mostrano solo il link a GitHub. |
 | `gh workflow list`, `view`, `run` | sì | `enable`/`disable` non sono disponibili. |
 | `gh secret list`, `set`, `delete`; `gh variable list`, `get`, `set`, `delete` | sì | Solo a livello di repository. |
 | `gh gist`, `gh codespace`, `gh project` | no | Non implementati. |

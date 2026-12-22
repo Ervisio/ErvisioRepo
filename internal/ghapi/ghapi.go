@@ -342,6 +342,7 @@ func (s *Server) routes(r chi.Router) {
 		r.Post("/actions/runs/{run}/rerun-failed-jobs", s.h((*call).rerunFailedJobs))
 		r.Get("/actions/runs/{run}/artifacts", s.h((*call).listArtifacts))
 		r.Get("/actions/jobs/{job}", s.h((*call).getJob))
+		r.Post("/actions/jobs/{job}/rerun", s.h((*call).rerunJob))
 		r.Get("/actions/artifacts", s.h((*call).listArtifacts))
 		r.Get("/actions/artifacts/{artifact}", s.h((*call).getArtifact))
 		r.Get("/actions/artifacts/{artifact}/zip", s.h((*call).downloadArtifact))

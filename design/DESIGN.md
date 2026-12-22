@@ -4,8 +4,8 @@ Riferimento per la Fase UI (docs/PLAN.md §11). Il kit in `web/src/ui` parte da 
 
 ## Stato
 
-- Direzione visiva: **A Console** come default. B Foglio e C Corsie restano disponibili come layout che l'admin attiva dalle impostazioni (round `001-direzione-visiva`).
-- Token: `design/tokens.css`. Parte dei valori è ricostruita, vedi sotto.
+- Struttura: **barra laterale richiudibile** (1.38), scelta il 2026-12-22 dopo il confronto fra tre prototipi. Vedi la decisione «Barra laterale» più sotto: sostituisce la Console a barra unica del 2026-11-10. B Foglio e C Corsie (round `001-direzione-visiva`) non ci sono più dalla 1.37.
+- Token: `design/tokens.css`, copia di `web/src/styles/tokens.css` senza i font.
 - Mock: `design/mock/direzione-{a,b,c}.html`, generati da `design/mock/build.py` (contenuti in `content.py`, base comune in `shared.css`, icone e navigazione in `mock.js`).
 
 Per riaprire la galleria:
@@ -29,6 +29,8 @@ Variante approvata: **Scheda file** (`001-file-preview`, B). La vista mantiene i
 Decisione del 2026-12-04, round `033-todo-compatta` variante B "Solo l'essenziale" (sostituisce `002-todo-overview` A): la lista condivisa diventa una scheda del repository, la pagina globale "Le mie ToDo" e un'aggiunta rapida da qualsiasi pagina; il pulsante `ToDo 3/12` nella barra del Codice non c'è più. Nell'organizzazione il riquadro resta sotto Linguaggi principali, con le stesse righe compatte. Dettagli e stati in [todo.md](todo.md).
 
 I nomi seguono il contratto dello SDK plugin (docs/sdk.md, Styling): `--bg --surface --sunk --ink --ink2 --ink3`, `--h-<sezione>` e `--h-<sezione>-s`, `--ok --warn --err --info` con `-s`, font Figtree e JetBrains Mono.
+
+La tabella qui sotto riguarda la prima palette (OLED). Dalla 1.38 i temi sono chiaro, scuro e nero: i valori sono in `tokens.css`.
 
 Il `tokens.css` del core non è nel workspace. Ho ricostruito i token così:
 
@@ -82,17 +84,14 @@ Gli stati usano i colori di stato e mai la hue: verde passato o aggiunto, rosso 
 
 **A Console come default.** L'utente l'ha approvata il 2026-11-03 con questa nota: "Default su A ma l'admin dalle impostazioni può decidere quale visuale attivare anche tra B e C".
 
-### Layout selezionabile dall'admin
+### Un solo layout
 
-- In Impostazioni istanza c'è un'opzione Aspetto con tre valori: `console` (default), `foglio` e `corsie`. Il server la salva a livello di istanza e la serve nella config iniziale.
-- Il kit legge l'opzione e imposta `data-layout` su `<html>`. Il valore `console` è anche il fallback quando manca.
-- I tre layout condividono token, hue di sezione, primitive di codice, diff e log e copy. Cambiano solo la shell e la composizione di ogni pagina.
-- Struttura in `web/src/ui`: componenti base comuni (Button, Card, Tabs, Pill, FileRow, CodeView, DiffView, LogView, JobRow, TagRow, LayerBar) e tre shell (`ConsoleShell`, `FoglioShell`, `CorsieShell`). Ogni pagina dichiara le sue zone (titolo, azioni, contenuto, lato) e la shell attiva le dispone.
-- Gli screenshot Playwright di riferimento coprono A a 1280 e 390 px. B e C hanno uno smoke test a 1280 px.
+- Dalla 1.37 la Console è l'unico layout: Foglio e Corsie non avevano Esci, il menu Nuovo né le notifiche, e ogni modifica andava controllata tre volte. Preferenze e configurazioni salvate con i vecchi valori valgono `console`.
+- Dalla 1.38 al loro posto ci sono tema (chiaro, scuro, nero, sistema), colore d'accento, densità e larghezza delle pagine.
 
 ### A Console: regole
 
-Le regole qui sotto descrivono la prima Console; shell e tema attuali sono quelli della decisione "Console a barra unica (2026-11-10)".
+Le regole qui sotto descrivono la prima Console; shell e temi attuali sono quelli della decisione «Barra laterale (2026-12-22)».
 
 
 - Shell desktop:
@@ -115,7 +114,7 @@ Riferimento visivo: `design/mock/direzione-a.html` e lo screenshot approvato in 
 - **Token ricostruiti accettati.** `design/tokens.css` (copiato in `web/src/styles/tokens.css`) resta valido; si sostituisce con il `tokens.css` del core quando arriva. I nomi sono stabili.
 - **Mappatura hue confermata.** Codice blu, Pull request viola, Issue rosa, Actions turchese, Pacchetti arancio (tabella Sezioni e hue).
 - **Layout.** Il default lo sceglie l'admin a livello di istanza; ogni utente può sovrascriverlo nelle impostazioni. Per ora la scelta sta in `localStorage` (`ervisio.layout`, vedi `web/src/ui/shell/layout.ts`, con TODO per le due impostazioni).
-- **Screenshot di riferimento.** A Console a 1280x800 e 390x844; B Foglio e C Corsie solo a 1280x800. Stanno in `web/tests/visual/__screenshots__/` e si rigenerano con `npm run test:visual -- --update-snapshots`. I file dipendono dal sistema operativo (suffisso `-darwin`, `-linux`): i riferimenti per la CI vanno generati su Linux.
+- **Screenshot di riferimento.** La Console a 1280x800 e 390x844. Stanno in `web/tests/visual/__screenshots__/` e si rigenerano con `npm run test:visual -- --update-snapshots`. I file dipendono dal sistema operativo (suffisso `-darwin`, `-linux`): i riferimenti per la CI vanno generati su Linux.
 
 - **Run delle Actions (2026-11-04).** Default A (righe dense), B e C selezionabili come per issue e notifiche. Dettaglio in `design/wip/003-actions-run/DECISION.md`.
 
@@ -283,10 +282,34 @@ Riferimento visivo: `design/mock/direzione-a.html` e lo screenshot approvato in 
   - Stato di issue e pull request come `.ui-state`: pillola piena `--st-*`. Unisci è verde (`--st-open`), le altre azioni principali sono blu. Segmento scelto su `--bg` con bordo `--line` (su `--raise` nei fogli). Un run fallito si dice a parole, non solo con un'icona; il log di un job fallito si apre sull'errore.
   - Colori, icone e font sono generati da `design/tokens.css`, `Icon.tsx` e `web/src/assets/fonts` con `android/tools/gen_design.py`.
 
+- **Pagina del repository e lettura del codice (2026-12-22).**
+  - README piatto: niente cornice né riquadro, una linea sottile sotto le schede README, CHANGELOG, LICENSE, CLAUDE.md e AGENTS.md (solo i file che esistono).
+  - Elenco file di 12 righe con «Mostra tutte»; due righe in più non bastano a mostrare il pulsante.
+  - L'intestazione del repository (owner / nome, Fissa, Segui, Fork, Stella) compare solo nella home del codice. Il pulsante blu si chiama «Clona».
+  - La pillola ToDo compare solo dove la scheda ToDo non si vede (telefoni); `N` apre il pannello ovunque.
+  - Diff affiancato: ogni lato è largo metà e le righe lunghe vanno a capo; oltre 1.500 righe il file si mostra unificato.
+  - `--ink3` più scuro nel tema chiaro (`#656d76`) e più chiaro in quello scuro (`#88909a`): almeno 4,5:1 su tutte le superfici.
+
+- **Barra laterale (2026-12-22, 1.38).** Struttura 2 del confronto (barra in alto pulita, barra laterale, vista divisa). Sostituisce la Console a barra unica del 2026-11-10, l'intestazione del repository del round 012 e il pannello ToDo sulla home del codice.
+  - **Barra:** 256 px aperta, 60 px a icone, 300 px sopra la pagina. In alto Home, Notifiche e Le mie ToDo; poi il **blocco del repository aperto**, sempre nello stesso posto (avatar con il segno dell'ultimo run, proprietario, nome, pulsante per cambiare, sezioni, Commit Branch Tag Cerca in piccolo sotto Codice); poi Fissati, Recenti e Tutti i repository. Il piede (Esplora, Organizzazioni, ErvisioCode, Admin) non scorre mai.
+  - **Quando si riduce:** sotto i 1280 px sempre; sopra segue la preferenza, che è doppia: pagine normali, e pagine da leggere (file, cartelle, diff, commit, run), aperte da sole solo da 1680 px. `B` cambia quella della pagina aperta; sotto i 1280 px apre la barra sopra la pagina.
+  - **Testata:** una riga da 56 px: percorso, azioni del repository (Fissa, Segui, Fork, Stella), ricerca, Nuovo, avatar. Il titolo di una pagina principale sta qui ed è l'unico `h1`. Il nome del repository compare nel percorso solo quando la barra non lo mostra.
+  - **Impostazioni:** il menu di repository, organizzazione, account e istanza prende il posto della navigazione nella barra; una riga di icone tiene le altre sezioni a un clic. Mai due colonne di navigazione. Sotto i 1000 px diventa un menu a tendina nella pagina. La ricerca trova le singole opzioni.
+  - **Telefono (fino a 760 px):** testata da 54 px, prima riga della pagina con titolo o ritorno e azioni, una sola striscia in basso. I menu salgono dal basso come fogli.
+  - **Segni dei run:** verde riuscito, rosso fallito, accento che pulsa in corso, niente senza run. Mai solo il colore: lo stato è nell'etichetta.
+  - **Pagina:** il documento non scorre, scorre `#main`. Colonna di 1280 px o piena; le pagine da leggere usano tutta la larghezza. Gli stili delle pagine si adattano allo spazio vero con `@container main`, non alla finestra.
+  - **Token nuovi:** `--thin` (filetti fra righe), `--float` (menu e dialog), `--shadow`, `--row`, `--row-pad`, `--ctl`, `--fs`, `--gut`, `--pagew`. Accento blu, lilla, verde, arancio o rosa, ognuno con un colore per il testo e uno per i riempimenti, verificati a 4,5:1 nei tre temi.
+  - **Tastiera:** `Ctrl K` o `/`, `B`, `R`, `T`, `N`, `J` e `K`, `?`. Quelle con un solo tasto si spengono da Aspetto.
+  - **Pagine piatte:** una sola barra degli strumenti per elenco (ricerca mentre si scrive, viste, filtri, azione principale a destra), poi le righe sulla pagina con un filo sottile fra una e l'altra. Un riquadro resta solo a ciò che raggruppa azioni, avvisa o è codice (unione di una pull request, avvisi, schede della Home). Mai un riquadro dentro un altro e mai il titolo ripetuto sotto la testata.
+  - **Elenco e pannello:** ToDo e notifiche aprono la voce in un pannello di fianco; `Esc` lo chiude e il fuoco torna alla riga. Su telefono la voce prende la pagina.
+  - **Vista affiancata:** spenta di default. `V` (o il pulsante, o Aspetto) mette l'elenco dei run o dei commit accanto a quello aperto, nelle finestre da 1000 px in su; `J` e `K` scorrono.
+  - **Diff:** automatico, affiancato quando il suo spazio arriva a 720 px; una scelta fatta a mano vale fino a 480 px.
+  - **Vuoti:** icona, una frase e l'azione che serve, a sinistra dove comincerebbe l'elenco.
+
 ## Implementazione (web/src/ui)
 
 - Kit sopra primitive Radix: Button, Input, Select, Dialog, Menu, Tabs, Table, Badge, Toast, EmptyState, più Card e Icon. Lo stile è nostro, solo da token (`web/src/ui/ui.css`).
-- Shell: `ConsoleShell`, `FoglioShell`, `CorsieShell` in `web/src/ui/shell`, scelte da `AppShell` leggendo `data-layout` su `<html>`. Ogni pagina usa `Page` (titolo, azioni, contenuto, lato) e la shell attiva più il CSS `data-layout` le dispongono.
+- Shell: `Shell` in `web/src/ui/shell`, montata da `AppShell`. Ogni pagina usa `Page` (titolo, azioni, contenuto, lato).
 - Catalogo dei componenti alla route `/_ui`.
 - Font: il kit usa lo stack `--font` / `--mono` dei token. Figtree e JetBrains Mono non sono ancora self-hosted (richiederebbe una dipendenza o un asset): senza di loro si ricade su `system-ui`.
 

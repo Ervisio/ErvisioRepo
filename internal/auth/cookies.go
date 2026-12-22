@@ -12,9 +12,14 @@ import (
 // the browser accepts only with Secure, Path=/ and no Domain.
 const (
 	SessionCookie = "erepo_session"
-	CSRFCookie    = "erepo_csrf"
+	// DeviceCookie holds the tokens of the accounts that trust this browser.
+	DeviceCookie = "erepo_device"
+	CSRFCookie   = "erepo_csrf"
 	// CSRFHeader carries the CSRF token on unsafe requests.
 	CSRFHeader = "X-CSRF-Token"
+	// SessionHeader says on every answer to a caller without an access token
+	// whether it was signed in ("active") or not ("none").
+	SessionHeader = "X-Session"
 )
 
 // Cookies sets and reads the authentication cookies.
@@ -54,12 +59,41 @@ func (c Cookies) SessionName() string { return c.name(SessionCookie) }
 // CSRFName is the name of the CSRF cookie.
 func (c Cookies) CSRFName() string { return c.name(CSRFCookie) }
 
-// SetSession sets the session cookie, which expires with the session.
+// SetSession sets the session cookie, which expires with the session. A zero
+// expires leaves it until the browser closes.
 func (c Cookies) SetSession(w http.ResponseWriter, token string, expires time.Time) {
+	ck := &http.Cookie{ //nolint:gosec // Secure follows the public URL scheme (CookiesFor)
+		Name: c.SessionName(), Value: token, Path: "/", Secure: c.Secure, HttpOnly: true, SameSite: http.SameSiteLaxMode,
+	}
+	if !expires.IsZero() {
+		ck.Expires, ck.MaxAge = expires, max(1, int(time.Until(expires).Seconds()))
+	}
+	http.SetCookie(w, ck)
+}
+
+// maxDeviceTokens bounds the accounts that can trust one browser.
+const maxDeviceTokens = 5
+
+// SetDevice adds the token of a trusted device to the ones r already sent:
+// each account that trusts this browser has its own.
+func (c Cookies) SetDevice(w http.ResponseWriter, token string, others []string, expires time.Time) {
+	tokens := append([]string{token}, others...)
 	http.SetCookie(w, &http.Cookie{ //nolint:gosec // Secure follows the public URL scheme (CookiesFor)
-		Name: c.SessionName(), Value: token, Path: "/", Expires: expires,
-		MaxAge: int(time.Until(expires).Seconds()), Secure: c.Secure, HttpOnly: true, SameSite: http.SameSiteLaxMode,
+		Name: c.name(DeviceCookie), Value: strings.Join(tokens[:min(len(tokens), maxDeviceTokens)], "."), Path: "/",
+		Expires: expires, MaxAge: max(1, int(time.Until(expires).Seconds())), Secure: c.Secure, HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
 	})
+}
+
+// Devices returns the trusted device tokens of r.
+func (c Cookies) Devices(r *http.Request) []string {
+	var out []string
+	for _, t := range strings.SplitN(cookieValue(r, c.name(DeviceCookie)), ".", maxDeviceTokens+1) {
+		if len(out) < maxDeviceTokens && ValidTokenFormat(t) {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 // SetCSRF sets the CSRF cookie. It is readable by scripts, so that the SPA

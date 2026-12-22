@@ -33,7 +33,7 @@ func ssoProblem(err error) (problemResponse, bool) {
 	case errors.Is(err, sso.ErrProvider):
 		return problemResponse{status: http.StatusBadGateway, detail: err.Error()}, true
 	case errors.Is(err, sso.ErrLinkSession):
-		return problemResponse{status: http.StatusUnauthorized, detail: err.Error()}, true
+		return problemResponse{status: http.StatusUnauthorized, code: "oidc_link_session", detail: err.Error()}, true
 	case errors.As(err, &se):
 		return badRequest(se.Error()), true
 	}
@@ -107,7 +107,7 @@ func (s *v1Server) BeginOidcLink(ctx context.Context, req v1gen.BeginOidcLinkReq
 	if req.Body != nil && req.Body.ReturnTo != nil {
 		returnTo = *req.Body.ReturnTo
 	}
-	redirect, state, err := s.sso.Begin(ctx, req.Provider, sso.ModeLink, &p, returnTo)
+	redirect, state, err := s.sso.Begin(ctx, req.Provider, sso.ModeLink, &p, returnTo, false)
 	if pr, ok := ssoProblem(err); ok {
 		return pr, nil
 	}
@@ -148,14 +148,15 @@ func mountOIDC(r chi.Router, d Deps) {
 		r.Use(d.Auth.LoadSession)
 		r.Get("/login", func(w http.ResponseWriter, r *http.Request) {
 			name := chi.URLParam(r, "provider")
+			returnTo := sso.SafeReturnTo(r.URL.Query().Get("return_to"))
 			if ok, wait := m.Allow(auth.RequestInfoFrom(r.Context()).IP); !ok {
 				w.Header().Set("Retry-After", strconv.Itoa(retryAfterSeconds(wait)))
-				oidcFailure(w, r, log, "/login", &sso.Error{Code: "rate_limited", Msg: "too many attempts, retry later"})
+				oidcFailure(w, r, log, "/login", returnTo, &sso.Error{Code: "rate_limited", Msg: "too many attempts, retry later"})
 				return
 			}
-			redirect, state, err := m.Begin(r.Context(), name, sso.ModeLogin, nil, r.URL.Query().Get("return_to"))
+			redirect, state, err := m.Begin(r.Context(), name, sso.ModeLogin, nil, returnTo, r.URL.Query().Get("remember") == "false")
 			if err != nil {
-				oidcFailure(w, r, log, "/login", err)
+				oidcFailure(w, r, log, "/login", returnTo, err)
 				return
 			}
 			m.SetStateCookie(w, state)
@@ -175,7 +176,7 @@ func mountOIDC(r chi.Router, d Deps) {
 			m.ClearStateCookie(w)
 			res, err := m.Complete(ctx, cb)
 			if err != nil {
-				oidcFailure(w, r, log, fallback, err)
+				oidcFailure(w, r, log, fallback, res.ReturnTo, err)
 				return
 			}
 			if res.Pending != nil {
@@ -184,7 +185,7 @@ func mountOIDC(r chi.Router, d Deps) {
 				return
 			}
 			if res.Login != nil {
-				cookies.SetSession(w, res.Login.Session.Token, res.Login.Session.ExpiresAt)
+				cookies.SetSession(w, res.Login.Session.Token, res.Login.Session.CookieExpiry())
 				cookies.SetCSRF(w, res.Login.Session.CSRFToken)
 			}
 			noStoreRedirect(w, r, res.ReturnTo)
@@ -192,9 +193,10 @@ func mountOIDC(r chi.Router, d Deps) {
 	})
 }
 
-// oidcFailure redirects to path with the error code for the SPA. Errors
-// that are not sso.Error are logged and reported as server_error.
-func oidcFailure(w http.ResponseWriter, r *http.Request, log *slog.Logger, path string, err error) {
+// oidcFailure redirects to path with the error code for the SPA. The
+// sign-in page also gets next, the page to return to. Errors that are not
+// sso.Error are logged and reported as server_error.
+func oidcFailure(w http.ResponseWriter, r *http.Request, log *slog.Logger, path, next string, err error) {
 	code := "server_error"
 	var se *sso.Error
 	if errors.As(err, &se) {
@@ -202,7 +204,11 @@ func oidcFailure(w http.ResponseWriter, r *http.Request, log *slog.Logger, path 
 	} else {
 		log.ErrorContext(r.Context(), "oidc flow failed", "error", err)
 	}
-	noStoreRedirect(w, r, path+"?"+url.Values{"oidc_error": {code}}.Encode())
+	q := url.Values{"oidc_error": {code}}
+	if path == "/login" && next != "" && next != "/" {
+		q.Set("next", next)
+	}
+	noStoreRedirect(w, r, path+"?"+q.Encode())
 }
 
 // noStoreRedirect redirects without caching. Targets are either the
@@ -218,6 +224,6 @@ func retryAfterSeconds(wait time.Duration) int { return max(1, int(math.Ceil(wai
 
 // rateLimited answers 429 with Retry-After.
 func rateLimited(wait time.Duration) problemResponse {
-	return problemResponse{status: http.StatusTooManyRequests, detail: "too many attempts, retry later",
+	return problemResponse{status: http.StatusTooManyRequests, code: codeRateLimited, detail: "too many attempts, retry later",
 		retryAfter: retryAfterSeconds(wait)}
 }

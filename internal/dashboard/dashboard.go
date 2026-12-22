@@ -10,11 +10,13 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Ervisio/ErvisioRepo/internal/auth"
@@ -238,6 +240,22 @@ type Item struct {
 	CreatedAt   time.Time
 }
 
+// LatestRuns returns the newest run of each repository that was neither
+// cancelled nor skipped, by repository. The caller has checked that they
+// may be read.
+func (s *Service) LatestRuns(ctx context.Context, repos []uuid.UUID) (map[uuid.UUID]Run, error) {
+	rows, err := s.q.ListLatestActionsRuns(ctx, repos)
+	if err != nil {
+		return nil, fmt.Errorf("list latest runs: %w", err)
+	}
+	out := make(map[uuid.UUID]Run, len(rows))
+	for _, r := range rows {
+		out[r.RepoID] = Run{ID: r.ID, RunNumber: r.RunNumber, WorkflowName: r.WorkflowName, Title: r.Title,
+			Status: r.Status, Conclusion: r.Conclusion, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time}
+	}
+	return out, nil
+}
+
 // Activity lists the newest events of the readable repositories.
 func (s *Service) Activity(ctx context.Context, who auth.Principal, offset, limit int) ([]Item, error) {
 	if err := requireUser(who); err != nil {
@@ -262,17 +280,28 @@ func (s *Service) Activity(ctx context.Context, who auth.Principal, offset, limi
 	return out, nil
 }
 
-// Preferences are the UI choices of a user. Layout "" means the instance
-// default.
+// Preferences are the UI choices of a user.
 type Preferences struct {
-	Theme  string
-	Layout string
+	Theme          string // system, light, dark or black
+	Accent         string // blue, lilac, green, orange or pink
+	Density        string // comfortable or compact
+	Width          string // centered or full
+	SidebarNav     string // open or rail
+	SidebarReading string // auto, open or rail
+	SplitView      bool
+	SingleKeys     bool
 }
 
-var (
-	themes  = map[string]bool{"system": true, "light": true, "dark": true, "oled": true, "soft": true}
-	layouts = map[string]bool{"": true, "console": true, "foglio": true, "corsie": true}
-)
+// PreferencesUpdate changes the given fields; nil keeps the current value.
+type PreferencesUpdate struct {
+	Theme, Accent, Density, Width, SidebarNav, SidebarReading *string
+	SplitView, SingleKeys                                     *bool
+}
+
+// themes maps the accepted themes to the stored one: oled and soft were
+// removed in 1.38, clients may still send them.
+var themes = map[string]string{"system": "system", "light": "light", "dark": "dark", "black": "black",
+	"oled": "black", "soft": "light"}
 
 // Preferences returns the preferences of who (the defaults when never set).
 func (s *Service) Preferences(ctx context.Context, who auth.Principal) (Preferences, error) {
@@ -281,38 +310,69 @@ func (s *Service) Preferences(ctx context.Context, who auth.Principal) (Preferen
 	}
 	p, err := s.q.GetUserPreferences(ctx, who.UserID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Preferences{Theme: "system"}, nil
+		return Preferences{Theme: "system", Accent: "blue", Density: "comfortable", Width: "centered",
+			SidebarNav: "open", SidebarReading: "auto", SingleKeys: true}, nil
 	}
 	if err != nil {
 		return Preferences{}, fmt.Errorf("get preferences: %w", err)
 	}
-	return Preferences{Theme: p.Theme, Layout: p.Layout}, nil
+	return preferencesFrom(p), nil
 }
 
-// UpdatePreferences changes the given fields (nil keeps the current value).
-func (s *Service) UpdatePreferences(ctx context.Context, who auth.Principal, theme, layout *string) (Preferences, error) {
-	cur, err := s.Preferences(ctx, who)
-	if err != nil {
+func preferencesFrom(p dbgen.UserPreference) Preferences {
+	return Preferences{Theme: orDefault(themes[p.Theme], "system"), Accent: p.Accent, Density: p.Density, Width: p.Width,
+		SidebarNav: p.SidebarNav, SidebarReading: p.SidebarReading, SplitView: p.SplitView, SingleKeys: p.SingleKeys}
+}
+
+// UpdatePreferences changes the given fields.
+func (s *Service) UpdatePreferences(ctx context.Context, who auth.Principal, in PreferencesUpdate) (Preferences, error) {
+	if err := requireUser(who); err != nil {
 		return Preferences{}, err
 	}
-	if theme != nil {
-		if !themes[*theme] {
-			return Preferences{}, invalid("theme must be system, light, dark, oled or soft")
+	if in.Theme != nil {
+		t, ok := themes[*in.Theme]
+		if !ok {
+			return Preferences{}, invalid("theme must be system, light, dark or black")
 		}
-		cur.Theme = *theme
+		in.Theme = &t
 	}
-	if layout != nil {
-		if !layouts[*layout] {
-			return Preferences{}, invalid("layout must be empty, console, foglio or corsie")
+	for _, f := range []struct {
+		name    string
+		value   *string
+		allowed []string
+	}{
+		{"accent", in.Accent, []string{"blue", "lilac", "green", "orange", "pink"}},
+		{"density", in.Density, []string{"comfortable", "compact"}},
+		{"width", in.Width, []string{"centered", "full"}},
+		{"sidebarNav", in.SidebarNav, []string{"open", "rail"}},
+		{"sidebarReading", in.SidebarReading, []string{"auto", "open", "rail"}},
+	} {
+		if f.value != nil && !slices.Contains(f.allowed, *f.value) {
+			return Preferences{}, invalid("%s must be one of %s", f.name, strings.Join(f.allowed, ", "))
 		}
-		cur.Layout = *layout
 	}
-	p, err := s.q.UpsertUserPreferences(ctx, dbgen.UpsertUserPreferencesParams{UserID: who.UserID, Theme: cur.Theme,
-		Layout: cur.Layout})
+	p, err := s.q.UpsertUserPreferences(ctx, dbgen.UpsertUserPreferencesParams{UserID: who.UserID, Theme: optText(in.Theme),
+		Accent: optText(in.Accent), Density: optText(in.Density), Width: optText(in.Width),
+		SidebarNav: optText(in.SidebarNav), SidebarReading: optText(in.SidebarReading),
+		SplitView: optBool(in.SplitView), SingleKeys: optBool(in.SingleKeys)})
 	if err != nil {
 		return Preferences{}, fmt.Errorf("save preferences: %w", err)
 	}
-	return Preferences{Theme: p.Theme, Layout: p.Layout}, nil
+	return preferencesFrom(p), nil
+}
+
+func optText(v *string) pgtype.Text {
+	if v == nil {
+		return pgtype.Text{}
+	}
+	return pgtype.Text{String: *v, Valid: true}
+}
+
+func optBool(v *bool) pgtype.Bool {
+	if v == nil {
+		return pgtype.Bool{}
+	}
+	return pgtype.Bool{Bool: *v, Valid: true}
 }
 
 func orDefault(v, def string) string {

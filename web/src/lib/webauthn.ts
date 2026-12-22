@@ -46,8 +46,21 @@ export async function createCredential(o: CreationOptionsJSON): Promise<Record<s
   };
 }
 
-export async function getCredential(o: RequestOptionsJSON): Promise<Record<string, unknown>> {
+/** Whether the browser can suggest passkeys inside a form field (conditional mediation). */
+export async function passkeyAutofillSupported(): Promise<boolean> {
+  if (!webauthnSupported()) return false;
+  try {
+    return (await PublicKeyCredential.isConditionalMediationAvailable?.()) ?? false;
+  } catch {
+    return false;
+  }
+}
+
+/** Asks for a credential: with a browser dialog, or with `autofill` as a suggestion in the field marked "webauthn". */
+export async function getCredential(o: RequestOptionsJSON, how: { autofill?: boolean; signal?: AbortSignal } = {}): Promise<Record<string, unknown>> {
   const cred = (await navigator.credentials.get({
+    ...(how.autofill ? { mediation: "conditional" as const } : {}),
+    signal: how.signal,
     publicKey: { ...o, challenge: fromBase64url(o.challenge), allowCredentials: descriptors(o.allowCredentials) },
   })) as PublicKeyCredential | null;
   if (!cred) throw new Error("no credential");

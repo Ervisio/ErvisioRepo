@@ -77,7 +77,7 @@ func (q *Queries) DeleteRepoTeamGrants(ctx context.Context, repoID uuid.UUID) er
 }
 
 const getRepo = `-- name: GetRepo :one
-SELECT r.id, r.owner_id, r.name, r.name_lower, r.description, r.visibility, r.default_branch, r.storage_state, r.state_changed_at, r.pinned, r.size_bytes, r.last_access_at, r.manifest_seq, r.created_by, r.created_at, r.updated_at, r.journal_dirty_since, r.pushes_since_maintenance, r.stars_count, r.avatar_url, r.presence_enabled, r.refs_seq, r.refs_updated_at, n.name AS owner_name, n.kind AS owner_kind
+SELECT r.id, r.owner_id, r.name, r.name_lower, r.description, r.visibility, r.default_branch, r.storage_state, r.state_changed_at, r.pinned, r.size_bytes, r.last_access_at, r.manifest_seq, r.created_by, r.created_at, r.updated_at, r.journal_dirty_since, r.pushes_since_maintenance, r.stars_count, r.avatar_url, r.presence_enabled, r.refs_seq, r.refs_updated_at, r.hidden_sections, n.name AS owner_name, n.kind AS owner_kind
 FROM repos r
 JOIN namespaces n ON n.id = r.owner_id
 WHERE r.id = $1
@@ -116,6 +116,7 @@ func (q *Queries) GetRepo(ctx context.Context, id uuid.UUID) (GetRepoRow, error)
 		&i.Repo.PresenceEnabled,
 		&i.Repo.RefsSeq,
 		&i.Repo.RefsUpdatedAt,
+		&i.Repo.HiddenSections,
 		&i.OwnerName,
 		&i.OwnerKind,
 	)
@@ -154,7 +155,7 @@ func (q *Queries) GetRepoAccess(ctx context.Context, arg GetRepoAccessParams) (G
 }
 
 const getRepoByPath = `-- name: GetRepoByPath :one
-SELECT r.id, r.owner_id, r.name, r.name_lower, r.description, r.visibility, r.default_branch, r.storage_state, r.state_changed_at, r.pinned, r.size_bytes, r.last_access_at, r.manifest_seq, r.created_by, r.created_at, r.updated_at, r.journal_dirty_since, r.pushes_since_maintenance, r.stars_count, r.avatar_url, r.presence_enabled, r.refs_seq, r.refs_updated_at, n.name AS owner_name, n.kind AS owner_kind
+SELECT r.id, r.owner_id, r.name, r.name_lower, r.description, r.visibility, r.default_branch, r.storage_state, r.state_changed_at, r.pinned, r.size_bytes, r.last_access_at, r.manifest_seq, r.created_by, r.created_at, r.updated_at, r.journal_dirty_since, r.pushes_since_maintenance, r.stars_count, r.avatar_url, r.presence_enabled, r.refs_seq, r.refs_updated_at, r.hidden_sections, n.name AS owner_name, n.kind AS owner_kind
 FROM repos r
 JOIN namespaces n ON n.id = r.owner_id
 WHERE n.name_lower = lower($1::text) AND r.name_lower = lower($2::text)
@@ -198,6 +199,7 @@ func (q *Queries) GetRepoByPath(ctx context.Context, arg GetRepoByPathParams) (G
 		&i.Repo.PresenceEnabled,
 		&i.Repo.RefsSeq,
 		&i.Repo.RefsUpdatedAt,
+		&i.Repo.HiddenSections,
 		&i.OwnerName,
 		&i.OwnerKind,
 	)
@@ -216,7 +218,7 @@ func (q *Queries) GetRepoDefaultBranch(ctx context.Context, id uuid.UUID) (strin
 }
 
 const getRepoForUpdate = `-- name: GetRepoForUpdate :one
-SELECT id, owner_id, name, name_lower, description, visibility, default_branch, storage_state, state_changed_at, pinned, size_bytes, last_access_at, manifest_seq, created_by, created_at, updated_at, journal_dirty_since, pushes_since_maintenance, stars_count, avatar_url, presence_enabled, refs_seq, refs_updated_at FROM repos WHERE id = $1 FOR UPDATE
+SELECT id, owner_id, name, name_lower, description, visibility, default_branch, storage_state, state_changed_at, pinned, size_bytes, last_access_at, manifest_seq, created_by, created_at, updated_at, journal_dirty_since, pushes_since_maintenance, stars_count, avatar_url, presence_enabled, refs_seq, refs_updated_at, hidden_sections FROM repos WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetRepoForUpdate(ctx context.Context, id uuid.UUID) (Repo, error) {
@@ -246,6 +248,7 @@ func (q *Queries) GetRepoForUpdate(ctx context.Context, id uuid.UUID) (Repo, err
 		&i.PresenceEnabled,
 		&i.RefsSeq,
 		&i.RefsUpdatedAt,
+		&i.HiddenSections,
 	)
 	return i, err
 }
@@ -445,7 +448,7 @@ func (q *Queries) ListNamespaceAvatars(ctx context.Context, ids []uuid.UUID) ([]
 }
 
 const listOwnerRepos = `-- name: ListOwnerRepos :many
-SELECT r.id, r.owner_id, r.name, r.name_lower, r.description, r.visibility, r.default_branch, r.storage_state, r.state_changed_at, r.pinned, r.size_bytes, r.last_access_at, r.manifest_seq, r.created_by, r.created_at, r.updated_at, r.journal_dirty_since, r.pushes_since_maintenance, r.stars_count, r.avatar_url, r.presence_enabled, r.refs_seq, r.refs_updated_at, n.name AS owner_name, n.kind AS owner_kind
+SELECT r.id, r.owner_id, r.name, r.name_lower, r.description, r.visibility, r.default_branch, r.storage_state, r.state_changed_at, r.pinned, r.size_bytes, r.last_access_at, r.manifest_seq, r.created_by, r.created_at, r.updated_at, r.journal_dirty_since, r.pushes_since_maintenance, r.stars_count, r.avatar_url, r.presence_enabled, r.refs_seq, r.refs_updated_at, r.hidden_sections, n.name AS owner_name, n.kind AS owner_kind
 FROM repos r
 JOIN namespaces n ON n.id = r.owner_id
 WHERE r.owner_id = $1::uuid
@@ -520,6 +523,7 @@ func (q *Queries) ListOwnerRepos(ctx context.Context, arg ListOwnerReposParams) 
 			&i.Repo.PresenceEnabled,
 			&i.Repo.RefsSeq,
 			&i.Repo.RefsUpdatedAt,
+			&i.Repo.HiddenSections,
 			&i.OwnerName,
 			&i.OwnerKind,
 		); err != nil {
@@ -656,7 +660,7 @@ func (q *Queries) ListRepoRedirects(ctx context.Context, repoID uuid.UUID) ([]Li
 }
 
 const listUserAccessibleRepos = `-- name: ListUserAccessibleRepos :many
-SELECT r.id, r.owner_id, r.name, r.name_lower, r.description, r.visibility, r.default_branch, r.storage_state, r.state_changed_at, r.pinned, r.size_bytes, r.last_access_at, r.manifest_seq, r.created_by, r.created_at, r.updated_at, r.journal_dirty_since, r.pushes_since_maintenance, r.stars_count, r.avatar_url, r.presence_enabled, r.refs_seq, r.refs_updated_at, n.name AS owner_name, n.kind AS owner_kind
+SELECT r.id, r.owner_id, r.name, r.name_lower, r.description, r.visibility, r.default_branch, r.storage_state, r.state_changed_at, r.pinned, r.size_bytes, r.last_access_at, r.manifest_seq, r.created_by, r.created_at, r.updated_at, r.journal_dirty_since, r.pushes_since_maintenance, r.stars_count, r.avatar_url, r.presence_enabled, r.refs_seq, r.refs_updated_at, r.hidden_sections, n.name AS owner_name, n.kind AS owner_kind
 FROM repos r
 JOIN namespaces n ON n.id = r.owner_id
 WHERE r.owner_id = $1::uuid
@@ -718,6 +722,7 @@ func (q *Queries) ListUserAccessibleRepos(ctx context.Context, arg ListUserAcces
 			&i.Repo.PresenceEnabled,
 			&i.Repo.RefsSeq,
 			&i.Repo.RefsUpdatedAt,
+			&i.Repo.HiddenSections,
 			&i.OwnerName,
 			&i.OwnerKind,
 		); err != nil {
@@ -909,14 +914,17 @@ func (q *Queries) UnlockRepoSession(ctx context.Context, repoID uuid.UUID) (bool
 }
 
 const updateRepo = `-- name: UpdateRepo :exec
-UPDATE repos SET description = $2, visibility = $3, default_branch = $4, updated_at = now() WHERE id = $1
+UPDATE repos SET description = $2, visibility = $3, default_branch = $4, hidden_sections = $5::text[],
+       updated_at = now()
+WHERE id = $1
 `
 
 type UpdateRepoParams struct {
-	ID            uuid.UUID
-	Description   string
-	Visibility    string
-	DefaultBranch string
+	ID             uuid.UUID
+	Description    string
+	Visibility     string
+	DefaultBranch  string
+	HiddenSections []string
 }
 
 func (q *Queries) UpdateRepo(ctx context.Context, arg UpdateRepoParams) error {
@@ -925,6 +933,7 @@ func (q *Queries) UpdateRepo(ctx context.Context, arg UpdateRepoParams) error {
 		arg.Description,
 		arg.Visibility,
 		arg.DefaultBranch,
+		arg.HiddenSections,
 	)
 	return err
 }

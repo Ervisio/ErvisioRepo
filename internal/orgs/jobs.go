@@ -52,13 +52,22 @@ type Mailer struct {
 	Sender    mail.Sender
 	PublicURL string
 	TTL       time.Duration // invitation lifetime
-	Log       *slog.Logger
-	Now       func() time.Time
+	// Policy, when set, replaces TTL with the value in force.
+	Policy *config.AuthPolicy
+	Log    *slog.Logger
+	Now    func() time.Time
 }
 
 // MailerFor builds the Mailer from cfg.
 func MailerFor(cfg *config.Config, q *dbgen.Queries, s mail.Sender, log *slog.Logger) *Mailer {
 	return &Mailer{Queries: q, Sender: s, PublicURL: cfg.Server.PublicURL, TTL: time.Duration(cfg.Auth.InviteTTL), Log: log}
+}
+
+func (m *Mailer) ttl() time.Duration {
+	if m.Policy == nil {
+		return m.TTL
+	}
+	return time.Duration(m.Policy.Get().InviteTTL)
 }
 
 func (m *Mailer) now() time.Time {
@@ -142,9 +151,10 @@ func (m *Mailer) Deliver(ctx context.Context, a OrgInviteArgs) error {
 	if inv.AcceptedAt.Valid {
 		return nil
 	}
+	ttl := m.ttl()
 	token, hash := auth.NewToken()
 	n, err := m.Queries.SetOrgInviteToken(ctx, dbgen.SetOrgInviteTokenParams{ID: inv.ID, TokenHash: hash,
-		ExpiresAt: pgtype.Timestamptz{Time: m.now().Add(m.TTL), Valid: true}})
+		ExpiresAt: pgtype.Timestamptz{Time: m.now().Add(ttl), Valid: true}})
 	if err != nil {
 		return fmt.Errorf("set invite token: %w", err)
 	}
@@ -158,7 +168,7 @@ func (m *Mailer) Deliver(ctx context.Context, a OrgInviteArgs) error {
 	}
 	subject, body, err := mail.Render(locale, mail.TemplateOrgInvite, inviteData{
 		Instance: m.instance(), Org: inv.OrgName, Inviter: inviter, Role: inv.Role,
-		Link: m.link(token), Expires: days(m.TTL, locale),
+		Link: m.link(token), Expires: days(ttl, locale),
 	})
 	if err != nil {
 		return fmt.Errorf("render invite: %w", err)

@@ -513,6 +513,113 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/users/{login}/trusted-devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Ask a user for the second factor on every device again
+         * @description Instance admins only.
+         */
+        delete: operations["forgetAdminUserTrustedDevices"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{login}/reset-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a one-time link to choose a new password
+         * @description Instance admins only. The link is shown once, to hand over by any
+         *     channel; it replaces the earlier ones and is valid for
+         *     auth.reset_token_ttl. Bot accounts have no password (409).
+         */
+        post: operations["createAdminUserResetLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{login}/verify-email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark the primary address of a user as verified
+         * @description Instance admins only, for instances that do not send email. Commits
+         *     and signature keys with that address are then linked to the account.
+         */
+        post: operations["verifyAdminUserEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sign-in delays in force
+         * @description Instance admins only. The addresses and accounts past their free
+         *     failures, on the web, over git HTTPS and over SSH: they wait until
+         *     `until`, or could try again and will wait after one more failure.
+         *     Also the reverse proxy the server does not trust, if any. Delays
+         *     live in memory: a restart lifts them.
+         */
+        get: operations["getAdminSignIn"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/sign-in/locks/{lockId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Lift a sign-in delay
+         * @description Instance admins only.
+         */
+        delete: operations["deleteAdminSignInLock"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/invites/{inviteId}": {
         parameters: {
             query?: never;
@@ -566,8 +673,9 @@ export interface paths {
          * Editable instance settings
          * @description Instance admins only. config.toml (or the defaults) is the base; the
          *     web admin stores overrides in the database. A key is locked when
-         *     listed in [settings] locked or set by an EREPO_ variable. Changes
-         *     apply at the next start.
+         *     listed in [settings] locked or set by an EREPO_ variable. The auth.*
+         *     settings apply as soon as they are saved, the others at the next
+         *     start (restartPending).
          */
         get: operations["getInstanceSettings"];
         /**
@@ -707,12 +815,39 @@ export interface paths {
          * Sign in with a password
          * @description Sets a new session cookie (the previous session of this browser is
          *     revoked) and a new CSRF cookie. Every credential failure answers the
-         *     same 401. Repeated failures are slowed down per account and per IP.
+         *     same 401. Repeated failures are slowed down per account and per IP:
+         *     the answer is 429 with Retry-After. Where the instance asks for a
+         *     proof (auth.login_challenge), a client that solves the challenge of
+         *     POST /auth/login/proof and sends it as `proof` does not wait.
          *     When the account has a second factor, or policy requires one, the
          *     answer is 202 with the pending step: no session yet, only the
          *     short-lived HttpOnly erepo_mfa cookie, to complete under /auth/mfa.
          */
         post: operations["login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/login/proof": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What the next password sign-in needs
+         * @description Says whether an attempt to sign in with this name from this address
+         *     can be made now, needs a proof of work or has to wait. The answer
+         *     depends only on the earlier failures and is the same for names that
+         *     match no account. A challenge is good for one attempt with the same
+         *     name from the same address, for five minutes.
+         */
+        post: operations["createLoginProof"];
         delete?: never;
         options?: never;
         head?: never;
@@ -764,7 +899,8 @@ export interface paths {
         put?: never;
         /**
          * Send the verification mail again
-         * @description Always accepted, whether or not the address is registered.
+         * @description Accepted whether or not the address is registered; 409
+         *     (mail_disabled) when the instance does not send email.
          */
         post: operations["resendVerification"];
         delete?: never;
@@ -784,7 +920,9 @@ export interface paths {
         put?: never;
         /**
          * Send a password reset link
-         * @description Always accepted, whether or not the address is registered.
+         * @description Accepted whether or not the address is registered; 409
+         *     (mail_disabled) when the instance does not send email: an
+         *     administrator can then create a reset link.
          */
         post: operations["requestPasswordReset"];
         delete?: never;
@@ -803,8 +941,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Set a new password with the token sent by mail
-         * @description Revokes every session of the account.
+         * Set a new password with the token of a reset link
+         * @description Revokes every session of the account and lifts its sign-in delays.
          */
         post: operations["resetPassword"];
         delete?: never;
@@ -910,11 +1048,111 @@ export interface paths {
         get?: never;
         /**
          * Change the password
-         * @description Needs the current password (omitted only by accounts that have none
-         *     yet, for example created through an external identity). Every other
-         *     session of the user is revoked.
+         * @description Needs the current password or a confirmed session (403
+         *     confirmation_required). Every other session of the user is revoked,
+         *     and every trusted device is forgotten.
          */
         put: operations["changePassword"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/user/confirmation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether this session may make sensitive changes, and how to confirm it */
+        get: operations["getConfirmation"];
+        put?: never;
+        /**
+         * Prove again who is using this session
+         * @description Takes one of the password, a code (authenticator app or recovery
+         *     code) or a passkey response. Wrong passwords and codes count as at
+         *     sign-in; `proof` is the one of POST /auth/login/proof for the
+         *     username of the account.
+         */
+        post: operations["confirmSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/user/confirmation/passkey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Options to confirm the session with a passkey of the account */
+        post: operations["beginPasskeyConfirmation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/user/trusted-devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Browsers that skip the second factor of the account */
+        get: operations["listTrustedDevices"];
+        put?: never;
+        post?: never;
+        /** Ask for the second factor everywhere again */
+        delete: operations["forgetTrustedDevices"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/user/trusted-devices/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Ask a device for the second factor again */
+        delete: operations["forgetTrustedDevice"];
+        options?: never;
+        head?: never;
+        /** Name a trusted device */
+        patch: operations["renameTrustedDevice"];
+        trace?: never;
+    };
+    "/user/notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Things of the account that need attention
+         * @description Personal access tokens about to expire: a notice comes 7 days before
+         *     and again the day before. It goes away when the token is renewed,
+         *     revoked or expired.
+         */
+        get: operations["listAccountNotices"];
+        /** Mark the notices of the account as read */
+        put: operations["markAccountNoticesRead"];
         post?: never;
         delete?: never;
         options?: never;
@@ -957,7 +1195,8 @@ export interface paths {
         delete: operations["revokeSession"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** Name the device of a session */
+        patch: operations["renameSession"];
         trace?: never;
     };
     "/user/emails": {
@@ -1358,7 +1597,8 @@ export interface paths {
          * External identity providers configured on this instance
          * @description Sign in with a provider by navigating the browser to
          *     /auth/oidc/{name}/login?return_to=/path (outside /api/v1); the
-         *     provider redirects back to /auth/oidc/{name}/callback.
+         *     provider redirects back to /auth/oidc/{name}/callback. Add
+         *     remember=false for a session that ends with the browser.
          */
         get: operations["listOidcProviders"];
         put?: never;
@@ -1462,6 +1702,28 @@ export interface paths {
         post?: never;
         /** Revoke a personal access token */
         delete: operations["revokeAccessToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/user/tokens/{id}/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Extend a personal access token
+         * @description Moves the expiry of the token and keeps its secret, so nothing that
+         *     uses it has to change. Without expiresAt the token gets its earlier
+         *     lifetime again, from now. An expired token cannot be renewed (409).
+         */
+        post: operations["renewAccessToken"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2209,12 +2471,15 @@ export interface paths {
         put?: never;
         /**
          * Authorize or deny an MCP connector
-         * @description Session only. Approving creates or replaces the connection of the
+         * @description Session only. Approving creates or updates a connection of the
          *     account with the client (permissions, repositories, destructive
          *     flag) and returns the client's redirect_uri with a single-use code
-         *     (10 minutes); denying returns it with error=access_denied. The admin
-         *     area needs an instance admin. Without permissions, those preset by
-         *     the requested scopes apply.
+         *     (10 minutes); denying returns it with error=access_denied. An
+         *     account may have several connections with a client, each with a name:
+         *     `connectionId` updates one, `name` without it makes a new one, and
+         *     without both the connection used last is updated, or made when there
+         *     is none. The admin area needs an instance admin. Without
+         *     permissions, those preset by the requested scopes apply.
          */
         post: operations["decideConnectorConsent"];
         delete?: never;
@@ -2264,10 +2529,105 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Change the permissions, repositories or destructive flag of an AI connection
-         * @description Session only. Its tokens use the new grant from their next request.
+         * Change the name, permissions, repositories, switches or expiry of an AI connection
+         * @description Session only. Its tokens use the new grant from their next request;
+         *     a change of what it may do revokes its temporary Git credentials.
          */
         patch: operations["updateConnection"];
+        trace?: never;
+    };
+    "/user/connections/{id}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What an AI connection did, newest first
+         * @description Session only. The tool calls of the connection and the changes of
+         *     its grant, from the audit log. Arguments and content are never
+         *     recorded.
+         */
+        get: operations["listConnectionActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/user/connections/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Try what an AI connection can do
+         * @description Session only. Runs a read of each area the connection covers, as the
+         *     connection would, and reports what works. Changes nothing.
+         */
+        post: operations["testConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/user/connector-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pending requests of the AI connections for more access
+         * @description Session only. Newest first; requests expire after a day.
+         */
+        get: operations["listConnectorAccessRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/user/connector-requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * A request of an AI connection for more access
+         * @description Session only. Decided and expired requests stay readable for a week.
+         */
+        get: operations["getConnectorAccessRequest"];
+        put?: never;
+        /**
+         * Approve or deny a request for more access
+         * @description Session only. Approving adds exactly what the request asks for to the
+         *     connection. 409 when it was decided already or has expired.
+         */
+        post: operations["decideConnectorAccessRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/admin/connectors": {
@@ -2387,7 +2747,8 @@ export interface paths {
         };
         /**
          * Authorization endpoint of the MCP connectors
-         * @description Validates the request (PKCE S256 and resource=<base>/mcp required)
+         * @description Validates the request (PKCE S256 required; a missing resource
+         *     means <base>/mcp, and the port of a loopback redirect_uri is ignored)
          *     and redirects to the SPA consent page /oauth/consent with the same
          *     query. Errors with a registered redirect_uri go back to the client
          *     (RFC 6749 §4.1.2.1); others answer 400. Hand-written.
@@ -2415,8 +2776,10 @@ export interface paths {
          * @description Form-encoded (RFC 6749). grant_type authorization_code (code,
          *     redirect_uri, code_verifier, client_id) or refresh_token
          *     (refresh_token, client_id). Access tokens last one hour and are only
-         *     valid on /mcp; refresh tokens rotate on every use, and presenting a
-         *     used one revokes the connection. Errors use the RFC 6749 JSON shape.
+         *     valid on /mcp; refresh tokens rotate on every use. A used one still
+         *     works for a minute; after that it revokes the tokens of its sign-in
+         *     and leaves the connection, with its permissions, to be signed in
+         *     again. Errors use the RFC 6749 JSON shape.
          *     Hand-written.
          */
         post: operations["connectorToken"];
@@ -2438,7 +2801,8 @@ export interface paths {
         /**
          * Token revocation of the MCP connectors (RFC 7009)
          * @description Form-encoded: token, client_id, optional token_type_hint. A refresh
-         *     token ends the whole connection, an access token only itself.
+         *     token ends its sign-in, and the connection when it was the last
+         *     one; an access token ends only itself.
          *     Unknown tokens answer 200 too. Hand-written.
          */
         post: operations["revokeConnectorToken"];
@@ -3256,8 +3620,9 @@ export interface paths {
         put?: never;
         /**
          * Invite an email address to join the organization
-         * @description Owners and admins; only owners invite owners. With mail enabled the
-         *     link is mailed; otherwise the token is returned once in the answer.
+         * @description Owners and admins; only owners invite owners, and an AI connection
+         *     needs its destructive switch for it. With mail enabled the link is
+         *     mailed; otherwise the token is returned once in the answer.
          */
         post: operations["createOrgInvite"];
         delete?: never;
@@ -4175,6 +4540,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/repos/{owner}/{name}/refs/split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Split "ref/path" as written in GitHub style URLs
+         * @description `value` is what follows /blob/ or /tree/ in a GitHub style URL, for
+         *     example `feature/x/docs/README.md`. Branch and tag names may contain
+         *     slashes: the longest name that exists wins, then a commit id. The
+         *     full name of the ref (`refs/heads/main/docs/README.md`) works too.
+         */
+        get: operations["splitRefPath"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/repos/{owner}/{name}/tree": {
         parameters: {
             query?: never;
@@ -4195,6 +4587,58 @@ export interface paths {
          *     `GET /api/v1/repos/{owner}/{name}/archive?ref=&format=zip|tar.gz`.
          */
         get: operations["getTree"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/tree/levels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The directories from the root down to a path
+         * @description One listing per level, without last commits: the root first, then
+         *     every directory that leads to `path`. When `path` is a directory its
+         *     own listing is the last one; when it is a file, or does not exist, the
+         *     last one is the deepest directory found on the way. The file tree of
+         *     the code pages opens with it in one call.
+         */
+        get: operations["getTreeLevels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The paths of every file of a ref
+         * @description Names only (symlinks included, submodules left out), in tree order; used by "Go to file".
+         */
+        get: operations["listFiles"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4288,8 +4732,10 @@ export interface paths {
          * @description Needs push permission. The changes are applied in order to the tip
          *     of branch (default branch by default) and committed once, on that
          *     branch or on a new branch started from it; the author is the
-         *     caller. "write" creates the file or replaces it. A stale sha or a
-         *     concurrent change answers 409.
+         *     caller. "write" creates the file or replaces it, "edit" replaces
+         *     pieces of its text, "move" renames it (with optional edits) and
+         *     never overwrites another file. A stale sha or a concurrent change
+         *     answers 409.
          */
         post: operations["createCommit"];
         delete?: never;
@@ -4393,8 +4839,40 @@ export interface paths {
         /** Branches, most recently committed first */
         get: operations["listBranches"];
         put?: never;
-        post?: never;
+        /**
+         * Create a branch
+         * @description Needs push permission. The branch starts at from; branch protection
+         *     and the events of a push apply. 409 when it already exists.
+         */
+        post: operations["createBranch"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/branches/{branch}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                /** @description Branch name, percent-encoded */
+                branch: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a branch
+         * @description Needs push permission. Branch protection and the events of a push
+         *     apply; the default branch cannot be deleted.
+         */
+        delete: operations["deleteBranch"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4414,8 +4892,40 @@ export interface paths {
         /** Tags of commits, newest first */
         get: operations["listTags"];
         put?: never;
-        post?: never;
+        /**
+         * Create a tag
+         * @description Needs push permission. With message the tag is annotated by the
+         *     caller. Tag rules and the events of a push apply. 409 when it
+         *     already exists.
+         */
+        post: operations["createTag"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/tags/{tag}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                /** @description Tag name, percent-encoded */
+                tag: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a tag
+         * @description Needs push permission. Tag rules and the events of a push apply.
+         */
+        delete: operations["deleteTag"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4434,6 +4944,89 @@ export interface paths {
         };
         /** Compare two refs from their merge base */
         get: operations["compareRefs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/tree/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The files of a ref as a flat list
+         * @description Every file under path, in path order, whatever its depth. glob keeps
+         *     the matching ones: "*" and "?" stay inside a directory, "**" crosses
+         *     them, "{a,b}" is either, a pattern without "/" matches the name at
+         *     any depth, one that matches a directory stands for what it contains,
+         *     "!" in front excludes and commas separate patterns. With depth, the
+         *     directories at that depth are listed in place of what they contain,
+         *     unless a glob is given.
+         */
+        get: operations["listTreeFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/blobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Several files of a ref, or parts of them
+         * @description Reads up to 50 paths at once, also text files larger than the limit
+         *     of the blob endpoint. Each file starts at the first line asked for
+         *     and stops at the last one or when maxBytes is used up by the page;
+         *     nextLine tells where to go on. A path that cannot be read carries
+         *     error instead of failing the request.
+         */
+        get: operations["getBlobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/patch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The changes between two refs as a unified patch, in pages
+         * @description The patch as git writes it, valid for "git apply" once the pages are
+         *     joined. No file or line is left out: next is set while there is more.
+         */
+        get: operations["getPatch"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5186,6 +5779,33 @@ export interface paths {
          * @description Compared with the merge base; path limits it to the given files.
          */
         get: operations["getPullDiff"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/pulls/{number}/patch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                /** @description Pull request number */
+                number: components["parameters"]["PullNumber"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The changes of a pull request as a unified patch, in pages
+         * @description Compared with the merge base. Same pages as the patch of two refs:
+         *     no file or line is left out.
+         */
+        get: operations["getPullPatch"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5977,8 +6597,8 @@ export interface paths {
          *     (Presence, never one of the caller), `gone` (PresenceGone), `lock`
          *     (PresenceLock), `unlock` (PresenceUnlock), `disabled` (`{}`, then
          *     the stream ends). A `: ping` comment every 25 s. The stream also
-         *     ends when the caller loses access. Served outside the request
-         *     timeout (not part of the generated Go server).
+         *     ends when the caller loses access or signs out. Served outside the
+         *     request timeout (not part of the generated Go server).
          */
         get: operations["streamPresence"];
         put?: never;
@@ -6382,7 +7002,8 @@ export interface paths {
          * Follow an external repository as the upstream
          * @description Repository admins. A local fork or a mirror cannot have one. The
          *     first sync is scheduled at once; with autoSync the upstream is
-         *     synced every intervalMinutes.
+         *     synced every intervalMinutes. An AI connection also needs the
+         *     workflows permission: a sync can change workflow files.
          */
         put: operations["putRepoUpstream"];
         post?: never;
@@ -7406,6 +8027,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/repos/{owner}/{name}/actions/runs/{runId}/wait": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                runId: components["parameters"]["ActionsRunId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Wait for a run to end
+         * @description Answers when the run is completed, when a job of it fails or after
+         *     timeout seconds, whichever comes first, with the run and its jobs as
+         *     they are then. failed lists the jobs already known to have failed,
+         *     so that the same failure does not answer twice.
+         */
+        get: operations["waitActionsRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/repos/{owner}/{name}/actions/runs/{runId}/rerun": {
         parameters: {
             query?: never;
@@ -7425,6 +8074,86 @@ export interface paths {
          * @description Every job runs again from the workflow file the run was planned from.
          */
         post: operations["rerunActionsRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/actions/runs/{runId}/rerun-failed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                runId: components["parameters"]["ActionsRunId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Repeat the jobs of a completed run that did not succeed
+         * @description Starts a new attempt with the failed, timed out and cancelled jobs and
+         *     the jobs that need them. The other jobs are carried over with their
+         *     outputs, artifacts and log. 400 when no job failed.
+         */
+        post: operations["rerunFailedActionsRunJobs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/actions/runs/{runId}/artifacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                runId: components["parameters"]["ActionsRunId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Artifacts of a run
+         * @description The artifacts as they stood at an attempt: the newest of each name, by
+         *     name. Expired artifacts are deleted and no longer listed.
+         */
+        get: operations["listActionsRunArtifacts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/actions/runs/{runId}/summaries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                runId: components["parameters"]["ActionsRunId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Step summaries of a run
+         * @description The Markdown the steps wrote to GITHUB_STEP_SUMMARY, in job and step
+         *     order (at most 1 MiB per step and 8 MiB per job). Needs a runner from
+         *     1.37.
+         */
+        get: operations["listActionsRunSummaries"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7479,6 +8208,107 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/repos/{owner}/{name}/actions/artifacts/{artifactId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                artifactId: components["parameters"]["ActionsArtifactId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete an artifact
+         * @description Frees its stored content. Needs write access to the repository.
+         */
+        delete: operations["deleteActionsArtifact"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/actions/artifacts/{artifactId}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                artifactId: components["parameters"]["ActionsArtifactId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Download an artifact
+         * @description Redirects to a signed URL of the content, valid for an hour: a zip for
+         *     the artifacts of actions/upload-artifact.
+         */
+        get: operations["downloadActionsArtifact"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/actions/artifacts/{artifactId}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                artifactId: components["parameters"]["ActionsArtifactId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Files inside an artifact
+         * @description The entries of the zip, by path, at most 5000. 422 when the artifact is not a zip.
+         */
+        get: operations["listActionsArtifactFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/actions/artifacts/{artifactId}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                artifactId: components["parameters"]["ActionsArtifactId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Text of a file inside an artifact
+         * @description The first MiB of the file. Binary files come without content.
+         */
+        get: operations["getActionsArtifactFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/repos/{owner}/{name}/actions/jobs/{jobId}": {
         parameters: {
             query?: never;
@@ -7517,6 +8347,32 @@ export interface paths {
         put?: never;
         /** Cancel one job */
         post: operations["cancelActionsJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/actions/jobs/{jobId}/rerun": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                jobId: components["parameters"]["ActionsJobId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Repeat one job of a completed run
+         * @description Starts a new attempt with this job and the jobs that need it; the
+         *     others are carried over. The job must belong to the last attempt.
+         */
+        post: operations["rerunActionsJob"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7564,7 +8420,7 @@ export interface paths {
         /**
          * A page of the log of a job
          * @description Rows from index from; complete is true once the job ended and every
-         *     row was read.
+         *     row was read. With q only the rows that contain it are returned.
          */
         get: operations["getActionsJobLog"];
         put?: never;
@@ -7617,8 +8473,9 @@ export interface paths {
          * Live tail of the log of a job (server-sent events)
          * @description Events: "log" with an ActionsLogPage as data and id the next row index
          *     (Last-Event-ID resumes from it), "end" when the log is complete. Comment
-         *     lines keep the connection alive. Served outside the request timeout (not
-         *     part of the generated Go server).
+         *     lines keep the connection alive. The stream also ends within half a
+         *     minute after the session or token of the caller. Served outside the
+         *     request timeout (not part of the generated Go server).
          */
         get: operations["streamActionsJobLog"];
         put?: never;
@@ -7812,7 +8669,11 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Create or update an environment */
+        /**
+         * Create or update an environment
+         * @description An AI connection needs its destructive switch to drop the approval or
+         *     to let more people approve.
+         */
         put: operations["putActionsEnvironment"];
         post?: never;
         /** Delete an environment */
@@ -7876,6 +8737,77 @@ export interface paths {
          * @description Frees its stored object; recorded in the audit log. Maintainers only.
          */
         delete: operations["deleteRepoActionsCache"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/actions/build-cache": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Build cache kept on the runners
+         * @description What the runners keep between the jobs of the repository: download
+         *     and compile caches of the tools (Cargo, npm, Go...) and build
+         *     folders, with the settings in force. Runners report changes within
+         *     about half a minute. Not to be confused with the entries of
+         *     actions/cache, which are stored on the server
+         *     (`/actions/caches`). Maintainers only.
+         */
+        get: operations["getRepoActionsBuildCache"];
+        /**
+         * Change the build cache settings
+         * @description Fields left out keep their value. Keeping it for more than 7 days,
+         *     or without a limit (keepDays 0), is up to the staff of the instance:
+         *     others get 403 `staff_required`, unless it was longer already.
+         *     Switching the cache off deletes what the runners keep. Maintainers
+         *     only.
+         */
+        put: operations["putRepoActionsBuildCache"];
+        post?: never;
+        /**
+         * Clear the build cache of the repository
+         * @description Every runner deletes what it keeps for the repository, the ones that
+         *     are offline as soon as they come back; the next jobs start without
+         *     it. Jobs running now go on and save nothing. Maintainers only.
+         */
+        delete: operations["clearRepoActionsBuildCache"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{name}/actions/build-cache/{runnerId}/{entry}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                runnerId: components["parameters"]["ActionsRunnerId"];
+                /** @description id of the entry */
+                entry: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete one entry of the build cache
+         * @description The runner deletes it at its next heartbeat; until then the entry is
+         *     listed with `deleting`. Maintainers only.
+         */
+        delete: operations["deleteRepoActionsBuildCacheEntry"];
         options?: never;
         head?: never;
         patch?: never;
@@ -8268,6 +9200,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/actions/runners/{runnerId}/pinned": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runnerId: components["parameters"]["ActionsRunnerId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Keep a runner on its version
+         * @description A pinned runner is left out of the automatic updates
+         *     (actions.runner_auto_update) and of the update of every runner. It
+         *     can still be updated by itself. Recorded in the audit log.
+         */
+        put: operations["setInstanceActionsRunnerPinned"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/actions/runners/{runnerId}/wake": {
         parameters: {
             query?: never;
@@ -8498,6 +9454,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/user/repos/runs-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Latest workflow run of several repositories
+         * @description Up to 200 repositories per call, answered in the order asked. The
+         *     latest run is the newest one that was neither cancelled nor skipped;
+         *     run is absent when there is none. A repository the caller cannot
+         *     read, or that does not exist, has error not_found; a renamed or
+         *     transferred one has error moved and movedTo, its new owner/name.
+         */
+        get: operations["queryRunsStates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/user/events": {
         parameters: {
             query?: never;
@@ -8506,14 +9486,20 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Ref updates of the repositories the caller can read (server-sent events)
-         * @description Events (`event:` name, `data:` JSON): `refs` (RefsEvent) after every
-         *     committed ref update of a repository the caller can read, limited to
-         *     the repos parameter when given. A `: ping` comment every 25 s. Events
-         *     are not replayed: after a reconnection the client reads the refs
-         *     state of its repositories. The stream ends when events may have been
-         *     lost. Served outside the request timeout (not part of the generated
-         *     Go server).
+         * Live changes of what the caller can read (server-sent events)
+         * @description Events (`event:` name, `data:` JSON), the ones asked for with the
+         *     events parameter: `refs` (RefsEvent) after every committed ref update
+         *     of a repository the caller can read; `run` (RunEvent) when a workflow
+         *     run of such a repository is created or changes state; `todo`
+         *     (TodoEvent) when a Todo list the caller can open changes;
+         *     `notifications` (an empty object) when the inbox of the caller
+         *     changes. The repos parameter limits refs, run and the repository
+         *     lists of todo. A `: ping` comment every 25 s. Events are not
+         *     replayed: after a reconnection the client reads the state again. The
+         *     stream ends when events may have been lost, at the ping after the
+         *     session or token has ended, and after 30 minutes, so that the client
+         *     opens it again with its credentials. Served outside the request
+         *     timeout (not part of the generated Go server).
          */
         get: operations["streamUserEvents"];
         put?: never;
@@ -8801,6 +9787,11 @@ export interface components {
             external?: boolean;
             /** @description Page of an external run on GitHub */
             htmlUrl?: string;
+            /** @description Why the run failed before it had any job, e.g. an invalid workflow file */
+            error?: string;
+            /** @description The line of the workflow file the error is about */
+            errorLine?: number;
+            wait?: components["schemas"]["ActionsWait"];
             /** Format: date-time */
             startedAt?: string | null;
             /** Format: date-time */
@@ -8871,6 +9862,134 @@ export interface components {
             deleted: number;
             /** Format: int64 */
             freedBytes: number;
+        };
+        ActionsBuildCache: {
+            settings: components["schemas"]["ActionsBuildCacheSettings"];
+            /** @description Last used first */
+            items: components["schemas"]["ActionsBuildCacheEntry"][];
+            /** Format: int64 */
+            totalBytes: number;
+        };
+        ActionsBuildCacheSettings: {
+            enabled: boolean;
+            /** @description Days an entry stays after its last use; 0 keeps it until it is deleted or the space is needed */
+            keepDays: number;
+            /**
+             * @description Folders of the workspace kept besides the ones the runner
+             *     recognizes (Cargo's target), relative to the root of the
+             *     repository
+             */
+            folders: string[];
+            /** @description The instance has the build cache on (actions.build_cache) */
+            available: boolean;
+            /** @description Longest time a maintainer can choose */
+            maxKeepDays: number;
+            /** @description The caller is staff of the instance: any number of days, or no limit */
+            canExtend: boolean;
+            /**
+             * Format: int64
+             * @description Most a repository keeps on one runner; 0 without limit
+             */
+            repoLimitBytes: number;
+        };
+        ActionsBuildCacheSettingsPut: {
+            enabled?: boolean;
+            keepDays?: number;
+            folders?: string[];
+        };
+        ActionsBuildCacheEntry: {
+            id: string;
+            /** Format: uuid */
+            runnerId: string;
+            /** @description Name of the runner that keeps it */
+            runner: string;
+            runnerOnline: boolean;
+            /**
+             * @description tools (caches shared by the jobs of the scope) or folders (build folders of one job)
+             * @enum {string}
+             */
+            kind: "tools" | "folders";
+            /**
+             * @description Who uses it: branch:<name>, pull:<number>, tags or
+             *     protected-tags (tags with a protection rule). Jobs start from
+             *     their own scope, then from the base branch and the default one.
+             */
+            scope: string;
+            /** @description Workflow, job and matrix of a build folder; empty for tools */
+            job: string;
+            /**
+             * Format: int64
+             * @description What it takes by itself; content shared with another entry counts there
+             */
+            bytes: number;
+            parts: components["schemas"]["ActionsBuildCachePart"][];
+            /** Format: date-time */
+            savedAt: string;
+            /** Format: date-time */
+            usedAt: string;
+            /**
+             * Format: uuid
+             * @description Run that saved it last
+             */
+            runId?: string;
+            /** Format: int64 */
+            runNumber: number;
+            /** @description Name of the workflow of that run */
+            workflow: string;
+            /** @description Deleted; the runner has not freed the space yet */
+            deleting: boolean;
+        };
+        ActionsBuildCachePart: {
+            /** @description Cache of a tool (cargo-registry, npm, go-build...) or path of a folder */
+            name: string;
+            /** Format: int64 */
+            bytes: number;
+        };
+        /** @description How a job used the build cache of the runners */
+        ActionsBuildCacheUse: {
+            /**
+             * @description warm (it started from run runNumber), cold (nothing to start from) or off
+             * @enum {string}
+             */
+            state: "warm" | "cold" | "off";
+            /**
+             * @description Why it was not warm. cold: first, expired, cleared, space. off:
+             *     disabled (repository), instance_disabled, fork (a pull request
+             *     from a fork of a repository that is not public), runner_old,
+             *     runner_off, ephemeral, unsupported, error.
+             */
+            reason: string;
+            detail?: string;
+            /** Format: uuid */
+            runId?: string;
+            /** Format: int64 */
+            runNumber: number;
+            /** @description Name of the workflow of that run */
+            workflow: string;
+            /** @description Scope it started from */
+            scope: string;
+            /** Format: int64 */
+            bytes: number;
+            parts: components["schemas"]["ActionsBuildCachePart"][];
+            /** @description The job may use the cache but saves nothing */
+            readOnly?: boolean;
+            saved: boolean;
+            /** Format: int64 */
+            savedBytes: number;
+        };
+        /** @description Build cache on the machine of the runner; missing for versions without it */
+        ActionsRunnerBuildCache: {
+            /** @description Why it keeps none: off, ephemeral, starting or a message */
+            problem?: string;
+            /** Format: int64 */
+            bytes: number;
+            /**
+             * Format: int64
+             * @description Room for all repositories; 0 when unknown
+             */
+            limitBytes: number;
+            /** @description Repositories it keeps something of */
+            repositories: number;
         };
         ActionsRunList: {
             /** Format: int64 */
@@ -8964,20 +10083,68 @@ export interface components {
             totalCount: number;
             items: components["schemas"]["Repo"][];
         };
+        /**
+         * @description Accent colour of the interface
+         * @enum {string}
+         */
+        UiAccent: "blue" | "lilac" | "green" | "orange" | "pink";
+        /**
+         * @description Height of rows and controls
+         * @enum {string}
+         */
+        UiDensity: "comfortable" | "compact";
+        /**
+         * @description centered keeps the pages in a column of 1280 px, full uses the whole window
+         * @enum {string}
+         */
+        UiWidth: "centered" | "full";
+        /**
+         * @description The sidebar on normal pages, open or reduced to icons
+         * @enum {string}
+         */
+        UiSidebarNav: "open" | "rail";
+        /**
+         * @description The sidebar on pages that need the width (files, diffs, runs); auto opens it on very wide windows only
+         * @enum {string}
+         */
+        UiSidebarReading: "auto" | "open" | "rail";
         UserPreferences: {
             /** @enum {string} */
-            theme: "system" | "light" | "dark" | "oled" | "soft";
+            theme: "system" | "light" | "dark" | "black";
             /**
-             * @description Empty = the instance default
+             * @description Always empty since 1.38. There is one layout
              * @enum {string}
              */
-            layout: "" | "console" | "foglio" | "corsie";
+            layout: "" | "console";
+            accent: components["schemas"]["UiAccent"];
+            density: components["schemas"]["UiDensity"];
+            width: components["schemas"]["UiWidth"];
+            sidebarNav: components["schemas"]["UiSidebarNav"];
+            sidebarReading: components["schemas"]["UiSidebarReading"];
+            /** @description Runs and commits show the list and the detail side by side */
+            splitView: boolean;
+            /** @description Shortcuts made of a single letter are on */
+            singleKeys: boolean;
         };
+        /** @description The fields left out keep their value */
         UserPreferencesUpdate: {
-            /** @enum {string} */
-            theme?: "system" | "light" | "dark" | "oled" | "soft";
-            /** @enum {string} */
+            /**
+             * @description oled and soft were removed in 1.38: they are accepted and stored as black and light
+             * @enum {string}
+             */
+            theme?: "system" | "light" | "dark" | "black" | "oled" | "soft";
+            /**
+             * @description Accepted and ignored since 1.38
+             * @enum {string}
+             */
             layout?: "" | "console" | "foglio" | "corsie";
+            accent?: components["schemas"]["UiAccent"];
+            density?: components["schemas"]["UiDensity"];
+            width?: components["schemas"]["UiWidth"];
+            sidebarNav?: components["schemas"]["UiSidebarNav"];
+            sidebarReading?: components["schemas"]["UiSidebarReading"];
+            splitView?: boolean;
+            singleKeys?: boolean;
         };
         ActionsJob: {
             /** Format: uuid */
@@ -9003,13 +10170,109 @@ export interface components {
             caller: string;
             /** Format: int64 */
             logLength: number;
-            /** @description The log was deleted because the run is not tied to a release (actions.unreleased_retention) */
+            /** @description The log was deleted because the run is not tied to a release (actions.log_retention) */
             logExpired: boolean;
             url: string;
+            /** @description A partial re-run kept this job, finished, from an earlier attempt */
+            carriedOver?: boolean;
+            /**
+             * Format: uuid
+             * @description The job this one repeats: its runner was lost, so it was queued
+             *     again automatically. Its log can still be read.
+             */
+            retryOf?: string;
+            wait?: components["schemas"]["ActionsWait"];
+            buildCache?: components["schemas"]["ActionsBuildCacheUse"];
+            /**
+             * Format: date-time
+             * @description When the jobs it needs were done
+             */
+            queuedAt?: string | null;
             /** Format: date-time */
             startedAt?: string | null;
             /** Format: date-time */
             completedAt?: string | null;
+        };
+        ActionsRunWait: {
+            run: components["schemas"]["ActionsRun"];
+            jobs: components["schemas"]["ActionsJob"][];
+        };
+        /** @description Why a job, or a run, has not started */
+        ActionsWait: {
+            /**
+             * @description needs (the jobs it needs are not done), approval, concurrency
+             *     (holder has its group), max_parallel (its matrix is at its limit),
+             *     no_runner (no runner has missingLabels), offline (the runners with
+             *     its labels are offline or paused), busy (they are full, see
+             *     position) or starting (a runner is free or being started).
+             * @enum {string}
+             */
+            reason: "needs" | "approval" | "concurrency" | "max_parallel" | "no_runner" | "offline" | "busy" | "starting";
+            /** Format: date-time */
+            since?: string | null;
+            missingLabels?: string[];
+            /** @description Place in the queue of the runners that can take it, from 1 */
+            position?: number;
+            holder?: components["schemas"]["ActionsWaitHolder"];
+        };
+        ActionsWaitHolder: {
+            /** Format: uuid */
+            jobId?: string;
+            jobName?: string;
+            /** Format: uuid */
+            runId: string;
+            /** Format: int64 */
+            runNumber: number;
+            workflowName: string;
+        };
+        ActionsArtifact: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** Format: int64 */
+            sizeBytes: number;
+            /** @description sha256:<hex> of the content */
+            digest: string;
+            /** @description Run attempt that uploaded it */
+            attempt: number;
+            expired: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        ActionsArtifactFiles: {
+            files: components["schemas"]["ActionsArtifactEntry"][];
+            /** @description Files in the artifact */
+            total: number;
+        };
+        ActionsArtifactEntry: {
+            path: string;
+            /** Format: int64 */
+            size: number;
+        };
+        ActionsArtifactFile: {
+            path: string;
+            /** Format: int64 */
+            size: number;
+            binary: boolean;
+            /** @description Text; missing for a binary file */
+            content?: string;
+            /** @description The file is longer than the content */
+            truncated: boolean;
+        };
+        ActionsSummaryList: {
+            summaries: components["schemas"]["ActionsStepSummary"][];
+            /** @description Some summaries were left out because of their size */
+            truncated: boolean;
+        };
+        ActionsStepSummary: {
+            /** Format: uuid */
+            jobId: string;
+            jobName: string;
+            stepIndex: number;
+            stepName: string;
+            markdown: string;
         };
         ActionsStep: {
             index: number;
@@ -9156,7 +10419,23 @@ export interface components {
              *     versions without self-update)
              */
             selfUpdate: boolean;
+            /** @description Left out of the automatic updates */
+            updatePinned: boolean;
+            /**
+             * @description How the runner gets a new version: self (it replaces its own
+             *     binary), command (updateCommand must be run on its machine),
+             *     image (it runs in a container and follows its image) or none
+             *     (built-in or ephemeral).
+             * @enum {string}
+             */
+            updateMode: "self" | "command" | "image" | "none";
+            /** @description Command that updates the runner on its machine */
+            updateCommand?: string;
             wake?: components["schemas"]["ActionsRunnerWake"];
+            buildCache?: components["schemas"]["ActionsRunnerBuildCache"];
+        };
+        ActionsRunnerPinned: {
+            pinned: boolean;
         };
         ActionsRunnerUpdateAll: {
             /** @description Runners asked to update */
@@ -10233,6 +11512,18 @@ export interface components {
             lastUsedAt?: string;
             /** Format: date-time */
             createdAt: string;
+            /**
+             * Format: date-time
+             * @description Last time its expiry was extended
+             */
+            renewedAt?: string;
+        };
+        AccessTokenRenew: {
+            /**
+             * Format: date-time
+             * @description At most the configured maximum lifetime from now
+             */
+            expiresAt?: string;
         };
         AccessTokenCreate: {
             name: string;
@@ -10914,8 +12205,10 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             lastUsedAt?: string;
-            /** @description Connections of the client (admin listing only) */
+            /** @description Users with a connection of the client (admin listing only) */
             users?: number;
+            /** @description Connections of the client (admin listing only) */
+            connections?: number;
         };
         ConnectionRepo: {
             /** Format: uuid */
@@ -10933,6 +12226,11 @@ export interface components {
         Connection: {
             /** Format: uuid */
             id: string;
+            /**
+             * @description Tells the connections of the same app apart; empty for the ones
+             *     made before connections had a name
+             */
+            name: string;
             client: components["schemas"]["ConnectorClient"];
             permissions: components["schemas"]["ConnectorPermissions"];
             /** @enum {string} */
@@ -10941,8 +12239,28 @@ export interface components {
             repos: components["schemas"]["ConnectionRepo"][];
             /** @description Selected users and organizations, future repositories included */
             owners: components["schemas"]["ConnectionOwner"][];
-            /** @description Deletions, transfers and visibility changes are allowed */
+            /**
+             * @description Deletions, transfers, visibility changes, history rewrites and
+             *     weaker protection rules are allowed
+             */
             destructive: boolean;
+            /**
+             * @description The app may ask for temporary credentials for Git over HTTPS, for
+             *     one repository at a time and within the permissions
+             */
+            gitAccess: boolean;
+            /**
+             * @description No sign-in of the app is valid any more: it has to connect again,
+             *     the permissions are kept
+             */
+            reconnectNeeded: boolean;
+            /**
+             * Format: date-time
+             * @description The connection stops working then; missing when it does not expire
+             */
+            expiresAt?: string;
+            /** @description expiresAt has passed; a new expiry makes the connection work again */
+            expired: boolean;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -10950,7 +12268,117 @@ export interface components {
             /** Format: date-time */
             lastUsedAt?: string;
         };
+        /**
+         * @description How long a connection works from now on
+         * @enum {string}
+         */
+        ConnectorLifetime: "1h" | "1d" | "30d" | "none";
+        ConnectorPreset: {
+            /** @description read, code or full */
+            id: string;
+            permissions: components["schemas"]["ConnectorPermissions"];
+        };
+        ConnectionTest: {
+            /** @description Every check passed */
+            ok: boolean;
+            /** @description Tools the connection offers to the app */
+            tools: number;
+            checks: components["schemas"]["ConnectionCheck"][];
+        };
+        ConnectionCheck: {
+            /** @description signin, repositories, git or the permission or area tried (contents, issues...) */
+            id: string;
+            /**
+             * @description off for what the connection does not allow
+             * @enum {string}
+             */
+            state: "ok" | "failed" | "off";
+            /** @description read or write */
+            level?: string;
+            /** @description What was found, or the error */
+            detail?: string;
+        };
+        ConnectorAccessRequest: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            connectionId: string;
+            connectionName: string;
+            client: components["schemas"]["ConnectorClient"];
+            permissions: components["schemas"]["ConnectorPermissions"];
+            repos: components["schemas"]["ConnectorAccessRepo"][];
+            destructive: boolean;
+            gitAccess: boolean;
+            /** @description Written by the app; show it as plain text that nobody verified */
+            reason: string;
+            /** @description Tool that was refused */
+            tool?: string;
+            /** @enum {string} */
+            state: "pending" | "approved" | "denied" | "expired";
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        ConnectorAccessRepo: {
+            /** @description owner/name as the app wrote it */
+            name: string;
+            /** @description The account can read a repository with this name */
+            found: boolean;
+        };
+        ConnectorAccessDecision: {
+            approve: boolean;
+        };
+        ConnectionActivity: {
+            items: components["schemas"]["ConnectionEvent"][];
+            hasMore: boolean;
+            usage: components["schemas"]["ConnectionUsage"];
+        };
+        ConnectionEvent: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            at: string;
+            /**
+             * @description connector.tool for a tool call, connector.git_credential and
+             *     connector.git_push for Git, or connector.grant_created,
+             *     .grant_updated, .refresh_reuse, .access_requested,
+             *     .access_approved, .access_denied
+             */
+            action: string;
+            /** @description Tool called; empty for the other actions */
+            tool: string;
+            /** @description Repository given to the tool as owner/name; empty when none */
+            repo: string;
+            /** @description ok, error, denied or rate_limited; empty for the other actions */
+            outcome: string;
+            /** @description Branches and tags of a Git push, the first 20 */
+            refs?: string[];
+            /** @description Branches and tags of a Git push */
+            refCount?: number;
+            /** @description The Git credential may push */
+            write?: boolean;
+            /** @description Why a Git push was refused */
+            reason?: string;
+        };
+        /** @description Tool calls of the connection */
+        ConnectionUsage: {
+            /** Format: int64 */
+            lastHour: number;
+            /** Format: int64 */
+            lastDay: number;
+            /**
+             * Format: int64
+             * @description Calls that ended in an error or a refusal
+             */
+            failedLastDay: number;
+            /** @description Calls allowed per hour (mcp.calls_per_hour) */
+            hourlyLimit: number;
+        };
         ConnectionUpdate: {
+            name?: string;
+            gitAccess?: boolean;
+            expiresIn?: components["schemas"]["ConnectorLifetime"];
             permissions?: components["schemas"]["ConnectorPermissions"];
             /** @enum {string} */
             repoSelection?: "all" | "selected";
@@ -10972,6 +12400,11 @@ export interface components {
             accountAreas: string[];
             adminAvailable: boolean;
             existing?: components["schemas"]["Connection"];
+            /** @description Connections of the account with this app, last used first */
+            profiles?: components["schemas"]["Connection"][];
+            /** @description Ready-made choices of permissions */
+            presets?: components["schemas"]["ConnectorPreset"][];
+            lastChoice?: components["schemas"]["Connection"];
         };
         ConnectorConsentDecision: {
             clientId: string;
@@ -10983,6 +12416,15 @@ export interface components {
             codeChallengeMethod?: string;
             resource?: string;
             approve: boolean;
+            /**
+             * Format: uuid
+             * @description Connection to update
+             */
+            connectionId?: string;
+            /** @description Name of the connection; without connectionId it makes a new one */
+            name?: string;
+            gitAccess?: boolean;
+            expiresIn?: components["schemas"]["ConnectorLifetime"];
             permissions?: components["schemas"]["ConnectorPermissions"];
             /** @enum {string} */
             repoSelection?: "all" | "selected";
@@ -11117,6 +12559,47 @@ export interface components {
             /** @description Username or email address */
             login: string;
             password: string;
+            remember?: components["schemas"]["Remember"];
+            proof?: components["schemas"]["SolvedProof"];
+        };
+        /**
+         * @description Keep the browser signed in: the session lasts while it is used, up
+         *     to auth.session_max_age. false ends it when the browser closes, or
+         *     after auth.session_temporary_timeout without use.
+         * @default true
+         */
+        Remember: boolean;
+        LoginProofRequest: {
+            /** @description Username or email address, as it will be sent to POST /auth/login */
+            login: string;
+        };
+        LoginProof: {
+            /**
+             * @description none: the attempt can be made. proof: solve the challenge and
+             *     send it with the attempt. wait: no proof helps, try again after
+             *     retryAfter seconds.
+             * @enum {string}
+             */
+            needed: "none" | "proof" | "wait";
+            /** @description Seconds an attempt without a proof has to wait */
+            retryAfter?: number;
+            /** @description Opaque signed challenge, to send back as it is */
+            challenge?: string;
+            /**
+             * @description Number of puzzles. For each puzzle i (from 0) find a counter c
+             *     such that SHA-256(P || i || c) starts with `bits` zero bits,
+             *     where P is the SHA-256 of the challenge string and i and c are
+             *     32-bit big-endian numbers.
+             */
+            puzzles?: number;
+            bits?: number;
+            /** Format: date-time */
+            expiresAt?: string;
+        };
+        SolvedProof: {
+            challenge: string;
+            /** @description The counter of each puzzle, in order */
+            solutions: number[];
         };
         TokenRequest: {
             token: string;
@@ -11143,6 +12626,8 @@ export interface components {
             isBot: boolean;
             /** @description Primary address */
             email?: string;
+            /** @description The primary address is verified */
+            emailVerified: boolean;
             /** @enum {string} */
             role: "admin" | "user" | "restricted";
             /** Format: date-time */
@@ -11155,6 +12640,11 @@ export interface components {
              * @description Last use of a session
              */
             lastActivity?: string;
+            /**
+             * Format: int64
+             * @description Devices that skip the second factor; only in the answers about one user
+             */
+            trustedDevices?: number;
         };
         /** @description Unfiltered counts for the filter shortcuts */
         AdminUserCounts: {
@@ -11266,6 +12756,74 @@ export interface components {
             /** @enum {string} */
             role?: "admin" | "user" | "restricted";
             suspended?: boolean;
+        };
+        AdminResetLink: {
+            /** @description Address of the page that sets the new password; shown once */
+            url: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        AdminSignIn: {
+            /** @description Repeated failures are slowed down (auth.login_protection) */
+            enabled: boolean;
+            locks: components["schemas"]["SignInLock"][];
+            /** @description Delays in force, also those beyond the ones listed */
+            total: number;
+            untrustedProxy?: components["schemas"]["UntrustedProxy"];
+        };
+        SignInLock: {
+            id: string;
+            /**
+             * @description Web sign-in, git over HTTPS and LFS, git over SSH, or second factor codes
+             * @enum {string}
+             */
+            channel: "web" | "git" | "ssh" | "mfa";
+            /**
+             * @description What waits: a client address, an account from one address, or an
+             *     account from every address.
+             * @enum {string}
+             */
+            kind: "address" | "account" | "account_all";
+            /** @description Client address, or its /64 network for IPv6 */
+            address?: string;
+            /** @description The account that waits, when there is one */
+            username?: string;
+            /**
+             * @description What failed last: an account name (cut when it matches no
+             *     account), the start of a token as shown in token lists, or the
+             *     fingerprint of an SSH key. Never a secret.
+             */
+            name?: string;
+            /** @enum {string} */
+            reason: "password" | "code" | "passkey" | "token" | "job_token" | "app_token" | "lfs_token" | "not_token" | "ssh_key" | "ssh_user";
+            /** @description Client program of the last failure */
+            agent?: string;
+            /** @description Failures counted; they lose weight with time */
+            failures: number;
+            /** Format: date-time */
+            lastFailure: string;
+            /**
+             * Format: date-time
+             * @description No attempt is accepted before; in the past when the wait is over
+             */
+            until: string;
+            /**
+             * @description The website asks for a proof instead of the wait, which is left
+             *     for the clients that cannot give one.
+             */
+            proof?: boolean;
+        };
+        /**
+         * @description A private address that forwards client addresses (X-Forwarded-For)
+         *     without being in server.trusted_proxies: every visitor behind it
+         *     shares one address, and with it the sign-in limits.
+         */
+        UntrustedProxy: {
+            peer: string;
+            /** @description CIDR to add to server.trusted_proxies */
+            suggested: string;
+            /** Format: date-time */
+            seenAt: string;
         };
         AdminInvite: {
             /** Format: uuid */
@@ -11437,8 +12995,75 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             lastSeenAt: string;
+            /**
+             * Format: date-time
+             * @description When the session ends if it is not used before
+             */
+            expiresAt: string;
+            /** @description Name given by the user, absent without one */
+            name?: string;
+            /** @description The browser stays signed in; false for a session that ends with the browser */
+            remembered?: boolean;
+        };
+        DeviceName: {
+            /** @description Empty removes the name */
+            name: string;
+        };
+        TrustedDevice: {
+            /** Format: uuid */
+            id: string;
+            /** @description The browser that asks */
+            current: boolean;
+            /** @description Name given by the user, absent without one */
+            name?: string;
+            /** @description Address of the last sign-in */
+            ip: string;
+            userAgent: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            lastUsedAt: string;
             /** Format: date-time */
             expiresAt: string;
+        };
+        Confirmation: {
+            /**
+             * Format: date-time
+             * @description Sensitive changes are accepted until then; absent when a confirmation is due
+             */
+            confirmedUntil?: string;
+            /**
+             * @description How the account can confirm. Empty when it has neither a
+             *     password nor a second factor: sign in again instead.
+             */
+            methods: ("password" | "passkey" | "code")[];
+        };
+        ConfirmationRequest: {
+            password?: string;
+            code?: string;
+            /** @description Token of POST /user/confirmation/passkey, with credential */
+            challenge?: string;
+            /** @description PublicKeyCredential JSON (toJSON), binary fields in base64url */
+            credential?: {
+                [key: string]: unknown;
+            };
+            proof?: components["schemas"]["SolvedProof"];
+        };
+        AccountNotice: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "token_expiring";
+            unread: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            token: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** Format: date-time */
+                expiresAt: string;
+            };
         };
         EmailAddress: {
             /** Format: uuid */
@@ -11934,15 +13559,24 @@ export interface components {
             /** @enum {string} */
             registration: "open" | "invite" | "closed";
             /**
-             * @description Shell shown to users without a layout preference
+             * @description Shell shown to users without a layout preference; always console since 1.37
              * @enum {string}
              */
-            defaultLayout?: "console" | "foglio" | "corsie";
+            defaultLayout?: "console";
             /**
              * @description Who may register OAuth apps and Apps (security.app_registration)
              * @enum {string}
              */
             appRegistration?: "everyone" | "org_owners" | "admins";
+            /**
+             * @description The instance sends email. Without it nobody receives verification
+             *     or password reset links: an administrator hands out reset links.
+             */
+            mailEnabled?: boolean;
+            /** @description Shortest password accepted, in characters */
+            passwordMinLength?: number;
+            /** @description Longest password accepted, in UTF-8 bytes */
+            passwordMaxBytes?: number;
         };
         /**
          * @description A login waiting for its second factor. The pending state lives in
@@ -11955,11 +13589,32 @@ export interface components {
             enrollmentRequired: boolean;
             /** Format: date-time */
             expiresAt: string;
+            /**
+             * Format: int64
+             * @description How long a browser can skip this step when the answer sends
+             *     trustDevice (auth.trusted_device_ttl); absent when the instance
+             *     does not allow it.
+             */
+            trustedDeviceSeconds?: number;
         };
+        MfaCodeRequest: {
+            code: string;
+            trustDevice?: components["schemas"]["TrustDevice"];
+        };
+        /**
+         * @description Do not ask for the second factor again in this browser for the time
+         *     of trustedDeviceSeconds. The password is always asked. Sets the
+         *     HttpOnly erepo_device cookie.
+         * @default false
+         */
+        TrustDevice: boolean;
         CodeRequest: {
             code: string;
         };
-        /** @description Either the password or a current authenticator app or recovery code */
+        /**
+         * @description Either the password or a current authenticator app or recovery code.
+         *     A confirmed session can leave both out (POST /user/confirmation).
+         */
         ReauthRequest: {
             password?: string;
             code?: string;
@@ -11989,6 +13644,7 @@ export interface components {
             credential: {
                 [key: string]: unknown;
             };
+            trustDevice?: components["schemas"]["TrustDevice"];
         };
         PasskeyChallenge: {
             /** @description Ceremony token to send back with the response */
@@ -12002,6 +13658,7 @@ export interface components {
             credential: {
                 [key: string]: unknown;
             };
+            remember?: components["schemas"]["Remember"];
         };
         PasskeyRegisterRequest: {
             challenge: string;
@@ -12134,6 +13791,7 @@ export interface components {
              *     caller can open the repository Todo list (absent otherwise).
              */
             openTodoCount?: number;
+            hiddenSections: components["schemas"]["RepoHiddenSections"];
             parent?: components["schemas"]["RepoParent"];
             upstream?: components["schemas"]["RepoUpstreamRef"];
             import?: components["schemas"]["RepoImportRef"];
@@ -12143,6 +13801,14 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        /** @enum {string} */
+        RepoSection: "actions" | "releases" | "todo" | "pulls" | "issues";
+        /**
+         * @description Sections left out of the navigation of the web interface, for
+         *     everyone. Nothing is switched off: they keep working at their
+         *     address, and access rules do not change.
+         */
+        RepoHiddenSections: components["schemas"]["RepoSection"][];
         /** @description The local repository a fork was made from; only set by getRepo, and only when the caller can read the parent */
         RepoParent: {
             owner: string;
@@ -12197,6 +13863,7 @@ export interface components {
             visibility?: components["schemas"]["Visibility"];
             /** @description An existing branch; clones, pull requests and the code view start from it. */
             defaultBranch?: string;
+            hiddenSections?: components["schemas"]["RepoHiddenSections"];
         };
         RepoTransfer: {
             newOwner: string;
@@ -12607,6 +14274,22 @@ export interface components {
             /** @description Path of the README of the directory */
             readme?: string;
         };
+        RefPath: {
+            ref: components["schemas"]["ResolvedRef"];
+            /** @description Empty for the root directory */
+            path: string;
+            /**
+             * @description missing when the ref has no such path
+             * @enum {string}
+             */
+            type: "blob" | "tree" | "missing";
+        };
+        FileList: {
+            ref: components["schemas"]["ResolvedRef"];
+            paths: string[];
+            /** @description The ref has more files than listed */
+            truncated: boolean;
+        };
         LfsPointer: {
             /** @description SHA-256 of the content */
             oid: string;
@@ -12701,6 +14384,97 @@ export interface components {
             newLines: number;
             lines: components["schemas"]["DiffLine"][];
         };
+        TreeFileList: {
+            ref: components["schemas"]["ResolvedRef"];
+            path: string;
+            items: components["schemas"]["TreeFileEntry"][];
+            /** @description Entries that match in all pages */
+            total: number;
+            hasMore: boolean;
+        };
+        TreeFileEntry: {
+            path: string;
+            /** @enum {string} */
+            type: "blob" | "tree" | "symlink" | "submodule";
+            /**
+             * Format: int64
+             * @description Bytes; -1 for trees and submodules
+             */
+            size: number;
+            /** @description Files a directory contains */
+            files?: number;
+        };
+        BlobParts: {
+            ref: components["schemas"]["ResolvedRef"];
+            /** @description One entry per requested path, in order */
+            files: components["schemas"]["BlobPart"][];
+        };
+        BlobPart: {
+            path: string;
+            oid: string;
+            /** Format: int64 */
+            size: number;
+            binary: boolean;
+            contentType: string;
+            lfs?: components["schemas"]["LfsPointer"];
+            /** @description Text of the lines returned; missing for binary files */
+            content?: string;
+            /** @description First line returned; 0 when none is */
+            startLine: number;
+            /** @description Last line returned; 0 when none is */
+            endLine: number;
+            /** @description Lines of the file; 0 when binary */
+            totalLines: number;
+            /** @description Line to go on from; missing when the range is complete */
+            nextLine?: number;
+            /** @description The last line returned is longer than the page and was cut */
+            lineCut?: boolean;
+            /** @description Why the path could not be read */
+            error?: string;
+        };
+        PatchPage: {
+            /** @description Commit id of the old side; empty for the first commit */
+            base: string;
+            /** @description Commit id of the new side */
+            head: string;
+            /** @description Changed files in all pages (first page and statOnly) */
+            files?: number;
+            /** @description In all pages (first page and statOnly) */
+            additions?: number;
+            /** @description In all pages (first page and statOnly) */
+            deletions?: number;
+            /** @description Files of the page (statOnly) */
+            items?: components["schemas"]["PatchFile"][];
+            /** @description Text of the page */
+            patch?: string;
+            /**
+             * Format: int64
+             * @description Cursor of the next page; missing on the last one
+             */
+            next?: number;
+        };
+        PatchFile: {
+            /** @enum {string} */
+            status: "added" | "modified" | "deleted" | "renamed" | "copied";
+            path: string;
+            /** @description Previous path of a renamed or copied file */
+            oldPath?: string;
+            additions: number;
+            deletions: number;
+            binary: boolean;
+        };
+        BranchCreate: {
+            name: string;
+            /** @description Branch */
+            from?: string;
+        };
+        TagCreate: {
+            name: string;
+            /** @description Branch */
+            target?: string;
+            /** @description Makes an annotated tag */
+            message?: string;
+        };
         FileDiff: {
             /** @enum {string} */
             status: "added" | "modified" | "deleted" | "renamed" | "copied";
@@ -12767,6 +14541,10 @@ export interface components {
             path: string;
             line: number;
             text: string;
+            /** @description Lines before the match (context) */
+            before?: string[];
+            /** @description Lines after the match (context) */
+            after?: string[];
         };
         CodeSearchResult: {
             ref: components["schemas"]["ResolvedRef"];
@@ -12803,8 +14581,10 @@ export interface components {
         };
         FileChange: {
             /** @enum {string} */
-            op: "create" | "update" | "delete" | "write";
+            op: "create" | "update" | "delete" | "write" | "edit" | "move";
             path: string;
+            /** @description Current path of the file (move) */
+            from?: string;
             /** @description New content (create, update, write) */
             content?: string;
             /**
@@ -12812,12 +14592,26 @@ export interface components {
              * @enum {string}
              */
             encoding: "utf-8" | "base64";
-            /** @description Blob id the change started from (update, delete) */
+            /** @description Text replacements applied in order (edit, move) */
+            edits?: components["schemas"]["TextEdit"][];
+            /** @description Blob id the change started from (update, delete, write, edit, move) */
             sha?: string;
+        };
+        TextEdit: {
+            /** @description Exact text of the file; must occur once unless replaceAll */
+            oldText: string;
+            newText: string;
+            replaceAll?: boolean;
         };
         FileEditResult: {
             branch: string;
             commit: components["schemas"]["GitCommit"];
+            /** @description Files written, with their new blob ids */
+            files?: components["schemas"]["EditedFile"][];
+        };
+        EditedFile: {
+            path: string;
+            oid: string;
         };
         Issue: {
             /** Format: uuid */
@@ -12827,6 +14621,8 @@ export interface components {
              * @description Shared with the pull requests of the repository
              */
             number: number;
+            /** @description True when the number is a pull request: its page is /pulls/{number} */
+            pull?: boolean;
             title: string;
             /** @description Markdown */
             body: string;
@@ -13002,7 +14798,11 @@ export interface components {
             /**
              * @description commented, closed, reopened, renamed, labeled, unlabeled, assigned,
              *     unassigned, milestoned, demilestoned, locked, unlocked, referenced
-             *     or cross-referenced
+             *     or cross-referenced; on pull requests also head_updated,
+             *     base_ref_changed, head_ref_deleted, ready_for_review,
+             *     converted_to_draft, review_requested, review_request_removed,
+             *     reviewed, review_dismissed, auto_merge_enabled,
+             *     auto_merge_disabled and merged
              */
             event: string;
             actor: string;
@@ -13014,6 +14814,14 @@ export interface components {
             milestone?: string;
             renameFrom?: string;
             renameTo?: string;
+            /** @description The head commit before head_updated or the base branch before base_ref_changed */
+            from?: string;
+            /** @description The head commit after head_updated or the base branch after base_ref_changed */
+            to?: string;
+            /** @description Who a review was asked of */
+            reviewer?: string;
+            /** @description The method of auto_merge_enabled, the message of review_dismissed, the branch of head_ref_deleted */
+            detail?: string;
             stateReason?: string;
             lockReason?: string;
             comment?: components["schemas"]["IssueComment"];
@@ -13576,8 +15384,16 @@ export interface components {
             lastReadAt?: string;
         };
         NotificationCount: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Unread notification threads
+             */
             unread: number;
+            /**
+             * Format: int64
+             * @description Unread notices of the account (GET /user/notices)
+             */
+            accountNotices?: number;
         };
         NotificationSettings: {
             /** @description Also send notifications by mail */
@@ -13711,6 +15527,25 @@ export interface components {
             status: number;
             detail?: string;
             instance?: string;
+            /**
+             * @description Stable machine-readable reason, meant for translated messages.
+             *     Present on every sign-in and account error; other errors may
+             *     leave it out. New codes may be added. Sign-in:
+             *     invalid_credentials, otp_invalid, challenge_expired,
+             *     passkey_invalid, account_suspended, email_not_verified,
+             *     rate_limited, auth_required, session_expired, token_invalid,
+             *     token_expired, token_not_accepted, token_scope, admin_required,
+             *     csrf_failed. Accounts: weak_password, username_invalid,
+             *     username_reserved, username_taken, email_invalid, email_taken,
+             *     email_limit, email_primary, email_unverified, link_invalid,
+             *     registration_closed, invite_required, mail_disabled,
+             *     reauth_failed, two_factor_required, two_factor_missing,
+             *     two_factor_exists, two_factor_no_setup, two_factor_not_set_up,
+             *     passkeys_unavailable, passkey_name_invalid,
+             *     confirmation_required, token_expired_renew, device_name_invalid.
+             * @example invalid_credentials
+             */
+            code?: string;
         };
         RefsState: {
             /**
@@ -13756,6 +15591,54 @@ export interface components {
             name: string;
             /** Format: int64 */
             seq: number;
+        };
+        /** @description A workflow run was created or changed state */
+        RunEvent: {
+            owner: string;
+            name: string;
+            /** Format: uuid */
+            runId: string;
+            /** @enum {string} */
+            status: "waiting" | "pending" | "queued" | "in_progress" | "completed";
+            /** @description Empty unless completed */
+            conclusion: string;
+        };
+        /** @description A Todo list changed. A repository list has owner and name, an organization list has org */
+        TodoEvent: {
+            owner?: string;
+            name?: string;
+            org?: string;
+        };
+        RunState: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            runNumber: number;
+            workflowName: string;
+            title: string;
+            /** @enum {string} */
+            status: "waiting" | "pending" | "queued" | "in_progress" | "completed";
+            /** @description success, failure, timed_out or action_required; empty unless completed */
+            conclusion: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        RunsStateEntry: {
+            owner: string;
+            name: string;
+            run?: components["schemas"]["RunState"];
+            /**
+             * @description Set when the repository has no answer.
+             * @enum {string}
+             */
+            error?: "not_found" | "moved";
+            /** @description owner/name of a moved repository. */
+            movedTo?: string;
+        };
+        RunsStateList: {
+            repos: components["schemas"]["RunsStateEntry"][];
         };
         PrewarmResult: {
             /**
@@ -13856,6 +15739,7 @@ export interface components {
         ActionsRunId: string;
         ActionsJobId: string;
         ActionsCacheId: number;
+        ActionsArtifactId: number;
         ActionsRunnerId: string;
         /** @description Letters, digits and underscores (stored upper case) */
         ActionsSecretName: string;
@@ -13878,6 +15762,8 @@ export interface components {
         ActionsAttempt: number;
         /** @description First log row index */
         ActionsLogFrom: number;
+        /** @description Text the rows must contain, whatever the case */
+        ActionsLogQuery: string;
         ActionsLogLimit: number;
         /** @description Commit id (full or abbreviated), branch or tag */
         CommitRef: string;
@@ -13917,6 +15803,12 @@ export interface components {
         CodeRef: string;
         /** @description Directory path; empty means the root */
         CodePath: string;
+        /**
+         * @description Path patterns separated by commas, e.g. "*.{ts,tsx},!node_modules":
+         *     "**" crosses directories, "!" excludes, a pattern without "/" matches
+         *     the name of a file or a directory at any depth
+         */
+        CodeGlob: string;
         /** @description File path */
         CodeFilePath: string;
         /** @description Only the threads of this repository (owner/name) */
@@ -14684,6 +16576,122 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    forgetAdminUserTrustedDevices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                login: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Forgotten */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createAdminUserResetLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                login: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The link */
+            201: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminResetLink"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    verifyAdminUserEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                login: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The updated user */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUser"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getAdminSignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Delays in force, the longest wait first (at most 200) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSignIn"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteAdminSignInLock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lockId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Delay lifted, its failures forgotten */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     revokeInvite: {
         parameters: {
             query?: never;
@@ -14947,6 +16955,33 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createLoginProof: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginProofRequest"];
+            };
+        };
+        responses: {
+            /** @description What to do before the next attempt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginProof"];
+                };
+            };
+            400: components["responses"]["Problem"];
             429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Problem"];
         };
@@ -15243,6 +17278,216 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getConfirmation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description State of the session */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Confirmation"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    confirmSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmationRequest"];
+            };
+        };
+        responses: {
+            /** @description Confirmed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Confirmation"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    beginPasskeyConfirmation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ceremony token and options for navigator.credentials.get */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyChallenge"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listTrustedDevices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Trusted devices, most recently used first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrustedDevice"][];
+                };
+            };
+            401: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    forgetTrustedDevices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Forgotten */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    forgetTrustedDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Forgotten */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    renameTrustedDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceName"];
+            };
+        };
+        responses: {
+            /** @description Renamed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listAccountNotices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Notices, the most urgent first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountNotice"][];
+                };
+            };
+            401: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    markAccountNoticesRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Marked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     listSessions: {
         parameters: {
             query?: never;
@@ -15303,6 +17548,34 @@ export interface operations {
                 };
                 content?: never;
             };
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    renameSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceName"];
+            };
+        };
+        responses: {
+            /** @description Renamed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
@@ -15462,7 +17735,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CodeRequest"];
+                "application/json": components["schemas"]["MfaCodeRequest"];
             };
         };
         responses: {
@@ -15490,7 +17763,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CodeRequest"];
+                "application/json": components["schemas"]["MfaCodeRequest"];
             };
         };
         responses: {
@@ -16065,6 +18338,38 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    renewAccessToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AccessTokenRenew"];
+            };
+        };
+        responses: {
+            /** @description Renewed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessToken"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -17342,6 +19647,139 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    listConnectionActivity: {
+        parameters: {
+            query?: {
+                /** @description Id of the last entry of the previous page */
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Activity and usage */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionActivity"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    testConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The checks */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionTest"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listConnectorAccessRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Requests */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorAccessRequest"][];
+                };
+            };
+            401: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getConnectorAccessRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorAccessRequest"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    decideConnectorAccessRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectorAccessDecision"];
+            };
+        };
+        responses: {
+            /** @description The request */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorAccessRequest"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     listConnectorClients: {
         parameters: {
             query?: never;
@@ -17483,7 +19921,8 @@ export interface operations {
                 state?: string;
                 code_challenge: string;
                 code_challenge_method: "S256";
-                resource: string;
+                /** @description <base>/mcp, also when missing */
+                resource?: string;
             };
             header?: never;
             path?: never;
@@ -20525,6 +22964,37 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    splitRefPath: {
+        parameters: {
+            query: {
+                value: string;
+            };
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The ref and the path in it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefPath"];
+                };
+            };
+            301: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     getTree: {
         parameters: {
             query?: {
@@ -20555,6 +23025,71 @@ export interface operations {
             };
             301: components["responses"]["Moved"];
             400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getTreeLevels: {
+        parameters: {
+            query?: {
+                /** @description Branch, tag or commit id; empty means the default branch */
+                ref?: components["parameters"]["CodeRef"];
+                /** @description Directory path; empty means the root */
+                path?: components["parameters"]["CodePath"];
+            };
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Listings, the root first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tree"][];
+                };
+            };
+            301: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listFiles: {
+        parameters: {
+            query?: {
+                /** @description Branch, tag or commit id; empty means the default branch */
+                ref?: components["parameters"]["CodeRef"];
+            };
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description File paths */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileList"];
+                };
+            };
+            301: components["responses"]["Moved"];
             404: components["responses"]["Problem"];
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
@@ -20860,6 +23395,72 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    createBranch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BranchCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Branch"];
+                };
+            };
+            307: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteBranch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                /** @description Branch name, percent-encoded */
+                branch: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            307: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     listTags: {
         parameters: {
             query?: {
@@ -20891,11 +23492,79 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    createTag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TagCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitTag"];
+                };
+            };
+            307: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteTag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                /** @description Tag name, percent-encoded */
+                tag: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            307: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     compareRefs: {
         parameters: {
             query: {
                 base: string;
                 head: string;
+                /** @description false leaves the diff empty (see the patch endpoint) */
+                diff?: boolean;
             };
             header?: never;
             path: {
@@ -20923,6 +23592,133 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    listTreeFiles: {
+        parameters: {
+            query?: {
+                /** @description Branch, tag or commit id; empty means the default branch */
+                ref?: components["parameters"]["CodeRef"];
+                /** @description Directory path; empty means the root */
+                path?: components["parameters"]["CodePath"];
+                /**
+                 * @description Path patterns separated by commas, e.g. "*.{ts,tsx},!node_modules":
+                 *     "**" crosses directories, "!" excludes, a pattern without "/" matches
+                 *     the name of a file or a directory at any depth
+                 */
+                glob?: components["parameters"]["CodeGlob"];
+                /** @description Levels below path to list; everything when missing */
+                depth?: number;
+                offset?: components["parameters"]["PageOffset"];
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Files */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TreeFileList"];
+                };
+            };
+            301: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getBlobs: {
+        parameters: {
+            query: {
+                /** @description Branch, tag or commit id; empty means the default branch */
+                ref?: components["parameters"]["CodeRef"];
+                /** @description File paths (repeatable) */
+                path: string[];
+                /**
+                 * @description Line range of the path at the same position, as "from-to",
+                 *     "from-" or empty for the whole file (repeatable)
+                 */
+                lines?: string[];
+                /** @description Bytes of content in the whole answer */
+                maxBytes?: number;
+            };
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Files */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BlobParts"];
+                };
+            };
+            301: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getPatch: {
+        parameters: {
+            query: {
+                /** @description Branch, tag or commit id */
+                head: string;
+                /** @description Branch, tag or commit id; the first parent of head when empty */
+                base?: string;
+                /** @description Only these files or directories (repeatable, literal) */
+                path?: string[];
+                /** @description List the changed files with their line counts instead of the patch */
+                statOnly?: boolean;
+                /** @description Where the page starts, the next of the previous page */
+                cursor?: number;
+                /** @description Bytes of patch in the page, or files with statOnly (at most 1000) */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the patch */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatchPage"];
+                };
+            };
+            301: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     searchCode: {
         parameters: {
             query: {
@@ -20935,6 +23731,15 @@ export interface operations {
                 regexp?: boolean;
                 ignoreCase?: boolean;
                 limit?: number;
+                /**
+                 * @description Path patterns separated by commas, e.g. "*.{ts,tsx},!node_modules":
+                 *     "**" crosses directories, "!" excludes, a pattern without "/" matches
+                 *     the name of a file or a directory at any depth
+                 */
+                glob?: components["parameters"]["CodeGlob"];
+                /** @description Lines to return before and after each match */
+                context?: number;
+                offset?: components["parameters"]["PageOffset"];
             };
             header?: never;
             path: {
@@ -22351,6 +25156,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Diff"];
+                };
+            };
+            307: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getPullPatch: {
+        parameters: {
+            query?: {
+                /** @description Only these files or directories (repeatable, literal) */
+                path?: string[];
+                /** @description List the changed files with their line counts instead of the patch */
+                statOnly?: boolean;
+                /** @description Where the page starts, the next of the previous page */
+                cursor?: number;
+                /** @description Bytes of patch in the page, or files with statOnly (at most 1000) */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                /** @description Pull request number */
+                number: components["parameters"]["PullNumber"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the patch */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatchPage"];
                 };
             };
             307: components["responses"]["Moved"];
@@ -26421,6 +29266,8 @@ export interface operations {
                 /** @description Branch name or full ref */
                 branch?: components["parameters"]["ActionsBranch"];
                 sha?: components["parameters"]["ActionsShaFilter"];
+                /** @description Text to find in the title, the workflow name or the branch or tag, the start of a commit SHA, or a run number as "#46". */
+                q?: string;
                 page?: components["parameters"]["ActionsPage"];
                 perPage?: components["parameters"]["ActionsPerPage"];
             };
@@ -26511,6 +29358,40 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    waitActionsRun: {
+        parameters: {
+            query?: {
+                /** @description Seconds to wait */
+                timeout?: number;
+                /** @description Failed jobs to ignore (repeatable) */
+                failed?: string[];
+            };
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                runId: components["parameters"]["ActionsRunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run and its jobs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionsRunWait"];
+                };
+            };
+            307: components["responses"]["Moved"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     rerunActionsRun: {
         parameters: {
             query?: never;
@@ -26539,6 +29420,104 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    rerunFailedActionsRunJobs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                runId: components["parameters"]["ActionsRunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description New attempt */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionsRun"];
+                };
+            };
+            307: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listActionsRunArtifacts: {
+        parameters: {
+            query?: {
+                /** @description Run attempt (default the latest) */
+                attempt?: components["parameters"]["ActionsAttempt"];
+            };
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                runId: components["parameters"]["ActionsRunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Artifacts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionsArtifact"][];
+                };
+            };
+            307: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listActionsRunSummaries: {
+        parameters: {
+            query?: {
+                /** @description Run attempt (default the latest) */
+                attempt?: components["parameters"]["ActionsAttempt"];
+            };
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                runId: components["parameters"]["ActionsRunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Summaries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionsSummaryList"];
+                };
+            };
+            307: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };
@@ -26601,6 +29580,124 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    deleteActionsArtifact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                artifactId: components["parameters"]["ActionsArtifactId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            307: components["responses"]["Moved"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    downloadActionsArtifact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                artifactId: components["parameters"]["ActionsArtifactId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The content */
+            302: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            307: components["responses"]["Moved"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listActionsArtifactFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                artifactId: components["parameters"]["ActionsArtifactId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Files */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionsArtifactFiles"];
+                };
+            };
+            307: components["responses"]["Moved"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getActionsArtifactFile: {
+        parameters: {
+            query: {
+                path: string;
+            };
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                artifactId: components["parameters"]["ActionsArtifactId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionsArtifactFile"];
+                };
+            };
+            307: components["responses"]["Moved"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     getActionsJob: {
         parameters: {
             query?: never;
@@ -26659,6 +29756,38 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    rerunActionsJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                jobId: components["parameters"]["ActionsJobId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description New attempt */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionsRun"];
+                };
+            };
+            307: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     reviewActionsDeployment: {
         parameters: {
             query?: never;
@@ -26699,6 +29828,8 @@ export interface operations {
                 /** @description First log row index */
                 from?: components["parameters"]["ActionsLogFrom"];
                 limit?: components["parameters"]["ActionsLogLimit"];
+                /** @description Text the rows must contain, whatever the case */
+                q?: components["parameters"]["ActionsLogQuery"];
             };
             header?: never;
             path: {
@@ -27252,6 +30383,128 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getRepoActionsBuildCache: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Settings and entries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionsBuildCache"];
+                };
+            };
+            307: components["responses"]["Moved"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    putRepoActionsBuildCache: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActionsBuildCacheSettingsPut"];
+            };
+        };
+        responses: {
+            /** @description Settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionsBuildCacheSettings"];
+                };
+            };
+            307: components["responses"]["Moved"];
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    clearRepoActionsBuildCache: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What is being deleted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionsCacheDeleted"];
+                };
+            };
+            307: components["responses"]["Moved"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteRepoActionsBuildCacheEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User or organization name */
+                owner: components["parameters"]["RepoOwner"];
+                name: components["parameters"]["RepoName"];
+                runnerId: components["parameters"]["ActionsRunnerId"];
+                /** @description id of the entry */
+                entry: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted, or about to be */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            307: components["responses"]["Moved"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     listRepoActionsRunners: {
         parameters: {
             query?: never;
@@ -27786,6 +31039,37 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    setInstanceActionsRunnerPinned: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runnerId: components["parameters"]["ActionsRunnerId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActionsRunnerPinned"];
+            };
+        };
+        responses: {
+            /** @description The runner */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionsRunner"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     setInstanceActionsRunnerWake: {
         parameters: {
             query?: never;
@@ -28168,11 +31452,38 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    queryRunsStates: {
+        parameters: {
+            query: {
+                /** @description Comma-separated owner/name list (at most 200). */
+                repos: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Latest run of each repository */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunsStateList"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     streamUserEvents: {
         parameters: {
             query?: {
                 /** @description Comma-separated owner/name list (at most 200). */
                 repos?: string;
+                /** @description Comma-separated list of refs, runs, todos and notifications. Default refs. With an access token, todos and notifications need the scope user:read. */
+                events?: string;
             };
             header?: never;
             path?: never;

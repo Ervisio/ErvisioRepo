@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useId, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { useId, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
 import { canWrite, PAGE_SIZE } from "../../api/code.ts";
 import { useSession } from "../../api/identity.ts";
 import { useSetSubjectSubscription, useSubjectSubscription } from "../../api/notifications.ts";
@@ -19,17 +19,20 @@ import {
   type ReleaseAsset,
 } from "../../api/releases.ts";
 import { useT } from "../../i18n/useT.ts";
+import { usePageTitle } from "../../ui/shell/title.ts";
 import { Markdown } from "../../lib/markdown.tsx";
-import { Button, Dialog, DialogClose, EmptyState, Icon, Input, Menu, MenuItem, Person, shownUser } from "../../ui/index.ts";
+import { Button, Dialog, DialogClose, EmptyState, Icon, Input, LeaveGuard, Menu, MenuItem, Person, shownUser } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
 import { CopyButton, formatBytes, Gate, Pager, RepoFrame, shortSha, When } from "../code/common.tsx";
 import { useInAppLinks, useMarkdownContext } from "../code/Readme.tsx";
 import { classify, splitAssets } from "./files.ts";
 import { ExtLabel, FileExts, FileName, FilesSection, QuickDownload, SectionNav, sectionIds, SourceSection, VerifySection } from "./Sections.tsx";
+import { repoPath, useStepList } from "../../ui/shell/steps.ts";
+import { useTrailName } from "../../ui/shell/trail.ts";
 
-/* Releases (redesign 2026-12-04, round 032 C "Tutto in una pagina", on round 024 B): the list opens on the
-   latest release with a quick download, then files grouped by platform, source code, verification and the
-   previous releases; the detail has the same shape. Two-column form. Styles: .rel-* in styles/actions.css. */
+/* Releases (round 032 C "Tutto in una pagina", flat since 1.38): the list opens on the latest release with its
+   downloads, then files grouped by platform, source code, verification and the previous releases; the detail has the
+   same shape. Two-column form. Styles: .rel-* in styles/actions.css. */
 
 function ReleaseBadges({ r }: { r: Release }) {
   const t = useT("releases");
@@ -83,13 +86,14 @@ export function ReleasesPage({ owner, name, page = 1 }: { owner: string; name: s
   return (
     <RepoFrame owner={owner} name={name} tab="releases" section="pkg">
       {(repo) => (
-        <div className="rel-page rel-wide">
-          <div className="rel-lh">
-            <h2>{t("list.title")}</h2>
+        <div className="rel-page">
+          <div className="ui-tools">
             <RefSeg repo={repo} current="releases" />
+            <span className="ui-grow" />
             {canWrite(repo.permission) && (
-              <Link to="/$owner/$name/releases/new" params={{ owner, name }} className="rel-push">
-                <Button variant="primary" icon="plus">{t("list.new")}</Button>
+              <Link to="/$owner/$name/releases/new" params={{ owner, name }} className="ui-btn ui-btn-primary">
+                <Icon name="plus" />
+                {t("list.new")}
               </Link>
             )}
           </div>
@@ -105,6 +109,7 @@ function ReleaseList({ repo, page }: { repo: Repo; page: number }) {
   const { owner, name } = repo;
   const navigate = useNavigate();
   const list = useReleases(owner, name, page - 1);
+  useStepList(list.data?.map((r) => repoPath(owner, name, "releases", "tag", r.tag)));
   return (
     <Gate query={list}>
       {(rows) => {
@@ -140,8 +145,8 @@ function ReleaseList({ repo, page }: { repo: Repo; page: number }) {
   );
 }
 
-/** Release card and quick download on top, then the section pills, files, source code and verification. */
-function ReleaseView({ repo, r, detail, prev, previous, onUpload }: {
+/** Title and downloads, the notes, then files, source code and verification, with links to jump to them. */
+function ReleaseView({ repo, r, detail, prev, previous, actions, onUpload }: {
   repo: Repo;
   r: Release;
   detail?: boolean;
@@ -149,6 +154,8 @@ function ReleaseView({ repo, r, detail, prev, previous, onUpload }: {
   prev?: Release;
   /** Count of the previous releases shown below (list), for their pill. */
   previous?: string;
+  /** Beside the title (detail). */
+  actions?: ReactNode;
   onUpload?: () => void;
 }) {
   const { files, verify } = splitAssets(r.assets);
@@ -156,11 +163,12 @@ function ReleaseView({ repo, r, detail, prev, previous, onUpload }: {
   const verifiable = verify.length > 0 || files.some((f) => f.asset.sha256);
   return (
     <>
-      <div className="rel-top">
-        <ReleaseCard repo={repo} r={r} detail={detail} prev={prev} />
-        <QuickDownload repo={repo} r={r} files={files} />
-      </div>
-      <SectionNav files={files.length} source={source} verify={verifiable} previous={previous} />
+      <ReleaseCard repo={repo} r={r} detail={detail} prev={prev} actions={actions}>
+        <div className="rel-get">
+          <QuickDownload repo={repo} r={r} files={files} />
+          <SectionNav files={files.length} source={source} verify={verifiable} previous={previous} />
+        </div>
+      </ReleaseCard>
       <FilesSection repo={repo} r={r} files={files} onUpload={onUpload} />
       {(source || verifiable) && (
         <div className="rel-two">
@@ -172,50 +180,40 @@ function ReleaseView({ repo, r, detail, prev, previous, onUpload }: {
   );
 }
 
-function ReleaseCard({ repo, r, detail, prev }: { repo: Repo; r: Release; detail?: boolean; prev?: Release }) {
+function ReleaseCard({ repo, r, detail, prev, actions, children }: { repo: Repo; r: Release; detail?: boolean; prev?: Release; actions?: ReactNode; children: ReactNode }) {
   const t = useT("releases");
   const { owner, name } = repo;
   const when = r.publishedAt ?? r.createdAt;
   const title = r.name || r.tag;
   const Heading = detail ? "h2" : "h3";
-  const dot = <span className="rel-dot" aria-hidden="true">·</span>;
   return (
-    <section className="ui-box rel-card" aria-label={detail ? title : t("list.latest")}>
-      <div className="ui-in rel-ci">
-        <div className="rel-k">
+    <section aria-label={detail ? title : t("list.latest")}>
+        <div className="rel-hh">
+          <Heading className="rel-h">
+            {detail ? title : <Link to="/$owner/$name/releases/tag/$tag" params={{ owner, name, tag: r.tag }}>{title}</Link>}
+          </Heading>
           <ReleaseBadges r={r} />
-          <span className="ui-mono">{r.tag}</span>
-          {dot}
-          {detail && (
-            <>
-              {day(when)}
-              {dot}
-            </>
-          )}
-          <When iso={when} />
+          {actions && <span className="rel-acts">{actions}</span>}
         </div>
-        <Heading className="rel-h">
-          {detail ? title : <Link to="/$owner/$name/releases/tag/$tag" params={{ owner, name, tag: r.tag }}>{title}</Link>}
-        </Heading>
         <div className="rel-by">
+          <span className="rel-tgt"><Icon name="tag" />{r.tag}</span>
           <Author r={r} />
+          {detail && <span>{day(when)}</span>}
+          <When iso={when} />
           {r.commit && (
-            <>
-              {dot}
-              <Link to="/$owner/$name/commit/$sha" params={{ owner, name, sha: r.commit }} className="ui-mono">{shortSha(r.commit)}</Link>
+            <span className="rel-tgt">
+              <Link to="/$owner/$name/commit/$sha" params={{ owner, name, sha: r.commit }}>{shortSha(r.commit)}</Link>
               {detail && <CopyButton value={r.commit} label={t("detail.copy")} className="rel-cp" />}
-            </>
+            </span>
           )}
           {detail && r.target && (
-            <>
-              {dot}
-              <span className="rel-tgt" title={t("detail.branch")}>
-                <Icon name="branch" />
-                {r.target}
-              </span>
-            </>
+            <span className="rel-tgt" title={t("detail.branch")}>
+              <Icon name="branch" />
+              {r.target}
+            </span>
           )}
         </div>
+        {children}
         <Notes repo={repo} r={r} />
         {detail && prev && r.commit && (
           <p className="rel-cmp">
@@ -223,46 +221,36 @@ function ReleaseCard({ repo, r, detail, prev }: { repo: Repo; r: Release; detail
             <Link to="/$owner/$name/compare" params={{ owner, name }} search={{ base: prev.tag, head: r.tag }}>{prev.tag}…{r.tag}</Link>
           </p>
         )}
-      </div>
     </section>
   );
 }
 
-/** The other releases of the page: version, title with badges, file types, date and the row menu. */
+/** The other releases of the page: name with badges, tag, file types, date and the row menu. */
 function PreviousReleases({ repo, rows, titled }: { repo: Repo; rows: Release[]; titled: boolean }) {
   const t = useT("releases");
   const { owner, name } = repo;
   const writer = canWrite(repo.permission);
-  const label = titled ? t("previous.title") : t("list.title");
   return (
-    <section id={sectionIds.previous} className="rel-older" aria-labelledby={titled ? "rel-previous-h" : undefined}>
-      {titled && <h3 id="rel-previous-h" className="rel-olderh">{label}</h3>}
-      <div className="ui-box rel-tw" role="region" aria-label={label} tabIndex={0}>
-        <table className="ui-in rel-t">
-          <thead>
-            <tr>
-              <th scope="col">{t("list.version")}</th>
-              <th scope="col" className="rel-tc">{t("field.name")}</th>
-              <th scope="col">{t("list.assetsCol")}</th>
-              <th scope="col" className="rel-r">{t("list.date")}</th>
-              <th scope="col" className="rel-tx"><span className="sr-only">{t("assets.actions")}</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.id}>
-                <th scope="row">
-                  <Link to="/$owner/$name/releases/tag/$tag" params={{ owner, name, tag: r.tag }} className={r.draft ? "rel-v rel-vd" : "rel-v"}>{r.tag}</Link>
-                </th>
-                <td className="rel-tc"><span className="rel-tt"><span className="rel-ell">{r.name || r.tag}</span><ReleaseBadges r={{ ...r, latest: false }} /></span></td>
-                <td><FileExts assets={r.assets} /></td>
-                <td className="rel-r ui-tm">{r.publishedAt ? <When iso={r.publishedAt} /> : "—"}</td>
-                <td className="rel-r rel-tx">{writer && <RowMenu repo={repo} r={r} />}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+    <section id={sectionIds.previous} className="rel-older" aria-label={titled ? undefined : t("list.title")} aria-labelledby={titled ? "rel-previous-h" : undefined}>
+      {titled && <h3 id="rel-previous-h" className="rel-olderh">{t("previous.title")}</h3>}
+      <ul className="ui-rows" data-list=".ui-rw-n">
+        {rows.map((r) => (
+          <li key={r.id} className="ui-rw">
+            <Icon name="tag" />
+            <span className="ui-rw-t">
+              <Link to="/$owner/$name/releases/tag/$tag" params={{ owner, name, tag: r.tag }} className="ui-rw-n">{r.name || r.tag}</Link>
+              <span className="ui-rw-s">
+                <code>{r.tag}</code>
+                <span className="ui-wide"><FileExts assets={r.assets} /></span>
+                <ReleaseBadges r={{ ...r, latest: false }} />
+                {r.publishedAt && <span className="ui-late"><When iso={r.publishedAt} /></span>}
+              </span>
+            </span>
+            <span className="ui-rw-e ui-wide">{r.publishedAt && <When iso={r.publishedAt} />}</span>
+            {writer && <span className="ui-rw-x"><RowMenu repo={repo} r={r} /></span>}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -304,6 +292,8 @@ function ReleaseDetail({ repo, id, byTag }: { repo: Repo; id: string; byTag?: bo
   const writer = canWrite(repo.permission);
   const [deleting, setDeleting] = useState(false);
   const [uploading, setUploading] = useState(false);
+  useTrailName(rel.data && (rel.data.name || rel.data.tag));
+  usePageTitle(rel.data && `${rel.data.name || rel.data.tag} · Release · ${repo.fullName}`);
   return (
     <Gate query={rel} notFound={<EmptyState icon="pkg" title={t("detail.notFound")} />}>
       {(r) => {
@@ -313,29 +303,31 @@ function ReleaseDetail({ repo, id, byTag }: { repo: Repo; id: string; byTag?: bo
         const prev = at >= 0 ? rows.slice(at + 1).find((x) => !x.draft) : undefined;
         const newest = latest.data && latest.data.id !== r.id ? latest.data : undefined;
         return (
-          <div className="rel-page rel-wide">
-            <div className="rel-crumbs">
-              <nav className="rel-crumb" aria-label={t("detail.crumb")}>
-                <Link to="/$owner/$name/releases" params={{ owner, name }}>{t("list.title")}</Link>
-                <span aria-hidden="true">/</span>
-                <span className="ui-mono" aria-current="page">{r.tag}</span>
-              </nav>
-              <span className="rel-push rel-acts">
-                <ReleaseSubscription repo={repo} id={r.id} />
-                {writer && (
-                  <>
-                    <Link to="/$owner/$name/releases/$id/edit" params={{ owner, name, id: r.id }}>
-                      <Button icon="edit">{t("detail.edit")}</Button>
-                    </Link>
-                    <Menu align="end" label={t("detail.more")} trigger={<Button icon="dots" aria-label={t("detail.more")} title={t("detail.more")} />}>
-                      <MenuItem icon="trash" danger onSelect={() => setDeleting(true)}>{t("detail.delete")}</MenuItem>
-                    </Menu>
-                  </>
-                )}
-              </span>
-            </div>
+          <div className="rel-page">
             {newest && <NotLatest repo={repo} newest={newest} />}
-            <ReleaseView repo={repo} r={r} detail prev={prev} onUpload={writer ? () => setUploading(true) : undefined} />
+            <ReleaseView
+              repo={repo}
+              r={r}
+              detail
+              prev={prev}
+              onUpload={writer ? () => setUploading(true) : undefined}
+              actions={
+                <>
+                  <ReleaseSubscription repo={repo} id={r.id} />
+                  {writer && (
+                    <>
+                      <Link to="/$owner/$name/releases/$id/edit" params={{ owner, name, id: r.id }} className="ui-btn ui-btn-secondary">
+                        <Icon name="edit" />
+                        {t("detail.edit")}
+                      </Link>
+                      <Menu align="end" label={t("detail.more")} trigger={<Button icon="dots" variant="ghost" className="rp-ib" aria-label={t("detail.more")} title={t("detail.more")} />}>
+                        <MenuItem icon="trash" danger onSelect={() => setDeleting(true)}>{t("detail.delete")}</MenuItem>
+                      </Menu>
+                    </>
+                  )}
+                </>
+              }
+            />
             {writer && <DeleteRelease repo={repo} r={r} open={deleting} onOpenChange={setDeleting} />}
             {writer && (
               <Dialog open={uploading} onOpenChange={setUploading} title={t("upload.title", { name: r.name || r.tag })}>
@@ -623,7 +615,7 @@ function ReleaseForm({ repo, existing }: { repo: Repo; existing?: Release }) {
       const ok = await uploader.run(r.id, queue);
       if (ok) setQueue([]);
       notify.ok(existing ? t("form.saved") : draft ? t("form.drafted") : t("form.created"));
-      void navigate({ to: "/$owner/$name/releases/tag/$tag", params: { owner: repo.owner, name: repo.name, tag: r.tag } });
+      void navigate({ to: "/$owner/$name/releases/tag/$tag", params: { owner: repo.owner, name: repo.name, tag: r.tag }, ignoreBlocker: true });
     };
     const opts = { onSuccess: (r: Release) => void done(r), onError: notify.fail };
     if (existing) update.mutate({ ...fields, ...(tagLocked ? {} : { tag: tag.trim() }) }, opts);
@@ -636,17 +628,18 @@ function ReleaseForm({ repo, existing }: { repo: Repo; existing?: Release }) {
   const cancel = () =>
     void navigate(
       existing
-        ? { to: "/$owner/$name/releases/tag/$tag", params: { owner: repo.owner, name: repo.name, tag: existing.tag } }
-        : { to: "/$owner/$name/releases", params: { owner: repo.owner, name: repo.name } },
+        ? { to: "/$owner/$name/releases/tag/$tag", params: { owner: repo.owner, name: repo.name, tag: existing.tag }, ignoreBlocker: true }
+        : { to: "/$owner/$name/releases", params: { owner: repo.owner, name: repo.name }, ignoreBlocker: true },
     );
 
   return (
     <form className="rel-page" onSubmit={submit}>
-      <div className="rel-lh">
+      <LeaveGuard pending={() => body !== (existing?.body ?? "") || title !== (existing?.name ?? "") || queue.length > 0} />
+      <div className="rel-lh rel-lh-form">
         <h2>{existing ? t("form.editTitle", { name: existing.name || existing.tag }) : t("form.newTitle")}</h2>
       </div>
       <div className="rel-ng">
-        <div className="ui-box rel-fm">
+        <div className="rel-fm">
           <Input label={t("field.name")} value={title} onChange={(e) => setTitle(e.target.value)} />
           <div className="ui-field">
             <div className="rel-nh">
@@ -681,11 +674,11 @@ function ReleaseForm({ repo, existing }: { repo: Repo; existing?: Release }) {
           </div>
         </div>
         <aside className="rel-side">
-          <div className="ui-box rel-sb">
+          <div className="rel-sb">
             <Input label={t("field.tag")} hint={tagLocked ? undefined : t("field.tagHint")} mono required disabled={tagLocked} value={tag} onChange={(e) => setTag(e.target.value)} />
             <Input label={t("field.target")} hint={tagLocked ? undefined : t("field.targetHint")} mono disabled={tagLocked} value={target} onChange={(e) => setTarget(e.target.value)} />
           </div>
-          <div className="ui-box rel-sb">
+          <div className="rel-sb">
             <label className="rel-chk">
               <input type="checkbox" checked={prerelease} onChange={(e) => setPrerelease(e.target.checked)} />
               <span>{t("field.prerelease")}<small>{t("field.prereleaseHint")}</small></span>

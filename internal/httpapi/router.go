@@ -33,6 +33,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/httpapi/v1gen"
 	"github.com/Ervisio/ErvisioRepo/internal/imports"
 	"github.com/Ervisio/ErvisioRepo/internal/lfs"
+	"github.com/Ervisio/ErvisioRepo/internal/mcp"
 	"github.com/Ervisio/ErvisioRepo/internal/monitor"
 	"github.com/Ervisio/ErvisioRepo/internal/notify"
 	"github.com/Ervisio/ErvisioRepo/internal/refevents"
@@ -63,8 +64,6 @@ type Meta struct {
 	InstanceID   uuid.UUID
 	PublicURL    string
 	Registration string
-	// DefaultLayout is the layout new users start with (ui.default_layout).
-	DefaultLayout string
 	// AppRegistration is who may register apps (security.app_registration).
 	AppRegistration string
 }
@@ -188,6 +187,12 @@ type Deps struct {
 	// root router, which its tools call in-process; nil leaves /mcp
 	// unmounted.
 	MCP func(api http.Handler) http.Handler
+	// MCPTest tries what an AI connection can do, through the root router
+	// too (mcp.Server.Test); nil answers 503.
+	MCPTest func(ctx context.Context, api http.Handler, who auth.Principal) mcp.TestResult
+
+	// root is the router NewRouter builds.
+	root http.Handler
 }
 
 // NewRouter builds the root handler.
@@ -204,7 +209,7 @@ func NewRouter(d Deps) http.Handler {
 		d.Auth = &auth.Middleware{Cookies: auth.CookiesFor(d.Meta.PublicURL)}
 	}
 	if d.Auth.Problem == nil {
-		d.Auth.Problem = writeProblem
+		d.Auth.Problem, d.Auth.ProblemCode = writeProblem, writeProblemCode
 	}
 	if d.Auth.Log == nil {
 		d.Auth.Log = d.Log
@@ -212,6 +217,7 @@ func NewRouter(d Deps) http.Handler {
 
 	r := chi.NewRouter()
 	root := r
+	d.root = root
 	r.Use(middleware.RequestID, accessLog(d.Log), recoverer(d.Log), securityHeaders, metrics.middleware, jobAPIAlias(d.ActionsLegacyJobAPI))
 	if d.Monitor != nil {
 		r.Use(countRequests(d.Monitor))
@@ -264,7 +270,8 @@ func NewRouter(d Deps) http.Handler {
 		mountDeviceFlow(r, d)
 		mountConnectorOAuth(r, d)
 		mountMCP(r, d, root)
-		r.Handle("/*", spaHandler(d.Web, d.HasIndex))
+		mountWebLinks(r, d)
+		r.Handle("/*", spaHandler(d))
 	})
 	return r
 }
@@ -403,6 +410,7 @@ func mountV1(r chi.Router, d Deps) {
 	srv.statuses = d.Statuses
 	srv.actions = d.Actions
 	srv.caches = d.ActionsCaches
+	srv.artifacts = d.ActionsArtifacts
 	srv.dashboard = d.Dashboard
 	srv.settings = d.Settings
 	srv.storageCfg = d.StorageCfg
@@ -416,12 +424,15 @@ func mountV1(r chi.Router, d Deps) {
 	if srv.db != nil {
 		srv.shares = codeshare.New(srv.db)
 	}
-	srv.sessions = d.Auth.Sessions
+	srv.sessions, srv.proxies = d.Auth.Sessions, d.Auth.Proxies
 	srv.monitor, srv.mailHost = d.Monitor, d.MailHost
 	if d.Jobs != nil {
 		srv.jobs = d.Jobs
 	}
-	strict := v1gen.NewStrictHandlerWithOptions(srv, []v1gen.StrictMiddlewareFunc{interactiveBrowse}, v1gen.StrictHTTPServerOptions{
+	if d.MCPTest != nil {
+		srv.testConnection = func(ctx context.Context, who auth.Principal) mcp.TestResult { return d.MCPTest(ctx, d.root, who) }
+	}
+	strict := v1gen.NewStrictHandlerWithOptions(srv, []v1gen.StrictMiddlewareFunc{interactiveBrowse, srv.requireConfirmation}, v1gen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
 			writeProblem(w, http.StatusBadRequest, err.Error())
 		},

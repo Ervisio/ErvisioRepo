@@ -30,6 +30,7 @@ type Artifact struct {
 	Name      string
 	Size      int64
 	Digest    string
+	Attempt   int32
 	Expired   bool
 	CreatedAt time.Time
 	ExpiresAt time.Time
@@ -37,6 +38,7 @@ type Artifact struct {
 
 func artifactFrom(a dbgen.ActionsArtifact, now time.Time) Artifact {
 	return Artifact{ID: a.ID, RepoID: a.RepoID, RunID: a.RunID, Name: a.Name, Size: a.Size, Digest: a.Digest,
+		Attempt: a.Attempt,
 		Expired: !a.ExpiresAt.Time.After(now), CreatedAt: a.CreatedAt.Time, ExpiresAt: a.ExpiresAt.Time}
 }
 
@@ -67,6 +69,28 @@ func (s *Service) List(ctx context.Context, repoID uuid.UUID, f ListFilter) ([]A
 		out = append(out, artifactFrom(a, now))
 	}
 	return out, total, nil
+}
+
+// ListRun returns the artifacts of a run as they stood at an attempt: the
+// newest of each name, by name. ExpiresAt counts the shorter life of the
+// artifacts of runs not tied to a release.
+func (s *Service) ListRun(ctx context.Context, repoID, runID uuid.UUID, attempt int32) ([]Artifact, error) {
+	rows, err := s.q.ListRunActionsArtifacts(ctx, dbgen.ListRunActionsArtifactsParams{RepoID: repoID, RunID: runID, Attempt: attempt})
+	if err != nil {
+		return nil, fmt.Errorf("list run artifacts: %w", err)
+	}
+	now := time.Now()
+	out := make([]Artifact, 0, len(rows))
+	for _, r := range rows {
+		a := r.ActionsArtifact
+		if s.unreleased > 0 && !r.Released {
+			if end := a.CreatedAt.Time.Add(s.unreleased); end.Before(a.ExpiresAt.Time) {
+				a.ExpiresAt.Time = end
+			}
+		}
+		out = append(out, artifactFrom(a, now))
+	}
+	return out, nil
 }
 
 func (s *Service) load(ctx context.Context, repoID uuid.UUID, id int64) (dbgen.ActionsArtifact, error) {

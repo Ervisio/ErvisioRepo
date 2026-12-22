@@ -1,14 +1,19 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useRuns, type ActionsRun } from "../../api/actions.ts";
 import { archiveUrl, canMaintain, canWrite, useBranches, useCommit, useCommitLog, useTags, type Branch, type CommitUser, type GitCommit } from "../../api/code.ts";
 import { useSession } from "../../api/identity.ts";
 import { usePulls, type PullRequest } from "../../api/pulls.ts";
 import { useSetDefaultBranch, type Repo } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
-import { Button, Dialog, DialogClose, EmptyState, Icon, Menu, MenuItem, MenuSeparator } from "../../ui/index.ts";
+import { usePageTitle } from "../../ui/shell/title.ts";
+import { Button, Dialog, DialogClose, EmptyState, Icon, Menu, MenuItem, MenuSeparator, SearchField } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
 import { DiffView, filePath } from "../../ui/code/DiffView.tsx";
 import { AuthorAvatar, AuthorName, CopyButton, Crumb, dayLabel, Gate, Pager, RefSwitcher, RepoFrame, shortSha, When } from "./common.tsx";
+import { StatusIcon } from "../actions/common.tsx";
+import { SplitButton, SplitView, useSplit, useSplitKey } from "../../ui/shell/SplitView.tsx";
+import { repoPath, useStepList } from "../../ui/shell/steps.ts";
 
 /** Branch heads and tags of the first ref pages, by commit sha (labels on commit rows). */
 export type RefLabel = { name: string; tag: boolean };
@@ -26,49 +31,64 @@ function useRefLabels(owner: string, name: string): Map<string, RefLabel[]> {
   }, [branches.data, tags.data]);
 }
 
-/** One commit row (round 020): avatar, title, author and time, refs, short sha, copy, browse. */
-export function CommitRow({ repo, c, refs }: { repo: Repo; c: GitCommit; refs?: RefLabel[] }) {
+/** The latest run of each commit, among the newest runs of the repository: enough for the commits one looks at first. */
+function useRunOf(repo: Repo): (sha: string) => ActionsRun | undefined {
+  const runs = useRuns(repo.owner, repo.name, {}, false).data?.runs;
+  return useMemo(() => {
+    const m = new Map<string, ActionsRun>();
+    for (const r of runs ?? []) if (!m.has(r.sha)) m.set(r.sha, r);
+    return (sha) => m.get(sha);
+  }, [runs]);
+}
+
+/** One commit row: avatar, title, author, refs, sha, the state of its run and the time. */
+export function CommitRow({ repo, c, refs, run, selected }: { repo: Repo; c: GitCommit; refs?: RefLabel[]; run?: ActionsRun; selected?: boolean }) {
   const t = useT("code");
   const [open, setOpen] = useState(false);
-  const body = c.message.slice(c.summary.length).trim();
+  // "Signed-off-by:" and the like at the end are no description.
+  const body = c.message.slice(c.summary.length).replace(/(?:\n+[\w-]+: [^\n]+)+\s*$/, "").trim();
   const { owner, name } = repo;
+  const when = <When iso={c.author.date} />;
   return (
-    <li className="cm-row">
-      <AuthorAvatar name={c.author.name} user={c.author.user} size={36} />
-      <span className="cm-t">
+    <li className="ui-rw cm-row" aria-current={selected ? "true" : undefined}>
+      <AuthorAvatar name={c.author.name} user={c.author.user} size={24} />
+      <span className="ui-rw-t">
         <span className="cm-l1">
-          <Link className="cm-ttl" to="/$owner/$name/commit/$sha" params={{ owner, name, sha: c.sha }}>
+          <Link className="ui-rw-n ui-rw-n2" to="/$owner/$name/commit/$sha" params={{ owner, name, sha: c.sha }}>
             {c.summary}
           </Link>
           {body && (
-            <button type="button" className="cm-xb" aria-expanded={open} title={open ? t("commits.hideBody") : t("commits.showBody")} aria-label={open ? t("commits.hideBody") : t("commits.showBody")} onClick={() => setOpen((o) => !o)}>
+            <button type="button" className="cm-xb ui-rw-x ui-wide" aria-expanded={open} title={open ? t("commits.hideBody") : t("commits.showBody")} aria-label={open ? t("commits.hideBody") : t("commits.showBody")} onClick={() => setOpen((o) => !o)}>
               …
             </button>
           )}
         </span>
         {open && <span className="cm-body">{body}</span>}
-        <span className="cm-mt">
-          <AuthorName name={c.author.name} user={c.author.user} /> · <When iso={c.author.date} />
-          {c.claudeCoauthor && <ClaudeCoauthor user={c.claudeCoauthor} />}
-          {refs?.map((r) => (
-            <span key={`${r.tag ? "t" : "b"}-${r.name}`} className={r.tag ? "ui-chip ui-chip-ok ui-mono" : "ui-chip ui-chip-acc ui-mono"}>
-              {r.name}
-            </span>
-          ))}
+        <span className="ui-rw-s">
+          <span className="ui-rw-x"><AuthorName name={c.author.name} user={c.author.user} /></span>
+          <code className="cm-sha">{shortSha(c.sha)}</code>
+          {c.claudeCoauthor && <span className="ui-wide ui-rw-x"><ClaudeCoauthor user={c.claudeCoauthor} /></span>}
+          {refs?.map((r) => <RefChip key={`${r.tag ? "t" : "b"}-${r.name}`} r={r} />)}
+          <span className="ui-late">{when}</span>
         </span>
       </span>
-      <span className="cm-act">
-        <Link className="cm-sha" to="/$owner/$name/commit/$sha" params={{ owner, name, sha: c.sha }}>
-          {shortSha(c.sha)}
-        </Link>
+      <span className="cm-act ui-wide ui-rw-x">
         <CopyButton value={c.sha} label={t("commits.copySha")} />
         <Link className="ui-btn ui-btn-ghost rp-ib" to="/$owner/$name" params={{ owner, name }} search={{ ref: c.sha }} aria-label={t("commits.browseAt")} title={t("commits.browseAt")}>
           <Icon name="code" />
         </Link>
       </span>
+      {run && (
+        <Link className="ui-rw-x cm-run" to="/$owner/$name/actions/runs/$runId" params={{ owner, name, runId: run.id }} title={`${run.workflowName} #${run.runNumber}`}>
+          <StatusIcon status={run.status} conclusion={run.conclusion} bare />
+        </Link>
+      )}
+      <span className="ui-rw-e ui-wide">{when}</span>
     </li>
   );
 }
+
+const RefChip = ({ r }: { r: RefLabel }) => <code className={r.tag ? "ui-ref ui-ref-tag" : "ui-ref"}>{r.name}</code>;
 
 function ClaudeCoauthor({ user }: { user: CommitUser }) {
   const t = useT("code");
@@ -82,14 +102,18 @@ function ClaudeCoauthor({ user }: { user: CommitUser }) {
   );
 }
 
-/** History of a ref, optionally limited to one path, as a timeline grouped by day. */
+/** History of a ref, optionally limited to one path, grouped by day; with a commit beside it (V). */
 export function CommitsPage({ owner, name, refName, path = "" }: { owner: string; name: string; refName?: string; path?: string; page?: number }) {
   return (
-    <RepoFrame owner={owner} name={name} tab="commits" head={false}>
-      {(repo) => <CommitsBody repo={repo} refName={refName || repo.defaultBranch} path={path} />}
+    <RepoFrame owner={owner} name={name} tab="commits">
+      {(repo) => <Commits repo={repo} refName={refName || repo.defaultBranch} path={path} />}
     </RepoFrame>
   );
 }
+
+type Log = { refName: string; path: string; filter: string; author: string };
+/** The list of each repository as it was left, for the page of a commit that shows it beside the commit. */
+const lastLog = new Map<string, Log>();
 
 function byDay(commits: GitCommit[]): [string, GitCommit[]][] {
   const m = new Map<string, GitCommit[]>();
@@ -102,67 +126,74 @@ function byDay(commits: GitCommit[]): [string, GitCommit[]][] {
   return [...m.entries()];
 }
 
-function CommitsBody({ repo, refName, path }: { repo: Repo; refName: string; path: string }) {
+/** `open` is the commit of the address; on the address of the list it is the first one. */
+function Commits({ repo, refName, path, open }: { repo: Repo; refName: string; path: string; open?: string }) {
   const t = useT("code");
   const { owner, name } = repo;
   const navigate = useNavigate();
+  const split = useSplit();
   const log = useCommitLog(owner, name, refName, path);
   const refs = useRefLabels(owner, name);
-  const [filter, setFilter] = useState("");
-  const [author, setAuthor] = useState("");
+  const runOf = useRunOf(repo);
+  const [kept] = useState(() => (open ? lastLog.get(repo.id) : undefined));
+  const [filter, setFilter] = useState(kept?.filter ?? "");
+  const [author, setAuthor] = useState(kept?.author ?? "");
+  useEffect(() => void lastLog.set(repo.id, { refName, path, filter, author }), [repo.id, refName, path, filter, author]);
   const all = useMemo(() => log.data?.pages.flatMap((p) => p.commits) ?? [], [log.data]);
   const authors = useMemo(() => [...new Set(all.map((c) => c.author.name))].sort((a, b) => a.localeCompare(b)), [all]);
   const q = filter.trim().toLowerCase();
-  const shown = all.filter((c) => (!author || c.author.name === author) && (!q || c.message.toLowerCase().includes(q)));
-  return (
-    <div className="cm-page">
-      <div className="cm-top">
-        <h1>{t("commits.heading")}</h1>
-        <RefSwitcher owner={owner} name={name} current={refName} onPick={(ref) => void navigate({ to: "/$owner/$name/commits", params: { owner, name }, search: { ref, path: path || undefined } })} />
-        {path && <Crumb owner={owner} name={name} refName={refName} path={path} linkLast />}
-        <span className="acc-grow" />
-        <label className="cx-find cm-filter">
-          <Icon name="search" />
-          <input type="search" value={filter} placeholder={t("commits.filter")} aria-label={t("commits.filter")} onChange={(e) => setFilter(e.target.value)} />
-        </label>
-        <Menu
-          align="end"
-          label={t("commits.author")}
-          trigger={
-            <Button aria-label={t("commits.authorPick", { author: author || t("commits.anyAuthor") })}>
-              {author || t("commits.author")}
-              <Icon name="down" />
-            </Button>
-          }
-        >
-          <MenuItem icon={author === "" ? "check" : undefined} onSelect={() => setAuthor("")}>
-            {t("commits.anyAuthor")}
+  const list = all.filter((c) => (!author || c.author.name === author) && (!q || c.message.toLowerCase().includes(q) || c.author.name.toLowerCase().includes(q) || c.sha.startsWith(q)));
+  const address = (sha: string) => repoPath(owner, name, "commit", sha);
+  // An address may have a short sha.
+  const shown = split ? (open ? all.find((c) => c.sha.startsWith(open))?.sha ?? open : list[0]?.sha) : undefined;
+  useStepList(list.map((c) => address(c.sha)), shown && shown !== open ? address(shown) : undefined);
+
+  const tools = (
+    <div className="ui-tools">
+      <RefSwitcher owner={owner} name={name} current={refName} onPick={(ref) => void navigate({ to: "/$owner/$name/commits", params: { owner, name }, search: { ref, path: path || undefined } })} />
+      <SearchField value={filter} label={t("commits.filter")} delay={0} onChange={setFilter} />
+      <Menu
+        label={t("commits.author")}
+        trigger={
+          <Button variant="ghost" aria-label={t("commits.authorPick", { author: author || t("commits.anyAuthor") })}>
+            {author || t("commits.author")}
+            <Icon name="down" />
+          </Button>
+        }
+      >
+        <MenuItem icon={author === "" ? "check" : undefined} onSelect={() => setAuthor("")}>
+          {t("commits.anyAuthor")}
+        </MenuItem>
+        <MenuSeparator />
+        {authors.map((a) => (
+          <MenuItem key={a} icon={author === a ? "check" : undefined} onSelect={() => setAuthor(a)}>
+            {a}
           </MenuItem>
-          <MenuSeparator />
-          {authors.map((a) => (
-            <MenuItem key={a} icon={author === a ? "check" : undefined} onSelect={() => setAuthor(a)}>
-              {a}
-            </MenuItem>
-          ))}
-        </Menu>
-      </div>
-      <Gate query={log}>
+        ))}
+      </Menu>
+      {path && <Crumb owner={owner} name={name} refName={refName} path={path} linkLast />}
+      <span className="ui-grow" />
+      <SplitButton />
+    </div>
+  );
+  const row = (c: GitCommit) => <CommitRow key={c.sha} repo={repo} c={c} refs={refs.get(c.sha)} run={runOf(c.sha)} selected={c.sha === shown} />;
+  const rows = (
+    <>
+      <Gate query={log} notFound={<EmptyState icon="commit" title={t("commits.empty")} />}>
         {() =>
-          shown.length === 0 ? (
-            <p className="ui-note acc-pad">{all.length === 0 ? t("commits.empty") : t("commits.noMatch")}</p>
+          list.length === 0 ? (
+            <EmptyState icon="commit" title={t(all.length === 0 ? "commits.empty" : "commits.noMatch")} />
+          ) : split ? (
+            <ul className="ui-rows" data-list=".ui-rw-n" aria-label={t("commits.list")}>{list.map(row)}</ul>
           ) : (
-            <ol className="cm-tl">
-              {byDay(shown).map(([day, cs]) => (
-                <li key={day}>
+            <div data-list=".ui-rw-n">
+              {byDay(list).map(([day, cs]) => (
+                <section key={day} aria-label={day}>
                   <h2 className="cm-day">{day}</h2>
-                  <ul className="rp-list">
-                    {cs.map((c) => (
-                      <CommitRow key={c.sha} repo={repo} c={c} refs={refs.get(c.sha)} />
-                    ))}
-                  </ul>
-                </li>
+                  <ul className="ui-rows">{cs.map(row)}</ul>
+                </section>
               ))}
-            </ol>
+            </div>
           )
         }
       </Gate>
@@ -173,63 +204,88 @@ function CommitsBody({ repo, refName, path }: { repo: Repo; refName: string; pat
           </Button>
         </div>
       )}
-    </div>
+    </>
+  );
+  if (!split) {
+    return (
+      <>
+        {tools}
+        {rows}
+      </>
+    );
+  }
+  return (
+    <SplitView name={`commits ${repo.id}`} label={t("commits.list")} selected={shown} tools={tools} list={rows}>
+      {shown && <CommitBody key={shown} repo={repo} sha={shown} beside />}
+    </SplitView>
   );
 }
 
-/** One commit: big header, then its diff against the first parent in the shared diff layout. */
+/** One commit: its message, then its diff against the first parent in the shared diff layout. */
 export function CommitPage({ owner, name, sha }: { owner: string; name: string; sha: string }) {
+  useSplitKey();
+  const split = useSplit();
   return (
-    <RepoFrame owner={owner} name={name} tab="commits" head={false}>
-      {(repo) => <CommitBody repo={repo} sha={sha} />}
+    <RepoFrame owner={owner} name={name} tab="commits">
+      {(repo) => {
+        if (!split) return <CommitBody key={sha} repo={repo} sha={sha} />;
+        const log = lastLog.get(repo.id);
+        return <Commits repo={repo} refName={log?.refName ?? repo.defaultBranch} path={log?.path ?? ""} open={sha} />;
+      }}
     </RepoFrame>
   );
 }
 
-function CommitBody({ repo, sha }: { repo: Repo; sha: string }) {
+function CommitBody({ repo, sha, beside }: { repo: Repo; sha: string; beside?: boolean }) {
   const t = useT("code");
   const { owner, name } = repo;
   const commit = useCommit(owner, name, sha);
   const refs = useRefLabels(owner, name);
+  const runs = useRuns(owner, name, { sha: commit.data?.commit.sha }, false, !!commit.data).data?.runs ?? [];
+  usePageTitle(commit.data && `${commit.data.commit.summary} · ${shortSha(commit.data.commit.sha)} · ${repo.fullName}`);
   return (
     <Gate query={commit} notFound={<EmptyState icon="commit" title={t("commit.notFound")} />}>
       {({ commit: c, diff }) => {
         const body = c.message.slice(c.summary.length).trim();
         const committer = c.committer.name !== c.author.name || c.committer.email !== c.author.email;
         return (
-          <div className="cd-page">
+          <div className={beside ? undefined : "cd-page"}>
           <DiffView
             diff={diff}
             source={{ owner, name, base: c.parents[0] ?? "", head: c.sha }}
             header={
               <header className="cd-h">
-                <AuthorAvatar name={c.author.name} user={c.author.user} size={44} />
                 <div className="cd-t">
-                  <h1>{c.summary}</h1>
+                  <h2>{c.summary}</h2>
                   {body && <p className="cd-body">{body}</p>}
                   <div className="cd-mt">
-                    <AuthorName name={c.author.name} user={c.author.user} title={c.author.email} />
+                    <span>
+                      <AuthorAvatar name={c.author.name} user={c.author.user} size={20} />
+                      <AuthorName name={c.author.name} user={c.author.user} title={c.author.email} />
+                    </span>
                     <When iso={c.author.date} />
-                    {c.claudeCoauthor && <ClaudeCoauthor user={c.claudeCoauthor} />}
-                    {committer && <span>{t("commit.committedBy", { name: c.committer.name })}</span>}
                     <span className="cd-sha">
-                      <code className="ui-mono">{shortSha(c.sha)}</code>
+                      {shortSha(c.sha)}
                       <CopyButton value={c.sha} label={t("commits.copySha")} />
                     </span>
                     {c.parents.length > 0 && (
                       <span className="cd-par">
-                        {t("commit.parents", { count: c.parents.length })}
+                        {t("commit.from")}
                         {c.parents.map((p) => (
-                          <Link key={p} to="/$owner/$name/commit/$sha" params={{ owner, name, sha: p }} className="cd-sha ui-mono">
+                          <Link key={p} to="/$owner/$name/commit/$sha" params={{ owner, name, sha: p }} className="cd-sha">
                             {shortSha(p)}
                           </Link>
                         ))}
                       </span>
                     )}
-                    {refs.get(c.sha)?.map((r) => (
-                      <span key={r.name} className={r.tag ? "ui-chip ui-chip-ok ui-mono" : "ui-chip ui-chip-acc ui-mono"}>
-                        {r.name}
-                      </span>
+                    {c.claudeCoauthor && <ClaudeCoauthor user={c.claudeCoauthor} />}
+                    {committer && <span>{t("commit.committedBy", { name: c.committer.name })}</span>}
+                    {refs.get(c.sha)?.map((r) => <RefChip key={r.name} r={r} />)}
+                    {runs.filter((r) => !r.external).map((r) => (
+                      <Link key={r.id} className="cd-run" to="/$owner/$name/actions/runs/$runId" params={{ owner, name, runId: r.id }}>
+                        <StatusIcon status={r.status} conclusion={r.conclusion} bare />
+                        <b>{r.workflowName} #{r.runNumber}</b>
+                      </Link>
                     ))}
                   </div>
                 </div>
@@ -282,7 +338,7 @@ function usePullsByHead(repo: Repo): Map<string, PullRequest> {
 /** Branch table (round 020): view, search, compare; ahead/behind against the default branch and the PR of each branch. */
 export function BranchesPage({ owner, name, page = 1 }: { owner: string; name: string; page?: number }) {
   return (
-    <RepoFrame owner={owner} name={name} tab="branches" head={false}>
+    <RepoFrame owner={owner} name={name} tab="branches">
       {(repo) => <BranchesBody repo={repo} page={page} />}
     </RepoFrame>
   );
@@ -305,8 +361,7 @@ function BranchesBody({ repo, page }: { repo: Repo; page: number }) {
   const shown = items.filter((b) => matches(b, view) && (!q.trim() || b.name.toLowerCase().includes(q.trim().toLowerCase())));
   return (
     <div className="cm-page br-page">
-      <div className="cm-top">
-        <h1>{t("branches.title")}</h1>
+      <div className="ui-tools">
         <div className="ui-seg" role="group" aria-label={t("branches.view")}>
           {branchViews.map((v) => (
             <button key={v} type="button" className="ui-segi" aria-pressed={view === v} onClick={() => setView(v)}>
@@ -314,11 +369,8 @@ function BranchesBody({ repo, page }: { repo: Repo; page: number }) {
             </button>
           ))}
         </div>
-        <span className="acc-grow" />
-        <label className="cx-find cm-filter">
-          <Icon name="search" />
-          <input type="search" value={q} placeholder={t("branches.search")} aria-label={t("branches.search")} onChange={(e) => setQ(e.target.value)} />
-        </label>
+        <SearchField value={q} label={t("branches.search")} delay={0} onChange={setQ} />
+        <span className="ui-grow" />
         <Link className="ui-btn ui-btn-secondary" to="/$owner/$name/compare" params={{ owner, name }} search={{ base: repo.defaultBranch }}>
           {t("branches.compare")}
         </Link>
@@ -365,14 +417,16 @@ function BranchRow({ repo, b, pull }: { repo: Repo; b: Branch; pull?: PullReques
   return (
     <tr>
       <th scope="row">
-        <Link className="br-name ui-mono" to="/$owner/$name" params={{ owner, name }} search={{ ref: b.name }}>
-          {b.name}
-        </Link>
-        {b.default && <span className="ui-chip">{t("branches.default")}</span>}
+        <span className="br-in">
+          <Link className="br-name ui-mono" to="/$owner/$name" params={{ owner, name }} search={{ ref: b.name }}>
+            {b.name}
+          </Link>
+          {b.default && <span className="ui-chip">{t("branches.default")}</span>}
+        </span>
       </th>
       <td>
         <Link to="/$owner/$name/commit/$sha" params={{ owner, name, sha: b.commit.sha }} className="br-cm" title={b.commit.summary}>
-          <When iso={b.commit.date} /> · {b.commit.author}
+          <When iso={b.commit.date} />, {b.commit.author}
         </Link>
       </td>
       <td className="br-num">
@@ -460,7 +514,7 @@ function MakeDefault({ repo, branch }: { repo: Repo; branch: string }) {
 /** Tag table with source downloads. */
 export function TagsPage({ owner, name, page = 1 }: { owner: string; name: string; page?: number }) {
   return (
-    <RepoFrame owner={owner} name={name} tab="tags" head={false}>
+    <RepoFrame owner={owner} name={name} tab="tags">
       {(repo) => <TagsBody repo={repo} page={page} />}
     </RepoFrame>
   );
@@ -473,9 +527,6 @@ function TagsBody({ repo, page }: { repo: Repo; page: number }) {
   const tags = useTags(owner, name, page - 1);
   return (
     <div className="cm-page br-page">
-      <div className="cm-top">
-        <h1>{t("tags.title")}</h1>
-      </div>
       <Gate query={tags}>
         {(p) => (
           <div className="ui-box">

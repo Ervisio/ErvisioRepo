@@ -91,6 +91,61 @@ func (Result) EnumDescriptor() ([]byte, []int) {
 	return file_v1_runner_proto_rawDescGZIP(), []int{0}
 }
 
+type BuildCacheUse_State int32
+
+const (
+	BuildCacheUse_STATE_UNSPECIFIED BuildCacheUse_State = 0
+	// The job started from an earlier one (run_id, run_number, scope).
+	BuildCacheUse_STATE_WARM BuildCacheUse_State = 1
+	// There was nothing to start from (reason).
+	BuildCacheUse_STATE_COLD BuildCacheUse_State = 2
+	// The runner could not use the cache (reason).
+	BuildCacheUse_STATE_OFF BuildCacheUse_State = 3
+)
+
+// Enum value maps for BuildCacheUse_State.
+var (
+	BuildCacheUse_State_name = map[int32]string{
+		0: "STATE_UNSPECIFIED",
+		1: "STATE_WARM",
+		2: "STATE_COLD",
+		3: "STATE_OFF",
+	}
+	BuildCacheUse_State_value = map[string]int32{
+		"STATE_UNSPECIFIED": 0,
+		"STATE_WARM":        1,
+		"STATE_COLD":        2,
+		"STATE_OFF":         3,
+	}
+)
+
+func (x BuildCacheUse_State) Enum() *BuildCacheUse_State {
+	p := new(BuildCacheUse_State)
+	*p = x
+	return p
+}
+
+func (x BuildCacheUse_State) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (BuildCacheUse_State) Descriptor() protoreflect.EnumDescriptor {
+	return file_v1_runner_proto_enumTypes[1].Descriptor()
+}
+
+func (BuildCacheUse_State) Type() protoreflect.EnumType {
+	return &file_v1_runner_proto_enumTypes[1]
+}
+
+func (x BuildCacheUse_State) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use BuildCacheUse_State.Descriptor instead.
+func (BuildCacheUse_State) EnumDescriptor() ([]byte, []int) {
+	return file_v1_runner_proto_rawDescGZIP(), []int{11, 0}
+}
+
 type RegisterRequest struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Token   string                 `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
@@ -233,7 +288,10 @@ type DeclareRequest struct {
 	Metrics *RunnerMetrics `protobuf:"bytes,4,opt,name=metrics,proto3" json:"metrics,omitempty"`
 	// self_update is true when the runner can replace its own binary on
 	// request (not in a container, not ephemeral).
-	SelfUpdate    bool `protobuf:"varint,5,opt,name=self_update,json=selfUpdate,proto3" json:"self_update,omitempty"`
+	SelfUpdate bool `protobuf:"varint,5,opt,name=self_update,json=selfUpdate,proto3" json:"self_update,omitempty"`
+	// build_cache is what the runner keeps of earlier jobs; unset by runners
+	// that do not know the build cache.
+	BuildCache    *BuildCacheReport `protobuf:"bytes,6,opt,name=build_cache,json=buildCache,proto3" json:"build_cache,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -303,11 +361,20 @@ func (x *DeclareRequest) GetSelfUpdate() bool {
 	return false
 }
 
+func (x *DeclareRequest) GetBuildCache() *BuildCacheReport {
+	if x != nil {
+		return x.BuildCache
+	}
+	return nil
+}
+
 type DeclareResponse struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Runner *Runner                `protobuf:"bytes,1,opt,name=runner,proto3" json:"runner,omitempty"`
 	// update is set when an admin asked the runner to update itself.
-	Update        *RunnerUpdate `protobuf:"bytes,2,opt,name=update,proto3" json:"update,omitempty"`
+	Update *RunnerUpdate `protobuf:"bytes,2,opt,name=update,proto3" json:"update,omitempty"`
+	// build_cache are the rules of the build cache in force.
+	BuildCache    *BuildCacheRules `protobuf:"bytes,3,opt,name=build_cache,json=buildCache,proto3" json:"build_cache,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -352,6 +419,13 @@ func (x *DeclareResponse) GetRunner() *Runner {
 func (x *DeclareResponse) GetUpdate() *RunnerUpdate {
 	if x != nil {
 		return x.Update
+	}
+	return nil
+}
+
+func (x *DeclareResponse) GetBuildCache() *BuildCacheRules {
+	if x != nil {
+		return x.BuildCache
 	}
 	return nil
 }
@@ -647,7 +721,10 @@ type Task struct {
 	RuntimeToken string `protobuf:"bytes,14,opt,name=runtime_token,json=runtimeToken,proto3" json:"runtime_token,omitempty"`
 	// actions_url is the base URL remote actions (uses: owner/repo@ref) are
 	// cloned from: the server proxy-cache, or https://github.com.
-	ActionsUrl    string `protobuf:"bytes,15,opt,name=actions_url,json=actionsUrl,proto3" json:"actions_url,omitempty"`
+	ActionsUrl string `protobuf:"bytes,15,opt,name=actions_url,json=actionsUrl,proto3" json:"actions_url,omitempty"`
+	// build_cache lets the job use the build cache of its repository on the
+	// runner; unset when it may not.
+	BuildCache    *BuildCache `protobuf:"bytes,16,opt,name=build_cache,json=buildCache,proto3" json:"build_cache,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -787,6 +864,762 @@ func (x *Task) GetActionsUrl() string {
 	return ""
 }
 
+func (x *Task) GetBuildCache() *BuildCache {
+	if x != nil {
+		return x.BuildCache
+	}
+	return nil
+}
+
+// BuildCache is the part of the build cache a job may use. The runner keeps
+// the download and compile caches of the tools, and build folders of the
+// workspace, by scope: a branch, a pull request, the tags.
+type BuildCache struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// repository_id (uuid) owns the cache: a runner never shares it with
+	// another repository.
+	RepositoryId string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	// write_scope is where the job saves, empty when it must not save: what it
+	// ran cannot be trusted by other jobs.
+	WriteScope string `protobuf:"bytes,2,opt,name=write_scope,json=writeScope,proto3" json:"write_scope,omitempty"`
+	// read_scopes are the scopes the job may start from, best first.
+	ReadScopes []string `protobuf:"bytes,3,rep,name=read_scopes,json=readScopes,proto3" json:"read_scopes,omitempty"`
+	// job_key names the job within the repository (workflow, job, matrix).
+	JobKey string `protobuf:"bytes,4,opt,name=job_key,json=jobKey,proto3" json:"job_key,omitempty"`
+	// folders are further folders of the workspace to keep, besides the ones
+	// the runner recognizes.
+	Folders       []string          `protobuf:"bytes,5,rep,name=folders,proto3" json:"folders,omitempty"`
+	Limits        *BuildCacheLimits `protobuf:"bytes,6,opt,name=limits,proto3" json:"limits,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BuildCache) Reset() {
+	*x = BuildCache{}
+	mi := &file_v1_runner_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BuildCache) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BuildCache) ProtoMessage() {}
+
+func (x *BuildCache) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_runner_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BuildCache.ProtoReflect.Descriptor instead.
+func (*BuildCache) Descriptor() ([]byte, []int) {
+	return file_v1_runner_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *BuildCache) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
+	}
+	return ""
+}
+
+func (x *BuildCache) GetWriteScope() string {
+	if x != nil {
+		return x.WriteScope
+	}
+	return ""
+}
+
+func (x *BuildCache) GetReadScopes() []string {
+	if x != nil {
+		return x.ReadScopes
+	}
+	return nil
+}
+
+func (x *BuildCache) GetJobKey() string {
+	if x != nil {
+		return x.JobKey
+	}
+	return ""
+}
+
+func (x *BuildCache) GetFolders() []string {
+	if x != nil {
+		return x.Folders
+	}
+	return nil
+}
+
+func (x *BuildCache) GetLimits() *BuildCacheLimits {
+	if x != nil {
+		return x.Limits
+	}
+	return nil
+}
+
+type BuildCacheLimits struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// keep_seconds is how long a cache stays after its last use, 0 until it is
+	// removed.
+	KeepSeconds int64 `protobuf:"varint,1,opt,name=keep_seconds,json=keepSeconds,proto3" json:"keep_seconds,omitempty"`
+	// max_bytes bounds the cache of the repository on one runner, 0 without
+	// limit.
+	MaxBytes int64 `protobuf:"varint,2,opt,name=max_bytes,json=maxBytes,proto3" json:"max_bytes,omitempty"`
+	// epoch grows when the caches of the repository are cleared: the ones
+	// saved before go, also on runners that are offline meanwhile.
+	Epoch         int64 `protobuf:"varint,3,opt,name=epoch,proto3" json:"epoch,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BuildCacheLimits) Reset() {
+	*x = BuildCacheLimits{}
+	mi := &file_v1_runner_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BuildCacheLimits) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BuildCacheLimits) ProtoMessage() {}
+
+func (x *BuildCacheLimits) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_runner_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BuildCacheLimits.ProtoReflect.Descriptor instead.
+func (*BuildCacheLimits) Descriptor() ([]byte, []int) {
+	return file_v1_runner_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *BuildCacheLimits) GetKeepSeconds() int64 {
+	if x != nil {
+		return x.KeepSeconds
+	}
+	return 0
+}
+
+func (x *BuildCacheLimits) GetMaxBytes() int64 {
+	if x != nil {
+		return x.MaxBytes
+	}
+	return 0
+}
+
+func (x *BuildCacheLimits) GetEpoch() int64 {
+	if x != nil {
+		return x.Epoch
+	}
+	return 0
+}
+
+// BuildCacheUse is how a job used the build cache.
+type BuildCacheUse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	State BuildCacheUse_State    `protobuf:"varint,1,opt,name=state,proto3,enum=ervisio.runner.v1.BuildCacheUse_State" json:"state,omitempty"`
+	// reason: first, expired, cleared or space for a cold start; off (switched
+	// off on the runner), unsupported or error otherwise, with detail.
+	Reason    string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	Detail    string `protobuf:"bytes,3,opt,name=detail,proto3" json:"detail,omitempty"`
+	RunId     string `protobuf:"bytes,4,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	RunNumber int64  `protobuf:"varint,5,opt,name=run_number,json=runNumber,proto3" json:"run_number,omitempty"`
+	Scope     string `protobuf:"bytes,6,opt,name=scope,proto3" json:"scope,omitempty"`
+	// bytes is the size of what the job started from.
+	Bytes int64             `protobuf:"varint,7,opt,name=bytes,proto3" json:"bytes,omitempty"`
+	Parts []*BuildCachePart `protobuf:"bytes,8,rep,name=parts,proto3" json:"parts,omitempty"`
+	// saved is true once the job stored its own additions, saved_bytes what
+	// they take.
+	Saved      bool  `protobuf:"varint,9,opt,name=saved,proto3" json:"saved,omitempty"`
+	SavedBytes int64 `protobuf:"varint,10,opt,name=saved_bytes,json=savedBytes,proto3" json:"saved_bytes,omitempty"`
+	// read_only: the job may use the cache but saves nothing.
+	ReadOnly bool `protobuf:"varint,11,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
+	// workflow is the name of the workflow run_number belongs to.
+	Workflow      string `protobuf:"bytes,12,opt,name=workflow,proto3" json:"workflow,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BuildCacheUse) Reset() {
+	*x = BuildCacheUse{}
+	mi := &file_v1_runner_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BuildCacheUse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BuildCacheUse) ProtoMessage() {}
+
+func (x *BuildCacheUse) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_runner_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BuildCacheUse.ProtoReflect.Descriptor instead.
+func (*BuildCacheUse) Descriptor() ([]byte, []int) {
+	return file_v1_runner_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *BuildCacheUse) GetState() BuildCacheUse_State {
+	if x != nil {
+		return x.State
+	}
+	return BuildCacheUse_STATE_UNSPECIFIED
+}
+
+func (x *BuildCacheUse) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *BuildCacheUse) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+func (x *BuildCacheUse) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *BuildCacheUse) GetRunNumber() int64 {
+	if x != nil {
+		return x.RunNumber
+	}
+	return 0
+}
+
+func (x *BuildCacheUse) GetScope() string {
+	if x != nil {
+		return x.Scope
+	}
+	return ""
+}
+
+func (x *BuildCacheUse) GetBytes() int64 {
+	if x != nil {
+		return x.Bytes
+	}
+	return 0
+}
+
+func (x *BuildCacheUse) GetParts() []*BuildCachePart {
+	if x != nil {
+		return x.Parts
+	}
+	return nil
+}
+
+func (x *BuildCacheUse) GetSaved() bool {
+	if x != nil {
+		return x.Saved
+	}
+	return false
+}
+
+func (x *BuildCacheUse) GetSavedBytes() int64 {
+	if x != nil {
+		return x.SavedBytes
+	}
+	return 0
+}
+
+func (x *BuildCacheUse) GetReadOnly() bool {
+	if x != nil {
+		return x.ReadOnly
+	}
+	return false
+}
+
+func (x *BuildCacheUse) GetWorkflow() string {
+	if x != nil {
+		return x.Workflow
+	}
+	return ""
+}
+
+// BuildCachePart is the cache of a tool (cargo-registry, npm...) or a build
+// folder, by its path.
+type BuildCachePart struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Bytes         int64                  `protobuf:"varint,2,opt,name=bytes,proto3" json:"bytes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BuildCachePart) Reset() {
+	*x = BuildCachePart{}
+	mi := &file_v1_runner_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BuildCachePart) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BuildCachePart) ProtoMessage() {}
+
+func (x *BuildCachePart) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_runner_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BuildCachePart.ProtoReflect.Descriptor instead.
+func (*BuildCachePart) Descriptor() ([]byte, []int) {
+	return file_v1_runner_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *BuildCachePart) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *BuildCachePart) GetBytes() int64 {
+	if x != nil {
+		return x.Bytes
+	}
+	return 0
+}
+
+// BuildCacheReport is everything a runner keeps.
+type BuildCacheReport struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// problem says why the runner keeps no build cache, empty when it does:
+	// "off", or a text.
+	Problem       string             `protobuf:"bytes,1,opt,name=problem,proto3" json:"problem,omitempty"`
+	Bytes         int64              `protobuf:"varint,2,opt,name=bytes,proto3" json:"bytes,omitempty"`
+	LimitBytes    int64              `protobuf:"varint,3,opt,name=limit_bytes,json=limitBytes,proto3" json:"limit_bytes,omitempty"`
+	Entries       []*BuildCacheEntry `protobuf:"bytes,4,rep,name=entries,proto3" json:"entries,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BuildCacheReport) Reset() {
+	*x = BuildCacheReport{}
+	mi := &file_v1_runner_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BuildCacheReport) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BuildCacheReport) ProtoMessage() {}
+
+func (x *BuildCacheReport) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_runner_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BuildCacheReport.ProtoReflect.Descriptor instead.
+func (*BuildCacheReport) Descriptor() ([]byte, []int) {
+	return file_v1_runner_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *BuildCacheReport) GetProblem() string {
+	if x != nil {
+		return x.Problem
+	}
+	return ""
+}
+
+func (x *BuildCacheReport) GetBytes() int64 {
+	if x != nil {
+		return x.Bytes
+	}
+	return 0
+}
+
+func (x *BuildCacheReport) GetLimitBytes() int64 {
+	if x != nil {
+		return x.LimitBytes
+	}
+	return 0
+}
+
+func (x *BuildCacheReport) GetEntries() []*BuildCacheEntry {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+type BuildCacheEntry struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// id names the entry on the runner.
+	Id           string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	RepositoryId string `protobuf:"bytes,2,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	// kind is "tools" or "folders".
+	Kind    string                 `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
+	Scope   string                 `protobuf:"bytes,4,opt,name=scope,proto3" json:"scope,omitempty"`
+	JobKey  string                 `protobuf:"bytes,5,opt,name=job_key,json=jobKey,proto3" json:"job_key,omitempty"`
+	Bytes   int64                  `protobuf:"varint,6,opt,name=bytes,proto3" json:"bytes,omitempty"`
+	Parts   []*BuildCachePart      `protobuf:"bytes,7,rep,name=parts,proto3" json:"parts,omitempty"`
+	SavedAt *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=saved_at,json=savedAt,proto3" json:"saved_at,omitempty"`
+	UsedAt  *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=used_at,json=usedAt,proto3" json:"used_at,omitempty"`
+	// run_id, run_number and workflow are the run that saved it last.
+	RunId         string `protobuf:"bytes,10,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	RunNumber     int64  `protobuf:"varint,11,opt,name=run_number,json=runNumber,proto3" json:"run_number,omitempty"`
+	Workflow      string `protobuf:"bytes,12,opt,name=workflow,proto3" json:"workflow,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BuildCacheEntry) Reset() {
+	*x = BuildCacheEntry{}
+	mi := &file_v1_runner_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BuildCacheEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BuildCacheEntry) ProtoMessage() {}
+
+func (x *BuildCacheEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_runner_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BuildCacheEntry.ProtoReflect.Descriptor instead.
+func (*BuildCacheEntry) Descriptor() ([]byte, []int) {
+	return file_v1_runner_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *BuildCacheEntry) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *BuildCacheEntry) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
+	}
+	return ""
+}
+
+func (x *BuildCacheEntry) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *BuildCacheEntry) GetScope() string {
+	if x != nil {
+		return x.Scope
+	}
+	return ""
+}
+
+func (x *BuildCacheEntry) GetJobKey() string {
+	if x != nil {
+		return x.JobKey
+	}
+	return ""
+}
+
+func (x *BuildCacheEntry) GetBytes() int64 {
+	if x != nil {
+		return x.Bytes
+	}
+	return 0
+}
+
+func (x *BuildCacheEntry) GetParts() []*BuildCachePart {
+	if x != nil {
+		return x.Parts
+	}
+	return nil
+}
+
+func (x *BuildCacheEntry) GetSavedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.SavedAt
+	}
+	return nil
+}
+
+func (x *BuildCacheEntry) GetUsedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UsedAt
+	}
+	return nil
+}
+
+func (x *BuildCacheEntry) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *BuildCacheEntry) GetRunNumber() int64 {
+	if x != nil {
+		return x.RunNumber
+	}
+	return 0
+}
+
+func (x *BuildCacheEntry) GetWorkflow() string {
+	if x != nil {
+		return x.Workflow
+	}
+	return ""
+}
+
+// BuildCacheRules are the limits in force on the runner and the rules of the
+// repositories it reported.
+type BuildCacheRules struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// limit_bytes bounds the caches of all repositories together; when 0,
+	// limit_percent of the disk does.
+	LimitBytes    int64                   `protobuf:"varint,1,opt,name=limit_bytes,json=limitBytes,proto3" json:"limit_bytes,omitempty"`
+	LimitPercent  int32                   `protobuf:"varint,2,opt,name=limit_percent,json=limitPercent,proto3" json:"limit_percent,omitempty"`
+	Repositories  []*BuildCacheRepository `protobuf:"bytes,3,rep,name=repositories,proto3" json:"repositories,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BuildCacheRules) Reset() {
+	*x = BuildCacheRules{}
+	mi := &file_v1_runner_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BuildCacheRules) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BuildCacheRules) ProtoMessage() {}
+
+func (x *BuildCacheRules) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_runner_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BuildCacheRules.ProtoReflect.Descriptor instead.
+func (*BuildCacheRules) Descriptor() ([]byte, []int) {
+	return file_v1_runner_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *BuildCacheRules) GetLimitBytes() int64 {
+	if x != nil {
+		return x.LimitBytes
+	}
+	return 0
+}
+
+func (x *BuildCacheRules) GetLimitPercent() int32 {
+	if x != nil {
+		return x.LimitPercent
+	}
+	return 0
+}
+
+func (x *BuildCacheRules) GetRepositories() []*BuildCacheRepository {
+	if x != nil {
+		return x.Repositories
+	}
+	return nil
+}
+
+type BuildCacheRepository struct {
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	RepositoryId string                 `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	Limits       *BuildCacheLimits      `protobuf:"bytes,2,opt,name=limits,proto3" json:"limits,omitempty"`
+	// forget: the repository was deleted or switched its cache off, so
+	// everything kept for it goes.
+	Forget bool `protobuf:"varint,3,opt,name=forget,proto3" json:"forget,omitempty"`
+	// drop lists entries somebody deleted.
+	Drop          []*BuildCacheDrop `protobuf:"bytes,4,rep,name=drop,proto3" json:"drop,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BuildCacheRepository) Reset() {
+	*x = BuildCacheRepository{}
+	mi := &file_v1_runner_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BuildCacheRepository) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BuildCacheRepository) ProtoMessage() {}
+
+func (x *BuildCacheRepository) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_runner_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BuildCacheRepository.ProtoReflect.Descriptor instead.
+func (*BuildCacheRepository) Descriptor() ([]byte, []int) {
+	return file_v1_runner_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *BuildCacheRepository) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
+	}
+	return ""
+}
+
+func (x *BuildCacheRepository) GetLimits() *BuildCacheLimits {
+	if x != nil {
+		return x.Limits
+	}
+	return nil
+}
+
+func (x *BuildCacheRepository) GetForget() bool {
+	if x != nil {
+		return x.Forget
+	}
+	return false
+}
+
+func (x *BuildCacheRepository) GetDrop() []*BuildCacheDrop {
+	if x != nil {
+		return x.Drop
+	}
+	return nil
+}
+
+type BuildCacheDrop struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// saved_at is the version that was deleted: a newer one stays.
+	SavedAt       *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=saved_at,json=savedAt,proto3" json:"saved_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BuildCacheDrop) Reset() {
+	*x = BuildCacheDrop{}
+	mi := &file_v1_runner_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BuildCacheDrop) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BuildCacheDrop) ProtoMessage() {}
+
+func (x *BuildCacheDrop) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_runner_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BuildCacheDrop.ProtoReflect.Descriptor instead.
+func (*BuildCacheDrop) Descriptor() ([]byte, []int) {
+	return file_v1_runner_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *BuildCacheDrop) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *BuildCacheDrop) GetSavedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.SavedAt
+	}
+	return nil
+}
+
 type TaskNeed struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Outputs       map[string]string      `protobuf:"bytes,1,rep,name=outputs,proto3" json:"outputs,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
@@ -797,7 +1630,7 @@ type TaskNeed struct {
 
 func (x *TaskNeed) Reset() {
 	*x = TaskNeed{}
-	mi := &file_v1_runner_proto_msgTypes[9]
+	mi := &file_v1_runner_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -809,7 +1642,7 @@ func (x *TaskNeed) String() string {
 func (*TaskNeed) ProtoMessage() {}
 
 func (x *TaskNeed) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_runner_proto_msgTypes[9]
+	mi := &file_v1_runner_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -822,7 +1655,7 @@ func (x *TaskNeed) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskNeed.ProtoReflect.Descriptor instead.
 func (*TaskNeed) Descriptor() ([]byte, []int) {
-	return file_v1_runner_proto_rawDescGZIP(), []int{9}
+	return file_v1_runner_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *TaskNeed) GetOutputs() map[string]string {
@@ -853,7 +1686,7 @@ type TaskState struct {
 
 func (x *TaskState) Reset() {
 	*x = TaskState{}
-	mi := &file_v1_runner_proto_msgTypes[10]
+	mi := &file_v1_runner_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -865,7 +1698,7 @@ func (x *TaskState) String() string {
 func (*TaskState) ProtoMessage() {}
 
 func (x *TaskState) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_runner_proto_msgTypes[10]
+	mi := &file_v1_runner_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -878,7 +1711,7 @@ func (x *TaskState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskState.ProtoReflect.Descriptor instead.
 func (*TaskState) Descriptor() ([]byte, []int) {
-	return file_v1_runner_proto_rawDescGZIP(), []int{10}
+	return file_v1_runner_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *TaskState) GetId() string {
@@ -933,7 +1766,7 @@ type StepState struct {
 
 func (x *StepState) Reset() {
 	*x = StepState{}
-	mi := &file_v1_runner_proto_msgTypes[11]
+	mi := &file_v1_runner_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -945,7 +1778,7 @@ func (x *StepState) String() string {
 func (*StepState) ProtoMessage() {}
 
 func (x *StepState) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_runner_proto_msgTypes[11]
+	mi := &file_v1_runner_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -958,7 +1791,7 @@ func (x *StepState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StepState.ProtoReflect.Descriptor instead.
 func (*StepState) Descriptor() ([]byte, []int) {
-	return file_v1_runner_proto_rawDescGZIP(), []int{11}
+	return file_v1_runner_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *StepState) GetIndex() int32 {
@@ -1014,14 +1847,24 @@ type UpdateTaskRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	State *TaskState             `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`
 	// outputs are job outputs; the server keeps the first value of each key.
-	Outputs       map[string]string `protobuf:"bytes,2,rep,name=outputs,proto3" json:"outputs,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Outputs map[string]string `protobuf:"bytes,2,rep,name=outputs,proto3" json:"outputs,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// summaries are the step summaries (GITHUB_STEP_SUMMARY) that changed
+	// since the last accepted update, each with its whole content so far.
+	Summaries []*StepSummary `protobuf:"bytes,3,rep,name=summaries,proto3" json:"summaries,omitempty"`
+	// infrastructure_failure is set with a failure result when the job never
+	// got to run its first step because of the machine (image pull, Docker):
+	// the server may queue it again.
+	InfrastructureFailure string `protobuf:"bytes,4,opt,name=infrastructure_failure,json=infrastructureFailure,proto3" json:"infrastructure_failure,omitempty"`
+	// build_cache is set once the runner looked for the build cache of the
+	// job, and again when that changed.
+	BuildCache    *BuildCacheUse `protobuf:"bytes,5,opt,name=build_cache,json=buildCache,proto3" json:"build_cache,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UpdateTaskRequest) Reset() {
 	*x = UpdateTaskRequest{}
-	mi := &file_v1_runner_proto_msgTypes[12]
+	mi := &file_v1_runner_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1033,7 +1876,7 @@ func (x *UpdateTaskRequest) String() string {
 func (*UpdateTaskRequest) ProtoMessage() {}
 
 func (x *UpdateTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_runner_proto_msgTypes[12]
+	mi := &file_v1_runner_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1046,7 +1889,7 @@ func (x *UpdateTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateTaskRequest.ProtoReflect.Descriptor instead.
 func (*UpdateTaskRequest) Descriptor() ([]byte, []int) {
-	return file_v1_runner_proto_rawDescGZIP(), []int{12}
+	return file_v1_runner_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *UpdateTaskRequest) GetState() *TaskState {
@@ -1063,6 +1906,81 @@ func (x *UpdateTaskRequest) GetOutputs() map[string]string {
 	return nil
 }
 
+func (x *UpdateTaskRequest) GetSummaries() []*StepSummary {
+	if x != nil {
+		return x.Summaries
+	}
+	return nil
+}
+
+func (x *UpdateTaskRequest) GetInfrastructureFailure() string {
+	if x != nil {
+		return x.InfrastructureFailure
+	}
+	return ""
+}
+
+func (x *UpdateTaskRequest) GetBuildCache() *BuildCacheUse {
+	if x != nil {
+		return x.BuildCache
+	}
+	return nil
+}
+
+// StepSummary is the Markdown a step wrote to GITHUB_STEP_SUMMARY.
+type StepSummary struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// step_index is the position of the step in the job, from 0.
+	StepIndex     int32  `protobuf:"varint,1,opt,name=step_index,json=stepIndex,proto3" json:"step_index,omitempty"`
+	Content       string `protobuf:"bytes,2,opt,name=content,proto3" json:"content,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StepSummary) Reset() {
+	*x = StepSummary{}
+	mi := &file_v1_runner_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StepSummary) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StepSummary) ProtoMessage() {}
+
+func (x *StepSummary) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_runner_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StepSummary.ProtoReflect.Descriptor instead.
+func (*StepSummary) Descriptor() ([]byte, []int) {
+	return file_v1_runner_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *StepSummary) GetStepIndex() int32 {
+	if x != nil {
+		return x.StepIndex
+	}
+	return 0
+}
+
+func (x *StepSummary) GetContent() string {
+	if x != nil {
+		return x.Content
+	}
+	return ""
+}
+
 type UpdateTaskResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// cancelled is true when the job was cancelled and must stop.
@@ -1075,7 +1993,7 @@ type UpdateTaskResponse struct {
 
 func (x *UpdateTaskResponse) Reset() {
 	*x = UpdateTaskResponse{}
-	mi := &file_v1_runner_proto_msgTypes[13]
+	mi := &file_v1_runner_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1087,7 +2005,7 @@ func (x *UpdateTaskResponse) String() string {
 func (*UpdateTaskResponse) ProtoMessage() {}
 
 func (x *UpdateTaskResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_runner_proto_msgTypes[13]
+	mi := &file_v1_runner_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1100,7 +2018,7 @@ func (x *UpdateTaskResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateTaskResponse.ProtoReflect.Descriptor instead.
 func (*UpdateTaskResponse) Descriptor() ([]byte, []int) {
-	return file_v1_runner_proto_rawDescGZIP(), []int{13}
+	return file_v1_runner_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *UpdateTaskResponse) GetCancelled() bool {
@@ -1127,7 +2045,7 @@ type LogRow struct {
 
 func (x *LogRow) Reset() {
 	*x = LogRow{}
-	mi := &file_v1_runner_proto_msgTypes[14]
+	mi := &file_v1_runner_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1139,7 +2057,7 @@ func (x *LogRow) String() string {
 func (*LogRow) ProtoMessage() {}
 
 func (x *LogRow) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_runner_proto_msgTypes[14]
+	mi := &file_v1_runner_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1152,7 +2070,7 @@ func (x *LogRow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogRow.ProtoReflect.Descriptor instead.
 func (*LogRow) Descriptor() ([]byte, []int) {
-	return file_v1_runner_proto_rawDescGZIP(), []int{14}
+	return file_v1_runner_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *LogRow) GetTime() *timestamppb.Timestamp {
@@ -1183,7 +2101,7 @@ type UpdateLogRequest struct {
 
 func (x *UpdateLogRequest) Reset() {
 	*x = UpdateLogRequest{}
-	mi := &file_v1_runner_proto_msgTypes[15]
+	mi := &file_v1_runner_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1195,7 +2113,7 @@ func (x *UpdateLogRequest) String() string {
 func (*UpdateLogRequest) ProtoMessage() {}
 
 func (x *UpdateLogRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_runner_proto_msgTypes[15]
+	mi := &file_v1_runner_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1208,7 +2126,7 @@ func (x *UpdateLogRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateLogRequest.ProtoReflect.Descriptor instead.
 func (*UpdateLogRequest) Descriptor() ([]byte, []int) {
-	return file_v1_runner_proto_rawDescGZIP(), []int{15}
+	return file_v1_runner_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *UpdateLogRequest) GetTaskId() string {
@@ -1249,7 +2167,7 @@ type UpdateLogResponse struct {
 
 func (x *UpdateLogResponse) Reset() {
 	*x = UpdateLogResponse{}
-	mi := &file_v1_runner_proto_msgTypes[16]
+	mi := &file_v1_runner_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1261,7 +2179,7 @@ func (x *UpdateLogResponse) String() string {
 func (*UpdateLogResponse) ProtoMessage() {}
 
 func (x *UpdateLogResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_runner_proto_msgTypes[16]
+	mi := &file_v1_runner_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1274,7 +2192,7 @@ func (x *UpdateLogResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateLogResponse.ProtoReflect.Descriptor instead.
 func (*UpdateLogResponse) Descriptor() ([]byte, []int) {
-	return file_v1_runner_proto_rawDescGZIP(), []int{16}
+	return file_v1_runner_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *UpdateLogResponse) GetAckIndex() int64 {
@@ -1295,13 +2213,16 @@ type HeartbeatRequest struct {
 	// update_error_version failed (short text, no secrets).
 	UpdateError        string `protobuf:"bytes,4,opt,name=update_error,json=updateError,proto3" json:"update_error,omitempty"`
 	UpdateErrorVersion string `protobuf:"bytes,5,opt,name=update_error_version,json=updateErrorVersion,proto3" json:"update_error_version,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// build_cache is sent when it changed since the last accepted report, and
+	// now and then.
+	BuildCache    *BuildCacheReport `protobuf:"bytes,6,opt,name=build_cache,json=buildCache,proto3" json:"build_cache,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *HeartbeatRequest) Reset() {
 	*x = HeartbeatRequest{}
-	mi := &file_v1_runner_proto_msgTypes[17]
+	mi := &file_v1_runner_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1313,7 +2234,7 @@ func (x *HeartbeatRequest) String() string {
 func (*HeartbeatRequest) ProtoMessage() {}
 
 func (x *HeartbeatRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_runner_proto_msgTypes[17]
+	mi := &file_v1_runner_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1326,7 +2247,7 @@ func (x *HeartbeatRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HeartbeatRequest.ProtoReflect.Descriptor instead.
 func (*HeartbeatRequest) Descriptor() ([]byte, []int) {
-	return file_v1_runner_proto_rawDescGZIP(), []int{17}
+	return file_v1_runner_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *HeartbeatRequest) GetRunningTaskIds() []string {
@@ -1364,6 +2285,13 @@ func (x *HeartbeatRequest) GetUpdateErrorVersion() string {
 	return ""
 }
 
+func (x *HeartbeatRequest) GetBuildCache() *BuildCacheReport {
+	if x != nil {
+		return x.BuildCache
+	}
+	return nil
+}
+
 // RunnerMetrics is the resource usage of the runner machine, sent on
 // Declare and Heartbeat. Unknown values are left unset, never 0.
 type RunnerMetrics struct {
@@ -1391,7 +2319,7 @@ type RunnerMetrics struct {
 
 func (x *RunnerMetrics) Reset() {
 	*x = RunnerMetrics{}
-	mi := &file_v1_runner_proto_msgTypes[18]
+	mi := &file_v1_runner_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1403,7 +2331,7 @@ func (x *RunnerMetrics) String() string {
 func (*RunnerMetrics) ProtoMessage() {}
 
 func (x *RunnerMetrics) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_runner_proto_msgTypes[18]
+	mi := &file_v1_runner_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1416,7 +2344,7 @@ func (x *RunnerMetrics) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunnerMetrics.ProtoReflect.Descriptor instead.
 func (*RunnerMetrics) Descriptor() ([]byte, []int) {
-	return file_v1_runner_proto_rawDescGZIP(), []int{18}
+	return file_v1_runner_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *RunnerMetrics) GetHostname() string {
@@ -1515,7 +2443,7 @@ type RunnerGPU struct {
 
 func (x *RunnerGPU) Reset() {
 	*x = RunnerGPU{}
-	mi := &file_v1_runner_proto_msgTypes[19]
+	mi := &file_v1_runner_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1527,7 +2455,7 @@ func (x *RunnerGPU) String() string {
 func (*RunnerGPU) ProtoMessage() {}
 
 func (x *RunnerGPU) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_runner_proto_msgTypes[19]
+	mi := &file_v1_runner_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1540,7 +2468,7 @@ func (x *RunnerGPU) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunnerGPU.ProtoReflect.Descriptor instead.
 func (*RunnerGPU) Descriptor() ([]byte, []int) {
-	return file_v1_runner_proto_rawDescGZIP(), []int{19}
+	return file_v1_runner_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *RunnerGPU) GetName() string {
@@ -1577,14 +2505,17 @@ type HeartbeatResponse struct {
 	// paused is true while an admin has paused the runner.
 	Paused bool `protobuf:"varint,2,opt,name=paused,proto3" json:"paused,omitempty"`
 	// update is set while an admin-requested update is pending.
-	Update        *RunnerUpdate `protobuf:"bytes,3,opt,name=update,proto3" json:"update,omitempty"`
+	Update *RunnerUpdate `protobuf:"bytes,3,opt,name=update,proto3" json:"update,omitempty"`
+	// build_cache are the rules of the build cache in force, for runners that
+	// keep one.
+	BuildCache    *BuildCacheRules `protobuf:"bytes,4,opt,name=build_cache,json=buildCache,proto3" json:"build_cache,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *HeartbeatResponse) Reset() {
 	*x = HeartbeatResponse{}
-	mi := &file_v1_runner_proto_msgTypes[20]
+	mi := &file_v1_runner_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1596,7 +2527,7 @@ func (x *HeartbeatResponse) String() string {
 func (*HeartbeatResponse) ProtoMessage() {}
 
 func (x *HeartbeatResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_runner_proto_msgTypes[20]
+	mi := &file_v1_runner_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1609,7 +2540,7 @@ func (x *HeartbeatResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HeartbeatResponse.ProtoReflect.Descriptor instead.
 func (*HeartbeatResponse) Descriptor() ([]byte, []int) {
-	return file_v1_runner_proto_rawDescGZIP(), []int{20}
+	return file_v1_runner_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *HeartbeatResponse) GetCancelTaskIds() []string {
@@ -1629,6 +2560,13 @@ func (x *HeartbeatResponse) GetPaused() bool {
 func (x *HeartbeatResponse) GetUpdate() *RunnerUpdate {
 	if x != nil {
 		return x.Update
+	}
+	return nil
+}
+
+func (x *HeartbeatResponse) GetBuildCache() *BuildCacheRules {
+	if x != nil {
+		return x.BuildCache
 	}
 	return nil
 }
@@ -1654,7 +2592,7 @@ type RequestDeviceRequest struct {
 
 func (x *RequestDeviceRequest) Reset() {
 	*x = RequestDeviceRequest{}
-	mi := &file_v1_runner_proto_msgTypes[21]
+	mi := &file_v1_runner_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1666,7 +2604,7 @@ func (x *RequestDeviceRequest) String() string {
 func (*RequestDeviceRequest) ProtoMessage() {}
 
 func (x *RequestDeviceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_runner_proto_msgTypes[21]
+	mi := &file_v1_runner_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1679,7 +2617,7 @@ func (x *RequestDeviceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequestDeviceRequest.ProtoReflect.Descriptor instead.
 func (*RequestDeviceRequest) Descriptor() ([]byte, []int) {
-	return file_v1_runner_proto_rawDescGZIP(), []int{21}
+	return file_v1_runner_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *RequestDeviceRequest) GetHostname() string {
@@ -1769,7 +2707,7 @@ type RequestDeviceResponse struct {
 
 func (x *RequestDeviceResponse) Reset() {
 	*x = RequestDeviceResponse{}
-	mi := &file_v1_runner_proto_msgTypes[22]
+	mi := &file_v1_runner_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1781,7 +2719,7 @@ func (x *RequestDeviceResponse) String() string {
 func (*RequestDeviceResponse) ProtoMessage() {}
 
 func (x *RequestDeviceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_runner_proto_msgTypes[22]
+	mi := &file_v1_runner_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1794,7 +2732,7 @@ func (x *RequestDeviceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequestDeviceResponse.ProtoReflect.Descriptor instead.
 func (*RequestDeviceResponse) Descriptor() ([]byte, []int) {
-	return file_v1_runner_proto_rawDescGZIP(), []int{22}
+	return file_v1_runner_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *RequestDeviceResponse) GetDeviceCode() string {
@@ -1848,7 +2786,7 @@ type PollDeviceRequest struct {
 
 func (x *PollDeviceRequest) Reset() {
 	*x = PollDeviceRequest{}
-	mi := &file_v1_runner_proto_msgTypes[23]
+	mi := &file_v1_runner_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1860,7 +2798,7 @@ func (x *PollDeviceRequest) String() string {
 func (*PollDeviceRequest) ProtoMessage() {}
 
 func (x *PollDeviceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_runner_proto_msgTypes[23]
+	mi := &file_v1_runner_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1873,7 +2811,7 @@ func (x *PollDeviceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PollDeviceRequest.ProtoReflect.Descriptor instead.
 func (*PollDeviceRequest) Descriptor() ([]byte, []int) {
-	return file_v1_runner_proto_rawDescGZIP(), []int{23}
+	return file_v1_runner_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *PollDeviceRequest) GetDeviceCode() string {
@@ -1901,7 +2839,7 @@ type PollDeviceResponse struct {
 
 func (x *PollDeviceResponse) Reset() {
 	*x = PollDeviceResponse{}
-	mi := &file_v1_runner_proto_msgTypes[24]
+	mi := &file_v1_runner_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1913,7 +2851,7 @@ func (x *PollDeviceResponse) String() string {
 func (*PollDeviceResponse) ProtoMessage() {}
 
 func (x *PollDeviceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_runner_proto_msgTypes[24]
+	mi := &file_v1_runner_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1926,7 +2864,7 @@ func (x *PollDeviceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PollDeviceResponse.ProtoReflect.Descriptor instead.
 func (*PollDeviceResponse) Descriptor() ([]byte, []int) {
-	return file_v1_runner_proto_rawDescGZIP(), []int{24}
+	return file_v1_runner_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *PollDeviceResponse) GetStatus() string {
@@ -1986,7 +2924,7 @@ type DeregisterRequest struct {
 
 func (x *DeregisterRequest) Reset() {
 	*x = DeregisterRequest{}
-	mi := &file_v1_runner_proto_msgTypes[25]
+	mi := &file_v1_runner_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1998,7 +2936,7 @@ func (x *DeregisterRequest) String() string {
 func (*DeregisterRequest) ProtoMessage() {}
 
 func (x *DeregisterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_runner_proto_msgTypes[25]
+	mi := &file_v1_runner_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2011,7 +2949,7 @@ func (x *DeregisterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeregisterRequest.ProtoReflect.Descriptor instead.
 func (*DeregisterRequest) Descriptor() ([]byte, []int) {
-	return file_v1_runner_proto_rawDescGZIP(), []int{25}
+	return file_v1_runner_proto_rawDescGZIP(), []int{35}
 }
 
 type DeregisterResponse struct {
@@ -2022,7 +2960,7 @@ type DeregisterResponse struct {
 
 func (x *DeregisterResponse) Reset() {
 	*x = DeregisterResponse{}
-	mi := &file_v1_runner_proto_msgTypes[26]
+	mi := &file_v1_runner_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2034,7 +2972,7 @@ func (x *DeregisterResponse) String() string {
 func (*DeregisterResponse) ProtoMessage() {}
 
 func (x *DeregisterResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_runner_proto_msgTypes[26]
+	mi := &file_v1_runner_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2047,7 +2985,7 @@ func (x *DeregisterResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeregisterResponse.ProtoReflect.Descriptor instead.
 func (*DeregisterResponse) Descriptor() ([]byte, []int) {
-	return file_v1_runner_proto_rawDescGZIP(), []int{26}
+	return file_v1_runner_proto_rawDescGZIP(), []int{36}
 }
 
 var File_v1_runner_proto protoreflect.FileDescriptor
@@ -2065,17 +3003,21 @@ const file_v1_runner_proto_rawDesc = "" +
 	"\x06runner\x18\x01 \x01(\v2\x19.ervisio.runner.v1.RunnerR\x06runner\x12\x1e\n" +
 	"\n" +
 	"credential\x18\x02 \x01(\tR\n" +
-	"credential\"\xbb\x01\n" +
+	"credential\"\x81\x02\n" +
 	"\x0eDeclareRequest\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x16\n" +
 	"\x06labels\x18\x02 \x03(\tR\x06labels\x12\x1a\n" +
 	"\bcapacity\x18\x03 \x01(\x05R\bcapacity\x12:\n" +
 	"\ametrics\x18\x04 \x01(\v2 .ervisio.runner.v1.RunnerMetricsR\ametrics\x12\x1f\n" +
 	"\vself_update\x18\x05 \x01(\bR\n" +
-	"selfUpdate\"}\n" +
+	"selfUpdate\x12D\n" +
+	"\vbuild_cache\x18\x06 \x01(\v2#.ervisio.runner.v1.BuildCacheReportR\n" +
+	"buildCache\"\xc2\x01\n" +
 	"\x0fDeclareResponse\x121\n" +
 	"\x06runner\x18\x01 \x01(\v2\x19.ervisio.runner.v1.RunnerR\x06runner\x127\n" +
-	"\x06update\x18\x02 \x01(\v2\x1f.ervisio.runner.v1.RunnerUpdateR\x06update\"K\n" +
+	"\x06update\x18\x02 \x01(\v2\x1f.ervisio.runner.v1.RunnerUpdateR\x06update\x12C\n" +
+	"\vbuild_cache\x18\x03 \x01(\v2\".ervisio.runner.v1.BuildCacheRulesR\n" +
+	"buildCache\"K\n" +
 	"\fRunnerUpdate\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12!\n" +
 	"\fdownload_url\x18\x02 \x01(\tR\vdownloadUrl\"\xaa\x01\n" +
@@ -2092,7 +3034,7 @@ const file_v1_runner_proto_rawDesc = "" +
 	"\bcapacity\x18\x02 \x01(\x05R\bcapacity\"e\n" +
 	"\x11FetchTaskResponse\x12+\n" +
 	"\x04task\x18\x01 \x01(\v2\x17.ervisio.runner.v1.TaskR\x04task\x12#\n" +
-	"\rtasks_version\x18\x02 \x01(\x03R\ftasksVersion\"\x85\x06\n" +
+	"\rtasks_version\x18\x02 \x01(\x03R\ftasksVersion\"\xc5\x06\n" +
 	"\x04Task\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12)\n" +
 	"\x10workflow_payload\x18\x02 \x01(\fR\x0fworkflowPayload\x121\n" +
@@ -2112,7 +3054,9 @@ const file_v1_runner_proto_rawDesc = "" +
 	"\aattempt\x18\r \x01(\x05R\aattempt\x12#\n" +
 	"\rruntime_token\x18\x0e \x01(\tR\fruntimeToken\x12\x1f\n" +
 	"\vactions_url\x18\x0f \x01(\tR\n" +
-	"actionsUrl\x1a:\n" +
+	"actionsUrl\x12>\n" +
+	"\vbuild_cache\x18\x10 \x01(\v2\x1d.ervisio.runner.v1.BuildCacheR\n" +
+	"buildCache\x1a:\n" +
 	"\fSecretsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a7\n" +
@@ -2122,7 +3066,81 @@ const file_v1_runner_proto_rawDesc = "" +
 	"\n" +
 	"NeedsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x121\n" +
-	"\x05value\x18\x02 \x01(\v2\x1b.ervisio.runner.v1.TaskNeedR\x05value:\x028\x01\"\xbd\x01\n" +
+	"\x05value\x18\x02 \x01(\v2\x1b.ervisio.runner.v1.TaskNeedR\x05value:\x028\x01\"\xe3\x01\n" +
+	"\n" +
+	"BuildCache\x12#\n" +
+	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x12\x1f\n" +
+	"\vwrite_scope\x18\x02 \x01(\tR\n" +
+	"writeScope\x12\x1f\n" +
+	"\vread_scopes\x18\x03 \x03(\tR\n" +
+	"readScopes\x12\x17\n" +
+	"\ajob_key\x18\x04 \x01(\tR\x06jobKey\x12\x18\n" +
+	"\afolders\x18\x05 \x03(\tR\afolders\x12;\n" +
+	"\x06limits\x18\x06 \x01(\v2#.ervisio.runner.v1.BuildCacheLimitsR\x06limits\"h\n" +
+	"\x10BuildCacheLimits\x12!\n" +
+	"\fkeep_seconds\x18\x01 \x01(\x03R\vkeepSeconds\x12\x1b\n" +
+	"\tmax_bytes\x18\x02 \x01(\x03R\bmaxBytes\x12\x14\n" +
+	"\x05epoch\x18\x03 \x01(\x03R\x05epoch\"\xd7\x03\n" +
+	"\rBuildCacheUse\x12<\n" +
+	"\x05state\x18\x01 \x01(\x0e2&.ervisio.runner.v1.BuildCacheUse.StateR\x05state\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x16\n" +
+	"\x06detail\x18\x03 \x01(\tR\x06detail\x12\x15\n" +
+	"\x06run_id\x18\x04 \x01(\tR\x05runId\x12\x1d\n" +
+	"\n" +
+	"run_number\x18\x05 \x01(\x03R\trunNumber\x12\x14\n" +
+	"\x05scope\x18\x06 \x01(\tR\x05scope\x12\x14\n" +
+	"\x05bytes\x18\a \x01(\x03R\x05bytes\x127\n" +
+	"\x05parts\x18\b \x03(\v2!.ervisio.runner.v1.BuildCachePartR\x05parts\x12\x14\n" +
+	"\x05saved\x18\t \x01(\bR\x05saved\x12\x1f\n" +
+	"\vsaved_bytes\x18\n" +
+	" \x01(\x03R\n" +
+	"savedBytes\x12\x1b\n" +
+	"\tread_only\x18\v \x01(\bR\breadOnly\x12\x1a\n" +
+	"\bworkflow\x18\f \x01(\tR\bworkflow\"M\n" +
+	"\x05State\x12\x15\n" +
+	"\x11STATE_UNSPECIFIED\x10\x00\x12\x0e\n" +
+	"\n" +
+	"STATE_WARM\x10\x01\x12\x0e\n" +
+	"\n" +
+	"STATE_COLD\x10\x02\x12\r\n" +
+	"\tSTATE_OFF\x10\x03\":\n" +
+	"\x0eBuildCachePart\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05bytes\x18\x02 \x01(\x03R\x05bytes\"\xa1\x01\n" +
+	"\x10BuildCacheReport\x12\x18\n" +
+	"\aproblem\x18\x01 \x01(\tR\aproblem\x12\x14\n" +
+	"\x05bytes\x18\x02 \x01(\x03R\x05bytes\x12\x1f\n" +
+	"\vlimit_bytes\x18\x03 \x01(\x03R\n" +
+	"limitBytes\x12<\n" +
+	"\aentries\x18\x04 \x03(\v2\".ervisio.runner.v1.BuildCacheEntryR\aentries\"\x96\x03\n" +
+	"\x0fBuildCacheEntry\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
+	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x12\n" +
+	"\x04kind\x18\x03 \x01(\tR\x04kind\x12\x14\n" +
+	"\x05scope\x18\x04 \x01(\tR\x05scope\x12\x17\n" +
+	"\ajob_key\x18\x05 \x01(\tR\x06jobKey\x12\x14\n" +
+	"\x05bytes\x18\x06 \x01(\x03R\x05bytes\x127\n" +
+	"\x05parts\x18\a \x03(\v2!.ervisio.runner.v1.BuildCachePartR\x05parts\x125\n" +
+	"\bsaved_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\asavedAt\x123\n" +
+	"\aused_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\x06usedAt\x12\x15\n" +
+	"\x06run_id\x18\n" +
+	" \x01(\tR\x05runId\x12\x1d\n" +
+	"\n" +
+	"run_number\x18\v \x01(\x03R\trunNumber\x12\x1a\n" +
+	"\bworkflow\x18\f \x01(\tR\bworkflow\"\xa4\x01\n" +
+	"\x0fBuildCacheRules\x12\x1f\n" +
+	"\vlimit_bytes\x18\x01 \x01(\x03R\n" +
+	"limitBytes\x12#\n" +
+	"\rlimit_percent\x18\x02 \x01(\x05R\flimitPercent\x12K\n" +
+	"\frepositories\x18\x03 \x03(\v2'.ervisio.runner.v1.BuildCacheRepositoryR\frepositories\"\xc7\x01\n" +
+	"\x14BuildCacheRepository\x12#\n" +
+	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x12;\n" +
+	"\x06limits\x18\x02 \x01(\v2#.ervisio.runner.v1.BuildCacheLimitsR\x06limits\x12\x16\n" +
+	"\x06forget\x18\x03 \x01(\bR\x06forget\x125\n" +
+	"\x04drop\x18\x04 \x03(\v2!.ervisio.runner.v1.BuildCacheDropR\x04drop\"W\n" +
+	"\x0eBuildCacheDrop\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x125\n" +
+	"\bsaved_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\asavedAt\"\xbd\x01\n" +
 	"\bTaskNeed\x12B\n" +
 	"\aoutputs\x18\x01 \x03(\v2(.ervisio.runner.v1.TaskNeed.OutputsEntryR\aoutputs\x121\n" +
 	"\x06result\x18\x02 \x01(\x0e2\x19.ervisio.runner.v1.ResultR\x06result\x1a:\n" +
@@ -2147,13 +3165,21 @@ const file_v1_runner_proto_rawDesc = "" +
 	"stopped_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\tstoppedAt\x12\x1b\n" +
 	"\tlog_index\x18\x06 \x01(\x03R\blogIndex\x12\x1d\n" +
 	"\n" +
-	"log_length\x18\a \x01(\x03R\tlogLength\"\xd0\x01\n" +
+	"log_length\x18\a \x01(\x03R\tlogLength\"\x88\x03\n" +
 	"\x11UpdateTaskRequest\x122\n" +
 	"\x05state\x18\x01 \x01(\v2\x1c.ervisio.runner.v1.TaskStateR\x05state\x12K\n" +
-	"\aoutputs\x18\x02 \x03(\v21.ervisio.runner.v1.UpdateTaskRequest.OutputsEntryR\aoutputs\x1a:\n" +
+	"\aoutputs\x18\x02 \x03(\v21.ervisio.runner.v1.UpdateTaskRequest.OutputsEntryR\aoutputs\x12<\n" +
+	"\tsummaries\x18\x03 \x03(\v2\x1e.ervisio.runner.v1.StepSummaryR\tsummaries\x125\n" +
+	"\x16infrastructure_failure\x18\x04 \x01(\tR\x15infrastructureFailure\x12A\n" +
+	"\vbuild_cache\x18\x05 \x01(\v2 .ervisio.runner.v1.BuildCacheUseR\n" +
+	"buildCache\x1a:\n" +
 	"\fOutputsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"U\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"F\n" +
+	"\vStepSummary\x12\x1d\n" +
+	"\n" +
+	"step_index\x18\x01 \x01(\x05R\tstepIndex\x12\x18\n" +
+	"\acontent\x18\x02 \x01(\tR\acontent\"U\n" +
 	"\x12UpdateTaskResponse\x12\x1c\n" +
 	"\tcancelled\x18\x01 \x01(\bR\tcancelled\x12!\n" +
 	"\fsent_outputs\x18\x02 \x03(\tR\vsentOutputs\"R\n" +
@@ -2166,13 +3192,15 @@ const file_v1_runner_proto_rawDesc = "" +
 	"\x04rows\x18\x03 \x03(\v2\x19.ervisio.runner.v1.LogRowR\x04rows\x12\x17\n" +
 	"\ano_more\x18\x04 \x01(\bR\x06noMore\"0\n" +
 	"\x11UpdateLogResponse\x12\x1b\n" +
-	"\tack_index\x18\x01 \x01(\x03R\backIndex\"\xe9\x01\n" +
+	"\tack_index\x18\x01 \x01(\x03R\backIndex\"\xaf\x02\n" +
 	"\x10HeartbeatRequest\x12(\n" +
 	"\x10running_task_ids\x18\x01 \x03(\tR\x0erunningTaskIds\x12\x1a\n" +
 	"\bcapacity\x18\x02 \x01(\x05R\bcapacity\x12:\n" +
 	"\ametrics\x18\x03 \x01(\v2 .ervisio.runner.v1.RunnerMetricsR\ametrics\x12!\n" +
 	"\fupdate_error\x18\x04 \x01(\tR\vupdateError\x120\n" +
-	"\x14update_error_version\x18\x05 \x01(\tR\x12updateErrorVersion\"\xae\x04\n" +
+	"\x14update_error_version\x18\x05 \x01(\tR\x12updateErrorVersion\x12D\n" +
+	"\vbuild_cache\x18\x06 \x01(\v2#.ervisio.runner.v1.BuildCacheReportR\n" +
+	"buildCache\"\xae\x04\n" +
 	"\rRunnerMetrics\x12\x1a\n" +
 	"\bhostname\x18\x01 \x01(\tR\bhostname\x12\x0e\n" +
 	"\x02os\x18\x02 \x01(\tR\x02os\x12\x12\n" +
@@ -2202,11 +3230,13 @@ const file_v1_runner_proto_rawDesc = "" +
 	"\x12memory_total_bytes\x18\x04 \x01(\x03H\x02R\x10memoryTotalBytes\x88\x01\x01B\x16\n" +
 	"\x14_utilization_percentB\x14\n" +
 	"\x12_memory_used_bytesB\x15\n" +
-	"\x13_memory_total_bytes\"\x8c\x01\n" +
+	"\x13_memory_total_bytes\"\xd1\x01\n" +
 	"\x11HeartbeatResponse\x12&\n" +
 	"\x0fcancel_task_ids\x18\x01 \x03(\tR\rcancelTaskIds\x12\x16\n" +
 	"\x06paused\x18\x02 \x01(\bR\x06paused\x127\n" +
-	"\x06update\x18\x03 \x01(\v2\x1f.ervisio.runner.v1.RunnerUpdateR\x06update\"\x87\x02\n" +
+	"\x06update\x18\x03 \x01(\v2\x1f.ervisio.runner.v1.RunnerUpdateR\x06update\x12C\n" +
+	"\vbuild_cache\x18\x04 \x01(\v2\".ervisio.runner.v1.BuildCacheRulesR\n" +
+	"buildCache\"\x87\x02\n" +
 	"\x14RequestDeviceRequest\x12\x1a\n" +
 	"\bhostname\x18\x01 \x01(\tR\bhostname\x12\x0e\n" +
 	"\x02os\x18\x02 \x01(\tR\x02os\x12\x12\n" +
@@ -2273,95 +3303,124 @@ func file_v1_runner_proto_rawDescGZIP() []byte {
 	return file_v1_runner_proto_rawDescData
 }
 
-var file_v1_runner_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_v1_runner_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
+var file_v1_runner_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_v1_runner_proto_msgTypes = make([]protoimpl.MessageInfo, 42)
 var file_v1_runner_proto_goTypes = []any{
 	(Result)(0),                   // 0: ervisio.runner.v1.Result
-	(*RegisterRequest)(nil),       // 1: ervisio.runner.v1.RegisterRequest
-	(*RegisterResponse)(nil),      // 2: ervisio.runner.v1.RegisterResponse
-	(*DeclareRequest)(nil),        // 3: ervisio.runner.v1.DeclareRequest
-	(*DeclareResponse)(nil),       // 4: ervisio.runner.v1.DeclareResponse
-	(*RunnerUpdate)(nil),          // 5: ervisio.runner.v1.RunnerUpdate
-	(*Runner)(nil),                // 6: ervisio.runner.v1.Runner
-	(*FetchTaskRequest)(nil),      // 7: ervisio.runner.v1.FetchTaskRequest
-	(*FetchTaskResponse)(nil),     // 8: ervisio.runner.v1.FetchTaskResponse
-	(*Task)(nil),                  // 9: ervisio.runner.v1.Task
-	(*TaskNeed)(nil),              // 10: ervisio.runner.v1.TaskNeed
-	(*TaskState)(nil),             // 11: ervisio.runner.v1.TaskState
-	(*StepState)(nil),             // 12: ervisio.runner.v1.StepState
-	(*UpdateTaskRequest)(nil),     // 13: ervisio.runner.v1.UpdateTaskRequest
-	(*UpdateTaskResponse)(nil),    // 14: ervisio.runner.v1.UpdateTaskResponse
-	(*LogRow)(nil),                // 15: ervisio.runner.v1.LogRow
-	(*UpdateLogRequest)(nil),      // 16: ervisio.runner.v1.UpdateLogRequest
-	(*UpdateLogResponse)(nil),     // 17: ervisio.runner.v1.UpdateLogResponse
-	(*HeartbeatRequest)(nil),      // 18: ervisio.runner.v1.HeartbeatRequest
-	(*RunnerMetrics)(nil),         // 19: ervisio.runner.v1.RunnerMetrics
-	(*RunnerGPU)(nil),             // 20: ervisio.runner.v1.RunnerGPU
-	(*HeartbeatResponse)(nil),     // 21: ervisio.runner.v1.HeartbeatResponse
-	(*RequestDeviceRequest)(nil),  // 22: ervisio.runner.v1.RequestDeviceRequest
-	(*RequestDeviceResponse)(nil), // 23: ervisio.runner.v1.RequestDeviceResponse
-	(*PollDeviceRequest)(nil),     // 24: ervisio.runner.v1.PollDeviceRequest
-	(*PollDeviceResponse)(nil),    // 25: ervisio.runner.v1.PollDeviceResponse
-	(*DeregisterRequest)(nil),     // 26: ervisio.runner.v1.DeregisterRequest
-	(*DeregisterResponse)(nil),    // 27: ervisio.runner.v1.DeregisterResponse
-	nil,                           // 28: ervisio.runner.v1.Task.SecretsEntry
-	nil,                           // 29: ervisio.runner.v1.Task.VarsEntry
-	nil,                           // 30: ervisio.runner.v1.Task.NeedsEntry
-	nil,                           // 31: ervisio.runner.v1.TaskNeed.OutputsEntry
-	nil,                           // 32: ervisio.runner.v1.UpdateTaskRequest.OutputsEntry
-	(*structpb.Struct)(nil),       // 33: google.protobuf.Struct
-	(*timestamppb.Timestamp)(nil), // 34: google.protobuf.Timestamp
+	(BuildCacheUse_State)(0),      // 1: ervisio.runner.v1.BuildCacheUse.State
+	(*RegisterRequest)(nil),       // 2: ervisio.runner.v1.RegisterRequest
+	(*RegisterResponse)(nil),      // 3: ervisio.runner.v1.RegisterResponse
+	(*DeclareRequest)(nil),        // 4: ervisio.runner.v1.DeclareRequest
+	(*DeclareResponse)(nil),       // 5: ervisio.runner.v1.DeclareResponse
+	(*RunnerUpdate)(nil),          // 6: ervisio.runner.v1.RunnerUpdate
+	(*Runner)(nil),                // 7: ervisio.runner.v1.Runner
+	(*FetchTaskRequest)(nil),      // 8: ervisio.runner.v1.FetchTaskRequest
+	(*FetchTaskResponse)(nil),     // 9: ervisio.runner.v1.FetchTaskResponse
+	(*Task)(nil),                  // 10: ervisio.runner.v1.Task
+	(*BuildCache)(nil),            // 11: ervisio.runner.v1.BuildCache
+	(*BuildCacheLimits)(nil),      // 12: ervisio.runner.v1.BuildCacheLimits
+	(*BuildCacheUse)(nil),         // 13: ervisio.runner.v1.BuildCacheUse
+	(*BuildCachePart)(nil),        // 14: ervisio.runner.v1.BuildCachePart
+	(*BuildCacheReport)(nil),      // 15: ervisio.runner.v1.BuildCacheReport
+	(*BuildCacheEntry)(nil),       // 16: ervisio.runner.v1.BuildCacheEntry
+	(*BuildCacheRules)(nil),       // 17: ervisio.runner.v1.BuildCacheRules
+	(*BuildCacheRepository)(nil),  // 18: ervisio.runner.v1.BuildCacheRepository
+	(*BuildCacheDrop)(nil),        // 19: ervisio.runner.v1.BuildCacheDrop
+	(*TaskNeed)(nil),              // 20: ervisio.runner.v1.TaskNeed
+	(*TaskState)(nil),             // 21: ervisio.runner.v1.TaskState
+	(*StepState)(nil),             // 22: ervisio.runner.v1.StepState
+	(*UpdateTaskRequest)(nil),     // 23: ervisio.runner.v1.UpdateTaskRequest
+	(*StepSummary)(nil),           // 24: ervisio.runner.v1.StepSummary
+	(*UpdateTaskResponse)(nil),    // 25: ervisio.runner.v1.UpdateTaskResponse
+	(*LogRow)(nil),                // 26: ervisio.runner.v1.LogRow
+	(*UpdateLogRequest)(nil),      // 27: ervisio.runner.v1.UpdateLogRequest
+	(*UpdateLogResponse)(nil),     // 28: ervisio.runner.v1.UpdateLogResponse
+	(*HeartbeatRequest)(nil),      // 29: ervisio.runner.v1.HeartbeatRequest
+	(*RunnerMetrics)(nil),         // 30: ervisio.runner.v1.RunnerMetrics
+	(*RunnerGPU)(nil),             // 31: ervisio.runner.v1.RunnerGPU
+	(*HeartbeatResponse)(nil),     // 32: ervisio.runner.v1.HeartbeatResponse
+	(*RequestDeviceRequest)(nil),  // 33: ervisio.runner.v1.RequestDeviceRequest
+	(*RequestDeviceResponse)(nil), // 34: ervisio.runner.v1.RequestDeviceResponse
+	(*PollDeviceRequest)(nil),     // 35: ervisio.runner.v1.PollDeviceRequest
+	(*PollDeviceResponse)(nil),    // 36: ervisio.runner.v1.PollDeviceResponse
+	(*DeregisterRequest)(nil),     // 37: ervisio.runner.v1.DeregisterRequest
+	(*DeregisterResponse)(nil),    // 38: ervisio.runner.v1.DeregisterResponse
+	nil,                           // 39: ervisio.runner.v1.Task.SecretsEntry
+	nil,                           // 40: ervisio.runner.v1.Task.VarsEntry
+	nil,                           // 41: ervisio.runner.v1.Task.NeedsEntry
+	nil,                           // 42: ervisio.runner.v1.TaskNeed.OutputsEntry
+	nil,                           // 43: ervisio.runner.v1.UpdateTaskRequest.OutputsEntry
+	(*structpb.Struct)(nil),       // 44: google.protobuf.Struct
+	(*timestamppb.Timestamp)(nil), // 45: google.protobuf.Timestamp
 }
 var file_v1_runner_proto_depIdxs = []int32{
-	6,  // 0: ervisio.runner.v1.RegisterResponse.runner:type_name -> ervisio.runner.v1.Runner
-	19, // 1: ervisio.runner.v1.DeclareRequest.metrics:type_name -> ervisio.runner.v1.RunnerMetrics
-	6,  // 2: ervisio.runner.v1.DeclareResponse.runner:type_name -> ervisio.runner.v1.Runner
-	5,  // 3: ervisio.runner.v1.DeclareResponse.update:type_name -> ervisio.runner.v1.RunnerUpdate
-	9,  // 4: ervisio.runner.v1.FetchTaskResponse.task:type_name -> ervisio.runner.v1.Task
-	33, // 5: ervisio.runner.v1.Task.context:type_name -> google.protobuf.Struct
-	28, // 6: ervisio.runner.v1.Task.secrets:type_name -> ervisio.runner.v1.Task.SecretsEntry
-	29, // 7: ervisio.runner.v1.Task.vars:type_name -> ervisio.runner.v1.Task.VarsEntry
-	30, // 8: ervisio.runner.v1.Task.needs:type_name -> ervisio.runner.v1.Task.NeedsEntry
-	31, // 9: ervisio.runner.v1.TaskNeed.outputs:type_name -> ervisio.runner.v1.TaskNeed.OutputsEntry
-	0,  // 10: ervisio.runner.v1.TaskNeed.result:type_name -> ervisio.runner.v1.Result
-	0,  // 11: ervisio.runner.v1.TaskState.result:type_name -> ervisio.runner.v1.Result
-	34, // 12: ervisio.runner.v1.TaskState.started_at:type_name -> google.protobuf.Timestamp
-	34, // 13: ervisio.runner.v1.TaskState.stopped_at:type_name -> google.protobuf.Timestamp
-	12, // 14: ervisio.runner.v1.TaskState.steps:type_name -> ervisio.runner.v1.StepState
-	0,  // 15: ervisio.runner.v1.StepState.result:type_name -> ervisio.runner.v1.Result
-	34, // 16: ervisio.runner.v1.StepState.started_at:type_name -> google.protobuf.Timestamp
-	34, // 17: ervisio.runner.v1.StepState.stopped_at:type_name -> google.protobuf.Timestamp
-	11, // 18: ervisio.runner.v1.UpdateTaskRequest.state:type_name -> ervisio.runner.v1.TaskState
-	32, // 19: ervisio.runner.v1.UpdateTaskRequest.outputs:type_name -> ervisio.runner.v1.UpdateTaskRequest.OutputsEntry
-	34, // 20: ervisio.runner.v1.LogRow.time:type_name -> google.protobuf.Timestamp
-	15, // 21: ervisio.runner.v1.UpdateLogRequest.rows:type_name -> ervisio.runner.v1.LogRow
-	19, // 22: ervisio.runner.v1.HeartbeatRequest.metrics:type_name -> ervisio.runner.v1.RunnerMetrics
-	20, // 23: ervisio.runner.v1.RunnerMetrics.gpus:type_name -> ervisio.runner.v1.RunnerGPU
-	5,  // 24: ervisio.runner.v1.HeartbeatResponse.update:type_name -> ervisio.runner.v1.RunnerUpdate
-	10, // 25: ervisio.runner.v1.Task.NeedsEntry.value:type_name -> ervisio.runner.v1.TaskNeed
-	1,  // 26: ervisio.runner.v1.RunnerService.Register:input_type -> ervisio.runner.v1.RegisterRequest
-	3,  // 27: ervisio.runner.v1.RunnerService.Declare:input_type -> ervisio.runner.v1.DeclareRequest
-	7,  // 28: ervisio.runner.v1.RunnerService.FetchTask:input_type -> ervisio.runner.v1.FetchTaskRequest
-	13, // 29: ervisio.runner.v1.RunnerService.UpdateTask:input_type -> ervisio.runner.v1.UpdateTaskRequest
-	16, // 30: ervisio.runner.v1.RunnerService.UpdateLog:input_type -> ervisio.runner.v1.UpdateLogRequest
-	18, // 31: ervisio.runner.v1.RunnerService.Heartbeat:input_type -> ervisio.runner.v1.HeartbeatRequest
-	22, // 32: ervisio.runner.v1.RunnerService.RequestDevice:input_type -> ervisio.runner.v1.RequestDeviceRequest
-	24, // 33: ervisio.runner.v1.RunnerService.PollDevice:input_type -> ervisio.runner.v1.PollDeviceRequest
-	26, // 34: ervisio.runner.v1.RunnerService.Deregister:input_type -> ervisio.runner.v1.DeregisterRequest
-	2,  // 35: ervisio.runner.v1.RunnerService.Register:output_type -> ervisio.runner.v1.RegisterResponse
-	4,  // 36: ervisio.runner.v1.RunnerService.Declare:output_type -> ervisio.runner.v1.DeclareResponse
-	8,  // 37: ervisio.runner.v1.RunnerService.FetchTask:output_type -> ervisio.runner.v1.FetchTaskResponse
-	14, // 38: ervisio.runner.v1.RunnerService.UpdateTask:output_type -> ervisio.runner.v1.UpdateTaskResponse
-	17, // 39: ervisio.runner.v1.RunnerService.UpdateLog:output_type -> ervisio.runner.v1.UpdateLogResponse
-	21, // 40: ervisio.runner.v1.RunnerService.Heartbeat:output_type -> ervisio.runner.v1.HeartbeatResponse
-	23, // 41: ervisio.runner.v1.RunnerService.RequestDevice:output_type -> ervisio.runner.v1.RequestDeviceResponse
-	25, // 42: ervisio.runner.v1.RunnerService.PollDevice:output_type -> ervisio.runner.v1.PollDeviceResponse
-	27, // 43: ervisio.runner.v1.RunnerService.Deregister:output_type -> ervisio.runner.v1.DeregisterResponse
-	35, // [35:44] is the sub-list for method output_type
-	26, // [26:35] is the sub-list for method input_type
-	26, // [26:26] is the sub-list for extension type_name
-	26, // [26:26] is the sub-list for extension extendee
-	0,  // [0:26] is the sub-list for field type_name
+	7,  // 0: ervisio.runner.v1.RegisterResponse.runner:type_name -> ervisio.runner.v1.Runner
+	30, // 1: ervisio.runner.v1.DeclareRequest.metrics:type_name -> ervisio.runner.v1.RunnerMetrics
+	15, // 2: ervisio.runner.v1.DeclareRequest.build_cache:type_name -> ervisio.runner.v1.BuildCacheReport
+	7,  // 3: ervisio.runner.v1.DeclareResponse.runner:type_name -> ervisio.runner.v1.Runner
+	6,  // 4: ervisio.runner.v1.DeclareResponse.update:type_name -> ervisio.runner.v1.RunnerUpdate
+	17, // 5: ervisio.runner.v1.DeclareResponse.build_cache:type_name -> ervisio.runner.v1.BuildCacheRules
+	10, // 6: ervisio.runner.v1.FetchTaskResponse.task:type_name -> ervisio.runner.v1.Task
+	44, // 7: ervisio.runner.v1.Task.context:type_name -> google.protobuf.Struct
+	39, // 8: ervisio.runner.v1.Task.secrets:type_name -> ervisio.runner.v1.Task.SecretsEntry
+	40, // 9: ervisio.runner.v1.Task.vars:type_name -> ervisio.runner.v1.Task.VarsEntry
+	41, // 10: ervisio.runner.v1.Task.needs:type_name -> ervisio.runner.v1.Task.NeedsEntry
+	11, // 11: ervisio.runner.v1.Task.build_cache:type_name -> ervisio.runner.v1.BuildCache
+	12, // 12: ervisio.runner.v1.BuildCache.limits:type_name -> ervisio.runner.v1.BuildCacheLimits
+	1,  // 13: ervisio.runner.v1.BuildCacheUse.state:type_name -> ervisio.runner.v1.BuildCacheUse.State
+	14, // 14: ervisio.runner.v1.BuildCacheUse.parts:type_name -> ervisio.runner.v1.BuildCachePart
+	16, // 15: ervisio.runner.v1.BuildCacheReport.entries:type_name -> ervisio.runner.v1.BuildCacheEntry
+	14, // 16: ervisio.runner.v1.BuildCacheEntry.parts:type_name -> ervisio.runner.v1.BuildCachePart
+	45, // 17: ervisio.runner.v1.BuildCacheEntry.saved_at:type_name -> google.protobuf.Timestamp
+	45, // 18: ervisio.runner.v1.BuildCacheEntry.used_at:type_name -> google.protobuf.Timestamp
+	18, // 19: ervisio.runner.v1.BuildCacheRules.repositories:type_name -> ervisio.runner.v1.BuildCacheRepository
+	12, // 20: ervisio.runner.v1.BuildCacheRepository.limits:type_name -> ervisio.runner.v1.BuildCacheLimits
+	19, // 21: ervisio.runner.v1.BuildCacheRepository.drop:type_name -> ervisio.runner.v1.BuildCacheDrop
+	45, // 22: ervisio.runner.v1.BuildCacheDrop.saved_at:type_name -> google.protobuf.Timestamp
+	42, // 23: ervisio.runner.v1.TaskNeed.outputs:type_name -> ervisio.runner.v1.TaskNeed.OutputsEntry
+	0,  // 24: ervisio.runner.v1.TaskNeed.result:type_name -> ervisio.runner.v1.Result
+	0,  // 25: ervisio.runner.v1.TaskState.result:type_name -> ervisio.runner.v1.Result
+	45, // 26: ervisio.runner.v1.TaskState.started_at:type_name -> google.protobuf.Timestamp
+	45, // 27: ervisio.runner.v1.TaskState.stopped_at:type_name -> google.protobuf.Timestamp
+	22, // 28: ervisio.runner.v1.TaskState.steps:type_name -> ervisio.runner.v1.StepState
+	0,  // 29: ervisio.runner.v1.StepState.result:type_name -> ervisio.runner.v1.Result
+	45, // 30: ervisio.runner.v1.StepState.started_at:type_name -> google.protobuf.Timestamp
+	45, // 31: ervisio.runner.v1.StepState.stopped_at:type_name -> google.protobuf.Timestamp
+	21, // 32: ervisio.runner.v1.UpdateTaskRequest.state:type_name -> ervisio.runner.v1.TaskState
+	43, // 33: ervisio.runner.v1.UpdateTaskRequest.outputs:type_name -> ervisio.runner.v1.UpdateTaskRequest.OutputsEntry
+	24, // 34: ervisio.runner.v1.UpdateTaskRequest.summaries:type_name -> ervisio.runner.v1.StepSummary
+	13, // 35: ervisio.runner.v1.UpdateTaskRequest.build_cache:type_name -> ervisio.runner.v1.BuildCacheUse
+	45, // 36: ervisio.runner.v1.LogRow.time:type_name -> google.protobuf.Timestamp
+	26, // 37: ervisio.runner.v1.UpdateLogRequest.rows:type_name -> ervisio.runner.v1.LogRow
+	30, // 38: ervisio.runner.v1.HeartbeatRequest.metrics:type_name -> ervisio.runner.v1.RunnerMetrics
+	15, // 39: ervisio.runner.v1.HeartbeatRequest.build_cache:type_name -> ervisio.runner.v1.BuildCacheReport
+	31, // 40: ervisio.runner.v1.RunnerMetrics.gpus:type_name -> ervisio.runner.v1.RunnerGPU
+	6,  // 41: ervisio.runner.v1.HeartbeatResponse.update:type_name -> ervisio.runner.v1.RunnerUpdate
+	17, // 42: ervisio.runner.v1.HeartbeatResponse.build_cache:type_name -> ervisio.runner.v1.BuildCacheRules
+	20, // 43: ervisio.runner.v1.Task.NeedsEntry.value:type_name -> ervisio.runner.v1.TaskNeed
+	2,  // 44: ervisio.runner.v1.RunnerService.Register:input_type -> ervisio.runner.v1.RegisterRequest
+	4,  // 45: ervisio.runner.v1.RunnerService.Declare:input_type -> ervisio.runner.v1.DeclareRequest
+	8,  // 46: ervisio.runner.v1.RunnerService.FetchTask:input_type -> ervisio.runner.v1.FetchTaskRequest
+	23, // 47: ervisio.runner.v1.RunnerService.UpdateTask:input_type -> ervisio.runner.v1.UpdateTaskRequest
+	27, // 48: ervisio.runner.v1.RunnerService.UpdateLog:input_type -> ervisio.runner.v1.UpdateLogRequest
+	29, // 49: ervisio.runner.v1.RunnerService.Heartbeat:input_type -> ervisio.runner.v1.HeartbeatRequest
+	33, // 50: ervisio.runner.v1.RunnerService.RequestDevice:input_type -> ervisio.runner.v1.RequestDeviceRequest
+	35, // 51: ervisio.runner.v1.RunnerService.PollDevice:input_type -> ervisio.runner.v1.PollDeviceRequest
+	37, // 52: ervisio.runner.v1.RunnerService.Deregister:input_type -> ervisio.runner.v1.DeregisterRequest
+	3,  // 53: ervisio.runner.v1.RunnerService.Register:output_type -> ervisio.runner.v1.RegisterResponse
+	5,  // 54: ervisio.runner.v1.RunnerService.Declare:output_type -> ervisio.runner.v1.DeclareResponse
+	9,  // 55: ervisio.runner.v1.RunnerService.FetchTask:output_type -> ervisio.runner.v1.FetchTaskResponse
+	25, // 56: ervisio.runner.v1.RunnerService.UpdateTask:output_type -> ervisio.runner.v1.UpdateTaskResponse
+	28, // 57: ervisio.runner.v1.RunnerService.UpdateLog:output_type -> ervisio.runner.v1.UpdateLogResponse
+	32, // 58: ervisio.runner.v1.RunnerService.Heartbeat:output_type -> ervisio.runner.v1.HeartbeatResponse
+	34, // 59: ervisio.runner.v1.RunnerService.RequestDevice:output_type -> ervisio.runner.v1.RequestDeviceResponse
+	36, // 60: ervisio.runner.v1.RunnerService.PollDevice:output_type -> ervisio.runner.v1.PollDeviceResponse
+	38, // 61: ervisio.runner.v1.RunnerService.Deregister:output_type -> ervisio.runner.v1.DeregisterResponse
+	53, // [53:62] is the sub-list for method output_type
+	44, // [44:53] is the sub-list for method input_type
+	44, // [44:44] is the sub-list for extension type_name
+	44, // [44:44] is the sub-list for extension extendee
+	0,  // [0:44] is the sub-list for field type_name
 }
 
 func init() { file_v1_runner_proto_init() }
@@ -2369,15 +3428,15 @@ func file_v1_runner_proto_init() {
 	if File_v1_runner_proto != nil {
 		return
 	}
-	file_v1_runner_proto_msgTypes[18].OneofWrappers = []any{}
-	file_v1_runner_proto_msgTypes[19].OneofWrappers = []any{}
+	file_v1_runner_proto_msgTypes[28].OneofWrappers = []any{}
+	file_v1_runner_proto_msgTypes[29].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_v1_runner_proto_rawDesc), len(file_v1_runner_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   32,
+			NumEnums:      2,
+			NumMessages:   42,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

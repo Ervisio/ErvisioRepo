@@ -14,6 +14,7 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/Ervisio/ErvisioRepo/internal/auth"
+	"github.com/Ervisio/ErvisioRepo/internal/config"
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
 	"github.com/Ervisio/ErvisioRepo/internal/jobs"
 	"github.com/Ervisio/ErvisioRepo/internal/mail"
@@ -76,8 +77,20 @@ type Mailer struct {
 	VerifyTTL time.Duration
 	ResetTTL  time.Duration
 	IdleTTL   time.Duration // session idle timeout, for the cleanup job
-	Log       *slog.Logger
-	Now       func() time.Time
+	// Policy, when set, replaces the three lifetimes above with the values
+	// in force and brings the other ones of the cleanup.
+	Policy *config.AuthPolicy
+	Log    *slog.Logger
+	Now    func() time.Time
+}
+
+// ttls returns the lifetimes of the links and the session idle timeout.
+func (m *Mailer) ttls() (verify, reset, idle time.Duration) {
+	if m.Policy == nil {
+		return m.VerifyTTL, m.ResetTTL, m.IdleTTL
+	}
+	a := m.Policy.Get()
+	return time.Duration(a.VerifyTokenTTL), time.Duration(a.ResetTokenTTL), time.Duration(a.SessionIdleTimeout)
 }
 
 func (m *Mailer) now() time.Time {
@@ -117,17 +130,7 @@ func (m *Mailer) instance() string {
 	return m.PublicURL
 }
 
-func (m *Mailer) link(path, token string) string {
-	u, err := url.Parse(m.PublicURL)
-	if err != nil {
-		return m.PublicURL + path
-	}
-	u = u.JoinPath(path)
-	if token != "" {
-		u.RawQuery = url.Values{"token": {token}}.Encode()
-	}
-	return u.String()
-}
+func (m *Mailer) link(path, token string) string { return pageLink(m.PublicURL, path, token) }
 
 // humanDuration renders a TTL in whole hours (or minutes below one hour).
 func humanDuration(d time.Duration, locale string) string {
@@ -184,13 +187,14 @@ func (m *Mailer) sendVerification(ctx context.Context, e emailRow) error {
 	if e.VerifiedAt.Valid || e.SuspendedAt.Valid {
 		return nil
 	}
-	token, err := m.issue(ctx, e.UserID, e.ID, PurposeVerifyEmail, m.VerifyTTL)
+	ttl, _, _ := m.ttls()
+	token, err := m.issue(ctx, e.UserID, e.ID, PurposeVerifyEmail, ttl)
 	if err != nil {
 		return err
 	}
 	return m.send(ctx, e.Address, e.Locale, mail.TemplateVerifyEmail, mailData{
 		Instance: m.instance(), Username: e.Username, Link: m.link("/verify-email", token),
-		Expires: humanDuration(m.VerifyTTL, e.Locale),
+		Expires: humanDuration(ttl, e.Locale),
 	})
 }
 
@@ -244,13 +248,14 @@ func (w *resetWorker) Work(ctx context.Context, j *river.Job[PasswordResetArgs])
 	if err != nil || !ok || e.SuspendedAt.Valid {
 		return err
 	}
-	token, err := w.m.issue(ctx, e.UserID, e.ID, PurposeResetPassword, w.m.ResetTTL)
+	_, ttl, _ := w.m.ttls()
+	token, err := w.m.issue(ctx, e.UserID, e.ID, PurposeResetPassword, ttl)
 	if err != nil {
 		return err
 	}
 	return w.m.send(ctx, e.Address, e.Locale, mail.TemplateResetPassword, mailData{
 		Instance: w.m.instance(), Username: e.Username, Link: w.m.link("/reset-password", token),
-		Expires: humanDuration(w.m.ResetTTL, e.Locale),
+		Expires: humanDuration(ttl, e.Locale),
 	})
 }
 
@@ -275,9 +280,23 @@ type cleanupWorker struct {
 }
 
 func (w *cleanupWorker) Work(ctx context.Context, _ *river.Job[CleanupArgs]) error {
-	sessions, err := w.m.Queries.DeleteExpiredSessions(ctx, pgtype.Timestamptz{Time: w.m.now().Add(-w.m.IdleTTL), Valid: true})
+	_, _, idle := w.m.ttls()
+	temporary, trusted := idle, time.Duration(0)
+	if w.m.Policy != nil {
+		a := w.m.Policy.Get()
+		temporary, trusted = time.Duration(a.SessionTemporaryTimeout), time.Duration(a.TrustedDeviceTTL)
+	}
+	before := func(age time.Duration) pgtype.Timestamptz {
+		return pgtype.Timestamptz{Time: w.m.now().Add(-age), Valid: true}
+	}
+	sessions, err := w.m.Queries.DeleteExpiredSessions(ctx, dbgen.DeleteExpiredSessionsParams{IdleBefore: before(idle),
+		TemporaryIdleBefore: before(temporary)})
 	if err != nil {
 		return fmt.Errorf("delete expired sessions: %w", err)
+	}
+	trustedDevices, err := w.m.Queries.DeleteExpiredTrustedDevices(ctx, before(trusted))
+	if err != nil {
+		return fmt.Errorf("delete expired trusted devices: %w", err)
 	}
 	tokens, err := w.m.Queries.DeleteExpiredOneTimeTokens(ctx)
 	if err != nil {
@@ -295,8 +314,8 @@ func (w *cleanupWorker) Work(ctx context.Context, _ *river.Job[CleanupArgs]) err
 	if err != nil {
 		return fmt.Errorf("delete expired ErvisioCode proposals: %w", err)
 	}
-	if sessions+tokens+devices+codes+proposals > 0 {
-		w.m.Log.InfoContext(ctx, "identity cleanup", "sessions", sessions, "tokens", tokens, "device_codes", devices,
+	if sessions+trustedDevices+tokens+devices+codes+proposals > 0 {
+		w.m.Log.InfoContext(ctx, "identity cleanup", "sessions", sessions, "trusted_devices", trustedDevices, "tokens", tokens, "device_codes", devices,
 			"oauth_codes", codes, "code_proposals", proposals)
 	}
 	return nil

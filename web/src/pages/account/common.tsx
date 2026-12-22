@@ -1,5 +1,6 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { ReactNode } from "react";
+import { keepsData } from "../../api/keepsData.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Button, EmptyState, useToast } from "../../ui/index.ts";
 import { useProblemText } from "../auth/useProblemText.ts";
@@ -18,13 +19,13 @@ export function useNotify() {
 /** Loading, error and empty states around a list query. */
 export function Async<T>({ query, empty, children }: {
   query: UseQueryResult<T[]>;
-  empty: string;
+  empty: ReactNode;
   children: (rows: T[]) => ReactNode;
 }) {
   const tc = useT("common");
   const t = useT("account");
   if (query.isPending) return <p role="status" className="ui-note acc-pad">{tc("state.loading")}</p>;
-  if (query.isError) {
+  if (query.isError && !keepsData(query)) {
     return (
       <div role="alert">
         <EmptyState
@@ -36,7 +37,7 @@ export function Async<T>({ query, empty, children }: {
       </div>
     );
   }
-  if (query.data.length === 0) return <p className="ui-note acc-pad">{empty}</p>;
+  if (query.data.length === 0) return typeof empty === "string" ? <p className="ui-note acc-pad">{empty}</p> : <>{empty}</>;
   return <>{children(query.data)}</>;
 }
 

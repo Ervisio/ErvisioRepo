@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -28,6 +30,7 @@ type Actions interface {
 	ListRuns(ctx context.Context, who auth.Principal, owner, name string, f actions.RunFilter) ([]actions.Run, int64, error)
 	GetRun(ctx context.Context, who auth.Principal, owner, name string, runID uuid.UUID) (actions.Run, error)
 	ListJobs(ctx context.Context, who auth.Principal, owner, name string, runID uuid.UUID, attempt int32) ([]actions.Job, error)
+	WaitRun(ctx context.Context, who auth.Principal, owner, name string, runID uuid.UUID, known []uuid.UUID, d time.Duration) (actions.Run, []actions.Job, error)
 	GetJob(ctx context.Context, who auth.Principal, owner, name string, jobID uuid.UUID) (actions.Job, []actions.Step, error)
 	ReadLog(ctx context.Context, who auth.Principal, owner, name string, jobID uuid.UUID, from int64, limit int) ([]actions.LogLine, bool, error)
 	WaitLog(ctx context.Context, who auth.Principal, owner, name string, jobID uuid.UUID, from int64, d time.Duration) error
@@ -35,6 +38,11 @@ type Actions interface {
 	CancelRun(ctx context.Context, who auth.Principal, owner, name string, runID uuid.UUID) error
 	CancelJob(ctx context.Context, who auth.Principal, owner, name string, jobID uuid.UUID) error
 	RerunRun(ctx context.Context, who auth.Principal, owner, name string, runID uuid.UUID) (actions.Run, error)
+	RerunFailed(ctx context.Context, who auth.Principal, owner, name string, runID uuid.UUID) (actions.Run, error)
+	RerunJob(ctx context.Context, who auth.Principal, owner, name string, jobID uuid.UUID) (actions.Run, error)
+	ListSummaries(ctx context.Context, who auth.Principal, owner, name string, runID uuid.UUID, attempt int32) ([]actions.StepSummary, bool, error)
+	SearchLog(ctx context.Context, who auth.Principal, owner, name string, jobID uuid.UUID, text string, from int64, limit int) ([]actions.LogLine, int64, bool, error)
+	ArtifactRepo(ctx context.Context, who auth.Principal, owner, name string, write bool) (repos.Repo, error)
 	ApproveRun(ctx context.Context, who auth.Principal, owner, name string, runID uuid.UUID) error
 	ApproveDeployment(ctx context.Context, who auth.Principal, owner, name string, jobID uuid.UUID, approve bool) error
 	Badge(ctx context.Context, who auth.Principal, owner, name, workflow, branch string) ([]byte, error)
@@ -59,6 +67,7 @@ type Actions interface {
 	DeleteRunner(ctx context.Context, sc actions.Scope, id uuid.UUID) error
 	SetRunnerPaused(ctx context.Context, who auth.Principal, sc actions.Scope, id uuid.UUID, paused bool, ip string) (actions.Runner, error)
 	SetRunnerLabels(ctx context.Context, who auth.Principal, sc actions.Scope, id uuid.UUID, labels []string, ip string) (actions.Runner, error)
+	SetRunnerPinned(ctx context.Context, who auth.Principal, sc actions.Scope, id uuid.UUID, pinned bool, ip string) (actions.Runner, error)
 	RequestRunnerUpdate(ctx context.Context, who auth.Principal, sc actions.Scope, id uuid.UUID, ip string) (actions.Runner, error)
 	RequestRunnerUpdates(ctx context.Context, who auth.Principal, sc actions.Scope, ip string) (int, string, error)
 	SetRunnerWake(ctx context.Context, who auth.Principal, sc actions.Scope, id uuid.UUID, in actions.RunnerWakeSettings, ip string) (actions.Runner, error)
@@ -75,6 +84,10 @@ type Actions interface {
 	SecretsPublicKey() (string, []byte, error)
 	OpenSealedSecret(keyID string, sealed []byte) (string, error)
 	ManagedRepo(ctx context.Context, who auth.Principal, owner, name string) (repos.Repo, error)
+	BuildCache(ctx context.Context, who auth.Principal, owner, name string) (actions.BuildCacheSettings, []actions.BuildCacheEntry, error)
+	SetBuildCache(ctx context.Context, who auth.Principal, owner, name string, in actions.BuildCacheInput, ip string) (actions.BuildCacheSettings, error)
+	ClearBuildCache(ctx context.Context, who auth.Principal, owner, name, ip string) (n, bytes int64, err error)
+	DeleteBuildCacheEntry(ctx context.Context, who auth.Principal, owner, name string, runner uuid.UUID, entry, ip string) error
 }
 
 var _ Actions = (*actions.Service)(nil)
@@ -91,6 +104,8 @@ func actionsFail(err error, method, suffix string) (actionsResponse, error) {
 		return badRequest(err.Error()), nil
 	case actions.IsNotFound(err):
 		return problemResponse{status: http.StatusNotFound, detail: err.Error()}, nil
+	case errors.Is(err, actions.ErrStaffRequired):
+		return problemResponse{status: http.StatusForbidden, code: "staff_required", detail: err.Error()}, nil
 	case errors.Is(err, actions.ErrForbidden):
 		return problemResponse{status: http.StatusForbidden, detail: err.Error()}, nil
 	case errors.Is(err, actions.ErrConflict):
@@ -114,6 +129,15 @@ type actionsResponse interface {
 	v1gen.GetActionsRunResponseObject
 	v1gen.ListActionsRunJobsResponseObject
 	v1gen.RerunActionsRunResponseObject
+	v1gen.RerunFailedActionsRunJobsResponseObject
+	v1gen.ListActionsRunArtifactsResponseObject
+	v1gen.ListActionsRunSummariesResponseObject
+	v1gen.DeleteActionsArtifactResponseObject
+	v1gen.DownloadActionsArtifactResponseObject
+	v1gen.ListActionsArtifactFilesResponseObject
+	v1gen.GetActionsArtifactFileResponseObject
+	v1gen.RerunActionsJobResponseObject
+	v1gen.SetInstanceActionsRunnerPinnedResponseObject
 	v1gen.CancelActionsRunResponseObject
 	v1gen.ApproveActionsRunResponseObject
 	v1gen.GetActionsJobResponseObject
@@ -136,6 +160,10 @@ type actionsResponse interface {
 	v1gen.ListRepoActionsCachesResponseObject
 	v1gen.DeleteRepoActionsCachesResponseObject
 	v1gen.DeleteRepoActionsCacheResponseObject
+	v1gen.GetRepoActionsBuildCacheResponseObject
+	v1gen.PutRepoActionsBuildCacheResponseObject
+	v1gen.ClearRepoActionsBuildCacheResponseObject
+	v1gen.DeleteRepoActionsBuildCacheEntryResponseObject
 	v1gen.CreateRepoActionsRegistrationTokenResponseObject
 	v1gen.ListOrgActionsSecretsResponseObject
 	v1gen.PutOrgActionsSecretResponseObject
@@ -181,6 +209,13 @@ func actionsDTORun(r actions.Run) v1gen.ActionsRun {
 	if r.External {
 		out.External, out.HtmlUrl = &r.External, &r.HTMLURL
 	}
+	if r.Error != "" {
+		out.Error = &r.Error
+		if r.ErrorLine > 0 {
+			out.ErrorLine = &r.ErrorLine
+		}
+	}
+	out.Wait = actionsDTOWait(r.Wait)
 	return out
 }
 
@@ -199,11 +234,19 @@ func actionsDTOGitHubImport(g actions.GitHubImport) v1gen.ActionsGitHubImport {
 }
 
 func actionsDTOJob(j actions.Job) v1gen.ActionsJob {
-	return v1gen.ActionsJob{Id: j.ID, RunId: j.RunID, Key: j.Key, Name: j.Name, Needs: nonNil(j.Needs),
+	out := v1gen.ActionsJob{Id: j.ID, RunId: j.RunID, Key: j.Key, Name: j.Name, Needs: nonNil(j.Needs),
 		Status: v1gen.ActionsJobStatus(j.Status), Conclusion: j.Conclusion, Environment: j.Environment,
 		CancelRequested: j.CancelRequested, Approved: j.Approved, RunsOn: nonNil(j.RunsOn), Runner: j.Runner,
 		Reusable: j.Reusable, Caller: j.Caller, LogLength: j.LogLength, LogExpired: j.LogExpired, Url: j.URL, StartedAt: j.StartedAt,
-		CompletedAt: j.CompletedAt}
+		CompletedAt: j.CompletedAt, QueuedAt: j.QueuedAt, Wait: actionsDTOWait(j.Wait)}
+	if j.CarriedOver {
+		out.CarriedOver = &j.CarriedOver
+	}
+	if j.RetryOf != uuid.Nil {
+		out.RetryOf = &j.RetryOf
+	}
+	out.BuildCache = buildCacheUseDTO(j.BuildCache)
+	return out
 }
 
 func actionsDTOStep(s actions.Step) v1gen.ActionsStep {
@@ -234,7 +277,8 @@ func actionsDTORunner(r actions.Runner) v1gen.ActionsRunner {
 		LastSeenAt: r.LastSeenAt, CreatedAt: r.CreatedAt, Metrics: actionsDTORunnerMetrics(r.Metrics),
 		Jobs: mapList(r.Jobs, actionsDTORunnerJob), UpdateAvailable: r.UpdateAvailable, UpdatePending: r.UpdatePending,
 		UpdateVersion: optStr(r.UpdateVersion), UpdateError: optStr(r.UpdateError), SelfUpdate: r.SelfUpdate,
-		Wake: actionsDTORunnerWake(r.Wake)}
+		UpdatePinned: r.UpdatePinned, UpdateMode: v1gen.ActionsRunnerUpdateMode(r.UpdateMode), UpdateCommand: optStr(r.UpdateCommand),
+		Wake: actionsDTORunnerWake(r.Wake), BuildCache: runnerBuildCacheDTO(r.BuildCache)}
 }
 
 func actionsDTORunnerWake(w *actions.RunnerWake) *v1gen.ActionsRunnerWake {
@@ -360,7 +404,7 @@ func (s *v1Server) ListActionsRuns(ctx context.Context, req v1gen.ListActionsRun
 	}
 	p := req.Params
 	f := actions.RunFilter{Workflow: deref(p.Workflow), Event: deref(p.Event), Status: deref(p.Status),
-		Ref: deref(p.Branch), Sha: deref(p.Sha), Page: deref(p.Page), PerPage: deref(p.PerPage), External: true}
+		Ref: deref(p.Branch), Sha: deref(p.Sha), Query: deref(p.Q), Page: deref(p.Page), PerPage: deref(p.PerPage), External: true}
 	list, total, err := s.actions.ListRuns(ctx, principal(ctx), req.Owner, req.Name, f)
 	if err != nil {
 		return actionsFail(err, http.MethodGet, "/actions/runs")
@@ -393,6 +437,35 @@ func (s *v1Server) ListActionsRunJobs(ctx context.Context, req v1gen.ListActions
 	}
 	return v1gen.ListActionsRunJobs200JSONResponse(mapList(list, actionsDTOJob)), nil
 }
+
+// maxRunWait keeps WaitActionsRun within the request timeout.
+const maxRunWait = 55 * time.Second
+
+func (s *v1Server) WaitActionsRun(ctx context.Context, req v1gen.WaitActionsRunRequestObject) (v1gen.WaitActionsRunResponseObject, error) {
+	if s.actions == nil {
+		return errActionsUnavailable, nil
+	}
+	d := 50 * time.Second
+	if t := req.Params.Timeout; t != nil {
+		d = min(max(time.Duration(*t)*time.Second, 0), maxRunWait)
+	}
+	run, jobs, err := s.actions.WaitRun(ctx, principal(ctx), req.Owner, req.Name, req.RunId, deref(req.Params.Failed), d)
+	if err != nil {
+		q := url.Values{"timeout": {strconv.Itoa(int(d / time.Second))}}
+		for _, id := range deref(req.Params.Failed) {
+			q.Add("failed", id.String())
+		}
+		resp, err := actionsFail(err, http.MethodGet, withQuery(runPath(req.RunId)+"/wait", q))
+		if err != nil {
+			return nil, err
+		}
+		return resp.(v1gen.WaitActionsRunResponseObject), nil
+	}
+	return v1gen.WaitActionsRun200JSONResponse(v1gen.ActionsRunWait{Run: actionsDTORun(run), Jobs: mapList(jobs, actionsDTOJob)}), nil
+}
+
+func (p problemResponse) VisitWaitActionsRunResponse(w http.ResponseWriter) error { return p.write(w) }
+func (m movedResponse) VisitWaitActionsRunResponse(w http.ResponseWriter) error   { return m.write(w) }
 
 func (s *v1Server) RerunActionsRun(ctx context.Context, req v1gen.RerunActionsRunRequestObject) (v1gen.RerunActionsRunResponseObject, error) {
 	if s.actions == nil {
@@ -467,6 +540,18 @@ func (s *v1Server) GetActionsJobLog(ctx context.Context, req v1gen.GetActionsJob
 		return errActionsUnavailable, nil
 	}
 	from := deref(req.Params.From)
+	if q := deref(req.Params.Q); q != "" {
+		if utf8.RuneCountInString(q) > 200 {
+			return badRequest("q is too long"), nil
+		}
+		lines, next, complete, err := s.actions.SearchLog(ctx, principal(ctx), req.Owner, req.Name, req.JobId, q, from, deref(req.Params.Limit))
+		if err != nil {
+			return actionsFail(err, http.MethodGet, jobPath(req.JobId)+"/logs")
+		}
+		page := actionsDTOLogPage(lines, from, complete)
+		page.Next = next
+		return v1gen.GetActionsJobLog200JSONResponse(page), nil
+	}
 	lines, complete, err := s.actions.ReadLog(ctx, principal(ctx), req.Owner, req.Name, req.JobId, from, deref(req.Params.Limit))
 	if err != nil {
 		return actionsFail(err, http.MethodGet, jobPath(req.JobId)+"/logs")
@@ -980,7 +1065,14 @@ func streamActionsLog(w http.ResponseWriter, req *http.Request, d Deps) {
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
+	checked := time.Now()
 	for {
+		if time.Since(checked) >= eventsPingInterval {
+			if !d.Auth.Stands(req, p) {
+				return // signed out, revoked or suspended meanwhile
+			}
+			checked = time.Now()
+		}
 		if len(lines) > 0 || complete {
 			page := actionsDTOLogPage(lines, from, complete)
 			data, err := json.Marshal(page)

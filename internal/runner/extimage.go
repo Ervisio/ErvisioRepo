@@ -3,19 +3,11 @@ package runner
 import (
 	"archive/tar"
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"strings"
 	"sync"
-	"time"
-
-	"gitea.com/gitea/runner/act/common"
-	"gitea.com/gitea/runner/act/container"
-	"github.com/sirupsen/logrus"
-
-	"github.com/Ervisio/ErvisioRepo/internal/runner/report"
 )
 
 // extRecipe names the content of the extended image: change it whenever
@@ -23,12 +15,10 @@ import (
 const extRecipe = "1"
 
 const (
-	extRepo         = "ervisio-runner/ext"
-	extBaseLabel    = "dev.ervisio.runner.ext-base"
-	localBuildLimit = 30 * time.Minute
-	// localRetryAfter spaces out new attempts after a failed build, which
-	// would otherwise slow down every job of that image.
-	localRetryAfter = time.Hour
+	extRepo      = "ervisio-runner/ext"
+	extBaseLabel = "dev.ervisio.runner.ext-base"
+	// keepLabel spares an image from the daily prune of the installer.
+	keepLabel = "dev.ervisio.runner.keep"
 )
 
 // extPackages are packages of GitHub's hosted Ubuntu images that the act
@@ -89,119 +79,11 @@ type localImage struct {
 	repo  string // local repository of the tags
 	label string // image label holding the stamp: base image ID and version
 	// version names the content: change it whenever context changes, so
-	// that runners rebuild.
+	// that runners rebuild. Jobs use the image they have meanwhile.
 	version string
 	adds    string // what the image adds to its base, for the job log
 	// context returns the build context, Dockerfile included.
 	context func(base, stamp, user string) []contextFile
-}
-
-// localImages builds the local images of this machine, one at a time per
-// recipe and base image.
-type localImages struct {
-	mu     sync.Mutex
-	locks  map[string]*sync.Mutex
-	failed map[string]buildFailure
-}
-
-type buildFailure struct {
-	at  time.Time
-	err error
-}
-
-func newLocalImages() *localImages {
-	return &localImages{locks: map[string]*sync.Mutex{}, failed: map[string]buildFailure{}}
-}
-
-// prepare returns the tag of image built on base, building it once on this
-// machine and again when base changes. After a failure it does not try
-// again for localRetryAfter: a build would slow down every job of base.
-func (x *localImages) prepare(ctx context.Context, image localImage, base string, forcePull bool, rep *report.Reporter) (string, error) {
-	key := image.repo + " " + base
-	lock := x.lock(key)
-	lock.Lock()
-	defer lock.Unlock()
-	if f, ok := x.recentFailure(key); ok {
-		return "", fmt.Errorf("%w (build failed at %s, next attempt after %s)",
-			f.err, f.at.Format(time.TimeOnly), f.at.Add(localRetryAfter).Format(time.TimeOnly))
-	}
-	tag, err := x.ensure(ctx, image, base, forcePull, rep)
-	if err != nil && ctx.Err() == nil {
-		x.mu.Lock()
-		x.failed[key] = buildFailure{at: time.Now(), err: err}
-		x.mu.Unlock()
-	}
-	return tag, err
-}
-
-func (x *localImages) lock(key string) *sync.Mutex {
-	x.mu.Lock()
-	defer x.mu.Unlock()
-	l, ok := x.locks[key]
-	if !ok {
-		l = &sync.Mutex{}
-		x.locks[key] = l
-	}
-	return l
-}
-
-func (x *localImages) recentFailure(key string) (buildFailure, bool) {
-	x.mu.Lock()
-	defer x.mu.Unlock()
-	f, ok := x.failed[key]
-	return f, ok && time.Since(f.at) < localRetryAfter
-}
-
-func (x *localImages) ensure(ctx context.Context, image localImage, base string, forcePull bool, rep *report.Reporter) (string, error) {
-	out := &tailWriter{max: 15}
-	logger := logrus.New()
-	logger.SetOutput(out)
-	logger.SetFormatter(&logrus.TextFormatter{DisableTimestamp: true, DisableQuote: true})
-	ctx = common.WithLogger(ctx, logger)
-
-	if err := container.NewDockerPullExecutor(container.NewDockerPullExecutorInput{Image: base, ForcePull: forcePull})(ctx); err != nil {
-		return "", fmt.Errorf("pull %s: %w", base, err)
-	}
-	cli, err := container.GetDockerClient(ctx)
-	if err != nil {
-		return "", err
-	}
-	defer cli.Close()
-	img, err := cli.ImageInspect(ctx, base)
-	if err != nil {
-		return "", fmt.Errorf("inspect %s: %w", base, err)
-	}
-	stamp := img.ID + "/" + image.version
-	tag := localTag(image.repo, base)
-	if have, err := cli.ImageInspect(ctx, tag); err == nil && have.Config != nil && have.Config.Labels[image.label] == stamp {
-		return tag, nil
-	}
-
-	user := ""
-	if img.Config != nil {
-		user = img.Config.User
-	}
-	buildContext, err := dockerContext(image.context(base, stamp, user))
-	if err != nil {
-		return "", err
-	}
-	rep.Logf("Adding %s to %s as %s: once per runner machine, it takes a few minutes", image.adds, base, tag)
-	start := time.Now()
-	bctx, cancel := context.WithTimeout(ctx, localBuildLimit)
-	defer cancel()
-	err = container.NewDockerBuildExecutor(container.NewDockerBuildExecutorInput{
-		BuildContext: buildContext,
-		Dockerfile:   "Dockerfile",
-		ImageTag:     tag,
-	})(bctx)
-	if err != nil {
-		if tail := out.String(); tail != "" {
-			return "", fmt.Errorf("build: %w\n%s", err, tail)
-		}
-		return "", fmt.Errorf("build: %w", err)
-	}
-	rep.Logf("Image %s ready in %s", tag, time.Since(start).Round(time.Second))
-	return tag, nil
 }
 
 // localTag is the tag of the image of repo built on base.
@@ -216,7 +98,7 @@ func localTag(repo, base string) string {
 func extDockerfile(base, stamp, user string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "FROM %s\n", base)
-	fmt.Fprintf(&b, "LABEL dev.ervisio.runner.keep=\"true\" %s=%q\n", extBaseLabel, stamp)
+	fmt.Fprintf(&b, "LABEL %s=\"true\" %s=%q\n", keepLabel, extBaseLabel, stamp)
 	b.WriteString("USER root\n")
 	b.WriteString(`RUN set -e; command -v apt-get >/dev/null 2>&1 || exit 0; \
     export DEBIAN_FRONTEND=noninteractive; apt-get update; pkgs=; \

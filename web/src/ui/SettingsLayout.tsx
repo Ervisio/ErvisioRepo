@@ -1,32 +1,82 @@
-import { useBlocker } from "@tanstack/react-router";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { Link } from "@tanstack/react-router";
+import { Fragment, useContext, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { useT } from "../i18n/useT.ts";
 import { Button } from "./Button.tsx";
 import { Dialog, DialogClose } from "./Dialog.tsx";
 import { Icon, type IconName } from "./Icon.tsx";
 import { Input } from "./Input.tsx";
+import { LeaveGuard } from "./LeaveGuard.tsx";
+import { SettingsSlotContext } from "./shell/context.ts";
+import { useTrail, useTrailName, type TrailLink } from "./shell/trail.ts";
 
-// Settings layout (round 026 A): an optional header (avatar, name, scope, link), one sticky sub-navigation
-// of grouped sections (with a search box only when it is long), open sections titled on a rule, fields
-// with a dirty marker, the save row at the end of each section, option cards and a danger zone.
-// Used by account, repository, organization and instance settings.
+// Settings layout: the menu of the sections goes into the sidebar of the shell (into a select under 1000 px and on
+// phones), with a search over the single options; the page has open sections titled on a rule, fields with a dirty
+// marker, the save row at the end of each section, option cards and a danger zone. Used by account, repository,
+// organization and instance settings.
 
 /** `count` is a short text at the end of the item (a total, or a warning when `warn` is set). */
 export type SettingsNavItem = { id: string; label: string; icon: IconName; keywords?: string; danger?: boolean; count?: string; warn?: boolean };
-/** Who the settings belong to, above the menu. */
+/** Who the settings belong to, under the title of the menu. */
 export type SettingsHeader = { avatar: ReactNode; name: string; label: string; action?: ReactNode };
 export type SettingsNavGroup = { title: string; items: SettingsNavItem[] };
+/** An option the search finds: `link` when its section alone does not lead to it. */
+export type SettingsOption = { label: string; link?: TrailLink };
 // The router marks a link active on its own (by path prefix and search subset) and overrides aria-current, so links must match exactly.
-export type SettingsLinkProps = { className: string; "aria-current"?: "page"; activeOptions: { exact: true }; children: ReactNode };
+export type SettingsLinkProps = { className: string; "aria-current"?: "page"; activeOptions: { exact: true }; children: ReactNode; id?: string; onClick?: () => void };
+
+type Hit = { item: SettingsNavItem; option?: SettingsOption };
+
+const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/** Sections and options that hold every word typed: names first, then keywords. */
+function find(groups: SettingsNavGroup[], options: (id: string) => SettingsOption[], query: string): Hit[] {
+  const words = plain(query).split(/\s+/).filter(Boolean);
+  const has = (text: string) => words.every((w) => plain(text).includes(w));
+  const items = groups.flatMap((g) => g.items);
+  return [
+    ...items.filter((item) => has(item.label)).map((item) => ({ item })),
+    ...items.flatMap((item) => options(item.id).filter((o) => has(o.label) && !has(item.label)).map((option) => ({ item, option }))),
+    ...items.filter((item) => !has(item.label) && has(`${item.label} ${item.keywords ?? ""}`)).map((item) => ({ item })),
+  ];
+}
+
+/** The option chosen in the search, looked for in the section once it is on screen. */
+let wanted: string | undefined;
+const want = (label: string | undefined) => {
+  wanted = label;
+};
+
+/** Shows the option that was searched: scrolls to its row and lights it for a moment. */
+function useShowWanted(root: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const show = () => {
+      if (!wanted) return;
+      const label = wanted;
+      const at = [...el.querySelectorAll<HTMLElement>(".st-lb, .st-sh h2, .st-sh h3, label, h3")].find((x) => x.textContent === label);
+      if (!at) return;
+      want(undefined);
+      const row = at.closest<HTMLElement>(".st-row, .st-drow, .ui-field, .st-sec") ?? at;
+      row.scrollIntoView({ block: "center" });
+      row.classList.add("st-hit");
+      window.setTimeout(() => row.classList.remove("st-hit"), 2400);
+      row.querySelector<HTMLElement>("input, select, textarea, button, [tabindex]")?.focus({ preventScroll: true });
+    };
+    show();
+    // Sections load their data first: look again as they fill in.
+    const observer = new MutationObserver(show);
+    observer.observe(el, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [root]);
+}
 
 /**
- * Sub-navigation plus content. Sections are routes: `renderLink` returns the router link for an
- * item with the given props, so the kit does not need to know the URLs.
+ * The menu and the content. Sections are routes: `renderLink` returns the router link for an item with the given
+ * props, so the kit does not need to know the URLs. `options` names the options of a section for the search.
  */
-/** The search box only pays off on long menus. */
-const SEARCH_MIN_ITEMS = 13;
-
-export function SettingsLayout({ label, groups, active, renderLink, header, wide, children }: {
+export function SettingsLayout({ label, groups, active, renderLink, header, wide, options = () => [], children }: {
   label: string;
   groups: SettingsNavGroup[];
   active: string;
@@ -34,78 +84,146 @@ export function SettingsLayout({ label, groups, active, renderLink, header, wide
   header?: SettingsHeader;
   /** Lets the content use the whole width (dashboards and tables) instead of the 780 px column. */
   wide?: boolean;
+  options?: (id: string) => SettingsOption[];
   children: ReactNode;
 }) {
   const t = useT("ui");
+  const slot = useContext(SettingsSlotContext);
   const [query, setQuery] = useState("");
-  const q = query.trim().toLowerCase();
-  const shown = groups
-    .map((g) => ({ ...g, items: g.items.filter((it) => !q || `${it.label} ${it.keywords ?? ""}`.toLowerCase().includes(q)) }))
-    .filter((g) => g.items.length > 0);
-  const searchable = groups.reduce((n, g) => n + g.items.length, 0) >= SEARCH_MIN_ITEMS;
+  const main = useRef<HTMLDivElement>(null);
+  const base = useId();
+  useShowWanted(main);
+  const items = groups.flatMap((g) => g.items);
+  useTrailName(items.find((x) => x.id === active)?.label);
+
+  const searching = query.trim() !== "";
+  const search = (
+    <div className="st-q">
+      <Icon name="search" />
+      <Input label={t("settings.search")} hideLabel type="search" placeholder={t("settings.search")} value={query} onChange={(e) => setQuery(e.target.value)} />
+    </div>
+  );
+  const choose = (option?: SettingsOption) => {
+    want(option?.label);
+    setQuery("");
+  };
+  const hits = searching ? find(groups, options, query) : [];
+  const results = (
+    <ul className="st-hits" aria-label={t("settings.results")}>
+      {hits.map(({ item, option }) => {
+        const children = (
+          <span>
+            {option?.label ?? item.label}
+            {option && <small>{item.label}</small>}
+          </span>
+        );
+        return (
+          <li key={`${item.id} ${option?.label ?? ""}`}>
+            {option?.link ? (
+              <Link {...option.link} className="st-li" onClick={() => choose(option)}>{children}</Link>
+            ) : (
+              renderLink(item, { className: "st-li", activeOptions: { exact: true }, onClick: () => choose(option), children })
+            )}
+          </li>
+        );
+      })}
+      {hits.length === 0 && <li className="ui-note st-none" role="status">{t("settings.noMatch")}</li>}
+    </ul>
+  );
+  const link = (it: SettingsNavItem, id?: string) =>
+    renderLink(it, {
+      id,
+      className: it.danger ? "st-li dz" : "st-li",
+      "aria-current": it.id === active ? "page" : undefined,
+      activeOptions: { exact: true },
+      children: (
+        <>
+          <Icon name={it.icon} />
+          <span>{it.label}</span>
+          {it.count && <span className={it.warn ? "st-cnt st-cnt-w" : "st-cnt"}>{it.count}</span>}
+        </>
+      ),
+    });
+  const who = header && (
+    <div className="st-who">
+      {header.avatar}
+      <div>
+        <b>{header.name}</b>
+        <span>{header.label}</span>
+      </div>
+      {header.action}
+    </div>
+  );
+  const menu = (
+    <>
+      {who}
+      {search}
+      {searching ? (
+        results
+      ) : (
+        <nav aria-label={label}>
+          {groups.map((g) => (
+            <div key={g.title || g.items[0]?.id} role="group" aria-label={g.title || label}>
+              {g.title && <h3 aria-hidden="true">{g.title}</h3>}
+              {g.items.map((it) => <Fragment key={it.id}>{link(it)}</Fragment>)}
+            </div>
+          ))}
+        </nav>
+      )}
+    </>
+  );
+  // No room for the column: a native select. It follows the same links, which stay in the page, out of sight.
+  const picker = (
+    <div className="st-pick">
+      {who}
+      {search}
+      {searching ? (
+        results
+      ) : (
+        <select className="ui-input" aria-label={label} value={active} onChange={(e) => document.getElementById(`${base}${e.target.value}`)?.click()}>
+          {groups.map((g) => (
+            <optgroup key={g.title || g.items[0]?.id} label={g.title || t("settings.general")}>
+              {g.items.map((it) => <option key={it.id} value={it.id}>{it.count ? `${it.label} (${it.count})` : it.label}</option>)}
+            </optgroup>
+          ))}
+        </select>
+      )}
+      <div hidden>{items.map((it) => <Fragment key={it.id}>{link(it, `${base}${it.id}`)}</Fragment>)}</div>
+    </div>
+  );
   return (
     <div className={wide ? "st st-wide" : "st"}>
-      {header && (
-        <header className="st-ph">
-          {header.avatar}
-          <div className="st-ph-t">
-            <b>{header.name}</b>
-            <span>{header.label}</span>
-          </div>
-          {header.action && <div className="st-ph-a">{header.action}</div>}
-        </header>
-      )}
-      <nav className="st-sub" aria-label={label}>
-        {searchable && (
-          <div className="st-q">
-            <Icon name="search" />
-            <Input label={t("settings.search")} className="st-q-f" hideLabel type="search" placeholder={t("settings.search")} value={query} onChange={(e) => setQuery(e.target.value)} />
-          </div>
-        )}
-        {shown.map((g) => (
-          <div key={g.title || g.items[0]?.id} className="st-grp" role="group" aria-label={g.title || label}>
-            {g.title && <span className="st-gt" aria-hidden="true">{g.title}</span>}
-            {g.items.map((it) => (
-              <span key={it.id} className="st-li-w">
-                {renderLink(it, {
-                  className: it.danger ? "st-li dz" : "st-li",
-                  "aria-current": it.id === active ? "page" : undefined,
-                  activeOptions: { exact: true },
-                  children: (
-                    <>
-                      <Icon name={it.icon} />
-                      <span>{it.label}</span>
-                      {it.count && <span className={it.warn ? "st-cnt st-cnt-w" : "st-cnt"}>{it.count}</span>}
-                    </>
-                  ),
-                })}
-              </span>
-            ))}
-          </div>
-        ))}
-        {shown.length === 0 && <p className="ui-note st-none">{t("settings.noMatch")}</p>}
-      </nav>
-      <div className="st-main">{children}</div>
+      {slot.inSidebar ? slot.element && createPortal(menu, slot.element) : picker}
+      <div className="st-main" ref={main}>{children}</div>
     </div>
   );
 }
 
-/** One settings section: a title on a rule (optional hint and actions) over its rows or cards. The first one reads as the page title. */
-export function SettingsSection({ title, description, actions, children }: {
+/**
+ * One settings section: a title on a rule (optional hint and actions) over its rows or cards. A section named like
+ * the page does not repeat the title, which is in the header of the shell.
+ */
+export function SettingsSection({ title, titled: always = false, description, actions, children }: {
   title: string;
+  /** Shows the title even so: for a section that is not the first of its page. */
+  titled?: boolean;
   description?: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
 }) {
+  const now = useTrail().now;
+  const titled = always || now !== title;
   return (
-    <section className="st-sec">
-      <header className="st-sh">
-        <div>
-          <h2>{title}</h2>
-          {description && <p className="ui-note">{description}</p>}
-        </div>
-        {actions && <div className="st-sh-a">{actions}</div>}
-      </header>
+    <section className="st-sec" aria-label={titled ? undefined : title}>
+      {(titled || description || actions) && (
+        <header className="st-sh">
+          <div>
+            {titled && <h2>{title}</h2>}
+            {description && <p className="ui-note">{description}</p>}
+          </div>
+          {actions && <div className="st-sh-a">{actions}</div>}
+        </header>
+      )}
       <div className="st-body">{children}</div>
     </section>
   );
@@ -247,11 +365,6 @@ export function SaveBar<T extends Record<string, unknown>>({ draft, labels, onSa
   const t = useT("ui");
   const id = useId();
   const count = draft.dirty.length;
-  const blocker = useBlocker({
-    shouldBlockFn: () => draft.pendingNow(),
-    enableBeforeUnload: () => draft.pendingNow(),
-    withResolver: true,
-  });
   return (
     <>
       <div className="st-save" role="group" aria-labelledby={id}>
@@ -266,18 +379,7 @@ export function SaveBar<T extends Record<string, unknown>>({ draft, labels, onSa
           )}
         </span>
       </div>
-      <Dialog
-        open={blocker.status === "blocked"}
-        onOpenChange={(o) => { if (!o) blocker.reset?.(); }}
-        title={t("settings.leave.title")}
-        description={t("settings.leave.description")}
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => blocker.reset?.()}>{t("settings.leave.stay")}</Button>
-            <Button variant="danger" onClick={() => blocker.proceed?.()}>{t("settings.leave.go")}</Button>
-          </>
-        }
-      />
+      <LeaveGuard pending={draft.pendingNow} />
     </>
   );
 }

@@ -2,7 +2,7 @@ import { useRef } from "react";
 import { useDeleteAvatar, useUpdateProfile, useUploadAvatar, type User } from "../../api/identity.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Button, Input, SaveBar, Select, SettingRow, SettingsCard, SettingsSection, useDraft } from "../../ui/index.ts";
-import { Avatar } from "../../ui/shell/ConsoleShell.tsx";
+import { Avatar } from "../../ui/Avatar.tsx";
 import { useNotify } from "./common.tsx";
 import { ProfileDetailsSection } from "./ProfileDetails.tsx";
 

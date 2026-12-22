@@ -15,6 +15,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/git"
 	"github.com/Ervisio/ErvisioRepo/internal/gitstore"
 	"github.com/Ervisio/ErvisioRepo/internal/identity"
+	"github.com/Ervisio/ErvisioRepo/internal/protection"
 	"github.com/Ervisio/ErvisioRepo/internal/quota"
 	"github.com/Ervisio/ErvisioRepo/internal/repos"
 )
@@ -114,7 +115,7 @@ func (s *Service) copyRefs(ctx context.Context, who auth.Principal, parent, fork
 			pooled = false
 		}
 	}
-	sess, env, done, err := s.session(ctx, dst, who.Actor(), "web")
+	sess, env, done, err := s.session(ctx, dst, who.Actor(), protection.ProtocolFork)
 	if err != nil {
 		return err
 	}

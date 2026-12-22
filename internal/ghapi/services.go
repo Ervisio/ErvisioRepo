@@ -157,6 +157,8 @@ type Actions interface {
 	RawLog(ctx context.Context, who auth.Principal, owner, name string, jobID uuid.UUID) (io.ReadCloser, error)
 	CancelRun(ctx context.Context, who auth.Principal, owner, name string, runID uuid.UUID) error
 	RerunRun(ctx context.Context, who auth.Principal, owner, name string, runID uuid.UUID) (actions.Run, error)
+	RerunFailed(ctx context.Context, who auth.Principal, owner, name string, runID uuid.UUID) (actions.Run, error)
+	RerunJob(ctx context.Context, who auth.Principal, owner, name string, jobID uuid.UUID) (actions.Run, error)
 	Dispatch(ctx context.Context, who auth.Principal, owner, name, workflow, ref string, inputs map[string]any) (dbgen.ActionsRun, error)
 
 	RepoScope(ctx context.Context, who auth.Principal, owner, name, environment string) (actions.Scope, error)
@@ -179,8 +181,11 @@ type Actions interface {
 // storage) answers empty lists and 404.
 type Artifacts interface {
 	List(ctx context.Context, repoID uuid.UUID, f artifacts.ListFilter) ([]artifacts.Artifact, int64, error)
+	ListRun(ctx context.Context, repoID, runID uuid.UUID, attempt int32) ([]artifacts.Artifact, error)
 	Get(ctx context.Context, repoID uuid.UUID, id int64) (artifacts.Artifact, error)
 	DownloadURL(ctx context.Context, repoID uuid.UUID, id int64) (string, error)
+	Files(ctx context.Context, repoID uuid.UUID, id int64) ([]artifacts.File, int, error)
+	File(ctx context.Context, repoID uuid.UUID, id int64, path string) (artifacts.FileContent, error)
 	Delete(ctx context.Context, repoID uuid.UUID, id int64) error
 }
 

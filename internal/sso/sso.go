@@ -235,8 +235,8 @@ func SafeReturnTo(s string) string {
 
 // Begin starts a flow and returns the provider URL to redirect to and the
 // state to set with SetStateCookie. A link flow needs cur, the signed-in
-// session principal.
-func (m *Manager) Begin(ctx context.Context, name, mode string, cur *auth.Principal, returnTo string) (redirect, state string, err error) {
+// session principal. temporary asks for a session that ends with the browser.
+func (m *Manager) Begin(ctx context.Context, name, mode string, cur *auth.Principal, returnTo string, temporary bool) (redirect, state string, err error) {
 	if m == nil {
 		return "", "", ErrUnknownProvider
 	}
@@ -244,7 +244,7 @@ func (m *Manager) Begin(ctx context.Context, name, mode string, cur *auth.Princi
 	if !ok {
 		return "", "", ErrUnknownProvider
 	}
-	params := dbgen.InsertOIDCFlowParams{Provider: name, Mode: mode, ReturnTo: SafeReturnTo(returnTo)}
+	params := dbgen.InsertOIDCFlowParams{Provider: name, Mode: mode, ReturnTo: SafeReturnTo(returnTo), Persistent: !temporary}
 	switch mode {
 	case ModeLogin:
 	case ModeLink:
@@ -336,7 +336,10 @@ type claims struct {
 	emailVerified                          bool
 }
 
-// Complete finishes a flow: it checks the state against the cookie, takes
+// Complete finishes a flow. When it fails after the flow was found, the
+// result still holds ReturnTo, so that the sign-in page can go on from there.
+//
+// It checks the state against the cookie, takes
 // the stored flow, exchanges the code with the PKCE verifier, verifies the
 // ID token and its nonce, then signs in (or registers) or links.
 func (m *Manager) Complete(ctx context.Context, cb Callback) (Result, error) {
@@ -354,28 +357,29 @@ func (m *Manager) Complete(ctx context.Context, cb Callback) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("take oidc flow: %w", err)
 	}
+	res := Result{Mode: flow.Mode, ReturnTo: SafeReturnTo(flow.ReturnTo)}
 	if flow.Provider != cb.Provider || !m.now().Before(flow.ExpiresAt.Time) {
-		return Result{}, ErrInvalidState
+		return res, ErrInvalidState
 	}
 	if cb.ProviderError != "" || cb.Code == "" {
-		return Result{}, ErrProvider
+		return res, ErrProvider
 	}
 	// A link flow must come back to the same session that started it.
 	if flow.Mode == ModeLink && (cb.Current == nil || cb.Current.Method != auth.MethodSession ||
 		cb.Current.UserID != flow.UserID.UUID || cb.Current.SessionID != flow.SessionID.UUID) {
-		return Result{}, ErrLinkSession
+		return res, ErrLinkSession
 	}
 	cl, err := m.exchange(ctx, p, cb.Code, flow)
 	if err != nil {
-		return Result{}, err
+		return res, err
 	}
-	res := Result{Mode: flow.Mode, ReturnTo: SafeReturnTo(flow.ReturnTo)}
 	if flow.Mode == ModeLink {
 		return res, m.link(ctx, p, cl, flow.UserID.UUID, cb.Client)
 	}
+	cb.Client.Temporary = !flow.Persistent
 	lr, pending, err := m.login(ctx, p, cl, cb)
 	if err != nil {
-		return Result{}, err
+		return res, err
 	}
 	res.Login, res.Pending = lr, pending
 	return res, nil

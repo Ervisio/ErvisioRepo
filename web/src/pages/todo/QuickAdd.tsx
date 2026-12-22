@@ -9,7 +9,6 @@ import { Button, Dialog, DialogClose, Input, Select, useToast } from "../../ui/i
 import { useShellContext } from "../../ui/shell/nav.tsx";
 import { QuickHints } from "./bits.tsx";
 import { parseQuick } from "./parse.ts";
-import "./todo.css";
 
 const lastKey = "erepo.todo.lastBoard";
 

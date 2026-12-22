@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	"gitea.com/gitea/runner/act/common"
 
@@ -324,6 +325,30 @@ func gitOptions(token string) (fetchOptions git.FetchOptions, pullOptions git.Pu
 	return fetchOptions, pullOptions
 }
 
+// fetchTimeout bounds the update of an existing clone (Ervisio patch).
+const fetchTimeout = 5 * time.Minute
+
+// hasCommit reports whether ref is a full commit id the clone has (Ervisio
+// patch).
+func hasCommit(r *git.Repository, ref string) bool {
+	if len(ref) != 40 || !plumbing.IsHash(ref) {
+		return false
+	}
+	_, err := r.CommitObject(plumbing.NewHash(ref))
+	return err == nil
+}
+
+// resolvable reports whether the clone knows ref as a branch, a tag or a
+// commit (Ervisio patch).
+func resolvable(r *git.Repository, ref string) bool {
+	for _, name := range []string{ref, "refs/tags/" + ref, "refs/remotes/origin/" + ref} {
+		if _, err := r.ResolveRevision(plumbing.Revision(name)); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
 // NewGitCloneExecutor creates an executor to clone git repos
 func NewGitCloneExecutor(input NewGitCloneExecutorInput) common.Executor {
 	return func(ctx context.Context) error {
@@ -349,10 +374,22 @@ func NewGitCloneExecutor(input NewGitCloneExecutorInput) common.Executor {
 			pullOptions.InsecureSkipTLS = true
 		}
 
+		// Ervisio patch: a full commit id never moves, so a clone that has it
+		// needs no network; and when the remote cannot be reached the last
+		// known copy of a branch or tag is better than a failed job.
+		if reused && hasCommit(r, input.Ref) {
+			isOfflineMode = true
+		}
 		if !isOfflineMode {
-			err = r.Fetch(&fetchOptions)
+			fetchCtx, cancel := context.WithTimeout(ctx, fetchTimeout)
+			err = r.FetchContext(fetchCtx, &fetchOptions)
+			cancel()
 			if err != nil && !errors.Is(err, git.NoErrAlreadyUpToDate) {
-				return err
+				if !reused || ctx.Err() != nil || !resolvable(r, input.Ref) {
+					return err
+				}
+				logger.Warnf("could not update %s, using the copy of this machine: %v", input.URL, err)
+				isOfflineMode = true
 			}
 		}
 

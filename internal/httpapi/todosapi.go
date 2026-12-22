@@ -706,6 +706,16 @@ func (s *v1Server) PutOrgTodo(ctx context.Context, req v1gen.PutOrgTodoRequestOb
 	return v1gen.PutOrgTodo200JSONResponse{TodoBoardJSONResponse: out}, nil
 }
 
+// todoDrops reports whether saving next deletes an item or a category of
+// board.
+func todoDrops(board v1gen.TodoBoard, next v1gen.TodoBoardWrite) bool {
+	return slices.ContainsFunc(board.Items, func(old v1gen.TodoItem) bool {
+		return !slices.ContainsFunc(next.Items, func(i v1gen.TodoItemWrite) bool { return i.Id == old.Id })
+	}) || slices.ContainsFunc(board.Categories, func(old v1gen.TodoCategory) bool {
+		return !slices.ContainsFunc(next.Categories, func(c v1gen.TodoCategory) bool { return c.Id == old.Id })
+	})
+}
+
 func (s *v1Server) PutRepoTodo(ctx context.Context, req v1gen.PutRepoTodoRequestObject) (v1gen.PutRepoTodoResponseObject, error) {
 	scope, err := s.todoScope(ctx, req.Owner, req.Name, true)
 	if err != nil {
@@ -713,6 +723,15 @@ func (s *v1Server) PutRepoTodo(ctx context.Context, req v1gen.PutRepoTodoRequest
 	}
 	if detail := validateTodoBoard(req.Body); detail != "" {
 		return todoProblem(badRequest(detail)), nil
+	}
+	if !destructiveAllowed(ctx) {
+		view, err := scope.get(ctx)
+		if err != nil {
+			return todoFailure(err)
+		}
+		if todoDrops(view.Body.Board, *req.Body) {
+			return todoProblem(errDestructive), nil
+		}
 	}
 	out, err := scope.put(ctx, *req.Body)
 	if err != nil {

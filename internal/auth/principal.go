@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -33,7 +34,10 @@ type Principal struct {
 	Role      string
 	Method    string    // MethodSession or MethodToken
 	SessionID uuid.UUID // set when Method is MethodSession
-	TokenID   uuid.UUID // set when Method is MethodToken
+	// ConfirmedUntil is when a session has to prove again who is there
+	// before a sensitive change (MethodSession only), see Confirmed.
+	ConfirmedUntil time.Time
+	TokenID        uuid.UUID // set when Method is MethodToken
 	// Scopes are the scopes of the access token (MethodToken only).
 	Scopes []string
 	// ErvisioCodeDevice comes from the stored OAuth device registration.
@@ -59,6 +63,10 @@ type Principal struct {
 	// bounded by the grant's permissions and limited to the repositories
 	// it covers. Every other route refuses such tokens.
 	Connector *ConnectorGrant
+	// GitCredential is set for a temporary Git credential of a connection,
+	// next to its Connector: it opens one repository to the git transport
+	// and LFS, and nothing else.
+	GitCredential *GitCredential
 }
 
 // AppIdentity is an App authenticated with its JWT.
@@ -145,6 +153,13 @@ func (p Principal) HasScope(scope string) bool {
 	return false
 }
 
+// Confirmed reports whether the caller may make sensitive changes at now. Only
+// browser sessions have to confirm who is there: the other credentials were
+// given for what they do.
+func (p Principal) Confirmed(now time.Time) bool {
+	return p.Method != MethodSession || now.Before(p.ConfirmedUntil)
+}
+
 // Actor is the account a change made by the caller is attributed to: the
 // caller itself, or ervisio-actions[bot] for an Actions job token (whose
 // UserID stays uuid.Nil, so that it is anonymous outside its repository).
@@ -177,6 +192,14 @@ func (p Principal) WritesTo(repoID, ownerID uuid.UUID) bool {
 
 // IsAdmin reports whether the caller is an instance admin.
 func (p Principal) IsAdmin() bool { return p.Role == RoleAdmin }
+
+// IsStaff reports whether the caller belongs to the staff of the instance,
+// who may go past the limits set for everybody else. Today that means the
+// administrators; it is the one place to change when user groups arrive. An
+// access token or AI connection needs the admin scope as well.
+func (p Principal) IsStaff() bool {
+	return p.IsAdmin() && (p.Method != MethodToken || p.HasScope(ScopeAdmin))
+}
 
 type principalKey struct{}
 

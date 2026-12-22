@@ -428,6 +428,9 @@ func (s *v1Server) CreateOrgInvite(ctx context.Context, req v1gen.CreateOrgInvit
 	if req.Body == nil {
 		return badRequest("missing body"), nil
 	}
+	if req.Body.Role == v1gen.OrgRoleOwner && !destructiveAllowed(ctx) {
+		return errDestructive, nil // like a transfer: the organization can change hands
+	}
 	in := orgs.InviteInput{Email: req.Body.Email, Role: string(req.Body.Role)}
 	if req.Body.Teams != nil {
 		in.Teams = *req.Body.Teams

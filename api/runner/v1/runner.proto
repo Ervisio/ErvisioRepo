@@ -83,12 +83,17 @@ message DeclareRequest {
   // self_update is true when the runner can replace its own binary on
   // request (not in a container, not ephemeral).
   bool self_update = 5;
+  // build_cache is what the runner keeps of earlier jobs; unset by runners
+  // that do not know the build cache.
+  BuildCacheReport build_cache = 6;
 }
 
 message DeclareResponse {
   Runner runner = 1;
   // update is set when an admin asked the runner to update itself.
   RunnerUpdate update = 2;
+  // build_cache are the rules of the build cache in force.
+  BuildCacheRules build_cache = 3;
 }
 
 // RunnerUpdate asks the runner to update itself: it stops taking jobs,
@@ -159,6 +164,134 @@ message Task {
   // actions_url is the base URL remote actions (uses: owner/repo@ref) are
   // cloned from: the server proxy-cache, or https://github.com.
   string actions_url = 15;
+  // build_cache lets the job use the build cache of its repository on the
+  // runner; unset when it may not.
+  BuildCache build_cache = 16;
+}
+
+// BuildCache is the part of the build cache a job may use. The runner keeps
+// the download and compile caches of the tools, and build folders of the
+// workspace, by scope: a branch, a pull request, the tags.
+message BuildCache {
+  // repository_id (uuid) owns the cache: a runner never shares it with
+  // another repository.
+  string repository_id = 1;
+  // write_scope is where the job saves, empty when it must not save: what it
+  // ran cannot be trusted by other jobs.
+  string write_scope = 2;
+  // read_scopes are the scopes the job may start from, best first.
+  repeated string read_scopes = 3;
+  // job_key names the job within the repository (workflow, job, matrix).
+  string job_key = 4;
+  // folders are further folders of the workspace to keep, besides the ones
+  // the runner recognizes.
+  repeated string folders = 5;
+  BuildCacheLimits limits = 6;
+}
+
+message BuildCacheLimits {
+  // keep_seconds is how long a cache stays after its last use, 0 until it is
+  // removed.
+  int64 keep_seconds = 1;
+  // max_bytes bounds the cache of the repository on one runner, 0 without
+  // limit.
+  int64 max_bytes = 2;
+  // epoch grows when the caches of the repository are cleared: the ones
+  // saved before go, also on runners that are offline meanwhile.
+  int64 epoch = 3;
+}
+
+// BuildCacheUse is how a job used the build cache.
+message BuildCacheUse {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    // The job started from an earlier one (run_id, run_number, scope).
+    STATE_WARM = 1;
+    // There was nothing to start from (reason).
+    STATE_COLD = 2;
+    // The runner could not use the cache (reason).
+    STATE_OFF = 3;
+  }
+  State state = 1;
+  // reason: first, expired, cleared or space for a cold start; off (switched
+  // off on the runner), unsupported or error otherwise, with detail.
+  string reason = 2;
+  string detail = 3;
+  string run_id = 4;
+  int64 run_number = 5;
+  string scope = 6;
+  // bytes is the size of what the job started from.
+  int64 bytes = 7;
+  repeated BuildCachePart parts = 8;
+  // saved is true once the job stored its own additions, saved_bytes what
+  // they take.
+  bool saved = 9;
+  int64 saved_bytes = 10;
+  // read_only: the job may use the cache but saves nothing.
+  bool read_only = 11;
+  // workflow is the name of the workflow run_number belongs to.
+  string workflow = 12;
+}
+
+// BuildCachePart is the cache of a tool (cargo-registry, npm...) or a build
+// folder, by its path.
+message BuildCachePart {
+  string name = 1;
+  int64 bytes = 2;
+}
+
+// BuildCacheReport is everything a runner keeps.
+message BuildCacheReport {
+  // problem says why the runner keeps no build cache, empty when it does:
+  // "off", or a text.
+  string problem = 1;
+  int64 bytes = 2;
+  int64 limit_bytes = 3;
+  repeated BuildCacheEntry entries = 4;
+}
+
+message BuildCacheEntry {
+  // id names the entry on the runner.
+  string id = 1;
+  string repository_id = 2;
+  // kind is "tools" or "folders".
+  string kind = 3;
+  string scope = 4;
+  string job_key = 5;
+  int64 bytes = 6;
+  repeated BuildCachePart parts = 7;
+  google.protobuf.Timestamp saved_at = 8;
+  google.protobuf.Timestamp used_at = 9;
+  // run_id, run_number and workflow are the run that saved it last.
+  string run_id = 10;
+  int64 run_number = 11;
+  string workflow = 12;
+}
+
+// BuildCacheRules are the limits in force on the runner and the rules of the
+// repositories it reported.
+message BuildCacheRules {
+  // limit_bytes bounds the caches of all repositories together; when 0,
+  // limit_percent of the disk does.
+  int64 limit_bytes = 1;
+  int32 limit_percent = 2;
+  repeated BuildCacheRepository repositories = 3;
+}
+
+message BuildCacheRepository {
+  string repository_id = 1;
+  BuildCacheLimits limits = 2;
+  // forget: the repository was deleted or switched its cache off, so
+  // everything kept for it goes.
+  bool forget = 3;
+  // drop lists entries somebody deleted.
+  repeated BuildCacheDrop drop = 4;
+}
+
+message BuildCacheDrop {
+  string id = 1;
+  // saved_at is the version that was deleted: a newer one stays.
+  google.protobuf.Timestamp saved_at = 2;
 }
 
 message TaskNeed {
@@ -191,6 +324,23 @@ message UpdateTaskRequest {
   TaskState state = 1;
   // outputs are job outputs; the server keeps the first value of each key.
   map<string, string> outputs = 2;
+  // summaries are the step summaries (GITHUB_STEP_SUMMARY) that changed
+  // since the last accepted update, each with its whole content so far.
+  repeated StepSummary summaries = 3;
+  // infrastructure_failure is set with a failure result when the job never
+  // got to run its first step because of the machine (image pull, Docker):
+  // the server may queue it again.
+  string infrastructure_failure = 4;
+  // build_cache is set once the runner looked for the build cache of the
+  // job, and again when that changed.
+  BuildCacheUse build_cache = 5;
+}
+
+// StepSummary is the Markdown a step wrote to GITHUB_STEP_SUMMARY.
+message StepSummary {
+  // step_index is the position of the step in the job, from 0.
+  int32 step_index = 1;
+  string content = 2;
 }
 
 message UpdateTaskResponse {
@@ -229,6 +379,9 @@ message HeartbeatRequest {
   // update_error_version failed (short text, no secrets).
   string update_error = 4;
   string update_error_version = 5;
+  // build_cache is sent when it changed since the last accepted report, and
+  // now and then.
+  BuildCacheReport build_cache = 6;
 }
 
 // RunnerMetrics is the resource usage of the runner machine, sent on
@@ -266,6 +419,9 @@ message HeartbeatResponse {
   bool paused = 2;
   // update is set while an admin-requested update is pending.
   RunnerUpdate update = 3;
+  // build_cache are the rules of the build cache in force, for runners that
+  // keep one.
+  BuildCacheRules build_cache = 4;
 }
 
 message RequestDeviceRequest {

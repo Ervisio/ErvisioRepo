@@ -78,13 +78,16 @@ func reposFail(err error, method, suffix string) (repoResponse, error) {
 			url.PathEscape(mv.Name) + suffix}, nil
 	}
 	var ve *repos.ValidationError
+	var denied *auth.ConnectorDenied
 	switch {
 	case errors.As(err, &ve):
 		return badRequest(err.Error()), nil
+	case errors.As(err, &denied):
+		return problemResponse{status: denied.Status, detail: denied.Msg}, nil
 	case errors.Is(err, repos.ErrNotFound):
 		return problemResponse{status: http.StatusNotFound, detail: err.Error()}, nil
 	case errors.Is(err, repos.ErrForbidden):
-		return problemResponse{status: http.StatusForbidden, detail: err.Error()}, nil
+		return problemResponse{status: http.StatusForbidden, detail: refusedDetail(err)}, nil
 	case errors.Is(err, repos.ErrNameTaken), quota.IsExceeded(err):
 		return problemResponse{status: http.StatusConflict, detail: err.Error()}, nil
 	case errors.Is(err, gitstore.ErrBusy), errors.Is(err, gitstore.ErrCold):
@@ -134,7 +137,16 @@ func repoDTO(ctx context.Context, r repos.Repo, size repos.Footprint) v1gen.Repo
 		DefaultBranch: r.DefaultBranch, StorageState: state, SizeBytes: gitSize, TotalSizeBytes: size.Total(),
 		Sizes:      sizesDTO(size),
 		StarsCount: r.StarsCount, Starred: r.Starred, Permission: v1gen.Permission(r.Permission.String()),
-		AvatarUrl: r.AvatarURL, OwnerAvatarUrl: r.OwnerAvatarURL, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+		AvatarUrl: r.AvatarURL, OwnerAvatarUrl: r.OwnerAvatarURL, HiddenSections: sectionsDTO(r.HiddenSections),
+		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+}
+
+func sectionsDTO(names []string) v1gen.RepoHiddenSections {
+	out := make(v1gen.RepoHiddenSections, 0, len(names))
+	for _, n := range names {
+		out = append(out, v1gen.RepoSection(n))
+	}
+	return out
 }
 
 func sizesDTO(f repos.Footprint) v1gen.RepoSizes {
@@ -367,6 +379,13 @@ func (s *v1Server) UpdateRepo(ctx context.Context, req v1gen.UpdateRepoRequestOb
 	if req.Body.Visibility != nil {
 		v := string(*req.Body.Visibility)
 		in.Visibility = &v
+	}
+	if req.Body.HiddenSections != nil {
+		names := make([]string, 0, len(*req.Body.HiddenSections))
+		for _, n := range *req.Body.HiddenSections {
+			names = append(names, string(n))
+		}
+		in.HiddenSections = &names
 	}
 	r, err := s.repos.Update(ctx, principal(ctx), req.Owner, req.Name, in, clientOf(ctx))
 	if err != nil {

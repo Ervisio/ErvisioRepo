@@ -162,6 +162,12 @@ if [ $uninstall -eq 1 ]; then
     systemctl_ daemon-reload 2>/dev/null || true
   fi
   rm -f "$bin"
+  if [ -s "$data_dir/build-cache-id" ] && command -v docker >/dev/null 2>&1; then
+    cache_name="ervisio-runner-cache-$(cat "$data_dir/build-cache-id")"
+    docker rm -f "$cache_name" >/dev/null 2>&1 || true
+    docker volume rm "$cache_name" >/dev/null 2>&1 || true
+    docker images -q ervisio-runner/cache-helper 2>/dev/null | xargs -r docker rmi -f >/dev/null 2>&1 || true
+  fi
   rm -rf "$cfg_dir" "$data_dir"
   if [ $root -eq 1 ] && id "$SVC_USER" >/dev/null 2>&1; then
     userdel "$SVC_USER" 2>/dev/null || true
@@ -432,13 +438,22 @@ WantedBy=default.target
 UNIT
 fi
 
+# Configurations written before 1.34 give every job 2 CPUs and 4 GB, also on
+# larger machines, and an upgrade keeps the configuration as it is.
+if [ "$mode" = upgrade ] && grep -Eq '^cpus *= *"2"' "$cfg" 2>/dev/null && grep -Eq '^memory *= *"4g"' "$cfg" 2>/dev/null; then
+  say "Note: $cfg limits each job to 2 CPUs and 4 GB, the old defaults."
+  echo "    To use the whole machine set cpus = \"auto\" and memory = \"auto\" there, then restart the service."
+fi
+
 # ---- Docker cleanup timer (root, Docker backend) ----
-# Daily: images, containers, networks and build cache unused for 7 days,
-# unused anonymous volumes, and runner caches/workspaces untouched for 14
-# days. When the Docker data root is below 15% free it also drops every
-# unused image regardless of age. Images of running containers are never
-# touched (prune skips them), nor images labelled dev.ervisio.runner.keep=true
-# (built on the machine, e.g. for a custom runner label). Logs go to the journal.
+# Daily: containers, networks and build cache unused for 7 days, unnamed
+# volumes of deleted containers, images pulled or built more than 7 days ago,
+# job caches and workspaces untouched for 14 days. When the Docker data root
+# is below 15% free it also drops the other images regardless of age. Spared
+# are the images of containers, those labelled dev.ervisio.runner.keep=true
+# (built on the machine) and those the runner lists in $data_dir/keep-images:
+# the ones of its labels and the ones a job used in the last 7 days. Docker
+# itself only knows when an image was pulled, not when it was last used.
 if [ $root -eq 1 ] && [ $host -eq 0 ]; then
   mkdir -p "$(dirname "$PRUNE_SCRIPT")"
   cat > "$PRUNE_SCRIPT" <<PRUNE
@@ -447,22 +462,54 @@ if [ $root -eq 1 ] && [ $host -eq 0 ]; then
 set -u
 data_dir="$data_dir"
 command -v docker >/dev/null 2>&1 || { echo "docker not found, nothing to prune"; exit 0; }
+keep="\$data_dir/keep-images"
+
+# in_use NAME: the runner lists the image. Read again for every image: a job
+# may have asked for one since the prune began.
+in_use() {
+  [ -f "\$keep" ] && awk -v n="\$1" '\$2 == n { found = 1 } END { exit !found }' "\$keep"
+}
+
+# prune_images SECONDS: delete the images that are not spared and arrived
+# more than SECONDS ago. Docker refuses the ones a container uses.
+prune_images() {
+  docker image ls -q --no-trunc | sort -u | while read -r id; do
+    info=\$(docker image inspect -f '{{json .Metadata.LastTagTime}}|{{json .Created}}|{{range .RepoTags}}{{.}} {{end}}|{{range .RepoDigests}}{{.}} {{end}}|{{json .Config.Labels}}' "\$id" 2>/dev/null) || continue
+    tagged=\${info%%|*}; info=\${info#*|}
+    created=\${info%%|*}; info=\${info#*|}
+    tags=\${info%%|*}; info=\${info#*|}
+    digests=\${info%%|*}; labels=\${info#*|}
+    case "\$labels" in *'"dev.ervisio.runner.keep":"true"'*) continue ;; esac
+    case "\$tagged" in '"0001'*|null|'') tagged=\$created ;; esac
+    at=\$(date -d "\$(echo "\$tagged" | tr -d '"')" +%s 2>/dev/null) || continue
+    [ "\$1" -gt 0 ] && [ \$((\$(date +%s) - at)) -lt "\$1" ] && continue
+    for n in \$tags \$digests; do in_use "\$n" && continue 2; done
+    for n in \${tags:-\$id}; do
+      docker image rm "\$n" >/dev/null 2>&1 && echo "deleted image \$n"
+    done
+  done
+}
+
 echo "pruning Docker objects unused for 7 days"
-docker system prune -af --filter until=168h --filter "label!=dev.ervisio.runner.keep=true"
+docker container prune -f --filter until=168h
+docker network prune -f --filter until=168h
+docker builder prune -af --filter until=168h 2>/dev/null || true
+prune_images 604800
 docker volume prune -f
 root=\$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)
 [ -d "\$root" ] || root=/
 free=\$(df -P "\$root" | awk 'NR==2 { gsub("%", "", \$5); print 100 - \$5 }')
 echo "free space on \$root: \${free}%"
 if [ -n "\$free" ] && [ "\$free" -lt 15 ]; then
-  echo "below 15% free: pruning every unused image and the build cache"
-  docker system prune -af --filter "label!=dev.ervisio.runner.keep=true"
+  echo "below 15% free: pruning every image the runner does not list and the build cache"
+  prune_images 0
   docker builder prune -af 2>/dev/null || true
 fi
 for d in "\$data_dir/cache" "\$data_dir/host"; do
   [ -d "\$d" ] || continue
   echo "removing entries of \$d untouched for 14 days"
-  find "\$d" -mindepth 1 -maxdepth 1 -mtime +14 -exec rm -rf {} +
+  # The runner looks after its build cache itself.
+  find "\$d" -mindepth 1 -maxdepth 1 ! -name build-cache -mtime +14 -exec rm -rf {} +
 done
 exit 0
 PRUNE

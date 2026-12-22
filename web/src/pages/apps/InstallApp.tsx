@@ -1,9 +1,10 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { isUnconfirmed } from "../../api/http.ts";
 import { useApp, useInstallApp, useInstallTargets, type App, type AppInstallTarget, type RepositorySelection } from "../../api/apps.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Button, Page } from "../../ui/index.ts";
-import { Avatar } from "../../ui/shell/ConsoleShell.tsx";
+import { Avatar } from "../../ui/Avatar.tsx";
 import { useNotify } from "../account/common.tsx";
 import { useProblemText } from "../auth/useProblemText.ts";
 import { Gate } from "../code/common.tsx";
@@ -65,7 +66,7 @@ function InstallForm({ app }: { app: App }) {
           if (res.installation.account.kind === "org") void navigate({ to: "/orgs/$org", params: { org: res.installation.account.name }, search: { tab: "installations", installation: id } });
           else void navigate({ to: "/settings", search: { section: "installations", installation: id } });
         },
-        onError: (e) => setError(problem(e)),
+        onError: (e) => { if (!isUnconfirmed(e)) setError(problem(e)); },
       },
     );
   }

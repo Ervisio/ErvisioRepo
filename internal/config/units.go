@@ -26,6 +26,9 @@ var sizeUnits = []struct {
 // ParseSize parses a human-readable size.
 func ParseSize(s string) (Size, error) {
 	in := strings.ToUpper(strings.TrimSpace(s))
+	if in == "0" {
+		return 0, nil // the same in every unit, and what people write for "no limit"
+	}
 	for _, u := range sizeUnits {
 		num, ok := strings.CutSuffix(in, u.suffix)
 		if !ok {

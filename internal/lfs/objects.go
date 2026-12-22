@@ -44,7 +44,10 @@ func canWrite(repo repos.Repo, who auth.Principal) bool {
 
 // canAdmin reports whether the caller may break other users' locks.
 func canAdmin(repo repos.Repo, who auth.Principal) bool {
-	return (authz.Allowed(repo.Permission, authz.ActSettings) || who.IsAdmin()) && canWrite(repo, who)
+	if who.Connector != nil && !who.AllowsDestructive() {
+		return false
+	}
+	return (authz.Allowed(repo.Permission, authz.ActSettings) || who.IsAdmin() && who.Connector == nil) && canWrite(repo, who)
 }
 
 // lookup returns the row of oid in repo, or errNotFound.

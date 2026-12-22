@@ -54,12 +54,12 @@ func TestSecAuthOIDCLinkRequiresSession(t *testing.T) {
 	bob := e.password(t, "bob")
 	claims := subject("idp-alice", "alice", "alice@example.com", true)
 
-	if _, _, err := e.m.Begin(ctx, "corp", ModeLink, nil, "/"); !errors.Is(err, ErrLinkSession) {
+	if _, _, err := e.m.Begin(ctx, "corp", ModeLink, nil, "/", false); !errors.Is(err, ErrLinkSession) {
 		t.Fatalf("anonymous link: %v", err)
 	}
 	tok := alice
 	tok.Method, tok.SessionID, tok.TokenID = auth.MethodToken, [16]byte{}, [16]byte{1}
-	if _, _, err := e.m.Begin(ctx, "corp", ModeLink, &tok, "/"); !errors.Is(err, ErrLinkSession) {
+	if _, _, err := e.m.Begin(ctx, "corp", ModeLink, &tok, "/", false); !errors.Is(err, ErrLinkSession) {
 		t.Fatalf("token link: %v", err)
 	}
 	// Callback without session, with another user, with another session

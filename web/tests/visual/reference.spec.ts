@@ -57,12 +57,8 @@ async function open(page: Page, path: string, layout: string) {
   await page.evaluate(() => document.fonts.ready);
 }
 
-// Reference coverage (design/DESIGN.md): layout A at 1280x800 and 390x844, B and C at 1280 only.
-const cases = [
-  { layout: "console", projects: ["desktop", "mobile"] },
-  { layout: "foglio", projects: ["desktop"] },
-  { layout: "corsie", projects: ["desktop"] },
-];
+// Reference coverage (design/DESIGN.md): the Console at 1280x800 and 390x844.
+const cases = [{ layout: "console", projects: ["desktop", "mobile"] }];
 const pages = [
   { name: "home", path: "/", ready: "Online" },
   { name: "storage", path: "/admin/storage", ready: "Policies" },

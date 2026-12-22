@@ -1,7 +1,6 @@
 package mcp
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -15,7 +14,7 @@ import (
 
 // apiRequestTool is the generic fallback on /api/v1.
 func apiRequestTool() *tool {
-	return &tool{name: "api_request", title: "Call the REST API", always: true,
+	return &tool{name: "api_request", title: "Call the REST API", always: true, mayDestroy: true,
 		desc: "Call the ErvisioRepo REST API (/api/v1) for what no other tool covers, e.g. " +
 			"GET /repos/{owner}/{name}/pulls/{number}/files. Same permissions as the other tools; credentials, " +
 			"account security and secret values are never reachable, and DELETE needs destructive actions.",
@@ -53,7 +52,7 @@ func apiRequest(c *call, a args) (any, error) {
 	}
 	var denied *auth.ConnectorDenied
 	if err := auth.ConnectorCheck(c.p, method, clean); errors.As(err, &denied) {
-		return nil, c.deniedError(denied.Msg + ".")
+		return nil, c.refused(denied)
 	}
 	q, err := url.ParseQuery(rawQuery)
 	if err != nil {
@@ -74,25 +73,25 @@ func apiRequest(c *call, a args) (any, error) {
 		return nil, err
 	}
 	if !r.ok() {
-		return nil, c.problem(r)
+		return nil, c.fail(escaped, r)
 	}
 	out := map[string]any{"status": r.status}
 	if len(r.body) == 0 {
 		return out, nil
 	}
 	if v, err := compact(r.body); err == nil {
-		b, _ := json.Marshal(v)
+		b, _ := marshal(v)
 		if len(b) <= maxOutput {
-			out["body"] = json.RawMessage(b)
+			out["body"] = v
 			return out, nil
 		}
-		text, _ := clip(string(b), maxOutput)
+		text, _ := clip(b, maxOutput)
 		out["body_text"] = text
 	} else {
 		text, _ := clip(string(r.body), maxOutput)
 		out["body_text"] = text
 	}
-	out["notice"] = "the answer was cut at 256 KiB; ask for a smaller page"
+	out["notice"] = "the answer was cut at 128 KiB; ask for a smaller page"
 	return out, nil
 }
 

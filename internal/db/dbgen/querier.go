@@ -37,7 +37,7 @@ type Querier interface {
 	// @since), for the admin overview chart. Failed and timed out jobs count as
 	// failures; cancelled and skipped jobs are left out.
 	AdminActionsJobBuckets(ctx context.Context, arg AdminActionsJobBucketsParams) ([]AdminActionsJobBucketsRow, error)
-	AdminGetUser(ctx context.Context, username string) (AdminGetUserRow, error)
+	AdminGetUser(ctx context.Context, arg AdminGetUserParams) (AdminGetUserRow, error)
 	// Totals shown in the admin navigation.
 	AdminInstanceCounts(ctx context.Context) (AdminInstanceCountsRow, error)
 	// Invites newest first, with the names of their creator and user.
@@ -69,13 +69,18 @@ type Querier interface {
 	// Counts a committed ref update; returns what the refs event carries.
 	BumpRepoRefs(ctx context.Context, id uuid.UUID) (BumpRepoRefsRow, error)
 	CancelImport(ctx context.Context, id uuid.UUID) (int64, error)
+	// A finished job goes along into a partial re-run: same outcome, outputs
+	// and check run, log and steps read from the original.
+	CarryActionsJob(ctx context.Context, arg CarryActionsJobParams) error
 	// ---- commit author addresses ----
 	// The addresses already asked to the provider at host.
 	CheckedExternalAccountEmails(ctx context.Context, arg CheckedExternalAccountEmailsParams) ([]string, error)
 	// Takes the oldest queued job a runner can run: every runs-on label among
 	// the runner labels (match_labels), the repository inside the runner scope and the matrix
 	// max-parallel not reached. A runner started for one job (job_id) takes
-	// only that one.
+	// only that one. The runner that lost a job leaves its retry to the others
+	// for a minute. A runner without the build cache of the repository leaves a
+	// job, for warm_wait after it was queued, to an idle runner that has it.
 	ClaimActionsJob(ctx context.Context, arg ClaimActionsJobParams) (ActionsJob, error)
 	// Takes the on-demand runners to start now: enabled, not paused, not seen
 	// since seen_before and needed by a queued job in their scope. A job that
@@ -89,6 +94,8 @@ type Querier interface {
 	ClaimOutboxEvents(ctx context.Context, lim int32) ([]ClaimOutboxEventsRow, error)
 	// The runner of the build took its job.
 	ClaimedActionsCodeBuildBuild(ctx context.Context, arg ClaimedActionsCodeBuildBuildParams) error
+	// Everything the runners saved for the repository until now is to go.
+	ClearActionsBuildCaches(ctx context.Context, arg ClearActionsBuildCachesParams) error
 	ClearActionsCodeBuildError(ctx context.Context) error
 	// The runner reports the target version: the update is done.
 	ClearActionsRunnerUpdate(ctx context.Context, arg ClearActionsRunnerUpdateParams) error
@@ -105,7 +112,15 @@ type Querier interface {
 	CompleteActionsJob(ctx context.Context, arg CompleteActionsJobParams) error
 	// Steps left open when a job ends are closed with the job.
 	CompleteOpenActionsSteps(ctx context.Context, arg CompleteOpenActionsStepsParams) error
+	// The user proved again who they are.
+	ConfirmSession(ctx context.Context, arg ConfirmSessionParams) (int64, error)
 	ConfirmTOTP(ctx context.Context, arg ConfirmTOTPParams) (int64, error)
+	// Whether a sign-in of the client is still valid.
+	ConnectorGrantSignedIn(ctx context.Context, grantID uuid.UUID) (bool, error)
+	// Whether a sign-in of a connection was not revoked.
+	ConnectorSignInStands(ctx context.Context, arg ConnectorSignInStandsParams) (bool, error)
+	// Whether the connection wrote one of the commits.
+	ConnectorWroteCommit(ctx context.Context, arg ConnectorWroteCommitParams) (bool, error)
 	ConsumeActionsRunnerDevice(ctx context.Context, id uuid.UUID) error
 	ConsumeDeviceCode(ctx context.Context, arg ConsumeDeviceCodeParams) error
 	ConsumeInvite(ctx context.Context, arg ConsumeInviteParams) (ConsumeInviteRow, error)
@@ -114,6 +129,9 @@ type Querier interface {
 	// Deletes and returns a token; the caller checks expires_at.
 	ConsumeOneTimeToken(ctx context.Context, arg ConsumeOneTimeTokenParams) (ConsumeOneTimeTokenRow, error)
 	CountActionsExternalRuns(ctx context.Context, arg CountActionsExternalRunsParams) (int64, error)
+	// Queued jobs older than a job that one of the given runners would take
+	// before it.
+	CountActionsJobsAhead(ctx context.Context, arg CountActionsJobsAheadParams) (int64, error)
 	CountActionsRuns(ctx context.Context, arg CountActionsRunsParams) (int64, error)
 	CountActiveAdmins(ctx context.Context) (int64, error)
 	CountAppInstallations(ctx context.Context, appID uuid.UUID) (int64, error)
@@ -122,8 +140,10 @@ type Querier interface {
 	CountCheckRuns(ctx context.Context, arg CountCheckRunsParams) (int64, error)
 	CountCheckSuites(ctx context.Context, arg CountCheckSuitesParams) (int64, error)
 	CountCommitStatuses(ctx context.Context, arg CountCommitStatusesParams) (int64, error)
+	CountConnectorGrantsOfApp(ctx context.Context, arg CountConnectorGrantsOfAppParams) (int64, error)
 	CountErvisioCodePendingInvitations(ctx context.Context, recipientID uuid.UUID) (int64, error)
 	CountExploreRepos(ctx context.Context, pattern string) (int64, error)
+	CountGitCredentials(ctx context.Context, grantID uuid.UUID) (int64, error)
 	CountGitHubConnectionLinks(ctx context.Context, connectionID uuid.UUID) (int64, error)
 	CountHotCacheRepos(ctx context.Context, arg CountHotCacheReposParams) (int64, error)
 	// Repositories (existing or not yet collected) that reference an object.
@@ -160,6 +180,7 @@ type Querier interface {
 	CountSuiteRuns(ctx context.Context, suiteIds []uuid.UUID) ([]CountSuiteRunsRow, error)
 	CountTeamsInOrg(ctx context.Context, arg CountTeamsInOrgParams) (int64, error)
 	CountUnreadNotifications(ctx context.Context, userID uuid.UUID) (int64, error)
+	CountUnreadTokenNotices(ctx context.Context, arg CountUnreadTokenNoticesParams) (int64, error)
 	CountUserActionsRuns(ctx context.Context, arg CountUserActionsRunsParams) (int64, error)
 	// Events of one actor since since per hour of the day in time zone tz, readable repositories only.
 	CountUserActivityHours(ctx context.Context, arg CountUserActivityHoursParams) ([]CountUserActivityHoursRow, error)
@@ -180,12 +201,14 @@ type Querier interface {
 	CountUsers(ctx context.Context) (int64, error)
 	CountWebAuthnCredentials(ctx context.Context, userID uuid.UUID) (int64, error)
 	// ---- artifacts ----
-	// Creates an artifact, or restarts an upload not finalized yet. A
-	// finalized artifact of the same name returns no row.
+	// Creates an artifact of a run attempt, or restarts an upload not finalized
+	// yet or left by a job that was lost and runs again. Any other finalized
+	// artifact of the same name returns no row.
 	CreateActionsArtifact(ctx context.Context, arg CreateActionsArtifactParams) (ActionsArtifact, error)
 	CreateErvisioCodeShare(ctx context.Context, arg CreateErvisioCodeShareParams) (CreateErvisioCodeShareRow, error)
 	CreateLFSLock(ctx context.Context, arg CreateLFSLockParams) (LfsLock, error)
 	DatabaseSize(ctx context.Context) (int64, error)
+	DecideAccessRequest(ctx context.Context, arg DecideAccessRequestParams) (int64, error)
 	DecideActionsRunnerDevice(ctx context.Context, arg DecideActionsRunnerDeviceParams) error
 	DecideDeviceCode(ctx context.Context, arg DecideDeviceCodeParams) error
 	DeclareActionsRunner(ctx context.Context, arg DeclareActionsRunnerParams) (ActionsRunner, error)
@@ -199,6 +222,7 @@ type Querier interface {
 	// ---- schedules ----
 	DeleteActionsSchedules(ctx context.Context, repoID uuid.UUID) error
 	DeleteActionsSecret(ctx context.Context, arg DeleteActionsSecretParams) (int64, error)
+	DeleteActionsStepSummaries(ctx context.Context, jobID uuid.UUID) error
 	DeleteActionsUploadParts(ctx context.Context, owner string) error
 	DeleteActionsVariable(ctx context.Context, arg DeleteActionsVariableParams) (int64, error)
 	DeleteApp(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
@@ -207,16 +231,21 @@ type Querier interface {
 	DeleteBranchProtection(ctx context.Context, arg DeleteBranchProtectionParams) (int64, error)
 	DeleteConnectorClient(ctx context.Context, clientID string) (DeleteConnectorClientRow, error)
 	DeleteConnectorGrant(ctx context.Context, id uuid.UUID) (int64, error)
+	DeleteConnectorTokenFamily(ctx context.Context, arg DeleteConnectorTokenFamilyParams) error
 	// Removes a network without members (its pool can then be trashed).
 	DeleteEmptyForkNetwork(ctx context.Context, id uuid.UUID) (int64, error)
 	DeleteErvisioCodeDevice(ctx context.Context, arg DeleteErvisioCodeDeviceParams) (int64, error)
 	DeleteExpiredActionsRegistrationTokens(ctx context.Context) error
 	DeleteExpiredActionsRunnerDevices(ctx context.Context, before pgtype.Timestamptz) error
+	// Connections that expired before `before`: nobody renewed them.
+	DeleteExpiredConnectorGrants(ctx context.Context, before pgtype.Timestamptz) (int64, error)
 	DeleteExpiredConnectorTokens(ctx context.Context, connectorGrantID uuid.NullUUID) error
 	// Keeps expired rows for an hour, so that a late poll still gets
 	// expired_token instead of an unknown code.
 	DeleteExpiredDeviceCodes(ctx context.Context) (int64, error)
 	DeleteExpiredErvisioCodeProposals(ctx context.Context) (int64, error)
+	// Kept for a day after their expiry, to say so instead of "unknown".
+	DeleteExpiredGitCredentials(ctx context.Context) (int64, error)
 	DeleteExpiredInstallationTokens(ctx context.Context, before pgtype.Timestamptz) (int64, error)
 	DeleteExpiredLFSTokens(ctx context.Context, before pgtype.Timestamptz) (int64, error)
 	DeleteExpiredMFAChallenges(ctx context.Context) (int64, error)
@@ -228,8 +257,11 @@ type Querier interface {
 	// Presences not heard from since sqlc.arg(before), at most max_rows of them.
 	DeleteExpiredPresence(ctx context.Context, arg DeleteExpiredPresenceParams) ([]DeleteExpiredPresenceRow, error)
 	DeleteExpiredRefreshTokens(ctx context.Context) (int64, error)
-	DeleteExpiredSessions(ctx context.Context, idleBefore pgtype.Timestamptz) (int64, error)
+	DeleteExpiredSessions(ctx context.Context, arg DeleteExpiredSessionsParams) (int64, error)
 	DeleteExpiredTokens(ctx context.Context, before pgtype.Timestamptz) (int64, error)
+	DeleteExpiredTrustedDevices(ctx context.Context, createdBefore pgtype.Timestamptz) (int64, error)
+	DeleteGitCredentialsOfFamily(ctx context.Context, arg DeleteGitCredentialsOfFamilyParams) error
+	DeleteGitCredentialsOfGrant(ctx context.Context, grantID uuid.UUID) error
 	DeleteGitHubConnection(ctx context.Context, id uuid.UUID) (int64, error)
 	DeleteGitHubSyncLinkByRepo(ctx context.Context, repoID uuid.UUID) (int64, error)
 	DeleteGitHubSyncRef(ctx context.Context, arg DeleteGitHubSyncRefParams) error
@@ -246,12 +278,20 @@ type Querier interface {
 	DeleteLFSLock(ctx context.Context, arg DeleteLFSLockParams) (int64, error)
 	DeleteLFSObject(ctx context.Context, arg DeleteLFSObjectParams) (DeleteLFSObjectRow, error)
 	DeleteLabel(ctx context.Context, arg DeleteLabelParams) (int64, error)
+	// Makes room for a final state in a context that reached its limit: the
+	// newest status goes, when it is a pending one.
+	DeleteLastPendingCommitStatus(ctx context.Context, arg DeleteLastPendingCommitStatusParams) (int64, error)
 	DeleteMFAChallenge(ctx context.Context, id uuid.UUID) error
 	DeleteMilestone(ctx context.Context, arg DeleteMilestoneParams) (int64, error)
+	// The entries a runner does not report any more, as "<repository>/<entry>".
+	DeleteMissingActionsBuildCaches(ctx context.Context, arg DeleteMissingActionsBuildCachesParams) error
 	DeleteOAuthApp(ctx context.Context, id uuid.UUID) (int64, error)
 	DeleteOAuthAppOfApp(ctx context.Context, id uuid.UUID) error
 	DeleteOAuthAppSecret(ctx context.Context, arg DeleteOAuthAppSecretParams) (int64, error)
 	DeleteOAuthGrant(ctx context.Context, arg DeleteOAuthGrantParams) (int64, error)
+	DeleteOldAccessRequests(ctx context.Context) (int64, error)
+	// Keeps the newest devices of an account.
+	DeleteOldTrustedDevices(ctx context.Context, arg DeleteOldTrustedDevicesParams) error
 	// Invalidates the outstanding tokens of one purpose for a user.
 	DeleteOneTimeTokens(ctx context.Context, arg DeleteOneTimeTokensParams) error
 	DeleteOrgInvite(ctx context.Context, arg DeleteOrgInviteParams) (int64, error)
@@ -265,6 +305,7 @@ type Querier interface {
 	DeleteRecoveryCodes(ctx context.Context, userID uuid.UUID) error
 	// Releases the locks of a deleted branch.
 	DeleteRefLocks(ctx context.Context, arg DeleteRefLocksParams) ([]uuid.UUID, error)
+	DeleteRefreshTokenFamily(ctx context.Context, arg DeleteRefreshTokenFamilyParams) error
 	DeleteRelease(ctx context.Context, arg DeleteReleaseParams) (int64, error)
 	DeleteReleaseAsset(ctx context.Context, arg DeleteReleaseAssetParams) (int64, error)
 	DeleteRemoteCredential(ctx context.Context, id uuid.UUID) (int64, error)
@@ -293,6 +334,7 @@ type Querier interface {
 	DeleteTeamRepo(ctx context.Context, arg DeleteTeamRepoParams) (int64, error)
 	DeleteThreadSubscription(ctx context.Context, arg DeleteThreadSubscriptionParams) error
 	DeleteToken(ctx context.Context, id uuid.UUID) (int64, error)
+	DeleteTrustedDevice(ctx context.Context, arg DeleteTrustedDeviceParams) (int64, error)
 	// Runners started for one job (AWS CodeBuild) that never took it and went
 	// quiet: the job went to another runner or the build ended early.
 	DeleteUnusedBoundActionsRunners(ctx context.Context, before pgtype.Timestamptz) (int64, error)
@@ -313,6 +355,7 @@ type Querier interface {
 	DeleteUserSessionsExcept(ctx context.Context, arg DeleteUserSessionsExceptParams) (int64, error)
 	DeleteUserToken(ctx context.Context, arg DeleteUserTokenParams) (int64, error)
 	DeleteUserTokens(ctx context.Context, userID uuid.UUID) (int64, error)
+	DeleteUserTrustedDevices(ctx context.Context, userID uuid.UUID) (int64, error)
 	DeleteUserWebAuthnCredentials(ctx context.Context, userID uuid.UUID) (int64, error)
 	DeleteWebAuthnCredential(ctx context.Context, arg DeleteWebAuthnCredentialParams) (int64, error)
 	DeleteWebhook(ctx context.Context, id uuid.UUID) (int64, error)
@@ -326,6 +369,9 @@ type Querier interface {
 	// description fragment (LIKE metacharacters escaped). sort is updated, name
 	// or stars.
 	ExploreRepos(ctx context.Context, arg ExploreReposParams) ([]ExploreReposRow, error)
+	// Moves the last instant of a session, once: a concurrent request matches no
+	// row.
+	ExtendSession(ctx context.Context, arg ExtendSessionParams) (int64, error)
 	// The accounts resolved for commit addresses, github.com first, then the
 	// most recent resolution.
 	ExternalAccountsByEmails(ctx context.Context, emails []string) ([]ExternalAccountsByEmailsRow, error)
@@ -350,6 +396,8 @@ type Querier interface {
 	// imported from it, linked to it (mirror, backup, sync) or with it as
 	// upstream.
 	FindReposByURLKey(ctx context.Context, urlKey string) ([]FindReposByURLKeyRow, error)
+	// The device of the account among the tokens of a cookie.
+	FindTrustedDevice(ctx context.Context, arg FindTrustedDeviceParams) (FindTrustedDeviceRow, error)
 	FinishActionsCodeBuildBuild(ctx context.Context, arg FinishActionsCodeBuildBuildParams) error
 	FinishGitHubSyncRun(ctx context.Context, arg FinishGitHubSyncRunParams) error
 	FinishRemoteLinkRun(ctx context.Context, arg FinishRemoteLinkRunParams) error
@@ -362,6 +410,8 @@ type Querier interface {
 	GPGKeyFingerprintTaken(ctx context.Context, fingerprint string) (bool, error)
 	GetActionsArtifact(ctx context.Context, id int64) (ActionsArtifact, error)
 	GetActionsArtifactByName(ctx context.Context, arg GetActionsArtifactByNameParams) (ActionsArtifact, error)
+	// Build cache on the runner machines.
+	GetActionsBuildCacheSettings(ctx context.Context, repoID uuid.UUID) (ActionsBuildCacheSetting, error)
 	GetActionsCache(ctx context.Context, id int64) (ActionsCache, error)
 	GetActionsCacheByKey(ctx context.Context, arg GetActionsCacheByKeyParams) (ActionsCache, error)
 	// ---- AWS CodeBuild reserve ----
@@ -377,6 +427,8 @@ type Querier interface {
 	// The job a runtime token was issued for, with what cache scoping needs.
 	GetActionsResultsJob(ctx context.Context, arg GetActionsResultsJobParams) (GetActionsResultsJobRow, error)
 	GetActionsRun(ctx context.Context, id uuid.UUID) (ActionsRun, error)
+	// The run an event occurrence already started for a workflow.
+	GetActionsRunByEventKey(ctx context.Context, arg GetActionsRunByEventKeyParams) (uuid.UUID, error)
 	GetActionsRunForUpdate(ctx context.Context, id uuid.UUID) (ActionsRun, error)
 	GetActionsRunner(ctx context.Context, id uuid.UUID) (ActionsRunner, error)
 	GetActionsRunnerByCredential(ctx context.Context, credentialHash []byte) (ActionsRunner, error)
@@ -404,11 +456,15 @@ type Querier interface {
 	GetCheckSuite(ctx context.Context, arg GetCheckSuiteParams) (CheckSuite, error)
 	GetCheckSuiteForUpdate(ctx context.Context, id uuid.UUID) (CheckSuite, error)
 	GetCommitAuthorScan(ctx context.Context, repoID uuid.UUID) (pgtype.Timestamptz, error)
+	GetConnectorClientID(ctx context.Context, id uuid.UUID) (string, error)
 	// The grant behind a connector token, with its client.
 	GetConnectorGrantAuth(ctx context.Context, id uuid.UUID) (GetConnectorGrantAuthRow, error)
-	GetConnectorGrantByUser(ctx context.Context, arg GetConnectorGrantByUserParams) (ConnectorGrant, error)
+	GetConnectorGrantForUpdate(ctx context.Context, arg GetConnectorGrantForUpdateParams) (ConnectorGrant, error)
 	// A connector access token with the client it was issued to.
 	GetConnectorTokenByHash(ctx context.Context, tokenHash []byte) (GetConnectorTokenByHashRow, error)
+	// Tool calls of a connection since the audit id since_id (UUIDv7, so in
+	// time order), and those after hour_ago that the hourly limit let through.
+	GetConnectorUsage(ctx context.Context, arg GetConnectorUsageParams) (GetConnectorUsageRow, error)
 	GetDeviceCodeByHashForUpdate(ctx context.Context, deviceCodeHash []byte) (OauthDeviceCode, error)
 	// Quotas per user and organization, and their usage counters (PLAN §8.2).
 	// Limits of a namespace (override, else instance default; -1 = unlimited)
@@ -426,6 +482,8 @@ type Querier interface {
 	// ---- fork networks ----
 	GetForkNetworkMember(ctx context.Context, repoID uuid.UUID) (ForkNetworkMember, error)
 	GetGitAuthorAlias(ctx context.Context, emailLower string) (uuid.NullUUID, error)
+	// A credential with the connection, the account and the repository behind it.
+	GetGitCredential(ctx context.Context, tokenHash []byte) (GetGitCredentialRow, error)
 	// The release of an asset: the asset URLs of /api/v3 carry no release id.
 	// The release service still checks access with the repository.
 	GetGitHubAPIAssetRelease(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
@@ -471,6 +529,9 @@ type Querier interface {
 	GetMilestoneByTitle(ctx context.Context, arg GetMilestoneByTitleParams) (Milestone, error)
 	GetMilestonesByIDs(ctx context.Context, arg GetMilestonesByIDsParams) ([]GetMilestonesByIDsRow, error)
 	GetNamespaceByName(ctx context.Context, name string) (GetNamespaceByNameRow, error)
+	// What a job of an attempt downloads: the artifact of that attempt, else the
+	// one of the closest earlier attempt.
+	GetNewestActionsArtifactByName(ctx context.Context, arg GetNewestActionsArtifactByNameParams) (ActionsArtifact, error)
 	GetNotificationForMail(ctx context.Context, id uuid.UUID) (GetNotificationForMailRow, error)
 	GetNotificationThread(ctx context.Context, arg GetNotificationThreadParams) (GetNotificationThreadRow, error)
 	GetNotificationThreadBySubject(ctx context.Context, arg GetNotificationThreadBySubjectParams) (GetNotificationThreadBySubjectRow, error)
@@ -558,6 +619,8 @@ type Querier interface {
 	// app_id is set for a user-to-server token of an app (a grant of the
 	// app's OAuth client); connector_grant_id for a token of an MCP connector.
 	GetTokenByHash(ctx context.Context, tokenHash []byte) (GetTokenByHashRow, error)
+	GetTokenForNotice(ctx context.Context, id uuid.UUID) (GetTokenForNoticeRow, error)
+	GetUserAccessRequest(ctx context.Context, arg GetUserAccessRequestParams) (GetUserAccessRequestRow, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow, error)
 	GetUserByUsername(ctx context.Context, username string) (GetUserByUsernameRow, error)
 	GetUserByWebAuthnHandle(ctx context.Context, handle []byte) (uuid.UUID, error)
@@ -574,11 +637,16 @@ type Querier interface {
 	// through repo_readable(repo, viewer, all_repos, internal) like the dashboard.
 	// The saved details; public_email is empty unless it is still verified.
 	GetUserProfileDetails(ctx context.Context, userID uuid.UUID) (GetUserProfileDetailsRow, error)
+	// A personal access token of the account, to renew it.
+	GetUserTokenForUpdate(ctx context.Context, arg GetUserTokenForUpdateParams) (GetUserTokenForUpdateRow, error)
 	GetValidInvite(ctx context.Context, tokenHash []byte) (GetValidInviteRow, error)
 	GetVerifiedEmailID(ctx context.Context, arg GetVerifiedEmailIDParams) (uuid.UUID, error)
 	GetWebAuthnHandle(ctx context.Context, userID uuid.UUID) ([]byte, error)
 	GetWebhook(ctx context.Context, id uuid.UUID) (Webhook, error)
 	GetWebhookDelivery(ctx context.Context, id uuid.UUID) (WebhookDelivery, error)
+	// Whether a credential a push started with was not revoked meanwhile: a
+	// change of what its connection may do deletes it.
+	GitCredentialStands(ctx context.Context, id uuid.UUID) (bool, error)
 	HasRefsPeeled(ctx context.Context, arg HasRefsPeeledParams) (bool, error)
 	// Claims one runner for a manual start, whatever its queue.
 	HoldActionsRunnerWake(ctx context.Context, arg HoldActionsRunnerWakeParams) (ActionsRunner, error)
@@ -601,6 +669,7 @@ type Querier interface {
 	// No row when a release of the tag exists already.
 	ImportRelease(ctx context.Context, arg ImportReleaseParams) (Release, error)
 	IncRepoPushes(ctx context.Context, id uuid.UUID) (int32, error)
+	InsertAccessRequest(ctx context.Context, arg InsertAccessRequestParams) (ConnectorAccessRequest, error)
 	// Returns no row when the job already has a live build.
 	InsertActionsCodeBuildBuild(ctx context.Context, arg InsertActionsCodeBuildBuildParams) (ActionsCodebuildBuild, error)
 	// ---- jobs ----
@@ -634,12 +703,16 @@ type Querier interface {
 	// connector grants, their access and refresh tokens.
 	InsertConnectorClient(ctx context.Context, arg InsertConnectorClientParams) error
 	InsertConnectorCode(ctx context.Context, arg InsertConnectorCodeParams) error
+	InsertConnectorGrant(ctx context.Context, arg InsertConnectorGrantParams) error
 	InsertConnectorToken(ctx context.Context, arg InsertConnectorTokenParams) error
+	InsertConnectorWorkflowCommits(ctx context.Context, arg InsertConnectorWorkflowCommitsParams) error
 	InsertDeviceCode(ctx context.Context, arg InsertDeviceCodeParams) error
 	InsertEmail(ctx context.Context, arg InsertEmailParams) error
 	InsertExternalAccount(ctx context.Context, arg InsertExternalAccountParams) (uuid.UUID, error)
 	InsertForkNetwork(ctx context.Context, arg InsertForkNetworkParams) error
 	InsertGPGKey(ctx context.Context, arg InsertGPGKeyParams) error
+	// ---- temporary Git credentials ----
+	InsertGitCredential(ctx context.Context, arg InsertGitCredentialParams) error
 	// GitHub code sync (internal/ghsync).
 	InsertGitHubConnection(ctx context.Context, arg InsertGitHubConnectionParams) (GithubConnection, error)
 	InsertGitHubImport(ctx context.Context, arg InsertGitHubImportParams) (GithubImport, error)
@@ -708,6 +781,8 @@ type Querier interface {
 	// Teams, their members and their repository permissions.
 	InsertTeam(ctx context.Context, arg InsertTeamParams) error
 	InsertToken(ctx context.Context, arg InsertTokenParams) error
+	// Browsers that skip the second factor (internal/identity/devices.go).
+	InsertTrustedDevice(ctx context.Context, arg InsertTrustedDeviceParams) error
 	InsertUser(ctx context.Context, arg InsertUserParams) error
 	InsertWebAuthnCredential(ctx context.Context, arg InsertWebAuthnCredentialParams) error
 	InsertWebAuthnHandle(ctx context.Context, arg InsertWebAuthnHandleParams) error
@@ -732,6 +807,8 @@ type Querier interface {
 	IssueUserNames(ctx context.Context, ids []uuid.UUID) ([]IssueUserNamesRow, error)
 	// Active users among the given lowercase names.
 	IssueUsersByNames(ctx context.Context, names []string) ([]IssueUsersByNamesRow, error)
+	// The connection of the user with the app that was used last.
+	LastConnectorGrantOfApp(ctx context.Context, arg LastConnectorGrantOfAppParams) (uuid.UUID, error)
 	LastWebhookDelivery(ctx context.Context, webhookID uuid.UUID) (LastWebhookDeliveryRow, error)
 	// The latest completed run of a workflow on a ref (status badges).
 	LatestActionsRun(ctx context.Context, arg LatestActionsRunParams) (ActionsRun, error)
@@ -746,7 +823,12 @@ type Querier interface {
 	// Pull requests whose body or comments reference issue_id, newest first.
 	LinkedPullsOfIssue(ctx context.Context, issueID uuid.NullUUID) ([]LinkedPullsOfIssueRow, error)
 	ListAccountInstallations(ctx context.Context, accountID uuid.UUID) ([]ListAccountInstallationsRow, error)
+	// The artifacts a job of an attempt sees: the newest of each name up to it.
 	ListActionsArtifacts(ctx context.Context, arg ListActionsArtifactsParams) ([]ActionsArtifact, error)
+	// The rules of the repositories a runner keeps something of. One that is gone,
+	// or that the runner does not work for (any more), is not found.
+	ListActionsBuildCacheRules(ctx context.Context, arg ListActionsBuildCacheRulesParams) ([]ListActionsBuildCacheRulesRow, error)
+	ListActionsBuildCaches(ctx context.Context, repoID uuid.UUID) ([]ListActionsBuildCachesRow, error)
 	// Repositories whose complete cache entries exceed max_size bytes.
 	ListActionsCacheReposOver(ctx context.Context, maxSize int64) ([]ListActionsCacheReposOverRow, error)
 	ListActionsCachesLRU(ctx context.Context, arg ListActionsCachesLRUParams) ([]ActionsCache, error)
@@ -760,6 +842,9 @@ type Querier interface {
 	ListActionsExternalRunsByIDs(ctx context.Context, ids []uuid.UUID) ([]ActionsExternalRun, error)
 	// The workflow files of the runs read from GitHub, with their last name.
 	ListActionsExternalWorkflows(ctx context.Context, repoID uuid.UUID) ([]ListActionsExternalWorkflowsRow, error)
+	// The jobs other jobs wait for, with their run.
+	ListActionsJobHolders(ctx context.Context, ids []uuid.UUID) ([]ListActionsJobHoldersRow, error)
+	// The jobs of an attempt, without the ones a retry replaced.
 	ListActionsJobs(ctx context.Context, arg ListActionsJobsParams) ([]ActionsJob, error)
 	ListActionsJobsForUpdate(ctx context.Context, arg ListActionsJobsForUpdateParams) ([]ActionsJob, error)
 	// Of the jobs a runner reports as running, the ones it must stop.
@@ -780,9 +865,14 @@ type Querier interface {
 	// Runs of a repository, newest first, optionally filtered.
 	ListActionsRuns(ctx context.Context, arg ListActionsRunsParams) ([]ActionsRun, error)
 	ListActionsRunsByIDs(ctx context.Context, ids []uuid.UUID) ([]ActionsRun, error)
+	// Reports asked for before the cutoff that never ran (a lost queue job).
+	ListActionsRunsReportDue(ctx context.Context, before pgtype.Timestamptz) ([]uuid.UUID, error)
 	ListActionsSecretNames(ctx context.Context, arg ListActionsSecretNamesParams) ([]ListActionsSecretNamesRow, error)
 	// Every secret visible to a job; the caller resolves the precedence.
 	ListActionsSecretsForJob(ctx context.Context, arg ListActionsSecretsForJobParams) ([]ActionsSecret, error)
+	// The summaries of the jobs, in the order of job_ids. Past max_bytes in all
+	// they come without their content (fits is false).
+	ListActionsStepSummaries(ctx context.Context, arg ListActionsStepSummariesParams) ([]ListActionsStepSummariesRow, error)
 	ListActionsSteps(ctx context.Context, jobID uuid.UUID) ([]ActionsStep, error)
 	ListActionsUploadParts(ctx context.Context, owner string) ([]ActionsUploadPart, error)
 	ListActionsVariables(ctx context.Context, arg ListActionsVariablesParams) ([]ActionsVariable, error)
@@ -817,7 +907,10 @@ type Querier interface {
 	ListCheckSuites(ctx context.Context, arg ListCheckSuitesParams) ([]CheckSuite, error)
 	// Every status of a commit, newest first, with the creator's name.
 	ListCommitStatuses(ctx context.Context, arg ListCommitStatusesParams) ([]ListCommitStatusesRow, error)
+	// Tool calls and grant changes of a connection, newest first.
+	ListConnectorActivity(ctx context.Context, arg ListConnectorActivityParams) ([]ListConnectorActivityRow, error)
 	ListConnectorClients(ctx context.Context) ([]ListConnectorClientsRow, error)
+	ListDeletedActionsBuildCaches(ctx context.Context, runnerID uuid.UUID) ([]ListDeletedActionsBuildCachesRow, error)
 	// Repositories still waiting for replication since before "before".
 	ListDirtyRepos(ctx context.Context, arg ListDirtyReposParams) ([]uuid.UUID, error)
 	// Enabled links whose scheduled run is due and not held by a backoff.
@@ -841,6 +934,9 @@ type Querier interface {
 	ListExternalAccounts(ctx context.Context, ids []uuid.UUID) ([]ExternalAccount, error)
 	// Locks on one ref held by users other than sqlc.arg(user_id) (push check).
 	ListForeignRefLocks(ctx context.Context, arg ListForeignRefLocksParams) ([]ListForeignRefLocksRow, error)
+	// Jobs a runner took before the cutoff, does not list as running and has not
+	// reported since: their assignment or their result was lost.
+	ListForgottenActionsJobs(ctx context.Context, arg ListForgottenActionsJobsParams) ([]uuid.UUID, error)
 	ListGitHubAPIIDs(ctx context.Context, uuids []uuid.UUID) ([]GhapiID, error)
 	// Fork flag and direct fork count of repositories, for the repository
 	// objects of /api/v3.
@@ -891,6 +987,9 @@ type Querier interface {
 	// ---- labels ----
 	ListLabels(ctx context.Context, repoID uuid.UUID) ([]Label, error)
 	ListLabelsByNames(ctx context.Context, arg ListLabelsByNamesParams) ([]Label, error)
+	// The newest run of each repository that was neither cancelled nor skipped.
+	// The caller has checked that the viewer can read the repositories.
+	ListLatestActionsRuns(ctx context.Context, repoIds []uuid.UUID) ([]ListLatestActionsRunsRow, error)
 	ListLiveActionsCodeBuildBuilds(ctx context.Context) ([]ListLiveActionsCodeBuildBuildsRow, error)
 	// Presences heard from since sqlc.arg(since), with their users.
 	ListLivePresence(ctx context.Context, arg ListLivePresenceParams) ([]ListLivePresenceRow, error)
@@ -945,13 +1044,16 @@ type Querier interface {
 	// Jobs that waited for a runner since before the cutoff.
 	ListQueueExpiredActionsJobs(ctx context.Context, before pgtype.Timestamptz) ([]ListQueueExpiredActionsJobsRow, error)
 	ListReadableRepoIDs(ctx context.Context, arg ListReadableRepoIDsParams) ([]uuid.UUID, error)
+	// The requests of a connection that are pending, or were denied after denied_after.
+	ListRecentAccessRequests(ctx context.Context, arg ListRecentAccessRequestsParams) ([]ConnectorAccessRequest, error)
 	ListReleaseAssets(ctx context.Context, releaseIds []uuid.UUID) ([]ReleaseAsset, error)
 	// Newest first; drafts only when include_drafts. An empty tag matches all.
 	ListReleases(ctx context.Context, arg ListReleasesParams) ([]Release, error)
 	ListRemoteBackupLinks(ctx context.Context, arg ListRemoteBackupLinksParams) ([]RemoteLink, error)
 	ListRemoteCredentials(ctx context.Context, ownerID uuid.UUID) ([]ListRemoteCredentialsRow, error)
 	ListRemoteLinkRefs(ctx context.Context, linkID uuid.UUID) ([]RemoteLinkRef, error)
-	// Finalized artifacts of a repository, newest first (/api/v3 listings).
+	// Finalized artifacts of a repository, newest first (/api/v3 listings). For
+	// one run, an artifact uploaded again by a later attempt shows once.
 	ListRepoActionsArtifacts(ctx context.Context, arg ListRepoActionsArtifactsParams) ([]ActionsArtifact, error)
 	// The refs that hold complete entries of a repository.
 	ListRepoActionsCacheScopes(ctx context.Context, repoID uuid.UUID) ([]string, error)
@@ -990,6 +1092,9 @@ type Querier interface {
 	ListReposByState(ctx context.Context, state string) ([]ListReposByStateRow, error)
 	// Newest first.
 	ListRetiredGenerations(ctx context.Context, repoID uuid.UUID) ([]GitGenerationsRetired, error)
+	// The artifacts of a run as of an attempt, the newest of each name, and
+	// whether the run is tied to a release (see ListUnreleasedActionsArtifacts).
+	ListRunActionsArtifacts(ctx context.Context, arg ListRunActionsArtifactsParams) ([]ListRunActionsArtifactsRow, error)
 	// The jobs running on a set of runners, with their run, oldest first.
 	ListRunningActionsJobsOfRunners(ctx context.Context, runnerIds []uuid.UUID) ([]ListRunningActionsJobsOfRunnersRow, error)
 	// Items assigned to the user and unassigned items the user created, on every
@@ -1023,6 +1128,10 @@ type Querier interface {
 	// owning organization who get at least read from their role or the base
 	// permission. Mirrors authz.RepoPermission with private visibility.
 	ListTodoRepoPeople(ctx context.Context, repoID uuid.UUID) ([]ListTodoRepoPeopleRow, error)
+	// Tokens the user was warned about and that still work, the first to expire
+	// first.
+	ListTokenNotices(ctx context.Context, arg ListTokenNoticesParams) ([]ListTokenNoticesRow, error)
+	ListTrustedDevices(ctx context.Context, arg ListTrustedDevicesParams) ([]ListTrustedDevicesRow, error)
 	// Completed jobs whose log is still in Postgres.
 	ListUnarchivedActionsJobs(ctx context.Context, before pgtype.Timestamptz) ([]uuid.UUID, error)
 	// Stored LFS objects that no repository references any more (the oid is
@@ -1039,6 +1148,7 @@ type Querier interface {
 	ListUnreleasedActionsJobLogs(ctx context.Context, arg ListUnreleasedActionsJobLogsParams) ([]ListUnreleasedActionsJobLogsRow, error)
 	// Repositories from GitHub whose commit authors were never resolved.
 	ListUnscannedGitHubRepos(ctx context.Context, lim int32) ([]uuid.UUID, error)
+	ListUserAccessRequests(ctx context.Context, userID uuid.UUID) ([]ListUserAccessRequestsRow, error)
 	// Repositories a user can reach without public or internal visibility: his
 	// own, those of organizations he owns or administers or whose base
 	// permission he receives, and those granted through teams or directly.
@@ -1048,6 +1158,7 @@ type Querier interface {
 	ListUserActionsRuns(ctx context.Context, arg ListUserActionsRunsParams) ([]ListUserActionsRunsRow, error)
 	// Newest first events of the readable repositories.
 	ListUserActivity(ctx context.Context, arg ListUserActivityParams) ([]ListUserActivityRow, error)
+	// reconnect_needed: no sign-in of the client is valid any more.
 	ListUserConnectorGrants(ctx context.Context, userID uuid.UUID) ([]ListUserConnectorGrantsRow, error)
 	// UTC years in which the actor has events in readable repositories, newest first.
 	ListUserContributionYears(ctx context.Context, arg ListUserContributionYearsParams) ([]int32, error)
@@ -1076,14 +1187,17 @@ type Querier interface {
 	ListUserTeamRepoPermissions(ctx context.Context, arg ListUserTeamRepoPermissionsParams) ([]string, error)
 	ListUserTokens(ctx context.Context, userID uuid.UUID) ([]ListUserTokensRow, error)
 	ListUserVerifiedEmails(ctx context.Context, userID uuid.UUID) ([]string, error)
+	ListUsernamesByIDs(ctx context.Context, ids []uuid.UUID) ([]ListUsernamesByIDsRow, error)
 	// Active users owning one of the verified addresses (lower case), to link
 	// commit authors to accounts. Only the username and avatar leave the server.
 	ListUsersByVerifiedEmails(ctx context.Context, emails []string) ([]ListUsersByVerifiedEmailsRow, error)
-	// Running jobs whose runner is gone or silent since before.
+	// Running jobs whose runner is gone, or that nobody reported as running
+	// since before.
 	ListVanishedActionsJobs(ctx context.Context, before pgtype.Timestamptz) ([]ListVanishedActionsJobsRow, error)
 	// Organizations of a user that the viewer can see: the viewer is a member
 	// too, or an instance admin (all_orgs).
 	ListVisibleUserOrgs(ctx context.Context, arg ListVisibleUserOrgsParams) ([]ListVisibleUserOrgsRow, error)
+	// A job held by max-parallel joins its group only when its turn comes.
 	ListWaitingActionsJobsInGroup(ctx context.Context, arg ListWaitingActionsJobsInGroupParams) ([]ListWaitingActionsJobsInGroupRow, error)
 	ListWebAuthnCredentials(ctx context.Context, userID uuid.UUID) ([]WebauthnCredential, error)
 	ListWebhookDeliveries(ctx context.Context, arg ListWebhookDeliveriesParams) ([]ListWebhookDeliveriesRow, error)
@@ -1091,10 +1205,14 @@ type Querier interface {
 	ListenActionsLogs(ctx context.Context) error
 	// Runners long-polling FetchTask wait on this channel.
 	ListenActionsTasks(ctx context.Context) error
+	// Workflow runs, Todo lists and inboxes that changed (triggers of migration
+	// 00722), for the same event streams.
+	ListenLive(ctx context.Context) error
 	// Presence streams of every instance wait on this channel.
 	ListenPresence(ctx context.Context) error
 	// The refs event streams of every instance wait on this channel.
 	ListenRefs(ctx context.Context) error
+	ListenSignInUnlock(ctx context.Context) error
 	// Serializes the concurrency decisions of one group (or one repository's
 	// schedules) for the rest of the transaction.
 	LockActionsGroup(ctx context.Context, key string) error
@@ -1102,6 +1220,11 @@ type Querier interface {
 	// each other at the same time.
 	LockAdminChanges(ctx context.Context) error
 	LockApp(ctx context.Context, id uuid.UUID) error
+	// ---- requests for more access ----
+	LockConnectorGrant(ctx context.Context, id uuid.UUID) error
+	// Taken before the row of a refresh token: a rotation of the same family that
+	// is under way would otherwise add a token its revocation does not see.
+	LockConnectorGrantOfToken(ctx context.Context, tokenHash []byte) error
 	// Serializes secret changes of one app inside a transaction.
 	LockOAuthApp(ctx context.Context, appID uuid.UUID) error
 	// Serializes membership changes of one organization inside a transaction,
@@ -1121,11 +1244,20 @@ type Querier interface {
 	LockUserForUpdate(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
 	// Serializes the pin limit check of one user within a transaction.
 	LockUserPins(ctx context.Context, userKey string) error
+	// Marks the entries of a repository as deleted, one of them when entry is
+	// given; the runners delete them at their next heartbeat.
+	MarkActionsBuildCachesDeleted(ctx context.Context, arg MarkActionsBuildCachesDeletedParams) ([]int64, error)
+	// Asks for a report of the run; no row changes while one is already due.
+	MarkActionsRunReport(ctx context.Context, id uuid.UUID) (int64, error)
 	// After a disaster recovery the hot tier is empty: every repository must be
 	// hydrated again from the remote journal.
 	MarkAllReposCold(ctx context.Context) (int64, error)
 	MarkCommitAuthorScan(ctx context.Context, repoID uuid.UUID) error
 	MarkEmailVerified(ctx context.Context, arg MarkEmailVerifiedParams) (int64, error)
+	// Gives the warning of 7 or 1 days before to the personal access tokens due
+	// for it, once each. A token that lives little longer than that needs no
+	// warning: whoever created it knows. Suspended accounts get none.
+	MarkExpiringTokens(ctx context.Context, arg MarkExpiringTokensParams) ([]uuid.UUID, error)
 	MarkNotificationEmailed(ctx context.Context, id uuid.UUID) error
 	MarkNotificationThreadDone(ctx context.Context, arg MarkNotificationThreadDoneParams) (int64, error)
 	MarkNotificationThreadRead(ctx context.Context, arg MarkNotificationThreadReadParams) (int64, error)
@@ -1144,6 +1276,7 @@ type Querier interface {
 	MarkStaleActionsRunnersOffline(ctx context.Context, before pgtype.Timestamptz) ([]uuid.UUID, error)
 	MarkStorageObjectReplicated(ctx context.Context, arg MarkStorageObjectReplicatedParams) error
 	MarkStorageObjectVerified(ctx context.Context, arg MarkStorageObjectVerifiedParams) error
+	MarkTokenNoticesRead(ctx context.Context, arg MarkTokenNoticesReadParams) error
 	// Adds outputs; the first value of each key is kept.
 	MergeActionsJobOutputs(ctx context.Context, arg MergeActionsJobOutputsParams) ([]byte, error)
 	NamespaceExists(ctx context.Context, id uuid.UUID) (bool, error)
@@ -1165,6 +1298,10 @@ type Querier interface {
 	NotifyRefs(ctx context.Context, payload string) error
 	NotifyRepoLevels(ctx context.Context, arg NotifyRepoLevelsParams) ([]NotifyRepoLevelsRow, error)
 	NotifyRepoWatchers(ctx context.Context, repoID uuid.UUID) ([]uuid.UUID, error)
+	// Sign-in locks live in the memory of the server; these queries let the
+	// recovery commands of the CLI lift them and give the admins names.
+	// Tells the running server to forget the sign-in failures named by payload.
+	NotifySignInUnlock(ctx context.Context, payload string) error
 	NotifySubjectSubscriptions(ctx context.Context, subjectKey string) ([]NotifySubjectSubscriptionsRow, error)
 	NotifyUserName(ctx context.Context, id uuid.UUID) (string, error)
 	// Active recipients with their preferences and primary verified address.
@@ -1195,10 +1332,13 @@ type Querier interface {
 	// Open pull requests of other repositories whose head lives in head_repo_id,
 	// locked for the deletion of that repository.
 	PullsWithHeadRepoForDelete(ctx context.Context, headRepoID uuid.NullUUID) ([]PullRequest, error)
+	PutActionsBuildCacheSettings(ctx context.Context, arg PutActionsBuildCacheSettingsParams) (ActionsBuildCacheSetting, error)
 	PutBrowseBlob(ctx context.Context, arg PutBrowseBlobParams) error
 	PutBrowseCommit(ctx context.Context, arg PutBrowseCommitParams) error
 	PutBrowseTree(ctx context.Context, arg PutBrowseTreeParams) error
 	PutRefsPeeled(ctx context.Context, arg PutRefsPeeledParams) error
+	// A waiting job becomes available to runners.
+	QueueActionsJob(ctx context.Context, id uuid.UUID) error
 	// ---- issues ----
 	// Makes the next allocated number greater than number.
 	RaiseIssueCounter(ctx context.Context, arg RaiseIssueCounterParams) error
@@ -1221,6 +1361,13 @@ type Querier interface {
 	RemoveIssueLabel(ctx context.Context, arg RemoveIssueLabelParams) (int64, error)
 	RemovePullReviewRequest(ctx context.Context, arg RemovePullReviewRequestParams) (int64, error)
 	RenameRepo(ctx context.Context, arg RenameRepoParams) error
+	RenameTrustedDevice(ctx context.Context, arg RenameTrustedDeviceParams) (int64, error)
+	RenameUserSession(ctx context.Context, arg RenameUserSessionParams) (int64, error)
+	// The warnings start again with the new expiry.
+	RenewToken(ctx context.Context, arg RenewTokenParams) error
+	// A job of the last attempt runs again as it was evaluated then. A
+	// deployment has to be approved again.
+	RepeatActionsJob(ctx context.Context, arg RepeatActionsJobParams) error
 	RepoHasLFSObjects(ctx context.Context, repoID uuid.UUID) (bool, error)
 	// True while the hot copy holds pushes not yet in the remote journal.
 	RepoJournalDirty(ctx context.Context, id uuid.UUID) (bool, error)
@@ -1251,6 +1398,9 @@ type Querier interface {
 	ResolveProtectionTeams(ctx context.Context, arg ResolveProtectionTeamsParams) ([]ResolveProtectionTeamsRow, error)
 	// Usernames of the given user ids (unknown ids are omitted).
 	ResolveProtectionUsers(ctx context.Context, ids []uuid.UUID) ([]ResolveProtectionUsersRow, error)
+	// Queues again a job its runner lost, as a new row that takes the place of
+	// the lost one: same position in the queue, same check run.
+	RetryActionsJob(ctx context.Context, arg RetryActionsJobParams) (ActionsJob, error)
 	RevokeErvisioCodeShare(ctx context.Context, arg RevokeErvisioCodeShareParams) (int64, error)
 	SSHKeyFingerprintTaken(ctx context.Context, fingerprint string) (bool, error)
 	// Oldest-verified first, random within the same age, so repeated runs cover
@@ -1259,6 +1409,8 @@ type Querier interface {
 	SaveActionsGitHubImport(ctx context.Context, arg SaveActionsGitHubImportParams) error
 	SaveSharedTodo(ctx context.Context, arg SaveSharedTodoParams) (int64, error)
 	SaveSharedTodoPreference(ctx context.Context, arg SaveSharedTodoPreferenceParams) error
+	// Rows whose content matches pattern (ILIKE, escaped by the caller).
+	SearchActionsLogRows(ctx context.Context, arg SearchActionsLogRowsParams) ([]SearchActionsLogRowsRow, error)
 	SearchErvisioCodeGrantOrgs(ctx context.Context, arg SearchErvisioCodeGrantOrgsParams) ([]SearchErvisioCodeGrantOrgsRow, error)
 	// Issues of a repository matching every given filter. Modes: milestone_mode
 	// and assignee_mode are '' (no filter), 'none', 'any' or 'id'. query is a
@@ -1282,21 +1434,30 @@ type Querier interface {
 	// on and, with repo_id, the collaborators, owner and owning organization
 	// members of that repository.
 	SearchUsers(ctx context.Context, arg SearchUsersParams) ([]SearchUsersRow, error)
+	// The name of the device behind a session cookie, also when it just expired.
+	SessionDeviceName(ctx context.Context, arg SessionDeviceNameParams) (string, error)
 	SetActionsArtifactBlob(ctx context.Context, arg SetActionsArtifactBlobParams) (ActionsArtifact, error)
 	// A failed AWS call: no new build starts for pause seconds.
 	SetActionsCodeBuildError(ctx context.Context, arg SetActionsCodeBuildErrorParams) error
 	SetActionsGitHubRunsSynced(ctx context.Context, repoID uuid.UUID) error
-	SetActionsJobCheckRun(ctx context.Context, arg SetActionsJobCheckRunParams) error
+	SetActionsJobBuildCache(ctx context.Context, arg SetActionsJobBuildCacheParams) error
 	SetActionsJobLogKey(ctx context.Context, arg SetActionsJobLogKeyParams) error
 	SetActionsJobLogLength(ctx context.Context, arg SetActionsJobLogLengthParams) error
-	SetActionsJobStatus(ctx context.Context, arg SetActionsJobStatusParams) error
+	// The check run of a job and the state last written to it.
+	SetActionsJobReported(ctx context.Context, arg SetActionsJobReportedParams) error
+	// Why a waiting job waits; updated_at is left alone.
+	SetActionsJobWait(ctx context.Context, arg SetActionsJobWaitParams) error
+	SetActionsRunReported(ctx context.Context, arg SetActionsRunReportedParams) error
 	SetActionsRunStatus(ctx context.Context, arg SetActionsRunStatusParams) error
+	SetActionsRunnerBuildCache(ctx context.Context, arg SetActionsRunnerBuildCacheParams) error
 	SetActionsRunnerCapacity(ctx context.Context, arg SetActionsRunnerCapacityParams) error
 	SetActionsRunnerCustomLabels(ctx context.Context, arg SetActionsRunnerCustomLabelsParams) (ActionsRunner, error)
 	SetActionsRunnerDevicePoll(ctx context.Context, arg SetActionsRunnerDevicePollParams) error
 	// auto_labels are derived from the report (size-*, gpu, kvm).
 	SetActionsRunnerMetrics(ctx context.Context, arg SetActionsRunnerMetricsParams) error
 	SetActionsRunnerPaused(ctx context.Context, arg SetActionsRunnerPausedParams) (ActionsRunner, error)
+	// A pinned runner is left out of the automatic updates.
+	SetActionsRunnerPinned(ctx context.Context, arg SetActionsRunnerPinnedParams) (ActionsRunner, error)
 	SetActionsRunnerWake(ctx context.Context, arg SetActionsRunnerWakeParams) (ActionsRunner, error)
 	SetActionsScheduleNext(ctx context.Context, arg SetActionsScheduleNextParams) error
 	SetDeviceCodePoll(ctx context.Context, arg SetDeviceCodePollParams) error
@@ -1365,7 +1526,8 @@ type Querier interface {
 	// Repository stars. repos.stars_count follows repo_stars through a trigger.
 	// A repeated star changes nothing.
 	StarRepo(ctx context.Context, arg StarRepoParams) error
-	// A re-run: the run goes back to queued under a new attempt.
+	// A re-run: the run goes back to queued under a new attempt, or waits for
+	// its concurrency group like a new run.
 	StartActionsRunAttempt(ctx context.Context, arg StartActionsRunAttemptParams) error
 	StartedActionsCodeBuildBuild(ctx context.Context, arg StartedActionsCodeBuildBuildParams) error
 	// Rows per policy and primary target, with how many are fully replicated.
@@ -1382,6 +1544,10 @@ type Querier interface {
 	// Bytes held by every release asset of a repository (released from the owner
 	// quota when the repository is deleted).
 	SumRepoReleaseAssetBytes(ctx context.Context, repoID uuid.UUID) (int64, error)
+	// The lost job no longer counts for its run; its log stays readable.
+	SupersedeActionsJob(ctx context.Context, id uuid.UUID) error
+	// The report starts: later changes ask for another one.
+	TakeActionsRunReport(ctx context.Context, id uuid.UUID) error
 	// Consumes the flow: a state is good for a single callback.
 	TakeOIDCFlow(ctx context.Context, stateHash []byte) (OidcFlow, error)
 	// Root comments (not replies) of a pull request, for re-anchoring.
@@ -1393,6 +1559,7 @@ type Querier interface {
 	TouchActionsRunner(ctx context.Context, id uuid.UUID) error
 	TouchAppKey(ctx context.Context, id uuid.UUID) error
 	TouchConnectorGrant(ctx context.Context, id uuid.UUID) error
+	TouchGitCredential(ctx context.Context, id uuid.UUID) error
 	TouchIssue(ctx context.Context, id uuid.UUID) error
 	TouchLFSObjects(ctx context.Context, arg TouchLFSObjectsParams) error
 	TouchOAuthApp(ctx context.Context, id uuid.UUID) error
@@ -1402,10 +1569,16 @@ type Querier interface {
 	// Records an access at time "at"; skipped when the last recorded access is
 	// newer than not_before, to keep writes off the read path.
 	TouchRepoAccess(ctx context.Context, arg TouchRepoAccessParams) error
+	// The jobs a runner reports as running are alive, the ones it really has. A
+	// cancelled one has to report by itself, or it would never end on a runner
+	// that cannot stop it. The rows are locked in the order the others lock them,
+	// or the two could wait for each other.
+	TouchRunningActionsJobs(ctx context.Context, arg TouchRunningActionsJobsParams) error
 	// Records activity at most once a minute to keep writes low.
 	TouchSession(ctx context.Context, id uuid.UUID) error
 	// Records use at most once a minute to keep writes low.
 	TouchToken(ctx context.Context, id uuid.UUID) error
+	TouchTrustedDevice(ctx context.Context, arg TouchTrustedDeviceParams) error
 	TransferRepo(ctx context.Context, arg TransferRepoParams) error
 	TryLockRepoSession(ctx context.Context, repoID uuid.UUID) (bool, error)
 	UnlockRepoSession(ctx context.Context, repoID uuid.UUID) (bool, error)
@@ -1443,6 +1616,9 @@ type Querier interface {
 	UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) error
 	UpdateWebAuthnCredentialUse(ctx context.Context, arg UpdateWebAuthnCredentialUseParams) error
 	UpdateWebhook(ctx context.Context, arg UpdateWebhookParams) (Webhook, error)
+	// An entry of a report. The deletion of an older version is done; a
+	// repository outside the scope of the runner is ignored.
+	UpsertActionsBuildCache(ctx context.Context, arg UpsertActionsBuildCacheParams) error
 	// Saving the settings clears the error and the pause after an error.
 	UpsertActionsCodeBuild(ctx context.Context, arg UpsertActionsCodeBuildParams) (ActionsCodebuild, error)
 	// ---- environments ----
@@ -1452,12 +1628,14 @@ type Querier interface {
 	UpsertActionsSecret(ctx context.Context, arg UpsertActionsSecretParams) (UpsertActionsSecretRow, error)
 	// ---- steps ----
 	UpsertActionsStep(ctx context.Context, arg UpsertActionsStepParams) error
+	// Stores the summary of a step unless the job has more than max_bytes of
+	// them already.
+	UpsertActionsStepSummary(ctx context.Context, arg UpsertActionsStepSummaryParams) error
 	// ---- upload parts ----
 	UpsertActionsUploadPart(ctx context.Context, arg UpsertActionsUploadPartParams) error
 	UpsertActionsVariable(ctx context.Context, arg UpsertActionsVariableParams) (ActionsVariable, error)
 	// The suite of (commit, app), created queued when missing.
 	UpsertCheckSuite(ctx context.Context, arg UpsertCheckSuiteParams) (CheckSuite, error)
-	UpsertConnectorGrant(ctx context.Context, arg UpsertConnectorGrantParams) (UpsertConnectorGrantRow, error)
 	UpsertGitHubSyncLink(ctx context.Context, arg UpsertGitHubSyncLinkParams) (GithubSyncLink, error)
 	UpsertGitHubSyncRef(ctx context.Context, arg UpsertGitHubSyncRefParams) error
 	UpsertInstanceSetting(ctx context.Context, arg UpsertInstanceSettingParams) error
@@ -1484,6 +1662,8 @@ type Querier interface {
 	UpsertStorageObject(ctx context.Context, arg UpsertStorageObjectParams) (StorageObject, error)
 	UpsertTeamMember(ctx context.Context, arg UpsertTeamMemberParams) error
 	UpsertThreadSubscription(ctx context.Context, arg UpsertThreadSubscriptionParams) (ThreadSubscription, error)
+	// A NULL argument keeps the value (the default of the column for a new row),
+	// so two tabs that change different preferences do not undo each other.
 	UpsertUserPreferences(ctx context.Context, arg UpsertUserPreferencesParams) (UserPreference, error)
 	UpsertUserProfileDetails(ctx context.Context, arg UpsertUserProfileDetailsParams) error
 	UseOAuthCode(ctx context.Context, codeHash []byte) error

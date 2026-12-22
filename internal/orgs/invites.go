@@ -125,7 +125,7 @@ func (s *Service) CreateInvite(ctx context.Context, who auth.Principal, org stri
 			out.Token, hash = auth.NewToken()
 		}
 		now := s.now()
-		out.CreatedAt, out.ExpiresAt = now, now.Add(s.inviteTTL)
+		out.CreatedAt, out.ExpiresAt = now, now.Add(s.inviteTTL())
 		if _, err := q.DeleteStaleOrgInvite(ctx, dbgen.DeleteStaleOrgInviteParams{OrgID: sc.org.ID, Email: email, Now: pgtype.Timestamptz{Time: now, Valid: true}}); err != nil {
 			return fmt.Errorf("delete stale invite: %w", err)
 		}
@@ -228,7 +228,7 @@ func (s *Service) AcceptInvite(ctx context.Context, who auth.Principal, token st
 		if !has.Owned {
 			return ErrEmailMismatch
 		}
-		if s.verifyRequired && !has.Verified {
+		if s.verifyRequired() && !has.Verified {
 			return ErrEmailNotVerified
 		}
 		if err := q.LockOrgMembers(ctx, inv.OrgID); err != nil {

@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useConnectorClients, useDeleteConnectorClient } from "../../api/connectors.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Badge, Button, Card, ConfirmDialog, EmptyState, Table, TableBody, TableHead, Td, Th, Tr } from "../../ui/index.ts";
@@ -14,7 +15,9 @@ export function AdminConnectors() {
   return (
     <AdminPane title={t("admin.title")} subtitle={t("admin.subtitle")}>
       <Card>
-        <p className="ui-note acc-pad">{t("admin.config")}</p>
+        <p className="ui-note acc-pad">
+          {t("admin.config")} <Link to="/admin/settings/$section" params={{ section: "ai" }}>{t("admin.settings")}</Link>
+        </p>
       </Card>
       <Card>
         {list.isPending && <p role="status" className="ui-note acc-pad">{tc("state.loading")}</p>}
@@ -33,6 +36,7 @@ export function AdminConnectors() {
                 <Th>{t("admin.col.created")}</Th>
                 <Th>{t("admin.col.lastUsed")}</Th>
                 <Th>{t("admin.col.users")}</Th>
+                <Th>{t("admin.col.connections")}</Th>
                 <Th><span className="sr-only">{t("admin.delete")}</span></Th>
               </Tr>
             </TableHead>
@@ -46,6 +50,7 @@ export function AdminConnectors() {
                   <Td>{formatDate(c.createdAt)}</Td>
                   <Td>{c.lastUsedAt ? formatDate(c.lastUsedAt) : t("admin.never")}</Td>
                   <Td>{c.users ?? 0}</Td>
+                  <Td>{c.connections ?? 0}</Td>
                   <Td>
                     <ConfirmDialog
                       trigger={<Button size="sm" variant="danger">{t("admin.delete")}</Button>}

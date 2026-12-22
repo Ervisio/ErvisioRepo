@@ -30,7 +30,22 @@ import (
 const (
 	maxOutputKey   = 255
 	maxOutputValue = 1 << 20
+	// maxLogRow truncates one log row, as the server does.
+	maxLogRow = 64 << 10
 )
+
+// Size of one log upload: a burst of output is sent in several calls, since
+// the server refuses a call that is too large.
+const (
+	maxUploadRows  = 1000
+	maxUploadBytes = 4 << 20
+	// maxSummary bounds the summary of one step, as on GitHub.
+	maxSummary = 1 << 20
+)
+
+// finalFlushLimit is how long the end of a job waits for a server that does
+// not answer (a restart, a network drop) before its result is given up.
+const finalFlushLimit = 5 * time.Minute
 
 // Options are the batching knobs of a Reporter.
 type Options struct {
@@ -61,9 +76,19 @@ type Reporter struct {
 	stateChanged bool
 	stateMu      sync.RWMutex
 	outputs      sync.Map // key -> string (pending) or struct{} (sent)
-	daemon       chan struct{}
-	daemonOnce   sync.Once
-	cancelled    atomic.Bool
+	// summaries are the step summaries by step index; unsent the ones that
+	// changed since the server got them. infraFailure is why the machine
+	// could not start the job.
+	summaries    map[int]string
+	unsent       map[int]bool
+	infraFailure string
+	// buildCache is how the job uses the build cache; cacheUnsent is set
+	// while the server does not know it.
+	buildCache  *runnerv1.BuildCacheUse
+	cacheUnsent bool
+	daemon      chan struct{}
+	daemonOnce  sync.Once
+	cancelled   atomic.Bool
 
 	lastReportedAtNanos atomic.Int64
 
@@ -102,6 +127,8 @@ func New(ctx context.Context, cancel context.CancelFunc, client runnerv1connect.
 		logNotify:   make(chan struct{}, 1),
 		stateNotify: make(chan struct{}, 1),
 		state:       &runnerv1.TaskState{Id: task.GetId()},
+		summaries:   map[int]string{},
+		unsent:      map[int]bool{},
 		daemon:      make(chan struct{}),
 	}
 	if task.GetSecrets()["ACTIONS_STEP_DEBUG"] == "true" || task.GetVars()["ACTIONS_STEP_DEBUG"] == "true" {
@@ -186,6 +213,13 @@ func (r *Reporter) Fire(entry *log.Entry) error {
 	if r.state.StartedAt == nil {
 		r.state.StartedAt = timestamppb.New(ts)
 	}
+	if text, ok := entry.Data[runner.StepSummaryField].(string); ok {
+		if n, ok := entry.Data["stepNumber"].(int); ok && n >= 0 {
+			r.addSummary(n, text)
+		}
+		r.stateMu.Unlock()
+		return nil
+	}
 
 	if entry.Data["stage"] != "Main" {
 		if v, ok := entry.Data["jobResult"]; ok {
@@ -258,12 +292,53 @@ func (r *Reporter) Fire(entry *log.Entry) error {
 	return nil
 }
 
+// addSummary appends to the summary of a step: its pre, main and post parts
+// and the steps of a composite action each bring their own piece. The
+// caller holds stateMu.
+func (r *Reporter) addSummary(step int, text string) {
+	if have := r.summaries[step]; have != "" && !strings.HasSuffix(have, "\n") {
+		text = "\n" + text
+	}
+	text = r.summaries[step] + r.clean(text)
+	if len(text) > maxSummary {
+		text = strings.ToValidUTF8(text[:maxSummary], "")
+	}
+	r.summaries[step] = text
+	r.unsent[step] = true
+}
+
+// InfrastructureFailure records that the machine could not start the job;
+// the server may then queue it again.
+func (r *Reporter) InfrastructureFailure(why string) {
+	r.stateMu.Lock()
+	defer r.stateMu.Unlock()
+	r.infraFailure = r.clean(why)
+}
+
+// BuildCache records how the job uses the build cache.
+func (r *Reporter) BuildCache(use *runnerv1.BuildCacheUse) {
+	use = proto.CloneOf(use)
+	use.Detail = r.clean(use.GetDetail())
+	r.stateMu.Lock()
+	defer r.stateMu.Unlock()
+	r.buildCache, r.cacheUnsent = use, true
+	r.stateChanged = true
+	r.notifyState()
+}
+
+// clean masks the secrets in s and makes it valid UTF-8. The protocol cannot
+// carry any other byte: one of them would block every later report and the
+// job would lose its result.
+func (r *Reporter) clean(s string) string {
+	return strings.ToValidUTF8(r.logReplacer.Replace(s), "?")
+}
+
 // Alert writes an error row of the runner itself (a timeout) to the log of
 // the running step, next to the output it ends, or to the job log when no
 // step is running.
 func (r *Reporter) Alert(msg string) {
 	r.stateMu.Lock()
-	row := &runnerv1.LogRow{Time: timestamppb.Now(), Content: r.logReplacer.Replace("##[error]" + msg)}
+	row := &runnerv1.LogRow{Time: timestamppb.Now(), Content: r.clean("##[error]" + msg)}
 	if step := r.runningStep(); step != nil {
 		if step.LogLength == 0 {
 			step.LogIndex = int64(r.logOffset + len(r.logRows))
@@ -368,7 +443,7 @@ func (r *Reporter) logf(format string, a ...any) {
 	if !r.duringSteps() {
 		r.logRows = append(r.logRows, &runnerv1.LogRow{
 			Time:    timestamppb.Now(),
-			Content: r.logReplacer.Replace(fmt.Sprintf(format, a...)),
+			Content: r.clean(fmt.Sprintf(format, a...)),
 		})
 	}
 }
@@ -389,7 +464,7 @@ func (r *Reporter) SetOutputs(outputs map[string]string) {
 		if _, ok := r.outputs.Load(k); ok {
 			continue
 		}
-		r.outputs.Store(k, v)
+		r.outputs.Store(strings.ToValidUTF8(k, "?"), strings.ToValidUTF8(v, "?"))
 	}
 }
 
@@ -417,7 +492,7 @@ func (r *Reporter) Close(lastWords string) error {
 	if lastWords != "" {
 		r.logRows = append(r.logRows, &runnerv1.LogRow{
 			Time:    timestamppb.Now(),
-			Content: r.logReplacer.Replace(lastWords),
+			Content: r.clean(lastWords),
 		})
 	}
 	r.stateMu.Unlock()
@@ -437,21 +512,36 @@ func (r *Reporter) Close(lastWords string) error {
 }
 
 // flushFinal retries fn with backoff on a detached, bounded context, so a
-// cancelled job still delivers its final rows and result.
+// cancelled job still delivers its final rows and result. A server that
+// cannot be reached gets finalFlushLimit to come back.
 func (r *Reporter) flushFinal(fn func() error) error {
-	deadline := time.Now().Add(3 * r.opts.CloseTimeout)
+	start := time.Now()
 	wait := 200 * time.Millisecond
 	for {
 		err := fn()
 		if err == nil {
 			return nil
 		}
-		if time.Now().Add(wait).After(deadline) {
+		limit := 3 * r.opts.CloseTimeout
+		if unreachable(err) {
+			limit = max(limit, finalFlushLimit)
+		}
+		if time.Since(start)+wait > limit {
 			return err
 		}
 		time.Sleep(wait)
 		wait = min(wait*2, 5*time.Second)
 	}
+}
+
+// unreachable reports whether err means that the server did not answer, as
+// opposed to a refusal.
+func unreachable(err error) bool {
+	switch connect.CodeOf(err) {
+	case connect.CodeUnavailable, connect.CodeDeadlineExceeded:
+		return true
+	}
+	return false
 }
 
 // rpcCtx returns r.ctx while the job runs and a fresh bounded context once
@@ -469,19 +559,63 @@ func (r *Reporter) isClosed() bool {
 	return r.closed
 }
 
-// ReportLog uploads the buffered rows; noMore marks the log as complete.
+// ReportLog uploads the buffered rows, in calls the server accepts; noMore
+// marks the log as complete.
 func (r *Reporter) ReportLog(noMore bool) error {
 	r.clientM.Lock()
 	defer r.clientM.Unlock()
 
 	r.stateMu.RLock()
-	rows := r.logRows
-	offset := r.logOffset
+	goal := r.logOffset + len(r.logRows)
 	r.stateMu.RUnlock()
-	if !noMore && len(rows) == 0 {
-		return nil
-	}
+	for {
+		r.stateMu.RLock()
+		rows := r.logRows
+		offset := r.logOffset
+		r.stateMu.RUnlock()
+		if !noMore && (len(rows) == 0 || offset >= goal) {
+			return nil
+		}
+		batch := uploadBatch(rows)
+		last := len(batch) == len(rows)
+		ack, err := r.uploadRows(offset, batch, noMore && last)
+		if err != nil {
+			return err
+		}
 
+		r.stateMu.Lock()
+		r.logRows = r.logRows[ack-offset:]
+		r.logOffset = ack
+		r.stateMu.Unlock()
+
+		if ack < offset+len(batch) {
+			if noMore {
+				return errors.New("update log: not all rows were acknowledged")
+			}
+			return nil
+		}
+		if noMore && last {
+			return nil
+		}
+	}
+}
+
+// uploadBatch is the start of rows that fits in one upload (one row at
+// least).
+func uploadBatch(rows []*runnerv1.LogRow) []*runnerv1.LogRow {
+	size := 0
+	for i, row := range rows {
+		size += len(row.GetContent())
+		if i > 0 && (i >= maxUploadRows || size > maxUploadBytes) {
+			return rows[:i]
+		}
+	}
+	return rows
+}
+
+// uploadRows sends one batch and returns the row index the server has stored
+// up to, never past the batch.
+func (r *Reporter) uploadRows(offset int, rows []*runnerv1.LogRow, noMore bool) (int, error) {
 	ctx, cancel := r.rpcCtx()
 	defer cancel()
 	resp, err := r.client.UpdateLog(ctx, connect.NewRequest(&runnerv1.UpdateLogRequest{
@@ -491,26 +625,13 @@ func (r *Reporter) ReportLog(noMore bool) error {
 		NoMore: noMore,
 	}))
 	if err != nil {
-		return fmt.Errorf("update log: %w", err)
+		return offset, fmt.Errorf("update log: %w", err)
 	}
 	ack := int(resp.Msg.GetAckIndex())
 	if ack < offset {
-		return errors.New("update log: submitted rows were lost by the server")
+		return offset, errors.New("update log: submitted rows were lost by the server")
 	}
-	submitted := offset + len(rows)
-	if ack > submitted {
-		ack = submitted
-	}
-
-	r.stateMu.Lock()
-	r.logRows = r.logRows[ack-offset:]
-	r.logOffset = ack
-	r.stateMu.Unlock()
-
-	if noMore && ack < submitted {
-		return errors.New("update log: not all rows were acknowledged")
-	}
-	return nil
+	return min(ack, offset+len(rows)), nil
 }
 
 // ReportState uploads the task state; the result is sent only when
@@ -519,6 +640,9 @@ func (r *Reporter) ReportState(reportResult bool) error {
 	r.clientM.Lock()
 	defer r.clientM.Unlock()
 
+	if err := r.sendSummaries(); err != nil {
+		return err
+	}
 	outputs := map[string]string{}
 	r.outputs.Range(func(k, v any) bool {
 		if val, ok := v.(string); ok {
@@ -537,23 +661,34 @@ func (r *Reporter) ReportState(reportResult bool) error {
 		return nil
 	}
 	state := proto.Clone(r.state).(*runnerv1.TaskState)
-	r.stateChanged = false
+	infra := r.infraFailure
+	var cache *runnerv1.BuildCacheUse
+	if r.cacheUnsent {
+		cache = r.buildCache
+	}
+	r.stateChanged, r.cacheUnsent = false, false
 	r.stateMu.Unlock()
 
 	if !reportResult {
 		state.Result = runnerv1.Result_RESULT_UNSPECIFIED
 		state.StoppedAt = nil
 	}
+	if state.GetResult() != runnerv1.Result_RESULT_FAILURE {
+		infra = ""
+	}
 
 	ctx, cancel := r.rpcCtx()
 	defer cancel()
 	resp, err := r.client.UpdateTask(ctx, connect.NewRequest(&runnerv1.UpdateTaskRequest{
-		State:   state,
-		Outputs: outputs,
+		State:                 state,
+		Outputs:               outputs,
+		InfrastructureFailure: infra,
+		BuildCache:            cache,
 	}))
 	if err != nil {
 		r.stateMu.Lock()
 		r.stateChanged = true
+		r.cacheUnsent = r.cacheUnsent || cache != nil
 		r.stateMu.Unlock()
 		return fmt.Errorf("update task: %w", err)
 	}
@@ -578,6 +713,41 @@ func (r *Reporter) ReportState(reportResult bool) error {
 		return fmt.Errorf("update task: outputs not stored yet: %v", pending)
 	}
 	return nil
+}
+
+// sendSummaries uploads the step summaries that changed, before the state so
+// that they are there when the job ends. The caller holds clientM.
+func (r *Reporter) sendSummaries() error {
+	for {
+		r.stateMu.Lock()
+		var batch []*runnerv1.StepSummary
+		size := 0
+		for step := range r.unsent {
+			text := r.summaries[step]
+			if size += len(text); len(batch) > 0 && size > maxUploadBytes {
+				break
+			}
+			batch = append(batch, &runnerv1.StepSummary{StepIndex: int32(step), Content: text}) //nolint:gosec // step count is small
+			delete(r.unsent, step)
+		}
+		id := r.state.GetId()
+		r.stateMu.Unlock()
+		if len(batch) == 0 {
+			return nil
+		}
+		ctx, cancel := r.rpcCtx()
+		_, err := r.client.UpdateTask(ctx, connect.NewRequest(&runnerv1.UpdateTaskRequest{
+			State: &runnerv1.TaskState{Id: id}, Summaries: batch}))
+		cancel()
+		if err != nil {
+			r.stateMu.Lock()
+			for _, s := range batch {
+				r.unsent[int(s.GetStepIndex())] = true
+			}
+			r.stateMu.Unlock()
+			return fmt.Errorf("update summaries: %w", err)
+		}
+	}
 }
 
 // duringSteps reports whether a step is running; runner messages are then
@@ -659,6 +829,9 @@ func (r *Reporter) parseLogRow(entry *log.Entry) *runnerv1.LogRow {
 		content = *out
 	}
 	content = r.logReplacer.Replace(content)
+	if len(content) > maxLogRow {
+		content = content[:maxLogRow]
+	}
 	return &runnerv1.LogRow{
 		Time:    timestamppb.New(entry.Time),
 		Content: strings.ToValidUTF8(content, "?"),

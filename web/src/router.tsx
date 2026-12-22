@@ -1,61 +1,104 @@
-import { createRootRoute, createRoute, createRouter, Outlet, redirect } from "@tanstack/react-router";
-import type { ReactNode } from "react";
-import { Protected } from "./auth/Protected.tsx";
-import { AdminAudit } from "./pages/AdminAudit.tsx";
-import { AdminRunners } from "./pages/AdminRunners.tsx";
-import { AdminConnectors } from "./pages/admin/AdminConnectors.tsx";
-import { ConnectorConsent } from "./pages/oauth/ConnectorConsent.tsx";
-import { AdminUpdates } from "./pages/admin/AdminUpdates.tsx";
-import { CachesPage } from "./pages/actions/Caches.tsx";
-import { RunPage } from "./pages/actions/RunPage.tsx";
-import { RunsPage, type RunsSearch } from "./pages/actions/RunsPage.tsx";
-import { AdminStorage } from "./pages/AdminStorage.tsx";
-import { Account, accountSections, type AccountSection } from "./pages/account/Account.tsx";
-import { Login } from "./pages/auth/Login.tsx";
-import { ForgotPassword, ResetPassword } from "./pages/auth/PasswordReset.tsx";
-import { Register } from "./pages/auth/Register.tsx";
-import { TwoFactor } from "./pages/auth/TwoFactor.tsx";
-import { VerifyEmail } from "./pages/auth/VerifyEmail.tsx";
-import { DeviceLogin } from "./pages/auth/DeviceLogin.tsx";
-import { RunnerApprove } from "./pages/auth/RunnerApprove.tsx";
-import { OAuthAuthorize } from "./pages/auth/OAuthAuthorize.tsx";
-import { Catalog } from "./pages/Catalog.tsx";
-import { Home } from "./pages/Home.tsx";
-import { CodeHub, MobileCodeHub } from "./pages/CodeHub.tsx";
-import { OrgPage } from "./pages/Org.tsx";
-import { InstallApp } from "./pages/apps/InstallApp.tsx";
-import { OrgInviteAccept } from "./pages/OrgInvite.tsx";
-import { BlobPage, type BlobMode } from "./pages/code/BlobPage.tsx";
-import { ComparePage } from "./pages/code/ComparePage.tsx";
-import { EditPage } from "./pages/code/EditPage.tsx";
-import { BranchesPage, CommitPage, CommitsPage, TagsPage } from "./pages/code/HistoryPages.tsx";
-import { SearchPage, type CodeSearchParams } from "./pages/code/SearchPage.tsx";
-import { TreePage } from "./pages/code/TreePage.tsx";
-import { ReleaseFormPage, ReleasePage, ReleasesPage } from "./pages/releases/ReleasesPages.tsx";
-import { ExplorePage, type ExploreSearch } from "./pages/repos/ExplorePage.tsx";
-import { MyReposPage, type MyReposView } from "./pages/repos/MyReposPage.tsx";
-import { ProfilePage, type ProfileTab } from "./pages/repos/ProfilePage.tsx";
-import { RepoSettings, repoSettingsSections, type RepoSettingsSection } from "./pages/repos/RepoSettings.tsx";
-import { IssuePage, IssuesPage, NewIssuePage, type IssueSearch } from "./pages/issues/IssuesPages.tsx";
-import { NotificationsPage, type InboxSearch } from "./pages/notifications/NotificationsPage.tsx";
-import { PullPage, PullsPage, type PullSearch, type PullTab } from "./pages/pulls/PullsPages.tsx";
-import { MyTodoPage } from "./pages/todo/MyTodoPage.tsx";
-import { QuickAddTodo } from "./pages/todo/QuickAdd.tsx";
-import { TodoPage, type TodoSearch } from "./pages/todo/TodoPage.tsx";
-import { AppShell, ToastProvider, type ShellDialogs } from "./ui/index.ts";
-import { CreateRepoDialog } from "./pages/repos/RepoList.tsx";
-import { CreateOrgDialog } from "./pages/account/CreateOrgDialog.tsx";
-import { AdminOverview } from "./pages/AdminOverview.tsx";
-import { AdminFrame } from "./pages/admin/AdminFrame.tsx";
-import { AdminInvites } from "./pages/admin/AdminInvites.tsx";
-import { AdminSettings } from "./pages/admin/AdminSettings.tsx";
-import { AdminUserDetail } from "./pages/admin/AdminUserDetail.tsx";
-import { AdminUsers, type UsersSearch } from "./pages/admin/AdminUsers.tsx";
-import { isSettingSection } from "./pages/admin/settingsCatalog.ts";
+import { createRootRoute, createRoute, createRouter, Navigate, Outlet, redirect, type AnyRoute } from "@tanstack/react-router";
+import { Suspense, useEffect, type ComponentType, type ReactNode } from "react";
 import { USER_ROLES } from "./api/admin.ts";
-import { OrgsPage } from "./pages/OrgsPage.tsx";
-import { ImportPage } from "./pages/imports/ImportPage.tsx";
+import { isUnauthenticated, useSession } from "./api/identity.ts";
+import { Protected } from "./auth/Protected.tsx";
+import { ConfirmIdentity, prepareConfirm } from "./auth/ConfirmIdentity.tsx";
+import { prepareSignIn, SessionExpired } from "./auth/SessionExpired.tsx";
+import { lazyPage, type LazyPage } from "./lib/lazyPage.tsx";
+import { DialogBoundary, RouteError, RouteNotFound, RoutePending } from "./pages/RouteStates.tsx";
+import { RouteTitle } from "./pages/RouteTitle.tsx";
+import { isSettingSection } from "./pages/admin/settingsCatalog.ts";
+import type { AccountSection } from "./pages/account/Account.tsx";
+import type { RunSearch } from "./pages/actions/RunPage.tsx";
+import type { RunsSearch } from "./pages/actions/RunsPage.tsx";
+import type { UsersSearch } from "./pages/admin/AdminUsers.tsx";
+import type { BlobMode } from "./pages/code/BlobPage.tsx";
+import type { RefPathKind } from "./pages/code/GitHubLinks.tsx";
+import type { CodeSearchParams } from "./pages/code/SearchPage.tsx";
+import type { IssueSearch } from "./pages/issues/IssuesPages.tsx";
+import type { InboxSearch } from "./pages/notifications/NotificationsPage.tsx";
+import type { PullSearch, PullTab } from "./pages/pulls/PullsPages.tsx";
+import type { ExploreSearch } from "./pages/repos/ExplorePage.tsx";
+import type { MyReposView } from "./pages/repos/MyReposPage.tsx";
+import type { ProfileTab } from "./pages/repos/ProfilePage.tsx";
+import type { RepoSettingsSection } from "./pages/repos/RepoSettings.tsx";
+import type { TodoSearch } from "./pages/todo/TodoPage.tsx";
+import { AppShell } from "./ui/shell/AppShell.tsx";
+import type { ShellDialogs } from "./ui/shell/context.ts";
 import type { OrgTab } from "./ui/shell/nav.tsx";
+import { ToastProvider } from "./ui/Toast.tsx";
+
+// Every page is a script of its own (lib/lazyPage.tsx); the list at the end of this file ties it to its route, so
+// that the router loads it before showing the route. The server preloads the same scripts (internal/httpapi/spapages.go).
+const Account = lazyPage(() => import("./pages/account/Account.tsx"), "Account");
+const CreateOrgDialog = lazyPage(() => import("./pages/account/CreateOrgDialog.tsx"), "CreateOrgDialog");
+const CachesPage = lazyPage(() => import("./pages/actions/Caches.tsx"), "CachesPage");
+const RunPage = lazyPage(() => import("./pages/actions/RunPage.tsx"), "RunPage");
+const RunsPage = lazyPage(() => import("./pages/actions/RunsPage.tsx"), "RunsPage");
+const AdminConnectors = lazyPage(() => import("./pages/admin/AdminConnectors.tsx"), "AdminConnectors");
+const AdminFrame = lazyPage(() => import("./pages/admin/AdminFrame.tsx"), "AdminFrame");
+const AdminInvites = lazyPage(() => import("./pages/admin/AdminInvites.tsx"), "AdminInvites");
+const AdminSettings = lazyPage(() => import("./pages/admin/AdminSettings.tsx"), "AdminSettings");
+const AdminUpdates = lazyPage(() => import("./pages/admin/AdminUpdates.tsx"), "AdminUpdates");
+const AdminUserDetail = lazyPage(() => import("./pages/admin/AdminUserDetail.tsx"), "AdminUserDetail");
+const AdminUsers = lazyPage(() => import("./pages/admin/AdminUsers.tsx"), "AdminUsers");
+const AdminAudit = lazyPage(() => import("./pages/AdminAudit.tsx"), "AdminAudit");
+const AdminOverview = lazyPage(() => import("./pages/AdminOverview.tsx"), "AdminOverview");
+const AdminRunners = lazyPage(() => import("./pages/AdminRunners.tsx"), "AdminRunners");
+const AdminStorage = lazyPage(() => import("./pages/AdminStorage.tsx"), "AdminStorage");
+const InstallApp = lazyPage(() => import("./pages/apps/InstallApp.tsx"), "InstallApp");
+const DeviceLogin = lazyPage(() => import("./pages/auth/DeviceLogin.tsx"), "DeviceLogin");
+const Login = lazyPage(() => import("./pages/auth/Login.tsx"), "Login");
+const OAuthAuthorize = lazyPage(() => import("./pages/auth/OAuthAuthorize.tsx"), "OAuthAuthorize");
+const ForgotPassword = lazyPage(() => import("./pages/auth/PasswordReset.tsx"), "ForgotPassword");
+const ResetPassword = lazyPage(() => import("./pages/auth/PasswordReset.tsx"), "ResetPassword");
+const Register = lazyPage(() => import("./pages/auth/Register.tsx"), "Register");
+const RunnerApprove = lazyPage(() => import("./pages/auth/RunnerApprove.tsx"), "RunnerApprove");
+const TwoFactor = lazyPage(() => import("./pages/auth/TwoFactor.tsx"), "TwoFactor");
+const VerifyEmail = lazyPage(() => import("./pages/auth/VerifyEmail.tsx"), "VerifyEmail");
+const Catalog = lazyPage(() => import("./pages/Catalog.tsx"), "Catalog");
+const BlobPage = lazyPage(() => import("./pages/code/BlobPage.tsx"), "BlobPage");
+const ComparePage = lazyPage(() => import("./pages/code/ComparePage.tsx"), "ComparePage");
+const EditPage = lazyPage(() => import("./pages/code/EditPage.tsx"), "EditPage");
+const GoToFile = lazyPage(() => import("./pages/code/GoToFile.tsx"), "GoToFile");
+const LatestRelease = lazyPage(() => import("./pages/code/GitHubLinks.tsx"), "LatestRelease");
+const RefPathRedirect = lazyPage(() => import("./pages/code/GitHubLinks.tsx"), "RefPathRedirect");
+const BranchesPage = lazyPage(() => import("./pages/code/HistoryPages.tsx"), "BranchesPage");
+const CommitPage = lazyPage(() => import("./pages/code/HistoryPages.tsx"), "CommitPage");
+const CommitsPage = lazyPage(() => import("./pages/code/HistoryPages.tsx"), "CommitsPage");
+const TagsPage = lazyPage(() => import("./pages/code/HistoryPages.tsx"), "TagsPage");
+const SearchPage = lazyPage(() => import("./pages/code/SearchPage.tsx"), "SearchPage");
+const TreePage = lazyPage(() => import("./pages/code/TreePage.tsx"), "TreePage");
+const CodeHub = lazyPage(() => import("./pages/CodeHub.tsx"), "CodeHub");
+const MobileCodeHub = lazyPage(() => import("./pages/CodeHub.tsx"), "MobileCodeHub");
+const Home = lazyPage(() => import("./pages/Home.tsx"), "Home");
+const ImportPage = lazyPage(() => import("./pages/imports/ImportPage.tsx"), "ImportPage");
+const IssuePage = lazyPage(() => import("./pages/issues/IssuesPages.tsx"), "IssuePage");
+const IssuesPage = lazyPage(() => import("./pages/issues/IssuesPages.tsx"), "IssuesPage");
+const NewIssuePage = lazyPage(() => import("./pages/issues/IssuesPages.tsx"), "NewIssuePage");
+const NotificationsPage = lazyPage(() => import("./pages/notifications/NotificationsPage.tsx"), "NotificationsPage");
+const ConnectorAccess = lazyPage(() => import("./pages/oauth/ConnectorAccess.tsx"), "ConnectorAccess");
+const ConnectorConsent = lazyPage(() => import("./pages/oauth/ConnectorConsent.tsx"), "ConnectorConsent");
+const OrgPage = lazyPage(() => import("./pages/Org.tsx"), "OrgPage");
+const OrgInviteAccept = lazyPage(() => import("./pages/OrgInvite.tsx"), "OrgInviteAccept");
+const OrgsPage = lazyPage(() => import("./pages/OrgsPage.tsx"), "OrgsPage");
+const PullPage = lazyPage(() => import("./pages/pulls/PullsPages.tsx"), "PullPage");
+const PullsPage = lazyPage(() => import("./pages/pulls/PullsPages.tsx"), "PullsPage");
+const ReleaseFormPage = lazyPage(() => import("./pages/releases/ReleasesPages.tsx"), "ReleaseFormPage");
+const ReleasePage = lazyPage(() => import("./pages/releases/ReleasesPages.tsx"), "ReleasePage");
+const ReleasesPage = lazyPage(() => import("./pages/releases/ReleasesPages.tsx"), "ReleasesPage");
+const ExplorePage = lazyPage(() => import("./pages/repos/ExplorePage.tsx"), "ExplorePage");
+const MyReposPage = lazyPage(() => import("./pages/repos/MyReposPage.tsx"), "MyReposPage");
+const ProfilePage = lazyPage(() => import("./pages/repos/ProfilePage.tsx"), "ProfilePage");
+const loadPalette = () => import("./pages/Palette.tsx");
+const Palette = lazyPage(loadPalette, "Palette");
+const ForkDialog = lazyPage(() => import("./pages/repos/RepoList.tsx"), "ForkDialog");
+const CreateRepoDialog = lazyPage(() => import("./pages/repos/RepoList.tsx"), "CreateRepoDialog");
+const RepoSettings = lazyPage(() => import("./pages/repos/RepoSettings.tsx"), "RepoSettings");
+const MyTodoPage = lazyPage(() => import("./pages/todo/MyTodoPage.tsx"), "MyTodoPage");
+const QuickAddTodo = lazyPage(() => import("./pages/todo/QuickAdd.tsx"), "QuickAddTodo");
+const TodoPage = lazyPage(() => import("./pages/todo/TodoPage.tsx"), "TodoPage");
 
 // The default search parser JSON-decodes values, so "1" arrives as a number: accept both forms.
 const str = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : undefined);
@@ -63,7 +106,7 @@ const num = (v: unknown) => {
   const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : NaN;
   return Number.isInteger(n) && n > 1 ? n : undefined;
 };
-// Positive integer ids (installation ids), 1 included.
+// Positive integer ids (installation ids, run attempts), 1 included.
 const id = (v: unknown) => {
   const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : NaN;
   return Number.isSafeInteger(n) && n > 0 ? n : undefined;
@@ -72,7 +115,22 @@ const bool = (v: unknown) => (v === true || v === "true" ? true : v === false ||
 const nextSearch = (s: Record<string, unknown>): { next?: string } => ({ next: str(s.next) });
 const tokenSearch = (s: Record<string, unknown>): { token?: string } => ({ token: str(s.token) });
 
-const rootRoute = createRootRoute({ component: Outlet });
+const rootRoute = createRootRoute({
+  component: () => (
+    <>
+      <RouteTitle />
+      <Outlet />
+      <SessionExpired />
+      <ConfirmIdentity />
+    </>
+  ),
+  // An address without a page: the navigation stays, so there is a way out.
+  notFoundComponent: () => (
+    <AppShell dialogs={shellDialogs}>
+      <RouteNotFound />
+    </AppShell>
+  ),
+});
 
 // Signed-out pages: no navigation shell.
 const bareRoute = createRoute({
@@ -88,10 +146,10 @@ const oidcSearch = (s: Record<string, unknown>): { oidc_error?: string } => ({ o
 const loginRoute = createRoute({
   getParentRoute: () => bareRoute,
   path: "/login",
-  validateSearch: (s: Record<string, unknown>) => ({ ...nextSearch(s), ...oidcSearch(s) }),
+  validateSearch: (s: Record<string, unknown>): { next?: string; oidc_error?: string; expired?: boolean } => ({ ...nextSearch(s), ...oidcSearch(s), expired: bool(s.expired) }),
   component: function LoginPage() {
     const s = loginRoute.useSearch();
-    return <Login next={s.next} oidcError={s.oidc_error} />;
+    return <Login next={s.next} oidcError={s.oidc_error} expired={s.expired} />;
   },
 });
 const twoFactorRoute = createRoute({ getParentRoute: () => bareRoute, path: "/login/2fa", validateSearch: nextSearch, component: () => <TwoFactor next={twoFactorRoute.useSearch().next} /> });
@@ -119,25 +177,63 @@ const runnerApproveRoute = createRoute({
 const oauthAuthorizeRoute = createRoute({ getParentRoute: () => bareRoute, path: "/login/oauth/authorize", component: OAuthAuthorize });
 // AI connector (MCP) consent, where /oauth/authorize sends the browser; the page signs anonymous visitors in itself.
 const connectorConsentRoute = createRoute({ getParentRoute: () => bareRoute, path: "/oauth/consent", component: ConnectorConsent });
-const registerRoute = createRoute({ getParentRoute: () => bareRoute, path: "/register", validateSearch: (s: Record<string, unknown>): { invite?: string } => ({ invite: str(s.invite) }), component: () => <Register invite={registerRoute.useSearch().invite} /> });
-const verifyRoute = createRoute({ getParentRoute: () => bareRoute, path: "/verify-email", validateSearch: tokenSearch, component: () => <VerifyEmail token={verifyRoute.useSearch().token} /> });
-const forgotRoute = createRoute({ getParentRoute: () => bareRoute, path: "/forgot-password", component: ForgotPassword });
+// What an AI connection asks for on top, from the link it gives in the chat; it signs anonymous visitors in itself too.
+const connectorAccessRoute = createRoute({ getParentRoute: () => bareRoute, path: "/oauth/access/$id", component: () => <ConnectorAccess id={connectorAccessRoute.useParams().id} /> });
+const registerRoute = createRoute({ getParentRoute: () => bareRoute, path: "/register", validateSearch: (s: Record<string, unknown>): { invite?: string; next?: string } => ({ invite: str(s.invite), ...nextSearch(s) }), component: () => <Register {...registerRoute.useSearch()} /> });
+const verifyRoute = createRoute({ getParentRoute: () => bareRoute, path: "/verify-email", validateSearch: (s: Record<string, unknown>) => ({ ...tokenSearch(s), ...nextSearch(s) }), component: () => <VerifyEmail {...verifyRoute.useSearch()} /> });
+const forgotRoute = createRoute({ getParentRoute: () => bareRoute, path: "/forgot-password", validateSearch: nextSearch, component: () => <ForgotPassword next={forgotRoute.useSearch().next} /> });
 const resetRoute = createRoute({ getParentRoute: () => bareRoute, path: "/reset-password", validateSearch: tokenSearch, component: () => <ResetPassword token={resetRoute.useSearch().token} /> });
 
-const shellDialogs: ShellDialogs = { NewRepo: CreateRepoDialog, NewOrg: CreateOrgDialog, NewTodo: QuickAddTodo };
+/** A shell dialog: its script is loaded when it opens. */
+function onOpen<P extends { open: boolean; onOpenChange: (open: boolean) => void }>(Dialog: ComponentType<P>) {
+  return function LazyDialog(props: P) {
+    if (!props.open) return null;
+    return (
+      <DialogBoundary onClose={() => props.onOpenChange(false)}>
+        <Suspense fallback={null}>
+          <Dialog {...props} />
+        </Suspense>
+      </DialogBoundary>
+    );
+  };
+}
+const shellDialogs: ShellDialogs = {
+  NewRepo: onOpen(CreateRepoDialog),
+  NewOrg: onOpen(CreateOrgDialog),
+  NewTodo: onOpen(QuickAddTodo),
+  GoToFile: onOpen(GoToFile),
+  Palette: onOpen(Palette),
+  Fork: ({ repo, open, onOpenChange }) => (open ? <DialogBoundary onClose={() => onOpenChange(false)}><Suspense fallback={null}><ForkDialog repo={repo} open onOpenChange={onOpenChange} /></Suspense></DialogBoundary> : null),
+};
 
 // Pages inside the navigation shell.
-const shellRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "shell",
-  component: () => (
+const shellRoute = createRoute({ getParentRoute: () => rootRoute, id: "shell", component: ShellRoute });
+function ShellRoute() {
+  // Ctrl+K has to open at once: its script comes after the page. A failure here must not reach the dialog, which
+  // tries again by itself, so the component is prepared only once the script is there. The same for the forms that
+  // sign in or confirm over a page: they are not left to a moment when the server may already run another release.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void loadPalette().then(Palette.preload, () => undefined);
+      prepareSignIn();
+      prepareConfirm();
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
     <AppShell dialogs={shellDialogs}>
       <Outlet />
     </AppShell>
-  ),
-});
+  );
+}
 const guard = (node: ReactNode, admin = false) => <Protected admin={admin}>{node}</Protected>;
-const homeRoute = createRoute({ getParentRoute: () => shellRoute, path: "/", component: () => guard(<Home />) });
+/** Home, for visitors without an account the public repositories. */
+function HomeRoute() {
+  const session = useSession();
+  if (!session.data && session.isError && isUnauthenticated(session.error)) return <Navigate to="/explore" replace />;
+  return guard(<Home />);
+}
+const homeRoute = createRoute({ getParentRoute: () => shellRoute, path: "/", component: HomeRoute });
 const codeHubRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/code",
@@ -201,7 +297,7 @@ const settingsRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: "/settings",
   validateSearch: (s: Record<string, unknown>): { section?: AccountSection; app?: string; installation?: number; oidc_error?: string } => ({
-    section: accountSections.find((x) => x === s.section),
+    section: str(s.section) as AccountSection | undefined, // the page falls back to the profile for an unknown one
     app: str(s.app),
     installation: id(s.installation),
     ...oidcSearch(s),
@@ -209,6 +305,21 @@ const settingsRoute = createRoute({
   component: function AccountRoute() {
     const s = settingsRoute.useSearch();
     return guard(<Account section={s.section} app={s.app} installation={s.installation} oidcError={s.oidc_error} />);
+  },
+});
+// GitHub addresses: /settings/tokens, /settings/installations/<id>.
+const settingsPathRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: "/settings/$section",
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/settings", search: { section: params.section as AccountSection }, replace: true });
+  },
+});
+const installationPathRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: "/settings/installations/$id",
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/settings", search: { section: "installations", installation: id(params.id) }, replace: true });
   },
 });
 const orgInviteRoute = createRoute({ getParentRoute: () => shellRoute, path: "/org-invite", validateSearch: tokenSearch, component: () => guard(<OrgInviteAccept token={orgInviteRoute.useSearch().token} />) });
@@ -228,6 +339,13 @@ const installAppRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: "/apps/$slug/installations/new",
   component: () => guard(<InstallApp slug={installAppRoute.useParams().slug} />),
+});
+const appPathRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: "/apps/$slug",
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/apps/$slug/installations/new", params, replace: true });
+  },
 });
 const orgsRoute = createRoute({ getParentRoute: () => shellRoute, path: "/orgs", component: () => guard(<OrgsPage />) });
 // Import a repository from any Git remote; id shows the progress of one import ("new" is a reserved owner name).
@@ -512,7 +630,7 @@ const notificationsRoute = createRoute({
 const repoSettingsRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: "/$owner/$name/settings",
-  validateSearch: (s: Record<string, unknown>): { section?: RepoSettingsSection } => ({ section: repoSettingsSections.find((x) => x === s.section) }),
+  validateSearch: (s: Record<string, unknown>): { section?: RepoSettingsSection } => ({ section: str(s.section) as RepoSettingsSection | undefined }),
   component: function Settings() {
     const p = repoSettingsRoute.useParams();
     return guard(<RepoSettings owner={p.owner} name={p.name} section={repoSettingsRoute.useSearch().section} />);
@@ -524,7 +642,7 @@ const updatesRoute = createRoute({ getParentRoute: () => adminLayoutRoute, path:
 const actionsRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: "/$owner/$name/actions",
-  validateSearch: (s: Record<string, unknown>): RunsSearch => ({ workflow: str(s.workflow), event: str(s.event), status: str(s.status), branch: str(s.branch), page: num(s.page) }),
+  validateSearch: (s: Record<string, unknown>): RunsSearch => ({ workflow: str(s.workflow), event: str(s.event), status: str(s.status), branch: str(s.branch), q: str(s.q), page: num(s.page), start: bool(s.start) }),
   component: function Actions() {
     const p = actionsRoute.useParams();
     return <RunsPage owner={p.owner} name={p.name} search={actionsRoute.useSearch()} />;
@@ -541,18 +659,98 @@ const actionCachesRoute = createRoute({
 const actionRunRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: "/$owner/$name/actions/runs/$runId",
-  validateSearch: (s: Record<string, unknown>): { job?: string } => ({ job: str(s.job) }),
+  validateSearch: (s: Record<string, unknown>): RunSearch => ({ job: str(s.job), attempt: id(s.attempt) }),
   component: function ActionRun() {
     const p = actionRunRoute.useParams();
-    return <RunPage owner={p.owner} name={p.name} runId={p.runId} job={actionRunRoute.useSearch().job} />;
+    return <RunPage owner={p.owner} name={p.name} runId={p.runId} search={actionRunRoute.useSearch()} />;
   },
 });
+// The address check runs and the GitHub API give for a job.
+const actionJobRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: "/$owner/$name/actions/runs/$runId/jobs/$jobId",
+  beforeLoad: ({ params: { jobId, ...params }, location }) => {
+    throw redirect({ to: "/$owner/$name/actions/runs/$runId", params, search: { job: jobId }, hash: location.hash || undefined, replace: true });
+  },
+});
+/*
+ * Addresses written like on GitHub, replaced by the page they stand for (pages/code/GitHubLinks.tsx). A "$" also
+ * matches nothing, and would then take the address of our own page (/blob?ref=...): the first segment is a
+ * parameter of its own, and rest() puts the two together again.
+ */
+const rest = (p: { first?: string; _splat?: string }) => [p.first, p._splat].filter(Boolean).join("/");
+const refPathRoute = (kind: RefPathKind) => {
+  const route: AnyRoute = createRoute({
+    getParentRoute: () => shellRoute,
+    path: `/$owner/$name/${kind}/$first/$`,
+    component: function RefPath() {
+      const p = route.useParams() as { owner: string; name: string; first: string; _splat?: string };
+      return <RefPathRedirect owner={p.owner} name={p.name} value={rest(p)} kind={kind} />;
+    },
+  });
+  return route;
+};
+const refPathRoutes = (["blob", "tree", "blame", "edit", "commits"] as const).map(refPathRoute);
+const pullTabOf: Record<string, PullTab> = { files: "files", commits: "commits", checks: "checks" };
+const toPull = ({ params, location }: { params: { owner: string; name: string; number: string; _splat?: string }; location: { hash: string } }) => {
+  const { owner, name, number, _splat = "" } = params;
+  const [tab = "", sha] = _splat.split("/");
+  // /pull/<n>/commits/<sha> is one commit of the pull request.
+  if (tab === "commits" && sha) throw redirect({ to: "/$owner/$name/commit/$sha", params: { owner, name, sha }, replace: true });
+  throw redirect({ to: "/$owner/$name/pulls/$number", params: { owner, name, number }, search: { tab: pullTabOf[tab] }, hash: location.hash, replace: true });
+};
+const ghPullRoute = createRoute({ getParentRoute: () => shellRoute, path: "/$owner/$name/pull/$number/$", beforeLoad: toPull });
+const ghCompareRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: "/$owner/$name/compare/$first/$",
+  beforeLoad: ({ params }) => {
+    const { owner, name } = params;
+    const [a = "", b] = rest(params).split(/\.{2,3}/);
+    throw redirect({ to: "/$owner/$name/compare", params: { owner, name }, search: b === undefined ? { head: a } : { base: a || undefined, head: b || undefined }, replace: true });
+  },
+});
+const ghLatestRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: "/$owner/$name/releases/latest",
+  component: function ReleaseLatest() {
+    const p = ghLatestRoute.useParams();
+    return <LatestRelease owner={p.owner} name={p.name} />;
+  },
+});
+// A tag with slashes written without escapes.
+const ghTagRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: "/$owner/$name/releases/tag/$tag/$first/$",
+  beforeLoad: ({ params: { owner, name, tag, ...more } }) => {
+    throw redirect({ to: "/$owner/$name/releases/tag/$tag", params: { owner, name, tag: `${tag}/${rest(more)}` }, replace: true });
+  },
+});
+const ghWorkflowRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: "/$owner/$name/actions/workflows/$file",
+  beforeLoad: ({ params: { owner, name, file } }) => {
+    throw redirect({ to: "/$owner/$name/actions", params: { owner, name }, search: { workflow: file }, replace: true });
+  },
+});
+const ghLabelRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: "/$owner/$name/labels/$label",
+  beforeLoad: ({ params: { owner, name, label } }) => {
+    throw redirect({ to: "/$owner/$name/issues", params: { owner, name }, search: { labels: label }, replace: true });
+  },
+});
+const toIssues = ({ params: { owner, name } }: { params: { owner: string; name: string } }) => {
+  throw redirect({ to: "/$owner/$name/issues", params: { owner, name }, search: {}, replace: true });
+};
+const issueListPaths = ["labels", "milestones", "milestones/$id", "milestone/$id"] as const;
+const issueListRoutes: AnyRoute[] = issueListPaths.map((path) => createRoute({ getParentRoute: () => shellRoute, path: `/$owner/$name/${path}`, beforeLoad: toIssues }));
+
 // Component catalog for the design kit (Fase UI).
 const catalogRoute = createRoute({ getParentRoute: () => shellRoute, path: "/_ui", component: Catalog });
 
 export const router = createRouter({
   routeTree: rootRoute.addChildren([
-    bareRoute.addChildren([loginRoute, twoFactorRoute, deviceRoute, runnerApproveRoute, oauthAuthorizeRoute, connectorConsentRoute, registerRoute, verifyRoute, forgotRoute, resetRoute]),
+    bareRoute.addChildren([loginRoute, twoFactorRoute, deviceRoute, runnerApproveRoute, oauthAuthorizeRoute, connectorConsentRoute, connectorAccessRoute, registerRoute, verifyRoute, forgotRoute, resetRoute]),
     codeHubRoute,
     shellRoute.addChildren([homeRoute, adminLayoutRoute.addChildren([adminRoute, adminUsersRoute, adminUserRoute, adminInvitesRoute, adminSettingsIndexRoute, adminSettingsRoute, storageRoute, auditRoute, runnersRoute, connectorsRoute, updatesRoute]), orgsRoute, importRoute, settingsRoute, orgInviteRoute, orgRoute, installAppRoute, reposRoute, exploreRoute, profileRoute,
       repoRoute,
@@ -581,11 +779,91 @@ export const router = createRouter({
       actionsRoute,
       actionCachesRoute,
       actionRunRoute,
+      actionJobRoute,
       repoSettingsRoute,
       catalogRoute,
+      settingsPathRoute,
+      installationPathRoute,
+      appPathRoute,
+      ghPullRoute,
+      ghCompareRoute,
+      ghLatestRoute,
+      ghTagRoute,
+      ghWorkflowRoute,
+      ghLabelRoute,
+      ...refPathRoutes,
+      ...issueListRoutes,
     ]),
   ]),
+  notFoundMode: "root",
+  defaultErrorComponent: RouteError,
+  defaultPendingComponent: RoutePending,
+  // Pointing at a link, or touching it, starts the download of its page script.
+  defaultPreload: "intent",
+  // The page scrolls inside the shell: a new page starts at the top, Back returns to where one was.
+  scrollRestoration: true,
+  scrollToTopSelectors: ["#main"],
 });
+
+/** The page scripts of each route, loaded before the route is shown; a route whose component is a page itself needs no entry. */
+const scripts: [AnyRoute, ...LazyPage[]][] = [
+  [loginRoute, Login],
+  [twoFactorRoute, TwoFactor],
+  [deviceRoute, DeviceLogin],
+  [runnerApproveRoute, RunnerApprove],
+  [registerRoute, Register],
+  [verifyRoute, VerifyEmail],
+  [forgotRoute, ForgotPassword],
+  [resetRoute, ResetPassword],
+  [homeRoute, Home],
+  [codeHubRoute, MobileCodeHub, CodeHub],
+  [adminLayoutRoute, AdminFrame],
+  [adminUsersRoute, AdminUsers],
+  [adminUserRoute, AdminUserDetail],
+  [adminInvitesRoute, AdminInvites],
+  [adminSettingsRoute, AdminSettings],
+  [settingsRoute, Account],
+  [orgInviteRoute, OrgInviteAccept],
+  [orgRoute, OrgPage],
+  [installAppRoute, InstallApp],
+  [orgsRoute, OrgsPage],
+  [importRoute, ImportPage],
+  [exploreRoute, ExplorePage],
+  [profileRoute, ProfilePage],
+  [reposRoute, MyReposPage],
+  [repoRoute, TreePage],
+  [blobRoute, BlobPage],
+  [commitsRoute, CommitsPage],
+  [commitRoute, CommitPage],
+  [branchesRoute, BranchesPage],
+  [tagsRoute, TagsPage],
+  [compareRoute, ComparePage],
+  [codeSearchRoute, SearchPage],
+  [editRoute, EditPage],
+  [newFileRoute, EditPage],
+  [releasesRoute, ReleasesPage],
+  [releaseNewRoute, ReleaseFormPage],
+  [releaseRoute, ReleasePage],
+  [releaseTagRoute, ReleasePage],
+  [releaseEditRoute, ReleaseFormPage],
+  [issuesRoute, IssuesPage],
+  [issueNewRoute, NewIssuePage],
+  [issueRoute, IssuePage],
+  [pullsRoute, PullsPage],
+  [pullRoute, PullPage],
+  [todoRoute, TodoPage],
+  [myTodoRoute, MyTodoPage],
+  [notificationsRoute, NotificationsPage],
+  [repoSettingsRoute, RepoSettings],
+  [actionsRoute, RunsPage],
+  [actionCachesRoute, CachesPage],
+  [actionRunRoute, RunPage],
+  [ghLatestRoute, LatestRelease],
+  ...refPathRoutes.map((r): [AnyRoute, LazyPage] => [r, RefPathRedirect]),
+];
+for (const [route, ...pages] of scripts) {
+  Object.assign(route.options.component as object, { preload: () => Promise.all(pages.map((p) => p.preload())) });
+}
 
 declare module "@tanstack/react-router" {
   interface Register {

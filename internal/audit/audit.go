@@ -26,6 +26,9 @@ const (
 	ActionPasswordRehash       = "auth.password_rehashed"
 	ActionInviteCreated        = "auth.invite_created"
 	ActionInviteRevoked        = "auth.invite_revoked"
+	// ActionAuthLocked is recorded when repeated failures start to delay the
+	// sign-in of an account or address, and when the delay reaches its maximum.
+	ActionAuthLocked = "auth.locked"
 )
 
 // Actions recorded by the instance admin.
@@ -34,6 +37,10 @@ const (
 	ActionAdminUserSuspended   = "admin.user_suspended"
 	ActionAdminUserUnsuspended = "admin.user_unsuspended"
 	ActionAdminUser2FAReset    = "admin.user_2fa_reset"
+	ActionAdminUserResetLink   = "admin.user_reset_link"
+	ActionAdminUserPassword    = "admin.user_password_set"
+	ActionAdminUserEmail       = "admin.user_email_verified"
+	ActionAdminAuthUnlocked    = "admin.auth_unlocked"
 )
 
 // Actions recorded by organization management; their events carry OrgID.

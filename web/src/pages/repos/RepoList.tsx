@@ -2,11 +2,13 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useMyOrgs, useSession } from "../../api/identity.ts";
 import { useWeeklyActivity } from "../../api/profile.ts";
-import { useCreateRepo, useForkRepo, useStar, type Repo, type Visibility } from "../../api/repos.ts";
+import { repoSize, useCreateRepo, useForkRepo, useStar, type Repo, type Visibility } from "../../api/repos.ts";
 import { useT } from "../../i18n/useT.ts";
-import { Button, Dialog, Icon, Input, Select } from "../../ui/index.ts";
+import { Button, Dialog, EmptyState, FilterTag, Icon, Input, Menu, MenuItem, MenuLabel, MenuSeparator, SearchField, Select } from "../../ui/index.ts";
+import { useBuilds, type Build } from "../../ui/shell/data.ts";
+import { RepoMark } from "../../ui/shell/RepoMark.tsx";
 import { RepoImage } from "../../ui/AvatarImg.tsx";
-import { useRepoSize, When } from "../code/common.tsx";
+import { formatBytes, useRepoSize, When } from "../code/common.tsx";
 import { PinButton } from "./PinButton.tsx";
 import { Async, useNotify } from "../account/common.tsx";
 import type { UseQueryResult } from "@tanstack/react-query";
@@ -29,16 +31,17 @@ export function LangTag({ language, color }: { language: string; color: string }
   );
 }
 
-/** Star toggle of a repository row; nothing while signed out. */
-export function StarButton({ repo }: { repo: Repo }) {
+/** Star of a repository row; nothing while signed out. */
+function StarButton({ repo }: { repo: Repo }) {
   const t = useT("repos");
   const signedIn = !!useSession().data;
   const star = useStar(repo.owner, repo.name);
   if (!signedIn) return null;
+  const label = `${t(repo.starred ? "star.starred" : "star.star")}: ${repo.fullName}`;
   return (
-    <Button size="sm" icon="star" className={repo.starred ? "rl-starred" : undefined} aria-pressed={repo.starred} disabled={star.isPending} onClick={() => star.mutate(!repo.starred)}>
-      {repo.starred ? t("star.starred") : t("star.star")}
-    </Button>
+    <button type="button" className="sh-ib sh-star rl-ib" aria-pressed={repo.starred} aria-label={label} title={t(repo.starred ? "star.starred" : "star.star")} disabled={star.isPending} onClick={() => star.mutate(!repo.starred)}>
+      <Icon name="star" />
+    </button>
   );
 }
 
@@ -58,23 +61,21 @@ export function Sparkline({ weeks, area }: { weeks: number[]; area?: boolean }) 
   );
 }
 
-/** One repository in GitHub style: name, visibility, description, language, stars, last update; star, pin and activity on the side. */
-export function RepoRow({ repo: r, showOwner, pin = true, lang, weeks }: { repo: Repo; showOwner?: boolean; pin?: boolean; lang?: { language: string; color: string }; weeks?: number[] }) {
+/** One repository on a line: image with the state of its latest run, name, description, facts, last change; pin and star. */
+export function RepoRow({ repo: r, showOwner, pin = true, lang, weeks, build }: { repo: Repo; showOwner?: boolean; pin?: boolean; lang?: { language: string; color: string }; weeks?: number[]; build?: Build }) {
   const t = useT("repos");
   const size = useRepoSize(r);
   return (
-    <li className="rl-row">
-      <div className="rl-main">
-        <h3 className="rl-h">
-          <Link to="/$owner/$name" params={{ owner: r.owner, name: r.name }} className="rl-name">
-            <RepoImage src={r.avatarUrl} />
-            {showOwner && <span className="rl-o">{r.owner} / </span>}
-            {r.name}
-          </Link>
-          <span className="rl-vis">{t(`visibility.${r.visibility}`)}</span>
-        </h3>
-        {r.description && <p className="rl-desc">{r.description}</p>}
-        <p className="rl-meta">
+    <li className="ui-rw rl-row">
+      <RepoMark repo={r} size={28} build={build} />
+      <span className="ui-rw-t">
+        <Link to="/$owner/$name" params={{ owner: r.owner, name: r.name }} className="ui-rw-n">
+          {showOwner && <span className="rl-o">{r.owner} / </span>}
+          {r.name}
+          {build && build.mark !== "none" && <span className="sr-only">, {build.label}</span>}
+        </Link>
+        <span className="ui-rw-s">
+          <span className="rl-desc">{r.description || t("list.noDescription")}</span>
           {lang && <LangTag {...lang} />}
           {r.starsCount > 0 && (
             <span className="rl-stat" title={t("list.stars", { count: r.starsCount })}>
@@ -82,19 +83,35 @@ export function RepoRow({ repo: r, showOwner, pin = true, lang, weeks }: { repo:
               {r.starsCount}
             </span>
           )}
-          <span>{t("list.updated")} <When iso={r.updatedAt} /></span>
-          <span title={size.hint}>{size.text}</span>
-          {size.cache && <span title={size.cacheHint}>{size.cache}</span>}
-        </p>
-      </div>
-      <div className="rl-side">
-        <div className="rl-act">
-          {pin && <PinButton owner={r.owner} name={r.name} compact />}
-          <StarButton repo={r} />
-        </div>
-        {weeks && <Sparkline weeks={weeks} />}
-      </div>
+          <span className="ui-late"><When iso={r.updatedAt} /></span>
+        </span>
+      </span>
+      {weeks && <Sparkline weeks={weeks} />}
+      <span className="ui-rw-e ui-wide rl-size" title={[size.hint, size.cache].filter(Boolean).join(". ")}>{formatBytes(repoSize(r.sizes))}</span>
+      <span className="ui-rw-e rl-vis">
+        <span className="ui-wide">{t(`visibility.${r.visibility}`)}</span>
+        {r.visibility !== "public" && <Icon name={r.visibility === "private" ? "lock" : "users"} className="ui-icon ui-late" />}
+      </span>
+      <span className="ui-rw-e ui-wide rl-when"><When iso={r.updatedAt} /></span>
+      <span className="rl-act ui-rw-x">
+        {pin && <PinButton owner={r.owner} name={r.name} />}
+        <StarButton repo={r} />
+      </span>
     </li>
+  );
+}
+
+/** Marks of the runs are asked for the rows somebody can see without scrolling much. */
+const MARKS = 40;
+
+/** A list of repositories with the state of their latest runs and the activity of the last weeks. */
+export function RepoListRows({ repos, showOwner, pin, languages }: { repos: Repo[]; showOwner?: boolean; pin?: boolean; languages?: RepoLanguages }) {
+  const activity = useWeeklyActivity(repos.slice(0, 100).map((r) => r.id));
+  const build = useBuilds(repos.slice(0, MARKS).map((r) => r.fullName));
+  return (
+    <ul className="ui-rows" data-list=".ui-rw-n">
+      {repos.map((r) => <RepoRow key={r.id} repo={r} showOwner={showOwner} pin={pin} lang={languages?.get(r.fullName)} weeks={activity.data?.get(r.id)} build={build(r.fullName)} />)}
+    </ul>
   );
 }
 
@@ -130,8 +147,11 @@ export function RepoCards({ repos, showOwner, languages }: { repos: Repo[]; show
 export const popular = (repos: Repo[], n: number) =>
   [...repos].filter((r) => r.visibility === "public").sort((a, b) => b.starsCount - a.starsCount || b.updatedAt.localeCompare(a.updatedAt)).slice(0, n);
 
-/** Repository list with GitHub's filter bar: find by name, type, language and sort, all on the loaded page. */
-export function RepoRows({ query, showOwner, action, languages, pin = true }: { query: UseQueryResult<Repo[]>; showOwner?: boolean; action?: ReactNode; languages?: RepoLanguages; pin?: boolean }) {
+/**
+ * Repository list with its toolbar: find by name, type, language and order, all on the loaded repositories. `lead`
+ * comes after the search (the views of a page), `action` at the end.
+ */
+export function RepoRows({ query, showOwner, lead, action, languages, pin = true }: { query: UseQueryResult<Repo[]>; showOwner?: boolean; lead?: ReactNode; action?: ReactNode; languages?: RepoLanguages; pin?: boolean }) {
   const t = useT("repos");
   const [q, setQ] = useState("");
   const [type, setType] = useState<TypeFilter>("all");
@@ -140,48 +160,35 @@ export function RepoRows({ query, showOwner, action, languages, pin = true }: { 
   const needle = q.trim().toLowerCase();
   const langNames = languages ? [...new Set([...languages.values()].map((l) => l.language))].sort() : [];
   const shown = (query.data ?? [])
-    .filter((r) => (type === "all" || r.visibility === type) && (!lang || languages?.get(r.fullName)?.language === lang) && (!needle || `${r.name} ${r.description}`.toLowerCase().includes(needle)))
+    .filter((r) => (type === "all" || r.visibility === type) && (!lang || languages?.get(r.fullName)?.language === lang) && (!needle || `${r.fullName} ${r.description}`.toLowerCase().includes(needle)))
     .sort((x, y) => (sort === "name" ? x.name.localeCompare(y.name) : sort === "stars" ? y.starsCount - x.starsCount || y.updatedAt.localeCompare(x.updatedAt) : y.updatedAt.localeCompare(x.updatedAt)));
-  const activity = useWeeklyActivity(shown.slice(0, 100).map((r) => r.id));
+  const check = (on: boolean) => (on ? "check" as const : undefined);
   return (
-    <div className="rl">
-      <div className="rl-bar" role="search">
-        <Input className="rl-find" label={t("list.find")} hideLabel type="search" placeholder={t("list.find")} value={q} onChange={(e) => setQ(e.target.value)} />
-        <Select
-          label={t("list.type")}
-          hideLabel
-          value={type}
-          onValueChange={(v) => setType(v as TypeFilter)}
-          options={[{ value: "all", label: t("list.type.all") }, ...visibilities.map((v) => ({ value: v, label: t(`visibility.${v}`) }))]}
-        />
-        {langNames.length > 0 && (
-          <Select
-            label={t("list.language")}
-            hideLabel
-            value={lang || "all"}
-            onValueChange={(v) => setLang(v === "all" ? "" : v)}
-            options={[{ value: "all", label: t("list.language.all") }, ...langNames.map((l) => ({ value: l, label: l }))]}
-          />
-        )}
-        <Select
-          label={t("explore.sort")}
-          hideLabel
-          value={sort}
-          onValueChange={(v) => setSort(v as SortKey)}
-          options={[{ value: "updated", label: t("explore.sort.updated") }, { value: "name", label: t("explore.sort.name") }, { value: "stars", label: t("explore.sort.stars") }]}
-        />
+    <div>
+      <div className="ui-tools" role="search">
+        <SearchField value={q} label={t("list.find")} delay={0} onChange={setQ} />
+        {lead}
+        <Menu label={t("list.filters")} trigger={<Button variant="ghost" icon="filter">{t("list.filters")}</Button>}>
+          <MenuLabel>{t("list.type")}</MenuLabel>
+          {(["all", ...visibilities] as const).map((v) => <MenuItem key={v} icon={check(type === v)} onSelect={() => setType(v)}>{t(v === "all" ? "list.type.all" : `visibility.${v}`)}</MenuItem>)}
+          {langNames.length > 0 && (
+            <>
+              <MenuSeparator />
+              <MenuLabel>{t("list.language")}</MenuLabel>
+              {["", ...langNames].map((l) => <MenuItem key={l} icon={check(lang === l)} onSelect={() => setLang(l)}>{l || t("list.language.all")}</MenuItem>)}
+            </>
+          )}
+          <MenuSeparator />
+          <MenuLabel>{t("explore.sort")}</MenuLabel>
+          {(["updated", "name", "stars"] as const).map((v) => <MenuItem key={v} icon={check(sort === v)} onSelect={() => setSort(v)}>{t(`explore.sort.${v}`)}</MenuItem>)}
+        </Menu>
+        {type !== "all" && <FilterTag label={t(`visibility.${type}`)} remove={t("list.removeFilter", { name: t(`visibility.${type}`) })} onRemove={() => setType("all")} />}
+        {lang && <FilterTag label={lang} remove={t("list.removeFilter", { name: lang })} onRemove={() => setLang("")} />}
+        <span className="ui-grow" />
         {action}
       </div>
-      <Async query={query} empty={t("list.empty")}>
-        {() =>
-          shown.length === 0 ? (
-            <p className="ui-note rl-none">{t("explore.noMatch")}</p>
-          ) : (
-            <ul className="rl-list">
-              {shown.map((r) => <RepoRow key={r.id} repo={r} showOwner={showOwner} pin={pin} lang={languages?.get(r.fullName)} weeks={activity.data?.get(r.id)} />)}
-            </ul>
-          )
-        }
+      <Async query={query} empty={<EmptyState icon="book" title={t("list.empty")} description={t("list.emptyHint")} />}>
+        {() => (shown.length === 0 ? <p className="ui-note rl-none">{t("explore.noMatch")}</p> : <RepoListRows repos={shown} showOwner={showOwner} pin={pin} languages={languages} />)}
       </Async>
     </div>
   );

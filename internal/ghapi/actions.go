@@ -428,8 +428,28 @@ func (c *call) rerunRun() error {
 }
 
 func (c *call) rerunFailedJobs() error {
-	return errf(http.StatusUnprocessableEntity,
-		"Re-running only the failed jobs is not supported by this server; re-run the whole workflow run")
+	return c.runControl(func(svc Actions, id uuid.UUID) error {
+		_, err := svc.RerunFailed(c.ctx, c.who, c.owner, c.repo, id)
+		return err
+	}, http.StatusCreated)
+}
+
+func (c *call) rerunJob() error {
+	svc, err := c.actionsSvc()
+	if err != nil {
+		return err
+	}
+	if _, err := c.loadRepoWrite(); err != nil {
+		return err
+	}
+	id, err := c.ids.parse(chi.URLParam(c.r, "job"))
+	if err != nil {
+		return err
+	}
+	if _, err := svc.RerunJob(c.ctx, c.who, c.owner, c.repo, id); err != nil {
+		return err
+	}
+	return c.ok(http.StatusCreated, map[string]any{})
 }
 
 // ---- jobs ----
@@ -470,12 +490,13 @@ type ghJob struct {
 }
 
 // jobStatus maps a job status to GitHub's: blocked jobs wait for their
-// needs, which GitHub reports as pending.
-func jobStatus(s string) string {
-	if s == "blocked" {
+// needs and jobs held by a concurrency group or max-parallel for their turn,
+// which GitHub reports as pending; waiting is an approval.
+func jobStatus(j actions.Job) string {
+	if j.Status == "blocked" || (j.Status == "waiting" && j.Wait != nil && j.Wait.Reason != actions.WaitApproval) {
 		return "pending"
 	}
-	return s
+	return j.Status
 }
 
 func (c *call) jobObj(run actions.Run, j actions.Job, steps []actions.Step) ghJob {
@@ -488,7 +509,7 @@ func (c *call) jobObj(run actions.Run, j actions.Job, steps []actions.Step) ghJo
 	created := run.CreatedAt
 	out := ghJob{ID: c.ids.of(j.ID), RunID: c.ids.of(run.ID), RunURL: runSelf, RunAttempt: max(run.Attempt, 1),
 		NodeID: nodeID("WorkflowJob", j.ID), HeadSHA: run.Sha, HeadBranch: branch, URL: self, HTMLURL: j.URL,
-		Status: jobStatus(j.Status), Conclusion: strp(j.Conclusion), CreatedAt: ts(created), StartedAt: tsp(j.StartedAt),
+		Status: jobStatus(j), Conclusion: strp(j.Conclusion), CreatedAt: ts(created), StartedAt: tsp(j.StartedAt),
 		CompletedAt: tsp(j.CompletedAt), Name: j.Name, Steps: make([]ghStep, 0, len(steps)), Labels: j.RunsOn,
 		RunnerName: strp(j.Runner), WorkflowName: run.WorkflowName}
 	if out.Labels == nil {

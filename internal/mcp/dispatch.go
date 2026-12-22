@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/Ervisio/ErvisioRepo/internal/auth"
+	"github.com/Ervisio/ErvisioRepo/internal/credentials"
 )
 
 // apiPrefix is where the REST API is mounted.
@@ -34,10 +35,18 @@ type call struct {
 	client clientInfo
 	store  Store
 	tool   string
-	// denied is set when a request was refused for lack of permission.
-	denied bool
+	// web is the public URL, for links.
+	web    string
+	access Access
+	// denied is set when a request was refused for lack of permission,
+	// widen when a wider connection would allow it, by need if known.
+	denied, widen bool
+	need          credentials.AccessNeed
 	// covered caches the coverage of repositories by "owner/name".
 	covered map[string]bool
+	// movedFrom and movedTo are the paths of a repository that answered
+	// with its new name.
+	movedFrom, movedTo string
 }
 
 // response is the answer of an in-process request.
@@ -64,6 +73,8 @@ type recorder struct {
 	status    int
 	buf       bytes.Buffer
 	truncated bool
+	// sink receives the body of a successful answer instead of buf.
+	sink io.Writer
 }
 
 func (w *recorder) Header() http.Header { return w.h }
@@ -76,6 +87,9 @@ func (w *recorder) WriteHeader(status int) {
 
 func (w *recorder) Write(b []byte) (int, error) {
 	w.WriteHeader(http.StatusOK)
+	if w.sink != nil && w.status < 300 {
+		return w.sink.Write(b)
+	}
 	n := len(b)
 	if room := maxResponse - w.buf.Len(); room < len(b) {
 		w.truncated = true
@@ -83,6 +97,14 @@ func (w *recorder) Write(b []byte) (int, error) {
 	}
 	w.buf.Write(b)
 	return n, nil
+}
+
+// unescape undoes the escaping of a path segment.
+func unescape(seg string) string {
+	if s, err := url.PathUnescape(seg); err == nil {
+		return s
+	}
+	return seg
 }
 
 // path joins escaped path segments: path("repos", owner, name, "issues").
@@ -103,7 +125,7 @@ func (c *call) do(method, p string, q url.Values, body any) (*response, error) {
 		return nil, err
 	}
 	if !r.ok() {
-		return r, c.problem(r)
+		return r, c.fail(p, r)
 	}
 	return r, nil
 }
@@ -135,7 +157,11 @@ func (c *call) send(method, p string, q url.Values, body any) (*response, error)
 		if err != nil || !strings.HasPrefix(u.Path, apiPrefix+"/") {
 			return nil, errors.New("invalid API path")
 		}
-		r := c.serve(method, u, data)
+		var denied *auth.ConnectorDenied
+		if err := auth.ConnectorCheck(c.p, method, u.Path); errors.As(err, &denied) {
+			return nil, c.refused(denied)
+		}
+		r := c.serve(method, u, data, nil)
 		loc := r.header.Get("Location")
 		if (r.status == http.StatusMovedPermanently || r.status == http.StatusTemporaryRedirect ||
 			r.status == http.StatusPermanentRedirect) && strings.HasPrefix(loc, apiPrefix+"/") {
@@ -143,6 +169,10 @@ func (c *call) send(method, p string, q url.Values, body any) (*response, error)
 				return r, nil
 			}
 			target = loc
+			if u.RawQuery != "" && !strings.Contains(loc, "?") {
+				target += "?" + u.RawQuery // not every endpoint repeats it
+			}
+			c.movedFrom, c.movedTo = repoRoot(u.EscapedPath()), repoRoot(loc)
 			continue
 		}
 		return r, nil
@@ -150,7 +180,50 @@ func (c *call) send(method, p string, q url.Values, body any) (*response, error)
 	return nil, errors.New("too many redirects")
 }
 
-func (c *call) serve(method string, u *url.URL, data []byte) *response {
+// repoRoot is the "/api/v1/repos/{owner}/{name}" a path starts with, "" for
+// the others.
+func repoRoot(p string) string {
+	p, _, _ = strings.Cut(p, "?")
+	seg := strings.Split(p, "/")
+	if len(seg) < 6 || seg[3] != "repos" {
+		return ""
+	}
+	return strings.Join(seg[:6], "/")
+}
+
+// scan serves a GET whose answer is text and gives it to fn as it comes.
+// An error answer is returned like do does.
+func (c *call) scan(p string, fn func(io.Reader) error) error {
+	p = apiPrefix + p
+	if rest, ok := strings.CutPrefix(p, c.movedFrom+"/"); ok && c.movedFrom != "" {
+		p = c.movedTo + "/" + rest // the streamed routes do not redirect
+	}
+	u, err := url.Parse(p)
+	if err != nil {
+		return errors.New("invalid API path")
+	}
+	var denied *auth.ConnectorDenied
+	if err := auth.ConnectorCheck(c.p, http.MethodGet, u.Path); errors.As(err, &denied) {
+		return c.refused(denied)
+	}
+	pr, pw := io.Pipe()
+	done := make(chan *response, 1)
+	go func() {
+		r := c.serve(http.MethodGet, u, nil, pw)
+		_ = pw.Close()
+		done <- r
+	}()
+	err = fn(pr)
+	_, _ = io.Copy(io.Discard, pr) // let the handler finish
+	if r := <-done; !r.ok() {
+		return c.problem(r)
+	}
+	return err
+}
+
+// serve runs the request on the root router. The body of a successful
+// answer goes to sink when there is one.
+func (c *call) serve(method string, u *url.URL, data []byte, sink io.Writer) *response {
 	// A fresh chi routing context: the root router routes the request
 	// from the start, as it would a new one.
 	ctx := context.WithValue(c.ctx, chi.RouteCtxKey, (*chi.Context)(nil))
@@ -172,7 +245,7 @@ func (c *call) serve(method string, u *url.URL, data []byte) *response {
 		req.Header.Set("Content-Type", "application/json")
 		req.ContentLength = int64(len(data))
 	}
-	w := &recorder{h: http.Header{}}
+	w := &recorder{h: http.Header{}, sink: sink}
 	c.api.ServeHTTP(w, req)
 	if w.status == 0 {
 		w.status = http.StatusOK
@@ -180,16 +253,12 @@ func (c *call) serve(method string, u *url.URL, data []byte) *response {
 	return &response{status: w.status, header: w.h, body: w.buf.Bytes(), truncated: w.truncated}
 }
 
-// widenHint ends the message of a request the connection's permissions
-// refused.
-const widenHint = " The connection does not allow this: the user can widen its permissions in " +
-	"Settings > AI connections."
-
 // problem turns an error answer into a tool error message.
 func (c *call) problem(r *response) error {
 	var p struct {
 		Title  string `json:"title"`
 		Detail string `json:"detail"`
+		Code   string `json:"code"`
 	}
 	_ = json.Unmarshal(r.body, &p)
 	msg := p.Detail
@@ -200,11 +269,23 @@ func (c *call) problem(r *response) error {
 		msg = http.StatusText(r.status)
 	}
 	msg = fmt.Sprintf("%d %s: %s", r.status, http.StatusText(r.status), msg)
-	if r.status == http.StatusForbidden && connectorRefusal(r, p.Detail) {
+	if p.Code == auth.CodeTokenNotAccepted { // no permission of the connection would help
 		c.denied = true
-		msg += widenHint
+		return errors.New("403 Forbidden: this operation is only for the web pages, not for AI connections: do not retry")
+	}
+	if r.status == http.StatusForbidden && connectorRefusal(r, p.Detail) {
+		return c.deniedError(msg)
 	}
 	return errors.New(msg)
+}
+
+// refused is the error of a request the connection does not allow at all.
+func (c *call) refused(d *auth.ConnectorDenied) error {
+	if d.Scope == "" { // no permission would help
+		c.denied = true
+		return errors.New(d.Msg + ": do not retry")
+	}
+	return c.deniedError(d.Msg)
 }
 
 // connectorRefusal reports whether a 403 comes from the connection's grant
@@ -216,10 +297,4 @@ func connectorRefusal(r *response, detail string) bool {
 	d := strings.ToLower(detail)
 	return strings.Contains(d, "connection") || strings.Contains(d, "connector") ||
 		strings.Contains(d, "access token")
-}
-
-// deniedError is a refusal decided by the MCP server itself.
-func (c *call) deniedError(msg string) error {
-	c.denied = true
-	return errors.New(msg + widenHint)
 }

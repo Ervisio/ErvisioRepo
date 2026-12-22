@@ -41,6 +41,18 @@ var errBrowseUnavailable = problemResponse{status: http.StatusServiceUnavailable
 // the web page also follows the hydration stream and refetches when it ends.
 const retryHydrating = 10
 
+// refusedDetail is the message of a refused ref update. One that comes from
+// the AI connection, and not from a rule, starts with what it lacks.
+func refusedDetail(err error) string {
+	detail := err.Error()
+	if _, _, ok := auth.ConnectorLacks(detail); ok {
+		if _, msg, found := strings.Cut(detail, "error: "); found {
+			return msg
+		}
+	}
+	return detail
+}
+
 // browseFail maps a repository or code browsing error to a response.
 func browseFail(err error, method, suffix string) (browseResponse, error) {
 	switch {
@@ -51,7 +63,7 @@ func browseFail(err error, method, suffix string) (browseResponse, error) {
 	case errors.Is(err, gitbrowse.ErrConflict), errors.Is(err, gitbrowse.ErrQuota):
 		return problemResponse{status: http.StatusConflict, detail: err.Error()}, nil
 	case errors.Is(err, gitbrowse.ErrRejected):
-		return problemResponse{status: http.StatusForbidden, detail: err.Error()}, nil
+		return problemResponse{status: http.StatusForbidden, detail: refusedDetail(err)}, nil
 	case errors.Is(err, gitbrowse.ErrTooLarge):
 		return problemResponse{status: http.StatusRequestEntityTooLarge, detail: err.Error()}, nil
 	case errors.Is(err, gitstore.ErrBusy), errors.Is(err, gitstore.ErrCold):
@@ -70,7 +82,10 @@ func browseFail(err error, method, suffix string) (browseResponse, error) {
 // browseResponse is answered by problemResponse and movedResponse.
 type browseResponse interface {
 	v1gen.ResolveRefResponseObject
+	v1gen.SplitRefPathResponseObject
 	v1gen.GetTreeResponseObject
+	v1gen.GetTreeLevelsResponseObject
+	v1gen.ListFilesResponseObject
 	v1gen.GetBlobResponseObject
 	v1gen.GetReadmeResponseObject
 	v1gen.GetBlameResponseObject
@@ -151,17 +166,22 @@ func (s *v1Server) GetTree(ctx context.Context, req v1gen.GetTreeRequestObject) 
 	if err != nil {
 		return browseFail(err, http.MethodGet, suffix)
 	}
-	out := v1gen.Tree{Ref: resolvedDTO(t.Ref), Path: t.Path, Truncated: t.Truncated, Entries: make([]v1gen.TreeEntry, 0, len(t.Entries))}
-	if t.Readme != "" {
-		out.Readme = &t.Readme
-	}
 	var emails []string
 	for _, e := range t.Entries {
 		if e.LastCommit != nil {
 			emails = append(emails, e.LastCommit.AuthorEmail)
 		}
 	}
-	acc := s.commitAccounts(ctx, emails)
+	return v1gen.GetTree200JSONResponse(treeDTO(t, s.commitAccounts(ctx, emails))), nil
+}
+
+// treeDTO maps a listing; acc holds the accounts of the last commit authors
+// (nil for a listing without last commits).
+func treeDTO(t gitbrowse.Tree, acc map[string]gitbrowse.Account) v1gen.Tree {
+	out := v1gen.Tree{Ref: resolvedDTO(t.Ref), Path: t.Path, Truncated: t.Truncated, Entries: make([]v1gen.TreeEntry, 0, len(t.Entries))}
+	if t.Readme != "" {
+		out.Readme = &t.Readme
+	}
 	for _, e := range t.Entries {
 		te := v1gen.TreeEntry{Name: e.Name, Path: e.Path, Type: v1gen.TreeEntryType(e.Type), Mode: e.Mode, Oid: e.OID, Size: e.Size}
 		if e.LastCommit != nil {
@@ -171,7 +191,54 @@ func (s *v1Server) GetTree(ctx context.Context, req v1gen.GetTreeRequestObject) 
 		}
 		out.Entries = append(out.Entries, te)
 	}
-	return v1gen.GetTree200JSONResponse(out), nil
+	return out
+}
+
+func (s *v1Server) GetTreeLevels(ctx context.Context, req v1gen.GetTreeLevelsRequestObject) (v1gen.GetTreeLevelsResponseObject, error) {
+	suffix := withQuery("/tree/levels", refQuery(req.Params.Ref, url.Values{"path": {deref(req.Params.Path)}}))
+	repo, fail, err := s.browseRepo(ctx, req.Owner, req.Name, http.MethodGet, suffix)
+	if fail != nil || err != nil {
+		return fail, err
+	}
+	levels, err := s.browse.TreeLevels(ctx, gitRepo(repo), deref(req.Params.Ref), deref(req.Params.Path))
+	if err != nil {
+		return browseFail(err, http.MethodGet, suffix)
+	}
+	out := make(v1gen.GetTreeLevels200JSONResponse, 0, len(levels))
+	for _, t := range levels {
+		out = append(out, treeDTO(t, nil))
+	}
+	return out, nil
+}
+
+func (s *v1Server) ListFiles(ctx context.Context, req v1gen.ListFilesRequestObject) (v1gen.ListFilesResponseObject, error) {
+	suffix := withQuery("/files", refQuery(req.Params.Ref, nil))
+	repo, fail, err := s.browseRepo(ctx, req.Owner, req.Name, http.MethodGet, suffix)
+	if fail != nil || err != nil {
+		return fail, err
+	}
+	f, err := s.browse.Files(ctx, gitRepo(repo), deref(req.Params.Ref))
+	if err != nil {
+		return browseFail(err, http.MethodGet, suffix)
+	}
+	out := v1gen.ListFiles200JSONResponse{Ref: resolvedDTO(f.Ref), Paths: f.Paths, Truncated: f.Truncated}
+	if out.Paths == nil {
+		out.Paths = []string{}
+	}
+	return out, nil
+}
+
+func (s *v1Server) SplitRefPath(ctx context.Context, req v1gen.SplitRefPathRequestObject) (v1gen.SplitRefPathResponseObject, error) {
+	suffix := withQuery("/refs/split", url.Values{"value": {req.Params.Value}})
+	repo, fail, err := s.browseRepo(ctx, req.Owner, req.Name, http.MethodGet, suffix)
+	if fail != nil || err != nil {
+		return fail, err
+	}
+	rp, err := s.browse.SplitRefPath(ctx, gitRepo(repo), req.Params.Value)
+	if err != nil {
+		return browseFail(err, http.MethodGet, suffix)
+	}
+	return v1gen.SplitRefPath200JSONResponse{Ref: resolvedDTO(rp.Ref), Path: rp.Path, Type: v1gen.RefPathType(rp.Type)}, nil
 }
 
 func (s *v1Server) GetBlob(ctx context.Context, req v1gen.GetBlobRequestObject) (v1gen.GetBlobResponseObject, error) {
@@ -345,7 +412,7 @@ func (s *v1Server) CompareRefs(ctx context.Context, req v1gen.CompareRefsRequest
 	if fail != nil || err != nil {
 		return fail, err
 	}
-	c, err := s.browse.Compare(ctx, gitRepo(repo), req.Params.Base, req.Params.Head)
+	c, err := s.browse.Compare(ctx, gitRepo(repo), req.Params.Base, req.Params.Head, req.Params.Diff == nil || *req.Params.Diff)
 	if err != nil {
 		return browseFail(err, http.MethodGet, suffix)
 	}
@@ -362,13 +429,21 @@ func (s *v1Server) SearchCode(ctx context.Context, req v1gen.SearchCodeRequestOb
 		return fail, err
 	}
 	res, err := s.browse.Grep(ctx, gitRepo(repo), deref(p.Ref), p.Q, gitbrowse.GrepOptions{Regexp: deref(p.Regexp),
-		IgnoreCase: deref(p.IgnoreCase), Path: deref(p.Path), Limit: deref(p.Limit)})
+		IgnoreCase: deref(p.IgnoreCase), Path: deref(p.Path), Glob: deref(p.Glob), Context: deref(p.Context),
+		Offset: deref(p.Offset), Limit: deref(p.Limit)})
 	if err != nil {
 		return browseFail(err, http.MethodGet, suffix)
 	}
 	out := v1gen.CodeSearchResult{Ref: resolvedDTO(res.Ref), Truncated: res.Truncated, Matches: make([]v1gen.CodeMatch, 0, len(res.Matches))}
 	for _, m := range res.Matches {
-		out.Matches = append(out.Matches, v1gen.CodeMatch{Path: m.Path, Line: m.Line, Text: m.Text})
+		cm := v1gen.CodeMatch{Path: m.Path, Line: m.Line, Text: m.Text}
+		if len(m.Before) > 0 {
+			cm.Before = &m.Before
+		}
+		if len(m.After) > 0 {
+			cm.After = &m.After
+		}
+		out.Matches = append(out.Matches, cm)
 	}
 	return v1gen.SearchCode200JSONResponse(out), nil
 }
@@ -383,9 +458,12 @@ func (s *v1Server) EditContents(ctx context.Context, req v1gen.EditContentsReque
 	}
 	who := principal(ctx)
 	if !authz.Allowed(repo.Permission, authz.ActPush) {
-		return problemResponse{status: http.StatusForbidden, detail: "push permission is required"}, nil
+		return errPushRequired, nil
 	}
 	b := req.Body
+	if string(b.Op) == gitbrowse.OpDelete && !destructiveAllowed(ctx) {
+		return errDestructive, nil
+	}
 	var content []byte
 	if b.Content != nil {
 		if deref(b.Encoding) == v1gen.FileEditEncodingBase64 {
@@ -402,7 +480,7 @@ func (s *v1Server) EditContents(ctx context.Context, req v1gen.EditContentsReque
 	if err != nil {
 		return browseFail(err, http.MethodPost, "/contents")
 	}
-	return v1gen.EditContents201JSONResponse(v1gen.FileEditResult{Branch: res.Branch, Commit: commitDTO(res.Commit)}), nil
+	return v1gen.EditContents201JSONResponse(editResultDTO(res)), nil
 }
 
 func (s *v1Server) CreateCommit(ctx context.Context, req v1gen.CreateCommitRequestObject) (v1gen.CreateCommitResponseObject, error) {
@@ -414,12 +492,15 @@ func (s *v1Server) CreateCommit(ctx context.Context, req v1gen.CreateCommitReque
 		return fail, err
 	}
 	if !authz.Allowed(repo.Permission, authz.ActPush) {
-		return problemResponse{status: http.StatusForbidden, detail: "push permission is required"}, nil
+		return errPushRequired, nil
 	}
 	b := req.Body
 	fc := gitbrowse.FileChanges{Branch: deref(b.Branch), NewBranch: deref(b.NewBranch), Message: deref(b.Message),
 		AuthorID: principal(ctx).UserID}
 	for i, c := range b.Changes {
+		if string(c.Op) == gitbrowse.OpDelete && !destructiveAllowed(ctx) {
+			return errDestructive, nil
+		}
 		var content []byte
 		if c.Content != nil {
 			if deref(c.Encoding) == v1gen.FileChangeEncodingBase64 {
@@ -430,14 +511,17 @@ func (s *v1Server) CreateCommit(ctx context.Context, req v1gen.CreateCommitReque
 				content = []byte(*c.Content)
 			}
 		}
-		fc.Changes = append(fc.Changes, gitbrowse.FileEdit{Op: string(c.Op), Path: c.Path, Content: content,
-			ExpectedOID: deref(c.Sha)})
+		edit := gitbrowse.FileEdit{Op: string(c.Op), Path: c.Path, From: deref(c.From), Content: content, ExpectedOID: deref(c.Sha)}
+		for _, e := range deref(c.Edits) {
+			edit.Edits = append(edit.Edits, gitbrowse.TextEdit{Old: e.OldText, New: e.NewText, All: deref(e.ReplaceAll)})
+		}
+		fc.Changes = append(fc.Changes, edit)
 	}
 	res, err := s.browse.EditFiles(ctx, gitRepo(repo), fc)
 	if err != nil {
 		return browseFail(err, http.MethodPost, "/commits")
 	}
-	return v1gen.CreateCommit201JSONResponse(v1gen.FileEditResult{Branch: res.Branch, Commit: commitDTO(res.Commit)}), nil
+	return v1gen.CreateCommit201JSONResponse(editResultDTO(res)), nil
 }
 
 func (s *v1Server) SearchRepos(ctx context.Context, req v1gen.SearchReposRequestObject) (v1gen.SearchReposResponseObject, error) {
@@ -458,6 +542,14 @@ func (s *v1Server) SearchRepos(ctx context.Context, req v1gen.SearchReposRequest
 }
 
 // ---- DTOs ----
+
+func editResultDTO(r gitbrowse.EditResult) v1gen.FileEditResult {
+	files := make([]v1gen.EditedFile, 0, len(r.Files))
+	for _, f := range r.Files {
+		files = append(files, v1gen.EditedFile{Path: f.Path, Oid: f.OID})
+	}
+	return v1gen.FileEditResult{Branch: r.Branch, Commit: commitDTO(r.Commit), Files: &files}
+}
 
 func resolvedDTO(r gitbrowse.Resolved) v1gen.ResolvedRef {
 	return v1gen.ResolvedRef{Ref: r.Ref, Kind: v1gen.ResolvedRefKind(r.Kind), Name: r.Name, Commit: r.Commit}
@@ -817,35 +909,41 @@ func serveArchive(w http.ResponseWriter, req *http.Request, d Deps) {
 
 // Visit methods let problemResponse and movedResponse answer every code
 // browsing operation.
-func (p problemResponse) VisitResolveRefResponse(w http.ResponseWriter) error   { return p.write(w) }
-func (p problemResponse) VisitGetTreeResponse(w http.ResponseWriter) error      { return p.write(w) }
-func (p problemResponse) VisitGetBlobResponse(w http.ResponseWriter) error      { return p.write(w) }
-func (p problemResponse) VisitGetReadmeResponse(w http.ResponseWriter) error    { return p.write(w) }
-func (p problemResponse) VisitGetBlameResponse(w http.ResponseWriter) error     { return p.write(w) }
-func (p problemResponse) VisitListCommitsResponse(w http.ResponseWriter) error  { return p.write(w) }
-func (p problemResponse) VisitGetCommitResponse(w http.ResponseWriter) error    { return p.write(w) }
-func (p problemResponse) VisitListBranchesResponse(w http.ResponseWriter) error { return p.write(w) }
-func (p problemResponse) VisitListTagsResponse(w http.ResponseWriter) error     { return p.write(w) }
-func (p problemResponse) VisitCompareRefsResponse(w http.ResponseWriter) error  { return p.write(w) }
-func (p problemResponse) VisitSearchCodeResponse(w http.ResponseWriter) error   { return p.write(w) }
-func (p problemResponse) VisitEditContentsResponse(w http.ResponseWriter) error { return p.write(w) }
-func (p problemResponse) VisitSearchReposResponse(w http.ResponseWriter) error  { return p.write(w) }
-func (p problemResponse) VisitCreateCommitResponse(w http.ResponseWriter) error { return p.write(w) }
+func (p problemResponse) VisitResolveRefResponse(w http.ResponseWriter) error    { return p.write(w) }
+func (p problemResponse) VisitSplitRefPathResponse(w http.ResponseWriter) error  { return p.write(w) }
+func (p problemResponse) VisitGetTreeLevelsResponse(w http.ResponseWriter) error { return p.write(w) }
+func (p problemResponse) VisitListFilesResponse(w http.ResponseWriter) error     { return p.write(w) }
+func (p problemResponse) VisitGetTreeResponse(w http.ResponseWriter) error       { return p.write(w) }
+func (p problemResponse) VisitGetBlobResponse(w http.ResponseWriter) error       { return p.write(w) }
+func (p problemResponse) VisitGetReadmeResponse(w http.ResponseWriter) error     { return p.write(w) }
+func (p problemResponse) VisitGetBlameResponse(w http.ResponseWriter) error      { return p.write(w) }
+func (p problemResponse) VisitListCommitsResponse(w http.ResponseWriter) error   { return p.write(w) }
+func (p problemResponse) VisitGetCommitResponse(w http.ResponseWriter) error     { return p.write(w) }
+func (p problemResponse) VisitListBranchesResponse(w http.ResponseWriter) error  { return p.write(w) }
+func (p problemResponse) VisitListTagsResponse(w http.ResponseWriter) error      { return p.write(w) }
+func (p problemResponse) VisitCompareRefsResponse(w http.ResponseWriter) error   { return p.write(w) }
+func (p problemResponse) VisitSearchCodeResponse(w http.ResponseWriter) error    { return p.write(w) }
+func (p problemResponse) VisitEditContentsResponse(w http.ResponseWriter) error  { return p.write(w) }
+func (p problemResponse) VisitSearchReposResponse(w http.ResponseWriter) error   { return p.write(w) }
+func (p problemResponse) VisitCreateCommitResponse(w http.ResponseWriter) error  { return p.write(w) }
 
-func (m movedResponse) VisitResolveRefResponse(w http.ResponseWriter) error   { return m.write(w) }
-func (m movedResponse) VisitGetTreeResponse(w http.ResponseWriter) error      { return m.write(w) }
-func (m movedResponse) VisitGetBlobResponse(w http.ResponseWriter) error      { return m.write(w) }
-func (m movedResponse) VisitGetReadmeResponse(w http.ResponseWriter) error    { return m.write(w) }
-func (m movedResponse) VisitGetBlameResponse(w http.ResponseWriter) error     { return m.write(w) }
-func (m movedResponse) VisitListCommitsResponse(w http.ResponseWriter) error  { return m.write(w) }
-func (m movedResponse) VisitGetCommitResponse(w http.ResponseWriter) error    { return m.write(w) }
-func (m movedResponse) VisitListBranchesResponse(w http.ResponseWriter) error { return m.write(w) }
-func (m movedResponse) VisitListTagsResponse(w http.ResponseWriter) error     { return m.write(w) }
-func (m movedResponse) VisitCompareRefsResponse(w http.ResponseWriter) error  { return m.write(w) }
-func (m movedResponse) VisitSearchCodeResponse(w http.ResponseWriter) error   { return m.write(w) }
-func (m movedResponse) VisitEditContentsResponse(w http.ResponseWriter) error { return m.write(w) }
-func (m movedResponse) VisitSearchReposResponse(w http.ResponseWriter) error  { return m.write(w) }
-func (m movedResponse) VisitCreateCommitResponse(w http.ResponseWriter) error { return m.write(w) }
+func (m movedResponse) VisitResolveRefResponse(w http.ResponseWriter) error    { return m.write(w) }
+func (m movedResponse) VisitSplitRefPathResponse(w http.ResponseWriter) error  { return m.write(w) }
+func (m movedResponse) VisitGetTreeLevelsResponse(w http.ResponseWriter) error { return m.write(w) }
+func (m movedResponse) VisitListFilesResponse(w http.ResponseWriter) error     { return m.write(w) }
+func (m movedResponse) VisitGetTreeResponse(w http.ResponseWriter) error       { return m.write(w) }
+func (m movedResponse) VisitGetBlobResponse(w http.ResponseWriter) error       { return m.write(w) }
+func (m movedResponse) VisitGetReadmeResponse(w http.ResponseWriter) error     { return m.write(w) }
+func (m movedResponse) VisitGetBlameResponse(w http.ResponseWriter) error      { return m.write(w) }
+func (m movedResponse) VisitListCommitsResponse(w http.ResponseWriter) error   { return m.write(w) }
+func (m movedResponse) VisitGetCommitResponse(w http.ResponseWriter) error     { return m.write(w) }
+func (m movedResponse) VisitListBranchesResponse(w http.ResponseWriter) error  { return m.write(w) }
+func (m movedResponse) VisitListTagsResponse(w http.ResponseWriter) error      { return m.write(w) }
+func (m movedResponse) VisitCompareRefsResponse(w http.ResponseWriter) error   { return m.write(w) }
+func (m movedResponse) VisitSearchCodeResponse(w http.ResponseWriter) error    { return m.write(w) }
+func (m movedResponse) VisitEditContentsResponse(w http.ResponseWriter) error  { return m.write(w) }
+func (m movedResponse) VisitSearchReposResponse(w http.ResponseWriter) error   { return m.write(w) }
+func (m movedResponse) VisitCreateCommitResponse(w http.ResponseWriter) error  { return m.write(w) }
 
 func (p problemResponse) VisitListContributorsResponse(w http.ResponseWriter) error {
 	return p.write(w)

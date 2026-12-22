@@ -64,7 +64,7 @@ function Charts({ o }: { o: Overview }) {
 
 function serviceDetail(s: AdminService, t: (k: string, p?: Record<string, string | number>) => string) {
   switch (s.id) {
-    case "server": return t("svc.server.d", { version: s.version ?? "" });
+    case "server": return t("svc.server.d", { version: (s.version ?? "").replace(/^v/, "") });
     case "database": return s.bytes !== undefined ? t("svc.database.d", { size: formatBytes(s.bytes) }) : t("svc.database.err");
     case "storage": return s.status === "off" ? t("svc.off") : s.warnings ? t("svc.storage.warn", { n: s.warnings }) : t("svc.storage.ok");
     case "hotCache":

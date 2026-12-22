@@ -12,6 +12,24 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countUnreadTokenNotices = `-- name: CountUnreadTokenNotices :one
+SELECT count(*) FROM tokens
+WHERE user_id = $1 AND expiry_notice <> 0 AND expires_at > $2::timestamptz
+  AND (expiry_notice_read_at IS NULL OR expiry_notice_read_at < expiry_notice_at)
+`
+
+type CountUnreadTokenNoticesParams struct {
+	UserID uuid.UUID
+	Now    pgtype.Timestamptz
+}
+
+func (q *Queries) CountUnreadTokenNotices(ctx context.Context, arg CountUnreadTokenNoticesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countUnreadTokenNotices, arg.UserID, arg.Now)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countUserTokens = `-- name: CountUserTokens :one
 SELECT count(*) FROM tokens WHERE user_id = $1 AND grant_id IS NULL AND connector_grant_id IS NULL
 `
@@ -147,7 +165,7 @@ func (q *Queries) GetErvisioCodeRemoteMetadata(ctx context.Context, arg GetErvis
 
 const getTokenByHash = `-- name: GetTokenByHash :one
 SELECT t.id, t.user_id, t.scopes, t.expires_at, t.last_used_at, t.is_ervisiocode_device,
-       n.name AS username, u.role, u.suspended_at, a.id AS app_id, t.connector_grant_id
+       n.name AS username, u.role, u.suspended_at, a.id AS app_id, t.connector_grant_id, t.connector_family_id
 FROM tokens t
 JOIN users u ON u.id = t.user_id
 JOIN namespaces n ON n.id = u.id
@@ -168,6 +186,7 @@ type GetTokenByHashRow struct {
 	SuspendedAt         pgtype.Timestamptz
 	AppID               uuid.NullUUID
 	ConnectorGrantID    uuid.NullUUID
+	ConnectorFamilyID   uuid.NullUUID
 }
 
 // app_id is set for a user-to-server token of an app (a grant of the
@@ -187,6 +206,87 @@ func (q *Queries) GetTokenByHash(ctx context.Context, tokenHash []byte) (GetToke
 		&i.SuspendedAt,
 		&i.AppID,
 		&i.ConnectorGrantID,
+		&i.ConnectorFamilyID,
+	)
+	return i, err
+}
+
+const getTokenForNotice = `-- name: GetTokenForNotice :one
+SELECT t.id, t.name, t.hint, t.expires_at, t.last_used_at, t.expiry_notice, n.name AS username, u.locale, u.email_notifications,
+       COALESCE((SELECT e.address FROM emails e WHERE e.user_id = u.id AND e.is_primary AND e.verified_at IS NOT NULL), '')::text AS email
+FROM tokens t
+JOIN users u ON u.id = t.user_id
+JOIN namespaces n ON n.id = u.id
+WHERE t.id = $1 AND u.suspended_at IS NULL
+`
+
+type GetTokenForNoticeRow struct {
+	ID                 uuid.UUID
+	Name               string
+	Hint               string
+	ExpiresAt          pgtype.Timestamptz
+	LastUsedAt         pgtype.Timestamptz
+	ExpiryNotice       int16
+	Username           string
+	Locale             string
+	EmailNotifications bool
+	Email              string
+}
+
+func (q *Queries) GetTokenForNotice(ctx context.Context, id uuid.UUID) (GetTokenForNoticeRow, error) {
+	row := q.db.QueryRow(ctx, getTokenForNotice, id)
+	var i GetTokenForNoticeRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Hint,
+		&i.ExpiresAt,
+		&i.LastUsedAt,
+		&i.ExpiryNotice,
+		&i.Username,
+		&i.Locale,
+		&i.EmailNotifications,
+		&i.Email,
+	)
+	return i, err
+}
+
+const getUserTokenForUpdate = `-- name: GetUserTokenForUpdate :one
+SELECT id, name, hint, scopes, expires_at, last_used_at, created_at, renewed_at
+FROM tokens WHERE user_id = $1 AND id = $2
+  AND grant_id IS NULL AND connector_grant_id IS NULL AND NOT is_ervisiocode_device
+FOR UPDATE
+`
+
+type GetUserTokenForUpdateParams struct {
+	UserID  uuid.UUID
+	TokenID uuid.UUID
+}
+
+type GetUserTokenForUpdateRow struct {
+	ID         uuid.UUID
+	Name       string
+	Hint       string
+	Scopes     []string
+	ExpiresAt  pgtype.Timestamptz
+	LastUsedAt pgtype.Timestamptz
+	CreatedAt  pgtype.Timestamptz
+	RenewedAt  pgtype.Timestamptz
+}
+
+// A personal access token of the account, to renew it.
+func (q *Queries) GetUserTokenForUpdate(ctx context.Context, arg GetUserTokenForUpdateParams) (GetUserTokenForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, getUserTokenForUpdate, arg.UserID, arg.TokenID)
+	var i GetUserTokenForUpdateRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Hint,
+		&i.Scopes,
+		&i.ExpiresAt,
+		&i.LastUsedAt,
+		&i.CreatedAt,
+		&i.RenewedAt,
 	)
 	return i, err
 }
@@ -299,8 +399,57 @@ func (q *Queries) ListErvisioCodeRemoteMetadata(ctx context.Context, userID uuid
 	return items, nil
 }
 
+const listTokenNotices = `-- name: ListTokenNotices :many
+SELECT id, name, expires_at, expiry_notice_at,
+       (expiry_notice_read_at IS NULL OR expiry_notice_read_at < expiry_notice_at)::boolean AS unread
+FROM tokens
+WHERE user_id = $1 AND expiry_notice <> 0 AND expires_at > $2::timestamptz
+ORDER BY expires_at, id
+`
+
+type ListTokenNoticesParams struct {
+	UserID uuid.UUID
+	Now    pgtype.Timestamptz
+}
+
+type ListTokenNoticesRow struct {
+	ID             uuid.UUID
+	Name           string
+	ExpiresAt      pgtype.Timestamptz
+	ExpiryNoticeAt pgtype.Timestamptz
+	Unread         bool
+}
+
+// Tokens the user was warned about and that still work, the first to expire
+// first.
+func (q *Queries) ListTokenNotices(ctx context.Context, arg ListTokenNoticesParams) ([]ListTokenNoticesRow, error) {
+	rows, err := q.db.Query(ctx, listTokenNotices, arg.UserID, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTokenNoticesRow{}
+	for rows.Next() {
+		var i ListTokenNoticesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.ExpiresAt,
+			&i.ExpiryNoticeAt,
+			&i.Unread,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUserTokens = `-- name: ListUserTokens :many
-SELECT id, name, hint, scopes, expires_at, last_used_at, created_at
+SELECT id, name, hint, scopes, expires_at, last_used_at, created_at, renewed_at
 FROM tokens WHERE user_id = $1 AND grant_id IS NULL AND connector_grant_id IS NULL AND NOT is_ervisiocode_device
 ORDER BY created_at DESC
 `
@@ -313,6 +462,7 @@ type ListUserTokensRow struct {
 	ExpiresAt  pgtype.Timestamptz
 	LastUsedAt pgtype.Timestamptz
 	CreatedAt  pgtype.Timestamptz
+	RenewedAt  pgtype.Timestamptz
 }
 
 func (q *Queries) ListUserTokens(ctx context.Context, userID uuid.UUID) ([]ListUserTokensRow, error) {
@@ -332,6 +482,7 @@ func (q *Queries) ListUserTokens(ctx context.Context, userID uuid.UUID) ([]ListU
 			&i.ExpiresAt,
 			&i.LastUsedAt,
 			&i.CreatedAt,
+			&i.RenewedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -341,6 +492,85 @@ func (q *Queries) ListUserTokens(ctx context.Context, userID uuid.UUID) ([]ListU
 		return nil, err
 	}
 	return items, nil
+}
+
+const markExpiringTokens = `-- name: MarkExpiringTokens :many
+UPDATE tokens t SET expiry_notice = $1::smallint, expiry_notice_at = $2::timestamptz
+FROM users u
+WHERE u.id = t.user_id AND u.suspended_at IS NULL
+  AND t.grant_id IS NULL AND t.connector_grant_id IS NULL AND NOT t.is_ervisiocode_device
+  AND t.expires_at > $2::timestamptz AND t.expires_at <= $3::timestamptz
+  AND t.expires_at - COALESCE(t.renewed_at, t.created_at) > $4::interval
+  AND (t.expiry_notice = 0 OR t.expiry_notice > $1::smallint)
+RETURNING t.id
+`
+
+type MarkExpiringTokensParams struct {
+	Days          int16
+	Now           pgtype.Timestamptz
+	ExpiresBefore pgtype.Timestamptz
+	MinLife       pgtype.Interval
+}
+
+// Gives the warning of 7 or 1 days before to the personal access tokens due
+// for it, once each. A token that lives little longer than that needs no
+// warning: whoever created it knows. Suspended accounts get none.
+func (q *Queries) MarkExpiringTokens(ctx context.Context, arg MarkExpiringTokensParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, markExpiringTokens,
+		arg.Days,
+		arg.Now,
+		arg.ExpiresBefore,
+		arg.MinLife,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markTokenNoticesRead = `-- name: MarkTokenNoticesRead :exec
+UPDATE tokens SET expiry_notice_read_at = $2::timestamptz
+WHERE user_id = $1 AND expiry_notice <> 0
+`
+
+type MarkTokenNoticesReadParams struct {
+	UserID uuid.UUID
+	Now    pgtype.Timestamptz
+}
+
+func (q *Queries) MarkTokenNoticesRead(ctx context.Context, arg MarkTokenNoticesReadParams) error {
+	_, err := q.db.Exec(ctx, markTokenNoticesRead, arg.UserID, arg.Now)
+	return err
+}
+
+const renewToken = `-- name: RenewToken :exec
+UPDATE tokens SET expires_at = $2, renewed_at = $3, expiry_notice = 0,
+    expiry_notice_at = NULL, expiry_notice_read_at = NULL
+WHERE id = $1
+`
+
+type RenewTokenParams struct {
+	ID        uuid.UUID
+	ExpiresAt pgtype.Timestamptz
+	RenewedAt pgtype.Timestamptz
+}
+
+// The warnings start again with the new expiry.
+func (q *Queries) RenewToken(ctx context.Context, arg RenewTokenParams) error {
+	_, err := q.db.Exec(ctx, renewToken, arg.ID, arg.ExpiresAt, arg.RenewedAt)
+	return err
 }
 
 const setErvisioCodeHubSession = `-- name: SetErvisioCodeHubSession :execrows

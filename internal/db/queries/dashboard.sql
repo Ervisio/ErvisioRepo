@@ -67,6 +67,18 @@ WHERE repo_readable(r.id, sqlc.arg(viewer)::uuid, sqlc.arg(all_repos)::boolean, 
 ORDER BY a.created_at DESC, a.id DESC
 LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
 
+-- name: ListLatestActionsRuns :many
+-- The newest run of each repository that was neither cancelled nor skipped.
+-- The caller has checked that the viewer can read the repositories.
+SELECT a.repo_id, a.id, a.run_number, a.workflow_name, a.title, a.status, a.conclusion, a.created_at, a.updated_at
+FROM unnest(sqlc.arg(repo_ids)::uuid[]) AS q (repo_id)
+CROSS JOIN LATERAL (
+    SELECT x.* FROM actions_runs x
+    WHERE x.repo_id = q.repo_id AND x.conclusion NOT IN ('cancelled', 'skipped')
+    ORDER BY x.created_at DESC, x.id DESC
+    LIMIT 1
+) a;
+
 -- name: CountUserActionsRuns :one
 SELECT count(*)
 FROM actions_runs a
@@ -150,9 +162,23 @@ DELETE FROM user_pinned_repos WHERE user_id = $1 AND repo_id = $2;
 SELECT * FROM user_preferences WHERE user_id = $1;
 
 -- name: UpsertUserPreferences :one
-INSERT INTO user_preferences (user_id, theme, layout)
-VALUES (@user_id, @theme, @layout)
-ON CONFLICT (user_id) DO UPDATE SET theme = EXCLUDED.theme, layout = EXCLUDED.layout, updated_at = now()
+-- A NULL argument keeps the value (the default of the column for a new row),
+-- so two tabs that change different preferences do not undo each other.
+INSERT INTO user_preferences AS p (user_id, theme, accent, density, width, sidebar_nav, sidebar_reading, split_view, single_keys)
+VALUES (@user_id, COALESCE(sqlc.narg(theme)::text, 'system'), COALESCE(sqlc.narg(accent)::text, 'blue'),
+        COALESCE(sqlc.narg(density)::text, 'comfortable'), COALESCE(sqlc.narg(width)::text, 'centered'),
+        COALESCE(sqlc.narg(sidebar_nav)::text, 'open'), COALESCE(sqlc.narg(sidebar_reading)::text, 'auto'),
+        COALESCE(sqlc.narg(split_view)::boolean, false), COALESCE(sqlc.narg(single_keys)::boolean, true))
+ON CONFLICT (user_id) DO UPDATE SET
+    theme = COALESCE(sqlc.narg(theme)::text, p.theme),
+    accent = COALESCE(sqlc.narg(accent)::text, p.accent),
+    density = COALESCE(sqlc.narg(density)::text, p.density),
+    width = COALESCE(sqlc.narg(width)::text, p.width),
+    sidebar_nav = COALESCE(sqlc.narg(sidebar_nav)::text, p.sidebar_nav),
+    sidebar_reading = COALESCE(sqlc.narg(sidebar_reading)::text, p.sidebar_reading),
+    split_view = COALESCE(sqlc.narg(split_view)::boolean, p.split_view),
+    single_keys = COALESCE(sqlc.narg(single_keys)::boolean, p.single_keys),
+    updated_at = now()
 RETURNING *;
 
 -- name: LockUserPins :exec

@@ -2,7 +2,6 @@ package actions
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
@@ -51,6 +50,12 @@ type Run struct {
 	CompletedAt *time.Time
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+	// Error is why the run failed before it had any job (an invalid
+	// workflow file), ErrorLine the line in that file (0: unknown).
+	Error     string
+	ErrorLine int
+	// Wait is why a run that has not started waits (GetRun only).
+	Wait *Wait
 }
 
 // Job is one job of a run attempt.
@@ -74,11 +79,22 @@ type Job struct {
 	Caller    string
 	LogLength int64
 	// LogExpired: the log was deleted because the run is not tied to a
-	// release (actions.unreleased_retention).
-	LogExpired  bool
-	URL         string
+	// release (actions.log_retention).
+	LogExpired bool
+	URL        string
+	// QueuedAt is when the jobs it needs were done.
+	QueuedAt    *time.Time
 	StartedAt   *time.Time
 	CompletedAt *time.Time
+	// Wait is why a job that has not started waits.
+	Wait *Wait
+	// CarriedOver: a partial re-run kept this job from an earlier attempt.
+	CarriedOver bool
+	// RetryOf is the job of the same attempt that was lost with its runner
+	// and that this one repeats.
+	RetryOf uuid.UUID
+	// BuildCache is how the job used the build cache (nil when unknown).
+	BuildCache *BuildCacheUse
 }
 
 // Step is one step of a job.
@@ -111,6 +127,9 @@ type RunFilter struct {
 	Status   string // a status or a conclusion
 	Ref      string // full ref or branch name
 	Sha      string
+	// Query finds text in the title, the workflow name or the ref, the
+	// start of the sha, or a run number ("#46").
+	Query string
 	// Actor is the user name (or bot name) that caused the run.
 	Actor string
 	// CreatedFrom and CreatedTo bound the creation time [from, to).
@@ -134,7 +153,7 @@ func (s *Service) runFrom(ctx context.Context, repo repos.Repo, r dbgen.ActionsR
 		Status: r.Status, Conclusion: r.Conclusion, NeedsApproval: r.NeedsApproval, Fork: r.Fork,
 		Actor: s.actorName(ctx, r.ActorID, r.SystemActor), TriggerActor: s.actorName(ctx, r.TriggerActorID, r.SystemActor), URL: s.RunURL(repo, r),
 		StartedAt: timePtr(r.StartedAt.Time, r.StartedAt.Valid), CompletedAt: timePtr(r.CompletedAt.Time, r.CompletedAt.Valid),
-		CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time}
+		CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time, Error: r.Error, ErrorLine: int(r.ErrorLine)}
 }
 
 func (s *Service) jobFrom(ctx context.Context, repo repos.Repo, run dbgen.ActionsRun, j dbgen.ActionsJob) Job {
@@ -143,7 +162,9 @@ func (s *Service) jobFrom(ctx context.Context, repo repos.Repo, run dbgen.Action
 		Conclusion: j.Conclusion, Environment: j.Environment, CancelRequested: j.CancelRequested,
 		Approved: j.ApprovedBy.Valid, RunsOn: j.RunsOn, Reusable: extra.Expanded, Caller: extra.Caller,
 		LogLength: j.LogLength, LogExpired: j.LogExpiredAt.Valid, URL: s.JobURL(repo, run, j.ID),
-		StartedAt: timePtr(j.StartedAt.Time, j.StartedAt.Valid), CompletedAt: timePtr(j.CompletedAt.Time, j.CompletedAt.Valid)}
+		QueuedAt: timePtr(j.QueuedAt.Time, j.QueuedAt.Valid), CarriedOver: j.OriginJobID.Valid, RetryOf: j.RetryOf.UUID,
+		StartedAt: timePtr(j.StartedAt.Time, j.StartedAt.Valid), CompletedAt: timePtr(j.CompletedAt.Time, j.CompletedAt.Valid),
+		BuildCache: buildCacheUse(j)}
 	if j.RunnerID.Valid {
 		if rn, err := s.q.GetActionsRunner(ctx, j.RunnerID.UUID); err == nil {
 			out.Runner = rn.Name
@@ -243,7 +264,7 @@ func (s *Service) ListWorkflows(ctx context.Context, who auth.Principal, owner, 
 	byPath := map[string]*Workflow{}
 	for _, f := range s.defaultWorkflows(ctx, d, repo) {
 		w := &Workflow{Path: f.Path, OnDefaultBranch: true}
-		if pw, err := parseWorkflow(f.Path, f.Content); err == nil {
+		if pw, err := f.parse(); err == nil {
 			w.Name = pw.workflowName()
 		}
 		byPath[f.Path] = w
@@ -323,21 +344,21 @@ func (s *Service) ListRuns(ctx context.Context, who auth.Principal, owner, name 
 	if ref != "" && !strings.HasPrefix(ref, "refs/") {
 		ref = "refs/heads/" + ref
 	}
-	from, to := tsArg(f.CreatedFrom), tsArg(f.CreatedTo)
+	from, to, query := tsArg(f.CreatedFrom), tsArg(f.CreatedTo), strings.TrimSpace(f.Query)
 	keys, err := s.q.ListActionsRunKeys(ctx, dbgen.ListActionsRunKeysParams{RepoID: repo.ID, WorkflowPath: wf, Event: f.Event,
-		Status: f.Status, Ref: ref, Sha: f.Sha, Actor: f.Actor, CreatedFrom: from, CreatedTo: to, WithExternal: f.External,
+		Status: f.Status, Ref: ref, Sha: f.Sha, Query: query, Actor: f.Actor, CreatedFrom: from, CreatedTo: to, WithExternal: f.External,
 		Lim: int32(per), Off: int32((page - 1) * per)}) // #nosec G115 -- per <= 100, page <= 2^20
 	if err != nil {
 		return nil, 0, fmt.Errorf("list runs: %w", err)
 	}
 	total, err := s.q.CountActionsRuns(ctx, dbgen.CountActionsRunsParams{RepoID: repo.ID, WorkflowPath: wf, Event: f.Event,
-		Status: f.Status, Ref: ref, Sha: f.Sha, Actor: f.Actor, CreatedFrom: from, CreatedTo: to})
+		Status: f.Status, Ref: ref, Sha: f.Sha, Query: query, Actor: f.Actor, CreatedFrom: from, CreatedTo: to})
 	if err != nil {
 		return nil, 0, fmt.Errorf("count runs: %w", err)
 	}
 	if f.External {
 		n, err := s.q.CountActionsExternalRuns(ctx, dbgen.CountActionsExternalRunsParams{RepoID: repo.ID, WorkflowPath: wf,
-			Event: f.Event, Status: f.Status, Ref: ref, Sha: f.Sha, Actor: f.Actor, CreatedFrom: from, CreatedTo: to})
+			Event: f.Event, Status: f.Status, Ref: ref, Sha: f.Sha, Query: query, Actor: f.Actor, CreatedFrom: from, CreatedTo: to})
 		if err != nil {
 			return nil, 0, fmt.Errorf("count external runs: %w", err)
 		}
@@ -399,7 +420,9 @@ func (s *Service) GetRun(ctx context.Context, who auth.Principal, owner, name st
 	if err != nil {
 		return Run{}, err
 	}
-	return s.runFrom(ctx, repo, run), nil
+	out := s.runFrom(ctx, repo, run)
+	out.Wait = s.runWait(ctx, run)
+	return out, nil
 }
 
 // tsArg is an optional time as a query argument.
@@ -425,29 +448,46 @@ func (s *Service) RunWorkflow(ctx context.Context, who auth.Principal, owner, na
 
 // ListJobs lists the jobs of a run attempt (0: the latest).
 func (s *Service) ListJobs(ctx context.Context, who auth.Principal, owner, name string, runID uuid.UUID, attempt int32) ([]Job, error) {
-	_, repo, err := s.repoFor(ctx, who, owner, name, authz.ActRead)
+	repo, run, rows, err := s.jobRows(ctx, who, owner, name, runID, attempt)
 	if err != nil {
 		return nil, err
 	}
+	return s.jobsFrom(ctx, repo, run, rows), nil
+}
+
+// jobRows loads a run and the jobs of one of its attempts (0: the latest)
+// for a caller who may read them.
+func (s *Service) jobRows(ctx context.Context, who auth.Principal, owner, name string, runID uuid.UUID, attempt int32) (repos.Repo, dbgen.ActionsRun, []dbgen.ActionsJob, error) {
+	_, repo, err := s.repoFor(ctx, who, owner, name, authz.ActRead)
+	if err != nil {
+		return repos.Repo{}, dbgen.ActionsRun{}, nil, err
+	}
 	run, err := s.runByID(ctx, repo, runID)
 	if err != nil {
-		return nil, err
+		return repos.Repo{}, dbgen.ActionsRun{}, nil, err
 	}
 	if attempt <= 0 {
 		attempt = run.Attempt
 	}
 	if attempt > run.Attempt {
-		return nil, ErrNotFound
+		return repos.Repo{}, dbgen.ActionsRun{}, nil, ErrNotFound
 	}
 	rows, err := s.q.ListActionsJobs(ctx, dbgen.ListActionsJobsParams{RunID: run.ID, Attempt: attempt})
 	if err != nil {
-		return nil, fmt.Errorf("list jobs: %w", err)
+		return repos.Repo{}, dbgen.ActionsRun{}, nil, fmt.Errorf("list jobs: %w", err)
 	}
+	return repo, run, rows, nil
+}
+
+func (s *Service) jobsFrom(ctx context.Context, repo repos.Repo, run dbgen.ActionsRun, rows []dbgen.ActionsJob) []Job {
+	waits := s.jobWaits(ctx, repo, rows)
 	out := make([]Job, 0, len(rows))
 	for _, j := range rows {
-		out = append(out, s.jobFrom(ctx, repo, run, j))
+		job := s.jobFrom(ctx, repo, run, j)
+		job.Wait = waits[j.ID]
+		out = append(out, job)
 	}
-	return out, nil
+	return out
 }
 
 // GetJob returns one job with its steps.
@@ -460,7 +500,7 @@ func (s *Service) GetJob(ctx context.Context, who auth.Principal, owner, name st
 	if err != nil {
 		return Job{}, nil, err
 	}
-	rows, err := s.q.ListActionsSteps(ctx, j.ID)
+	rows, err := s.q.ListActionsSteps(ctx, logOwner(j))
 	if err != nil {
 		return Job{}, nil, fmt.Errorf("list steps: %w", err)
 	}
@@ -470,7 +510,78 @@ func (s *Service) GetJob(ctx context.Context, who auth.Principal, owner, name st
 			LogIndex: st.LogIndex, LogLength: st.LogLength, StartedAt: timePtr(st.StartedAt.Time, st.StartedAt.Valid),
 			CompletedAt: timePtr(st.CompletedAt.Time, st.CompletedAt.Valid)})
 	}
-	return s.jobFrom(ctx, repo, run, j), steps, nil
+	job := s.jobFrom(ctx, repo, run, j)
+	job.Wait = s.jobWaits(ctx, repo, []dbgen.ActionsJob{j})[j.ID]
+	return job, steps, nil
+}
+
+// logOwner is the job that holds the log, the steps and the summaries of j:
+// the original of a job carried over by a partial re-run.
+func logOwner(j dbgen.ActionsJob) uuid.UUID {
+	if j.OriginJobID.Valid {
+		return j.OriginJobID.UUID
+	}
+	return j.ID
+}
+
+// logJob loads the job whose log j shows.
+func (s *Service) logJob(ctx context.Context, j dbgen.ActionsJob) (dbgen.ActionsJob, error) {
+	if !j.OriginJobID.Valid {
+		return j, nil
+	}
+	o, err := s.q.GetActionsJob(ctx, j.OriginJobID.UUID)
+	if err != nil {
+		return dbgen.ActionsJob{}, fmt.Errorf("get original job: %w", err)
+	}
+	return o, nil
+}
+
+// StepSummary is the Markdown a step wrote to GITHUB_STEP_SUMMARY.
+type StepSummary struct {
+	JobID    uuid.UUID
+	JobName  string
+	Index    int32
+	StepName string
+	Content  string
+}
+
+// ListSummaries returns the step summaries of a run attempt (0: the
+// latest), in job order; truncated is set when some were left out.
+func (s *Service) ListSummaries(ctx context.Context, who auth.Principal, owner, name string, runID uuid.UUID,
+	attempt int32) (list []StepSummary, truncated bool, err error) {
+	_, repo, err := s.repoFor(ctx, who, owner, name, authz.ActRead)
+	if err != nil {
+		return nil, false, err
+	}
+	run, err := s.runByID(ctx, repo, runID)
+	if err != nil {
+		return nil, false, err
+	}
+	if attempt <= 0 {
+		attempt = run.Attempt
+	}
+	jobs, err := s.q.ListActionsJobs(ctx, dbgen.ListActionsJobsParams{RunID: run.ID, Attempt: attempt})
+	if err != nil {
+		return nil, false, fmt.Errorf("list jobs: %w", err)
+	}
+	ids := make([]uuid.UUID, len(jobs))
+	byLog := map[uuid.UUID]dbgen.ActionsJob{}
+	for i, j := range jobs {
+		ids[i] = logOwner(j)
+		byLog[ids[i]] = j
+	}
+	rows, err := s.q.ListActionsStepSummaries(ctx, dbgen.ListActionsStepSummariesParams{JobIds: ids, MaxBytes: maxSummaries})
+	if err != nil {
+		return nil, false, fmt.Errorf("list step summaries: %w", err)
+	}
+	for _, r := range rows {
+		if !r.Fits {
+			return list, true, nil
+		}
+		j := byLog[r.JobID]
+		list = append(list, StepSummary{JobID: j.ID, JobName: j.Name, Index: r.Idx, StepName: r.StepName, Content: r.Content})
+	}
+	return list, false, nil
 }
 
 // ReadLog returns up to limit log rows of a job from index from, and
@@ -484,6 +595,9 @@ func (s *Service) ReadLog(ctx context.Context, who auth.Principal, owner, name s
 	if err != nil {
 		return nil, false, err
 	}
+	if j, err = s.logJob(ctx, j); err != nil {
+		return nil, false, err
+	}
 	lines, err := s.readLog(ctx, j, from, limit)
 	if err != nil {
 		return nil, false, err
@@ -493,6 +607,39 @@ func (s *Service) ReadLog(ctx context.Context, who auth.Principal, owner, name s
 		next = lines[n-1].Index + 1
 	}
 	return lines, j.Status == "completed" && next >= j.LogLength, nil
+}
+
+// SearchLog returns up to limit log rows of a job from index from that
+// contain text, the index to go on from and whether the log was searched to
+// its end.
+func (s *Service) SearchLog(ctx context.Context, who auth.Principal, owner, name string, jobID uuid.UUID, text string,
+	from int64, limit int) (lines []LogLine, next int64, complete bool, err error) {
+	_, repo, err := s.repoFor(ctx, who, owner, name, authz.ActRead)
+	if err != nil {
+		return nil, 0, false, err
+	}
+	j, _, err := s.jobOf(ctx, repo, jobID)
+	if err != nil {
+		return nil, 0, false, err
+	}
+	if j, err = s.logJob(ctx, j); err != nil {
+		return nil, 0, false, err
+	}
+	if lines, next, err = s.searchLog(ctx, j, text, from, limit); err != nil {
+		return nil, 0, false, err
+	}
+	return lines, next, j.Status == "completed" && next >= j.LogLength, nil
+}
+
+// ArtifactRepo resolves the repository whose artifacts the caller may read,
+// or delete when write is set.
+func (s *Service) ArtifactRepo(ctx context.Context, who auth.Principal, owner, name string, write bool) (repos.Repo, error) {
+	act := authz.ActRead
+	if write {
+		act = authz.ActPush
+	}
+	_, repo, err := s.repoFor(ctx, who, owner, name, act)
+	return repo, err
 }
 
 // WaitLog blocks until the log of a job grows past from, the job ends or
@@ -530,6 +677,9 @@ func (s *Service) RawLog(ctx context.Context, who auth.Principal, owner, name st
 	if err != nil {
 		return nil, err
 	}
+	if j, err = s.logJob(ctx, j); err != nil {
+		return nil, err
+	}
 	return s.rawLog(ctx, j)
 }
 
@@ -563,61 +713,6 @@ func (s *Service) CancelJob(ctx context.Context, who auth.Principal, owner, name
 		return ErrConflict
 	}
 	return s.cancelJob(ctx, j.ID)
-}
-
-// RerunRun starts a new attempt of a completed run with every job, from
-// the workflow file the run was planned from.
-func (s *Service) RerunRun(ctx context.Context, who auth.Principal, owner, name string, runID uuid.UUID) (Run, error) {
-	if who.UserID == uuid.Nil && who.Installation == nil {
-		return Run{}, ErrForbidden
-	}
-	_, repo, err := s.repoFor(ctx, who, owner, name, authz.ActPush)
-	if err != nil {
-		return Run{}, err
-	}
-	run, err := s.runByID(ctx, repo, runID)
-	if err != nil {
-		return Run{}, err
-	}
-	if run.Status != "completed" {
-		return Run{}, ErrConflict
-	}
-	pw, err := parseWorkflow(run.WorkflowPath, run.Workflow)
-	if err != nil {
-		return Run{}, invalid("%s: %v", run.WorkflowPath, err)
-	}
-	var ev struct {
-		Inputs map[string]any `json:"inputs"`
-	}
-	_ = json.Unmarshal(run.EventPayload, &ev)
-	err = s.tx(ctx, func(q *dbgen.Queries) error {
-		locked, err := q.GetActionsRunForUpdate(ctx, run.ID)
-		if err != nil {
-			return fmt.Errorf("lock run: %w", err)
-		}
-		if locked.Status != "completed" {
-			return ErrConflict
-		}
-		locked.Attempt++
-		if err := q.StartActionsRunAttempt(ctx, dbgen.StartActionsRunAttemptParams{Attempt: locked.Attempt,
-			TriggerActorID: nullID(who.Actor()), ID: locked.ID}); err != nil {
-			return fmt.Errorf("start attempt: %w", err)
-		}
-		run = locked
-		return s.insertTemplates(ctx, q, locked, pw, jobExtra{Inputs: ev.Inputs, Path: run.WorkflowPath}, defaultPermissions())
-	})
-	if err != nil {
-		return Run{}, err
-	}
-	s.log.Info("workflow run re-run", "run_id", run.ID, "attempt", run.Attempt, "by", who.Username)
-	if err := s.advance(ctx, run.ID); err != nil {
-		s.log.Warn("advance re-run", "run_id", run.ID, "err", err)
-	}
-	s.enqueue(ctx, ReportArgs{RunID: run.ID})
-	if run, err = s.q.GetActionsRun(ctx, run.ID); err != nil {
-		return Run{}, fmt.Errorf("get run: %w", err)
-	}
-	return s.runFrom(ctx, repo, run), nil
 }
 
 // ApproveRun lets a run that waits for approval (a pull request from a
@@ -665,7 +760,7 @@ func (s *Service) ApproveRun(ctx context.Context, who auth.Principal, owner, nam
 	if err := s.advance(ctx, run.ID); err != nil {
 		s.log.Warn("advance approved run", "run_id", run.ID, "err", err)
 	}
-	s.enqueue(ctx, ReportArgs{RunID: run.ID})
+	s.reportRun(ctx, run.ID)
 	return nil
 }
 
@@ -701,7 +796,7 @@ func (s *Service) ApproveDeployment(ctx context.Context, who auth.Principal, own
 	if err := s.advance(ctx, j.RunID); err != nil {
 		s.log.Warn("advance approved job", "run_id", j.RunID, "err", err)
 	}
-	s.enqueue(ctx, ReportArgs{RunID: j.RunID})
+	s.reportRun(ctx, j.RunID)
 	return nil
 }
 

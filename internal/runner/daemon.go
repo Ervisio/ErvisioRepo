@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"os"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -64,6 +66,12 @@ type Daemon struct {
 	// start or end; idleStop ends the poll loop like draining does.
 	lastActive atomic.Int64
 	idleStop   atomic.Bool
+
+	// keeper prepares the job images in the background; preparing is set
+	// meanwhile and holds back the idle shutdown.
+	keeper    *imageKeeper
+	preparing atomic.Bool
+	caches    *jobCaches
 }
 
 // NewDaemon prepares a daemon from the configuration and the state saved
@@ -89,7 +97,15 @@ func NewDaemon(cfg *config.Config, st *State, version string, logger *slog.Logge
 	}
 	client := NewClient(server, st.Credential, version, cfg.Server.InsecureTLS)
 	configureLogrus(cfg.Log.Level)
-	return &Daemon{
+	if h := cfg.Container.Host(); h != "" {
+		// act and the runner both find Docker through the environment.
+		if err := os.Setenv("DOCKER_HOST", h); err != nil {
+			return nil, fmt.Errorf("container.docker_host: %w", err)
+		}
+	}
+	caches := newJobCaches(cfg, labels, logger)
+	images, used := newLocalImages(), loadUsedImages(cfg.Runner.StateFile, logger)
+	d := &Daemon{
 		cfg:        cfg,
 		state:      st,
 		labels:     labels,
@@ -107,9 +123,20 @@ func NewDaemon(cfg *config.Config, st *State, version string, logger *slog.Logge
 			version: version,
 			server:  server,
 			logger:  logger,
-			images:  newLocalImages(),
+			images:  images,
+			used:    used,
+			caches:  caches,
 		},
-	}, nil
+		caches: caches,
+	}
+	d.keeper = &imageKeeper{images: images, used: used, extend: cfg.Container.ExtendImage, macos: cfg.Container.MacOS,
+		busy: &d.preparing, log: logger, idle: func() bool { return d.runningCount() == 0 && !d.draining.Load() }}
+	for _, l := range labels {
+		if l.Scheme == config.SchemeDocker && !slices.Contains(d.keeper.bases, l.Image) {
+			d.keeper.bases = append(d.keeper.bases, l.Image)
+		}
+	}
+	return d, nil
 }
 
 // configureLogrus sets the global logrus logger used by act: its level
@@ -151,6 +178,11 @@ func (d *Daemon) Run(ctx context.Context) error {
 		d.heartbeatLoop(hbCtx)
 	}()
 
+	defer d.caches.close()
+	if !d.state.Ephemeral {
+		go d.keeper.run(ctx)
+		go d.caches.run(jobsCtx)
+	}
 	pollErr := d.pollLoop(ctx, jobsCtx)
 
 	if re := d.restartTarget(); re != nil && pollErr == nil && ctx.Err() == nil {
@@ -191,12 +223,14 @@ func (d *Daemon) declare(ctx context.Context) error {
 			Capacity:   int32(d.cfg.Runner.Capacity), //nolint:gosec // capacity is at most 64
 			Metrics:    d.metrics.collect(ctx),
 			SelfUpdate: d.selfUpdate,
+			BuildCache: d.caches.declaration(d.state.Ephemeral),
 		}))
 		if err == nil {
 			if r := resp.Msg.GetRunner(); r != nil {
 				d.logger.Info("runner declared", "id", r.GetId(), "scope", r.GetScope(), "paused", r.GetPaused())
 			}
 			d.requestUpdate(resp.Msg.GetUpdate())
+			d.caches.setRules(resp.Msg.GetBuildCache())
 			return nil
 		}
 		if isAuthError(err) {
@@ -238,6 +272,7 @@ func (d *Daemon) pollLoop(ctx, jobsCtx context.Context) error {
 			return nil
 		}
 
+		asked := time.Now()
 		task, version, err := d.fetch(ctx, tasksVersion)
 		switch {
 		case err != nil && ctx.Err() != nil:
@@ -262,8 +297,13 @@ func (d *Daemon) pollLoop(ctx, jobsCtx context.Context) error {
 		}
 		if task == nil {
 			release()
-			if !sleep(ctx, d.cfg.Runner.FetchInterval.D()) {
-				return nil
+			// The server held the poll until it had nothing to give: ask again
+			// at once, a job queued during a pause would wait for its end. An
+			// answer that came right back (paused runner) is spaced out.
+			if held := time.Since(asked); held < d.cfg.Runner.FetchInterval.D() {
+				if !sleep(ctx, d.cfg.Runner.FetchInterval.D()-held) {
+					return nil
+				}
 			}
 			continue
 		}
@@ -376,10 +416,13 @@ func (d *Daemon) heartbeatLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		case <-d.caches.changed:
+			// People may be looking at the page that shows it.
 		}
 		d.checkIdle()
 		metrics := d.metrics.collect(ctx)
 		failed := d.takeUpdateError()
+		cache := d.caches.pending()
 		hctx, cancel := context.WithTimeout(ctx, d.cfg.Runner.FetchTimeout.D())
 		resp, err := d.client.Heartbeat(hctx, connect.NewRequest(&runnerv1.HeartbeatRequest{
 			RunningTaskIds:     d.runningIDs(),
@@ -387,6 +430,7 @@ func (d *Daemon) heartbeatLoop(ctx context.Context) {
 			Metrics:            metrics,
 			UpdateErrorVersion: failed[0],
 			UpdateError:        failed[1],
+			BuildCache:         cache,
 		}))
 		cancel()
 		if err != nil {
@@ -397,6 +441,8 @@ func (d *Daemon) heartbeatLoop(ctx context.Context) {
 			continue
 		}
 		d.requestUpdate(resp.Msg.GetUpdate())
+		d.caches.accepted(cache)
+		d.caches.setRules(resp.Msg.GetBuildCache())
 		for _, id := range resp.Msg.GetCancelTaskIds() {
 			d.cancelTask(id)
 		}
@@ -417,6 +463,11 @@ func (d *Daemon) heartbeatLoop(ctx context.Context) {
 // before its job: after it, Run returns anyway.
 func (d *Daemon) checkIdle() {
 	idle := d.cfg.Runner.IdleShutdown.D()
+	if d.preparing.Load() {
+		// Powering off in the middle of a download would start it over at
+		// every wake-up.
+		d.lastActive.Store(time.Now().UnixNano())
+	}
 	if idle <= 0 || d.idleStop.Load() || d.updating.Load() || d.runningCount() > 0 {
 		return
 	}

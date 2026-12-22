@@ -97,8 +97,11 @@ echo "Checksum and signature verified"
 
 case "$PKG" in
   deb)
-    if command -v apt-get >/dev/null 2>&1; then apt-get install -y "$TMP/$FILE"
-    else dpkg -i "$TMP/$FILE"; fi ;;
+    # Keep an edited config.toml without asking: with `curl | sh` the answer
+    # would be read from this script and the upgrade would stop half-way.
+    if command -v apt-get >/dev/null 2>&1; then
+      apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$TMP/$FILE"
+    else dpkg -i --force-confdef --force-confold "$TMP/$FILE"; fi ;;
   rpm)
     if command -v dnf >/dev/null 2>&1; then dnf install -y "$TMP/$FILE"
     elif command -v yum >/dev/null 2>&1; then yum install -y "$TMP/$FILE"

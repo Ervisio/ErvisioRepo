@@ -14,12 +14,14 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/Ervisio/ErvisioRepo/internal/auth"
 	"github.com/Ervisio/ErvisioRepo/internal/git"
 	"github.com/Ervisio/ErvisioRepo/internal/gitstore"
 )
@@ -44,7 +46,8 @@ type Preparer interface {
 	Prepared(ctx context.Context, s *Session, updates []RefUpdate, out io.Writer) error
 }
 
-// Quarantine is the incoming object directory of a push.
+// Quarantine is the incoming object directory of a push; the zero value for
+// a push that only deletes refs, which carries no objects.
 type Quarantine struct {
 	Dir     string // <repo>/objects/tmp_objdir-incoming-*
 	Objects string // <repo>/objects
@@ -52,6 +55,9 @@ type Quarantine struct {
 
 // Env returns the variables that make git see the quarantined objects.
 func (q Quarantine) Env() []string {
+	if q.Dir == "" {
+		return nil
+	}
 	return []string{
 		"GIT_QUARANTINE_PATH=" + q.Dir,
 		"GIT_OBJECT_DIRECTORY=" + q.Dir,
@@ -95,6 +101,10 @@ type Session struct {
 	RepoPath string
 	PusherID uuid.UUID
 	Protocol string
+	// Caller is who makes the change, from the context of Begin: an AI
+	// connection is bounded by its grant (internal/protection). Zero for
+	// background work, which nothing but the pusher's own rights bounds.
+	Caller auth.Principal
 
 	srv  *Server
 	key  [32]byte
@@ -108,6 +118,7 @@ type Session struct {
 
 	received bool   // pre-receive accepted the push
 	rejected string // last message a hook refused an update with
+	updated  []string
 }
 
 // Rejected returns the message of the last hook that refused an update of
@@ -117,6 +128,13 @@ func (sess *Session) Rejected() string {
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
 	return sess.rejected
+}
+
+// Updated returns the refs the session has changed so far.
+func (sess *Session) Updated() []string {
+	sess.mu.Lock()
+	defer sess.mu.Unlock()
+	return slices.Clone(sess.updated)
 }
 
 // sunPathMax is the portable bound of a unix socket path (macOS: 104).
@@ -268,8 +286,9 @@ func (s *Server) BeginPath(ctx context.Context, repoID uuid.UUID, path string, p
 		return nil, fmt.Errorf("githooks: token: %w", err)
 	}
 	tok := hex.EncodeToString(raw[:])
+	who, _ := auth.PrincipalFrom(ctx)
 	sess := &Session{
-		RepoID: repoID, RepoPath: path, PusherID: pusherID, Protocol: protocol,
+		RepoID: repoID, RepoPath: path, PusherID: pusherID, Protocol: protocol, Caller: who,
 		srv: s, key: sha256.Sum256([]byte(tok)), tok: tok,
 	}
 	s.mu.Lock()
@@ -423,7 +442,7 @@ func (s *Server) handle(ctx context.Context, conn net.Conn) {
 	log := s.o.Log.With("repo", sess.RepoID, "hook", req.Hook)
 	switch req.Hook {
 	case HookPreReceive:
-		q, err := s.quarantine(sess, req.Quarantine)
+		q, err := s.quarantine(sess, req.Quarantine, updates)
 		if err != nil {
 			log.Warn("git hook: bad quarantine", "error", err)
 			finish(Rejectf("push quarantine missing"))
@@ -457,6 +476,12 @@ func (s *Server) handle(ctx context.Context, conn net.Conn) {
 			finish(nil)
 			return
 		}
+		for _, u := range updates {
+			// Git may report a deletion twice.
+			if u.Ref != "HEAD" && !slices.Contains(sess.updated, u.Ref) {
+				sess.updated = append(sess.updated, u.Ref)
+			}
+		}
 		if err := s.o.Handler.Committed(ctx, sess, updates, out); err != nil {
 			log.Error("git reference-transaction failed", "error", err)
 		}
@@ -467,8 +492,12 @@ func (s *Server) handle(ctx context.Context, conn net.Conn) {
 }
 
 // quarantine validates the quarantine directory reported by git: it must
-// be an incoming object directory of the session's repository.
-func (s *Server) quarantine(sess *Session, dir string) (Quarantine, error) {
+// be an incoming object directory of the session's repository. Git makes none
+// for a push that only deletes refs.
+func (s *Server) quarantine(sess *Session, dir string, updates []RefUpdate) (Quarantine, error) {
+	if dir == "" && len(updates) > 0 && !slices.ContainsFunc(updates, func(u RefUpdate) bool { return !ZeroOID(u.New) }) {
+		return Quarantine{}, nil
+	}
 	if dir == "" || !filepath.IsAbs(dir) {
 		return Quarantine{}, fmt.Errorf("quarantine path %q", dir)
 	}

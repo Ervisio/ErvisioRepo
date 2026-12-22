@@ -24,7 +24,7 @@ func setupMFA(cfg *config.Config, pool *pgxpool.Pool, ids *identity.Stack, log *
 	}
 	return mfa.New(mfa.Options{
 		Pool: pool, Identity: ids.Service, Limiter: ids.Limiter,
-		MasterKey: key, Config: cfg, Log: log,
+		MasterKey: key, Config: cfg, Policy: ids.Policy, Log: log,
 	})
 }
 

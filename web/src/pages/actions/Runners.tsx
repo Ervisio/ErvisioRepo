@@ -1,11 +1,12 @@
 import { Link } from "@tanstack/react-router";
-import { Fragment, useEffect, useRef, useState, type FormEvent, type SyntheticEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type SyntheticEvent } from "react";
 import {
   useDeleteRunner,
   useRegistrationToken,
   useRunners,
   useSetRunnerLabels,
   useSetRunnerPaused,
+  useSetRunnerPinned,
   useSetRunnerWake,
   useUpdateAllRunners,
   useUpdateRunner,
@@ -16,7 +17,7 @@ import {
 } from "../../api/actions.ts";
 import { useMeta } from "../../api/useMeta.ts";
 import { useT } from "../../i18n/useT.ts";
-import { Button, Dialog, DialogClose, EmptyState, Input, Menu, MenuItem, SettingsSection, Tabs, TabsContent, TabsList, TabsTrigger } from "../../ui/index.ts";
+import { Button, Dialog, DialogClose, EmptyState, Icon, Input, Menu, MenuItem, SettingsSection, Tabs, TabsContent, TabsList, TabsTrigger } from "../../ui/index.ts";
 import { Async, formatDate, Secret, useNotify } from "../account/common.tsx";
 import { formatBytes, When } from "../code/common.tsx";
 import { duration } from "./common.tsx";
@@ -77,16 +78,23 @@ const vv = (v: string) => `v${v.replace(/^v/, "")}`;
 
 /** Runners an admin can update now from the instance page. */
 const canUpdate = (r: ActionsRunner) => r.selfUpdate && r.updateAvailable && !r.updatePending && r.status !== "offline";
+/** The ones "Update all" asks: pinned runners are left alone. */
+const inUpdateAll = (r: ActionsRunner) => canUpdate(r) && !r.updatePinned;
 
 /**
- * Update state next to the labels: updating, last failure, or available
- * (older than the server). The built-in runner follows the server image and
- * shows nothing; a runner that cannot update itself says how to update it.
+ * Update state next to the labels: updating, gone while updating, last
+ * failure, or available (older than the server). A runner that cannot update
+ * itself is a state of its own: somebody has to go to its machine (the
+ * command is in the expanded row). The built-in runner follows the server
+ * image and shows nothing.
  */
 function UpdateChip({ runner: r }: { runner: ActionsRunner }) {
   const t = useT("actions");
   const meta = useMeta();
   if (r.name === BUILTIN_RUNNER && r.scope === "instance") return null;
+  if (r.updatePending && r.status === "offline") {
+    return <span className="ui-chip ui-chip-err" title={t("runners.upd.stalledHint", { version: vv(r.updateVersion ?? "") })}>{t("runners.upd.stalled")}</span>;
+  }
   if (r.updatePending) {
     return <span className="ui-chip ui-chip-acc">{t("runners.upd.pending", { version: vv(r.updateVersion ?? "") })}</span>;
   }
@@ -94,9 +102,24 @@ function UpdateChip({ runner: r }: { runner: ActionsRunner }) {
   if (r.updateError) {
     return <span className="ui-chip ui-chip-err" title={r.updateError}>{t("runners.upd.failed")}</span>;
   }
+  if (r.updateMode === "command") return <span className="ui-chip ui-chip-err" title={t("runners.upd.commandHint")}>{t("runners.upd.manual")}</span>;
+  if (r.updateMode === "image") return <span className="ui-chip ui-chip-warn" title={t("runners.upd.imageHint")}>{t("runners.upd.image")}</span>;
   const target = meta.data?.version ? vv(meta.data.version) : "";
-  const hint = r.selfUpdate ? t("runners.upd.availableHint", { version: target }) : t("runners.upd.manualHint");
-  return <span className="ui-chip ui-chip-warn" title={hint}>{t("runners.upd.available")}</span>;
+  return <span className="ui-chip ui-chip-warn" title={t("runners.upd.availableHint", { version: target })}>{t("runners.upd.available")}</span>;
+}
+
+/** What to run on the machine of a runner that cannot update itself. */
+function ManualUpdate({ runner: r }: { runner: ActionsRunner }) {
+  const t = useT("actions");
+  if (!r.updateAvailable) return null;
+  if (r.updateMode === "image") return <p className="ui-note rn-nojob">{t("runners.upd.imageHint")}</p>;
+  if (!r.updateCommand) return null;
+  return (
+    <div className="rn-manual">
+      <Secret label={t("runners.upd.command")} value={r.updateCommand} />
+      <p className="ui-note">{t("runners.upd.commandHint")}</p>
+    </div>
+  );
 }
 
 /** Header button: ask every outdated online runner to update itself. */
@@ -104,7 +127,7 @@ function UpdateAll({ rows }: { rows: ActionsRunner[] }) {
   const t = useT("actions");
   const notify = useNotify();
   const all = useUpdateAllRunners();
-  const n = rows.filter(canUpdate).length;
+  const n = rows.filter(inUpdateAll).length;
   if (n === 0) return null;
   return (
     <Button
@@ -123,22 +146,26 @@ function UpdateAll({ rows }: { rows: ActionsRunner[] }) {
   );
 }
 
-/** Value above a thin bar: accent, warn above 70 %, error above 90 % (round 023 A). */
-function Meter({ value, text }: { value?: number; text?: string }) {
-  if (value === undefined) return <span className="ui-tm">—</span>;
+/** A resource of the machine on one line: name, thin bar (warn above 70 %, error above 90 %), share. */
+function Meter({ label, value, title }: { label: string; value?: number; title?: string }) {
+  if (value === undefined) return null;
   const v = Math.min(100, Math.max(0, value));
   return (
-    <span className="rn-m">
-      <span className="rn-num">{text ?? `${Math.round(v)}%`}</span>
+    <span className="rn-m" title={title}>
+      <span>{label}</span>
       <span className="rn-bar" aria-hidden="true">
         <i className={v > 90 ? "rn-cr" : v > 70 ? "rn-hi" : undefined} style={{ width: `${v}%` }} />
       </span>
+      <span className="rn-num">{Math.round(v)}%</span>
     </span>
   );
 }
 
+/** "3.1 GiB / 8 GiB", when both are known. */
+const usage = (used?: number, total?: number) => (used !== undefined && total ? `${formatBytes(used)} / ${formatBytes(total)}` : undefined);
+
 /**
- * Runners of one scope as a dense table with live resource usage. The
+ * Runners of one scope, one row each, with their jobs and live resource usage. The
  * instance pool is the default for every repository; org and repository
  * runners are an optional extra.
  */
@@ -194,7 +221,7 @@ export function Runners({ scope }: { scope: ActionsScope }) {
         <Empty instance={instance} onNew={openNew} />
       ) : (
         <Async query={list} empty="">
-          {(data) => <RunnerTable scope={scope} rows={data} />}
+          {(data) => <RunnerRows scope={scope} rows={data} />}
         </Async>
       )}
       <Dialog
@@ -217,11 +244,13 @@ function Summary({ rows }: { rows: ActionsRunner[] }) {
   const running = rows.reduce((n, r) => n + r.running, 0);
   const capacity = live.reduce((n, r) => n + r.capacity, 0);
   const busy = live.reduce((n, r) => n + Math.min(r.running, r.capacity), 0);
+  const cache = rows.reduce((n, r) => n + (r.buildCache?.bytes ?? 0), 0);
   return (
     <p className="rn-sum">
       <span><i className="rn-dot rn-dot-ok" aria-hidden="true" /><b>{live.length}</b> {t("runners.sum.online")}</span>
       <span><i className="rn-dot rn-dot-busy" aria-hidden="true" /><b>{running}</b> {t("runners.sum.running")}</span>
       {offline > 0 && <span><i className="rn-dot" aria-hidden="true" /><b>{offline}</b> {t("runners.sum.offline")}</span>}
+      {cache > 0 && <span>{t("runners.d.buildCache")} <b>{formatBytes(cache)}</b></span>}
       {capacity > 0 && <span>{t("runners.sum.free")} <b>{t("runners.sum.of", { n: capacity - busy, total: capacity })}</b></span>}
     </p>
   );
@@ -243,7 +272,7 @@ function Empty({ instance, onNew }: { instance: boolean; onNew: () => void }) {
   );
 }
 
-function RunnerTable({ scope, rows }: { scope: ActionsScope; rows: ActionsRunner[] }) {
+function RunnerRows({ scope, rows }: { scope: ActionsScope; rows: ActionsRunner[] }) {
   const t = useT("actions");
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const toggle = (id: string) =>
@@ -255,76 +284,65 @@ function RunnerTable({ scope, rows }: { scope: ActionsScope; rows: ActionsRunner
   const mine = scopeId(scope);
 
   return (
-    <div className="ui-box rn-wrap" role="region" aria-label={t("runners.title")} tabIndex={0}>
-      <table className="rn-t">
-        <thead>
-          <tr>
-            <th scope="col">{t("runners.col.runner")}</th>
-            <th scope="col">{t("runners.status")}</th>
-            <th scope="col">CPU</th>
-            <th scope="col">RAM</th>
-            <th scope="col">GPU</th>
-            <th scope="col">{t("runners.jobs")}</th>
-            <th scope="col"><span className="sr-only">{t("cfg.actions")}</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => {
-            const expanded = open.has(r.id);
-            const m = r.status === "offline" ? undefined : r.metrics;
-            const gpu = m && gpuPct(m);
-            const cls = [expanded ? "rn-open" : "", r.status === "offline" ? "rn-off" : ""].filter(Boolean).join(" ");
-            return (
-              <Fragment key={r.id}>
-                <tr className={cls || undefined} onClick={() => toggle(r.id)}>
-                  <th scope="row">
-                    <button type="button" className="rn-name" aria-expanded={expanded} aria-controls={`rn-x-${r.id}`} onClick={(e) => { e.stopPropagation(); toggle(r.id); }}>
-                      {r.name}
-                    </button>
-                    <span className="rn-labs">
-                      {r.ephemeral && <span className="ui-chip ui-chip-acc">{t("runners.ephemeral")}</span>}
-                      <UpdateChip runner={r} />
-                      <WakeChip runner={r} />
-                      <LabelChips runner={r} />
-                    </span>
-                  </th>
-                  <td><StatusChip runner={r} /></td>
-                  <td><Meter value={m?.cpuPercent} /></td>
-                  <td>
-                    <Meter
-                      value={m && pct(m.memoryUsedBytes, m.memoryTotalBytes)}
-                      text={m?.memoryUsedBytes !== undefined && m.memoryTotalBytes ? `${formatBytes(m.memoryUsedBytes)} / ${formatBytes(m.memoryTotalBytes)}` : undefined}
-                    />
-                  </td>
-                  <td><Meter value={gpu} text={m && gpu !== undefined ? `${m.gpus[0]?.name ?? "GPU"} · ${Math.round(gpu)}%` : undefined} /></td>
-                  <td className="rn-num ui-tm">{r.capacity > 0 ? `${r.running} / ${r.capacity}` : r.running}</td>
-                  <td className="rn-act">
-                    {r.scope.toLowerCase() === mine && <RowMenu scope={scope} runner={r} />}
-                  </td>
-                </tr>
-                {expanded && (
-                  <tr className="rn-x" id={`rn-x-${r.id}`}>
-                    <td colSpan={7}>
-                      <Details runner={r} />
-                    </td>
-                  </tr>
+    <ul className="ui-rows" aria-label={t("runners.title")} data-list=".rn-name">
+      {rows.map((r) => {
+        const expanded = open.has(r.id);
+        const m = r.status === "offline" ? undefined : r.metrics;
+        const sys = [m?.os, m?.arch, m?.cpuCount ? t("runners.d.cores", { n: m.cpuCount }) : "", r.version && vv(r.version)].filter(Boolean).join(", ");
+        const memory = usage(m?.memoryUsedBytes, m?.memoryTotalBytes);
+        const disk = usage(m?.diskUsedBytes, m?.diskTotalBytes);
+        return (
+          <li key={r.id} className={r.status === "offline" ? "rn-r rn-off" : "rn-r"}>
+            <div className="rn-w">
+              <div className="rn-i">
+                <span className="rn-h">
+                  <button type="button" className="rn-name" aria-expanded={expanded} aria-controls={`rn-x-${r.id}`} onClick={() => toggle(r.id)}>
+                    {r.name}
+                    <Icon name={expanded ? "up" : "down"} />
+                  </button>
+                  <StatusChip runner={r} />
+                </span>
+                {sys && <span className="rn-dim">{sys}</span>}
+                <span className="rn-labs">
+                  {r.ephemeral && <span className="ui-chip ui-chip-acc">{t("runners.ephemeral")}</span>}
+                  <UpdateChip runner={r} />
+                  {r.updatePinned && <span className="ui-chip" title={t("runners.upd.pinnedHint")}>{t("runners.upd.pinned")}</span>}
+                  <WakeChip runner={r} />
+                  <LabelChips runner={r} />
+                </span>
+              </div>
+              <div className="rn-js">
+                {!expanded && r.jobs.length > 0 ? (
+                  <ul className="rn-jobs" aria-label={t("runners.d.jobs")}>{r.jobs.map((j) => <JobRow key={j.id} job={j} />)}</ul>
+                ) : (
+                  r.running === 0 && <span className="rn-dim">{t("runners.d.noJobs")}</span>
                 )}
-              </Fragment>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+                {r.capacity > 0 && <span className="rn-dim rn-num">{t("runners.slots", { n: r.running, total: r.capacity })}</span>}
+              </div>
+              <div className="rn-ms">
+                <Meter label="CPU" value={m?.cpuPercent} />
+                <Meter label="RAM" value={m && pct(m.memoryUsedBytes, m.memoryTotalBytes)} title={memory} />
+                <Meter label="GPU" value={m && gpuPct(m)} title={m?.gpus.map((g) => g.name).join(", ")} />
+                <Meter label={t("runners.d.diskShort")} value={m && pct(m.diskUsedBytes, m.diskTotalBytes)} title={disk} />
+              </div>
+              <div className="rn-act">{r.scope.toLowerCase() === mine && <RowMenu scope={scope} runner={r} />}</div>
+            </div>
+            {expanded && <div id={`rn-x-${r.id}`}><Details runner={r} /></div>}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
-/** Pause/Resume and Remove; clicks never reach the row (menu content renders in a portal but bubbles through React). */
+/** Pause/Resume, labels, start on demand, updates and Remove. */
 function RowMenu({ scope, runner: r }: { scope: ActionsScope; runner: ActionsRunner }) {
   const t = useT("actions");
   const notify = useNotify();
   const del = useDeleteRunner(scope);
   const pause = useSetRunnerPaused(scope);
   const update = useUpdateRunner();
+  const pin = useSetRunnerPinned();
   const wake = useWakeRunner();
   const [wakeOpen, setWakeOpen] = useState(false);
   const [labelsOpen, setLabelsOpen] = useState(false);
@@ -332,7 +350,7 @@ function RowMenu({ scope, runner: r }: { scope: ActionsScope; runner: ActionsRun
   const label = t("runners.menuOf", { name: r.name });
   const instance = scope.kind === "instance";
   return (
-    <div onClick={(e) => e.stopPropagation()}>
+    <>
       {instance && (
         <Dialog open={labelsOpen} onOpenChange={setLabelsOpen} title={t("runners.labels.title", { name: r.name })} description={t("runners.labels.hint")}>
           {labelsOpen && <LabelsForm runner={r} close={() => setLabelsOpen(false)} />}
@@ -343,7 +361,7 @@ function RowMenu({ scope, runner: r }: { scope: ActionsScope; runner: ActionsRun
           {wakeOpen && <WakeForm runner={r} close={() => setWakeOpen(false)} />}
         </Dialog>
       )}
-      <Menu align="end" label={label} trigger={<Button size="sm" icon="dots" aria-label={label} title={label} />}>
+      <Menu align="end" label={label} trigger={<Button variant="ghost" icon="dots" className="rp-ib" aria-label={label} title={label} />}>
         <MenuItem
           icon={r.paused ? "play" : "clock"}
           onSelect={() =>
@@ -361,6 +379,19 @@ function RowMenu({ scope, runner: r }: { scope: ActionsScope; runner: ActionsRun
             onSelect={() => update.mutate(r.id, { onSuccess: () => notify.ok(t("runners.upd.requested", { name: r.name })), onError: notify.fail })}
           >
             {meta.data?.version ? t("runners.upd.toVersion", { version: vv(meta.data.version) }) : t("runners.upd.action")}
+          </MenuItem>
+        )}
+        {instance && r.updateMode === "self" && (
+          <MenuItem
+            icon="pin"
+            onSelect={() =>
+              pin.mutate(
+                { id: r.id, pinned: !r.updatePinned },
+                { onSuccess: () => notify.ok(t(r.updatePinned ? "runners.upd.unpinnedDone" : "runners.upd.pinnedDone")), onError: notify.fail },
+              )
+            }
+          >
+            {t(r.updatePinned ? "runners.upd.unpin" : "runners.upd.pin")}
           </MenuItem>
         )}
         {instance && (
@@ -390,7 +421,7 @@ function RowMenu({ scope, runner: r }: { scope: ActionsScope; runner: ActionsRun
           {t("runners.remove")}
         </MenuItem>
       </Menu>
-    </div>
+    </>
   );
 }
 
@@ -485,6 +516,7 @@ function Details({ runner: r }: { runner: ActionsRunner }) {
           <dt>{t("runners.d.disk")}</dt>
           <dd className="rn-num">{m?.diskUsedBytes !== undefined && m.diskTotalBytes ? `${formatBytes(m.diskUsedBytes)} / ${formatBytes(m.diskTotalBytes)}` : "—"}</dd>
         </div>
+        <div><dt>{t("runners.d.buildCache")}</dt><dd className="rn-num"><CacheSpace runner={r} /></dd></div>
         <div><dt>{t("runners.d.loadTitle")}</dt><dd className="rn-num">{m?.load1 !== undefined ? m.load1.toFixed(1) : "—"}</dd></div>
         <div><dt>{t("runners.d.heartbeat")}</dt><dd>{r.lastSeenAt ? <When iso={r.lastSeenAt} /> : "—"}</dd></div>
         {sys && <div><dt>{t("runners.d.system")}</dt><dd>{sys}</dd></div>}
@@ -505,6 +537,7 @@ function Details({ runner: r }: { runner: ActionsRunner }) {
           </div>
         )}
       </dl>
+      <ManualUpdate runner={r} />
       {r.jobs.length > 0 ? (
         <ul className="rn-jobs" aria-label={t("runners.d.jobs")}>
           {r.jobs.map((j) => <JobRow key={j.id} job={j} />)}
@@ -515,6 +548,17 @@ function Details({ runner: r }: { runner: ActionsRunner }) {
       {!m && <p className="ui-note rn-nojob">{t("runners.d.noMetrics")}</p>}
     </div>
   );
+}
+
+/** Space the build cache takes on the machine, out of its limit, or why there is none. */
+function CacheSpace({ runner: r }: { runner: ActionsRunner }) {
+  const t = useT("actions");
+  const c = r.buildCache;
+  if (!c) return <>{t("runners.d.cacheOld")}</>;
+  if (c.problem === "off" || c.problem === "ephemeral") return <>{t(`runners.d.cache.${c.problem}`)}</>;
+  if (c.problem && c.problem !== "starting") return <>{t("runners.d.cacheProblem", { why: c.problem })}</>;
+  const used = c.limitBytes > 0 ? `${formatBytes(c.bytes)} / ${formatBytes(c.limitBytes)}` : formatBytes(c.bytes);
+  return <>{used}{c.repositories > 0 && <> · {t(c.repositories === 1 ? "runners.d.cacheRepos.one" : "runners.d.cacheRepos.other", { n: c.repositories })}</>}</>;
 }
 
 function JobRow({ job: j }: { job: RunnerJob }) {

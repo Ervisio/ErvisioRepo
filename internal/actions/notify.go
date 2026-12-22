@@ -125,8 +125,9 @@ func (s *Service) listenOnce(ctx context.Context) error {
 }
 
 // wait blocks until ch is closed, d elapses or ctx ends. Without a
-// listener it waits at most a second so that polling stays responsive.
-func (s *Service) wait(ctx context.Context, ch <-chan struct{}, d time.Duration) {
+// listener it waits at most a second so that polling stays responsive. It
+// reports whether ch was closed.
+func (s *Service) wait(ctx context.Context, ch <-chan struct{}, d time.Duration) bool {
 	if !s.listening.Load() {
 		d = min(d, time.Second)
 	}
@@ -135,6 +136,8 @@ func (s *Service) wait(ctx context.Context, ch <-chan struct{}, d time.Duration)
 	select {
 	case <-ctx.Done():
 	case <-ch:
+		return true
 	case <-t.C:
 	}
+	return false
 }

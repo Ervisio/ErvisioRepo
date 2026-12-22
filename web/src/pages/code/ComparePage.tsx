@@ -10,7 +10,7 @@ import { CommitRow } from "./HistoryPages.tsx";
 /** Commits and diff between two refs (three-dot: changes on head since the merge base). */
 export function ComparePage({ owner, name, base, head }: { owner: string; name: string; base?: string; head?: string }) {
   return (
-    <RepoFrame owner={owner} name={name} tab="branches" head={false}>
+    <RepoFrame owner={owner} name={name} tab="branches">
       {(repo) => <CompareBody repo={repo} base={base || repo.defaultBranch} head={head ?? ""} />}
     </RepoFrame>
   );
@@ -43,9 +43,9 @@ function CompareBody({ repo, base, head }: { repo: Repo; base: string; head: str
               diff={c.diff}
               source={{ owner, name, base: c.mergeBase, head: c.head.commit }}
               header={
-                <section className="cd-cmp" aria-label={t("compare.title", { base: c.base.name, head: c.head.name })}>
+                <section className="cd-cmp" aria-label={t("compare.title", { base: c.base.ref, head: c.head.ref })}>
                   <div className="cm-top">
-                    <h1>{t("compare.title", { base: c.base.name, head: c.head.name })}</h1>
+                    <h2>{t("compare.title", { base: c.base.ref, head: c.head.ref })}</h2>
                     <span className="ui-note">{t("compare.summary", { ahead: c.ahead, behind: c.behind })}</span>
                     <span className="acc-grow" />
                     {canWrite(repo.permission) && c.ahead > 0 && c.head.kind === "branch" && (
@@ -58,7 +58,7 @@ function CompareBody({ repo, base, head }: { repo: Repo; base: string; head: str
                   {c.commits.length === 0 ? (
                     <p className="ui-note acc-pad">{t("compare.identical")}</p>
                   ) : (
-                    <ul className="rp-list">
+                    <ul className="ui-rows">
                       {c.commits.map((x) => (
                         <CommitRow key={x.sha} repo={repo} c={x} />
                       ))}

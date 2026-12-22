@@ -10,6 +10,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/auth/mfa"
 	"github.com/Ervisio/ErvisioRepo/internal/avatars"
 	"github.com/Ervisio/ErvisioRepo/internal/codeshare"
+	"github.com/Ervisio/ErvisioRepo/internal/config"
 	"github.com/Ervisio/ErvisioRepo/internal/credentials"
 	"github.com/Ervisio/ErvisioRepo/internal/dashboard"
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
@@ -18,6 +19,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/gitbrowse"
 	"github.com/Ervisio/ErvisioRepo/internal/httpapi/v1gen"
 	"github.com/Ervisio/ErvisioRepo/internal/imports"
+	"github.com/Ervisio/ErvisioRepo/internal/mcp"
 	"github.com/Ervisio/ErvisioRepo/internal/monitor"
 	"github.com/Ervisio/ErvisioRepo/internal/notify"
 	"github.com/Ervisio/ErvisioRepo/internal/remotes"
@@ -64,6 +66,8 @@ type v1Server struct {
 	actions Actions
 	// caches serves the Actions build cache endpoints; nil answers 503.
 	caches ghapi.Caches
+	// artifacts serves the workflow artifact endpoints; nil answers 503.
+	artifacts ghapi.Artifacts
 	// dashboard serves the home feeds and preferences; nil answers 503.
 	dashboard *dashboard.Service
 	// settings serves /admin/settings; nil answers 503.
@@ -89,6 +93,10 @@ type v1Server struct {
 	jobs     JobsStatus
 	monitor  *monitor.Monitor
 	mailHost string
+	// proxies remembers the untrusted proxies in front of the server.
+	proxies *auth.ProxyWatch
+	// testConnection tries what an AI connection can do; nil answers 503.
+	testConnection func(ctx context.Context, who auth.Principal) mcp.TestResult
 }
 
 var _ v1gen.StrictServerInterface = (*v1Server)(nil)
@@ -104,13 +112,24 @@ func (s *v1Server) GetMeta(context.Context, v1gen.GetMetaRequestObject) (v1gen.G
 	if s.meta.Commit != "" {
 		m.Commit = &s.meta.Commit
 	}
-	if s.meta.DefaultLayout != "" {
-		l := v1gen.MetaDefaultLayout(s.meta.DefaultLayout)
-		m.DefaultLayout = &l
-	}
+	// Kept for the clients that read it: the console is the only layout.
+	l := v1gen.MetaDefaultLayout(config.LayoutConsole)
+	m.DefaultLayout = &l
 	if s.meta.AppRegistration != "" {
 		a := v1gen.MetaAppRegistration(s.meta.AppRegistration)
 		m.AppRegistration = &a
 	}
+	if p, ok := s.identity.(signInPolicy); ok {
+		on, shortest, longest := p.MailEnabled(), p.PasswordMinLength(), auth.MaxPasswordBytes
+		m.MailEnabled, m.PasswordMinLength, m.PasswordMaxBytes = &on, &shortest, &longest
+	}
 	return m, nil
+}
+
+// signInPolicy is the part of the account service that tells the sign-in
+// pages what applies now (satisfied by *identity.Service).
+type signInPolicy interface {
+	MailEnabled() bool
+	PasswordMinLength() int
+	LoginProtection() bool
 }

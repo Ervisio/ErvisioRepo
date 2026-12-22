@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"github.com/riverqueue/river/rivertype"
 
 	"github.com/Ervisio/ErvisioRepo/internal/db/dbgen"
 )
@@ -57,9 +58,10 @@ func New(pool *pgxpool.Pool, log *slog.Logger, opts ...Option) (*Runner, error) 
 
 	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Logger:       log,
-		Queues:       map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 10}},
+		Queues:       queues,
 		Workers:      workers,
 		PeriodicJobs: reg.Periodic,
+		Middleware:   []rivertype.Middleware{river.JobInsertMiddlewareFunc(route)},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("river client: %w", err)

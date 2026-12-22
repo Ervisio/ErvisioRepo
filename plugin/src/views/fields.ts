@@ -35,12 +35,17 @@ export const FIELDS: Record<string, Field & { page: PageId }> = {
   'auth.verify_token_ttl': { page: 'access', kind: 'dur' },
   'auth.reset_token_ttl': { page: 'access', kind: 'dur' },
   'auth.password_min_length': { page: 'access', kind: 'int', min: 8, max: 128 },
-  'ui.default_layout': { page: 'access', kind: 'enum', options: ['console', 'foglio', 'corsie'] },
   'auth.require_2fa': { page: 'access', kind: 'enum', options: ['off', 'admins', 'all'] },
   'auth.session_idle_timeout': { page: 'access', kind: 'dur' },
   'auth.session_max_age': { page: 'access', kind: 'dur' },
+  'auth.session_temporary_timeout': { page: 'access', kind: 'dur' },
+  'auth.confirm_ttl': { page: 'access', kind: 'dur', min: 60, max: D },
+  'auth.trusted_device_ttl': { page: 'access', kind: 'dur', min: 0, max: 366 * D },
   'auth.token_max_ttl': { page: 'access', kind: 'dur' },
+  'auth.login_protection': { page: 'access', kind: 'bool' },
+  'auth.login_challenge': { page: 'access', kind: 'enum', options: ['proof', 'wait'] },
   'auth.login_free_failures_account': { page: 'access', kind: 'int', min: 1, max: 1000 },
+  'auth.login_free_failures_account_all': { page: 'access', kind: 'int', min: 1, max: 100000 },
   'auth.login_free_failures_ip': { page: 'access', kind: 'int', min: 1, max: 100000 },
   'auth.login_backoff_base': { page: 'access', kind: 'dur', seconds: true },
   'auth.login_backoff_max': { page: 'access', kind: 'dur', seconds: true },
@@ -81,6 +86,11 @@ export const FIELDS: Record<string, Field & { page: PageId }> = {
   'actions.cache_ttl': { page: 'actions', kind: 'dur', min: H },
   'actions.artifact_retention': { page: 'actions', kind: 'dur', min: D, max: 400 * D },
   'actions.unreleased_retention': { page: 'actions', kind: 'dur', min: 0, max: 400 * D },
+  'actions.log_retention': { page: 'actions', kind: 'dur', min: 0, max: 3650 * D },
+  'actions.runner_auto_update': { page: 'actions', kind: 'bool' },
+  'actions.build_cache': { page: 'actions', kind: 'bool' },
+  'actions.build_cache_repo_size': { page: 'actions', kind: 'size', min: 0 },
+  'actions.build_cache_runner_size': { page: 'actions', kind: 'size', min: 0 },
 
   'log.level': { page: 'logs', kind: 'enum', options: ['debug', 'info', 'warn', 'error'] },
   'log.format': { page: 'logs', kind: 'enum', options: ['json', 'text'] },
@@ -177,7 +187,7 @@ export function check(key: string, v: SettingValue): string | null {
     case 'dur': {
       const sec = durSeconds(String(v));
       if (!Number.isFinite(sec)) return t('err.dur');
-      if (sec <= 0) return t('err.positive');
+      if (sec <= 0 && f.min !== 0) return t('err.positive');
       if (f.min !== undefined && f.max !== undefined && (sec < f.min || sec > f.max)) return t('err.between', { min: durLimit(f.min), max: durLimit(f.max) });
       if (f.min !== undefined && sec < f.min) return t('err.atLeast', { min: durLimit(f.min) });
       if (f.max !== undefined && sec > f.max) return t('err.atMost', { max: durLimit(f.max) });

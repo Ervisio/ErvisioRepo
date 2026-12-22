@@ -81,7 +81,9 @@ ORDER BY n.name_lower, r.name_lower
 LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
 
 -- name: UpdateRepo :exec
-UPDATE repos SET description = $2, visibility = $3, default_branch = $4, updated_at = now() WHERE id = $1;
+UPDATE repos SET description = $2, visibility = $3, default_branch = $4, hidden_sections = sqlc.arg(hidden_sections)::text[],
+       updated_at = now()
+WHERE id = $1;
 
 -- name: RenameRepo :exec
 UPDATE repos SET name = $2, updated_at = now() WHERE id = $1;

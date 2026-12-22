@@ -98,7 +98,7 @@ curl -fsSL https://git.example.com/runner/install.sh | sudo sh
 2. Scarica `ervisio-runner` della stessa versione del server dalla release GitHub e ne verifica lo SHA-256.
 3. Stampa un codice e un link: apri `https://git.example.com/runner/approve` (dopo l'accesso) e inserisci il codice, oppure segui il link diretto `…/runner/approve?code=ABCD-EFGH`. La pagina mostra la macchina (nome host, sistema, architettura, CPU, memoria, Docker, versione del runner, IP della richiesta) e permette di cambiare nome, etichette e capacità e di scegliere l'ambito: **Istanza** (amministratori), un'organizzazione (i suoi proprietari) o un repository (i suoi amministratori). Approva o Rifiuta. Sul server non serve digitare nulla: lo script attende anche senza terminale e il codice scade dopo 15 minuti.
 4. All'approvazione lo script riceve un token di registrazione monouso (mai un token utente), registra il runner, scrive `/etc/ervisio-runner/config.toml` (capacità predefinita metà delle CPU, almeno 1; etichette `ubuntu-latest`, `ubuntu-24.04`, `ubuntu-22.04`, `self-hosted`, `linux`, l'architettura), crea l'utente di sistema `ervisio-runner` nel gruppo `docker` e abilita `ervisio-runner.service`.
-5. Installa `ervisio-runner-prune.timer` (giornaliero, con ritardo casuale fino a 1h, recupera le esecuzioni perse): rimuove immagini, container, reti e cache di build Docker inutilizzati da 7 giorni, i volumi anonimi inutilizzati, cache e workspace del runner non toccati da 14 giorni e, quando la directory dati di Docker ha meno del 15% libero, tutte le immagini inutilizzate. Le immagini dei container in esecuzione non vengono mai rimosse. Log: `journalctl -u ervisio-runner-prune`. Non viene installato con `--no-docker`.
+5. Installa `ervisio-runner-prune.timer` (giornaliero, con ritardo casuale fino a 1h, recupera le esecuzioni perse): rimuove container, reti e cache di build Docker inutilizzati da 7 giorni, i volumi anonimi inutilizzati, le immagini scaricate o costruite da più di 7 giorni, cache e workspace del runner non toccati da 14 giorni. Quando la directory dati di Docker ha meno del 15% libero rimuove anche le immagini più recenti. Tre tipi di immagini restano sempre: quelle dei container esistenti, quelle che il runner costruisce sulla macchina e quelle elencate in `/var/lib/ervisio-runner/keep-images`, dove il runner scrive le immagini delle sue etichette e quelle usate da un job negli ultimi 7 giorni. Log: `journalctl -u ervisio-runner-prune`. Non viene installato con `--no-docker`.
 6. Stampa un riepilogo: nome, etichette, capacità, `systemctl status ervisio-runner` e il comando di disinstallazione.
 
 Le opzioni vanno dopo `sh -s --`: `--name`, `--labels gpu,big`, `--capacity N`, `--no-docker`, `--version X.Y.Z`, `--token errt_…` (salta l'approvazione, per l'automazione), `--url` (predefinito: il server che ha servito lo script), `--yes`. Rieseguito su una macchina già installata, lo script chiede se registrare di nuovo; senza terminale (o con `--upgrade`) sostituisce solo il binario; `--reconfigure` registra di nuovo.
@@ -116,6 +116,8 @@ I codici sono limitati per IP (20 all'ora), i codici sbagliati nella pagina di a
 
 Gli script sono serviti su `/runner/install.sh` e `/runner/install.ps1` con URL e versione del server già inseriti, e scaricano `ervisio-runner_<ver>_<os>_<arch>.tar.gz` (`.zip` su Windows) verificato con `ervisio-runner_<ver>_checksums.txt`.
 
+**Aggiornamenti.** I runner dell'istanza seguono da soli la versione del server (`actions.runner_auto_update`, attivo di default, in Admin > Impostazioni > Actions): il server lo chiede a un runner libero alla volta, e al successivo solo quando il precedente è tornato con la nuova versione, così una release che non parte si ferma alla prima macchina. Un runner che non torna mostra **Non è tornato dopo l'aggiornamento** e trattiene gli altri. Restano fuori i runner con la versione bloccata (⋯ > **Mantieni questa versione**), una versione già fallita su quel runner e i runner Windows, che aggiorni dal menu ⋯. I runner precedenti alla 1.16 non sanno aggiornarsi: mostrano **Da aggiornare a mano**, con il comando da eseguire una volta sulla macchina nella riga espansa (`install.sh --upgrade`, o di nuovo `install.ps1` su Windows). L'aggiornamento conserva la configurazione: con `cpus = "2"` e `memory = "4g"`, i valori predefiniti prima della 1.34, l'installer ricorda che `"auto"` dà al job tutta la macchina. I runner in container seguono la loro immagine.
+
 **Stato, pausa e carico.** Gli elenchi dei runner mostrano stato (online, inattivo, occupato, in pausa, offline), job in esecuzione / capacità (comunicata dal runner), etichette, versione e ultimo contatto. **Pausa** lascia finire i job in corso senza prenderne di nuovi (per la manutenzione); **Riprendi** lo riattiva. La capacità si imposta all'installazione (`--capacity`) o in `runner.capacity` della configurazione (riavvia il servizio).
 
 **Etichette dell'amministratore ed etichette automatiche.** Oltre alle etichette che il runner dichiara, un job viene confrontato con altri due insiemi. **Etichette personalizzate**: Admin > Runner > ⋯ > **Modifica etichette** (o `PUT /admin/actions/runners/{id}/labels`) assegna nomi come `emulator` o `opengl` a un runner dell'istanza; restano dopo i riavvii e non richiedono nulla sulla macchina. **Etichette automatiche**, dall'ultimo rapporto sulle risorse del runner: `size-small` (2 CPU, 3 GiB), `size-medium` (4, 7 GiB), `size-large` (8, 15 GiB), `size-xlarge` (16, 30 GiB), ognuna di quelle che la macchina raggiunge (una macchina large ha small, medium e large, quindi `size-medium` vuol dire «almeno medium»); `gpu` quando ha una GPU; `kvm` quando i container dei job ricevono `/dev/kvm`. Un job con `runs-on: [emulator]` o `runs-on: [linux, size-large]` aspetta un runner che le abbia tutte. Un job abbinato solo tramite queste etichette gira sulla prima etichetta Docker del runner, oppure sull'host se il runner ha solo etichette host.
@@ -126,7 +128,32 @@ Gli script sono serviti su `/runner/install.sh` e `/runner/install.ps1` con URL 
 
 **Sicurezza.** L'utente `ervisio-runner` è nel gruppo `docker`, il che equivale a essere root su quell'host: usa macchine dedicate. Le pull request da fork di collaboratori esterni attendono approvazione e non ricevono mai segreti.
 
-**Disinstallazione.** `curl -fsSL https://git.example.com/runner/install.sh | sudo sh -s -- --uninstall` ferma e rimuove servizio, timer di pulizia, utente, binario, configurazione e stato, e toglie il runner dal server (`ervisio-runner deregister`); se il server non è raggiungibile, eliminalo in Admin > Runner. `-Uninstall` su Windows; `docker rm -f ervisio-runner` per Docker (poi eliminalo dall'interfaccia).
+**Disinstallazione.** `curl -fsSL https://git.example.com/runner/install.sh | sudo sh -s -- --uninstall` ferma e rimuove servizio, timer di pulizia, utente, binario, configurazione, stato e cache di build, e toglie il runner dal server (`ervisio-runner deregister`); se il server non è raggiungibile, eliminalo in Admin > Runner. `-Uninstall` su Windows; `docker rm -f ervisio-runner` per Docker (poi eliminalo dall'interfaccia).
+
+### Cache di build sui runner
+
+Ogni runner tiene sul proprio disco ciò che i job di un repository scaricano e compilano, così il job successivo rifà solo ciò che è cambiato. È attiva per tutti i repository e i workflow non vanno toccati. Serve un runner dalla 1.38.
+
+- **Cosa conserva.** Le cache di Cargo (registro e Git), npm, Yarn, Bun, Go (moduli e pacchetti compilati), pip, uv, Gradle, ccache, sccache e cargo-xwin, dove le mettono questi strumenti: le cartelle abituali nella home, o dove dice una variabile dell'immagine, del workflow o del job. Nel workspace, la cartella `target` di Rust, ovunque sia, più le cartelle indicate nelle impostazioni. Non il repository di Maven, perché `mvn install` ci mette il progetto stesso. pnpm ci guadagna solo se una variabile come `npm_config_store_dir` mette il suo archivio in una cartella fuori dal workspace: da solo lo mette accanto al progetto, dove il checkout successivo lo toglie.
+- **Modalità host.** Senza container gli strumenti continuano a usare la home dell'utente del runner, come prima; il runner aggiunge le cartelle di build, che prima si perdevano con il workspace.
+- **Stesso risultato di una build pulita.** Di `target` si conservano solo i crate di terze parti: il codice del repository viene sempre ricompilato, qualunque data abbiano i suoi file, e binari e installer di una build precedente non ricompaiono. I test di Go vengono rieseguiti in ogni job. Le cartelle che indichi tu tornano esattamente com'erano: indica solo quelle di strumenti che controllano cosa non è aggiornato. `actions/checkout` non le svuota, nemmeno se viene eseguito due volte.
+- **Chi condivide cosa.** Una cache appartiene a un solo repository. Ogni branch ha la propria e parte da quella del branch predefinito. Una pull request parte dal suo branch base e salva solo per sé. Le pull request dai fork leggono soltanto, e se il repository non è pubblico non ricevono niente. I run avviati da commenti, issue o `pull_request_target` leggono soltanto. I tag ne condividono una; quelli con una regola sui tag ne hanno una separata.
+- **Quando si salva.** Solo quando un job finisce da sé e riesce (o fallisce dopo essere partito senza cache). Un job annullato o interrotto non salva niente. I job dello stesso repository in corso insieme non vedono i file l'uno dell'altro; se due costruiscono la stessa cartella vale quella di chi finisce per ultimo.
+- **Impostazioni.** Impostazioni del repository > Actions > **Cache di build**: attiva o no, da 1 a 7 giorni dall'ultimo uso (7 se non cambi niente), altre cartelle. Solo lo staff dell'istanza, oggi i suoi amministratori, può tenerla più a lungo o senza limite di tempo.
+- **Vederla e svuotarla.** Actions > **Cache** elenca ciò che ogni runner conserva, con dimensione e ultimo uso; chi mantiene il repository elimina una voce o tutto, e i runner offline lo fanno quando tornano. In cima a ogni job c'è scritto da quale run è partito, o perché è partito senza.
+- **Spazio.** Al massimo `actions.build_cache_repo_size` (20 GiB) per repository su ogni runner e `actions.build_cache_runner_size` per tutti insieme (0: un quarto del disco); si elimina prima ciò che non si usa da più tempo. Quando resta libero meno di un decimo del disco (al massimo 10 GiB) il runner elimina altro. Ciò che un job sta usando non si tocca mai. Admin > Runner mostra lo spazio usato. `actions.build_cache = false` la disattiva dappertutto e la elimina.
+- **Sulla macchina.** `[build_cache]` nella configurazione del runner ha `enabled` e `max_size` (per esempio `"50g"`). I job nei container usano il volume Docker `ervisio-runner-cache-<id>` e un piccolo container di servizio con lo stesso nome, senza rete. Servono Docker sulla stessa macchina Linux con i dati su un disco locale (ext4, XFS, Btrfs) e container i cui programmi girano come root; il runner lo prova una volta all'avvio, e dove non funziona il job prosegue senza e spiega perché. Le cartelle delle cache degli strumenti sono montate, quindi uno step non può eliminarle o spostarle. Un job i cui step lo fanno, oppure creano una di queste cartelle o controllano se esiste (`rm -rf ~/.npm`, `mkdir ~/.cargo`), gira senza la cache di quello strumento, e lo dice all'inizio. Se invece lo fa uno script del repository il runner non può saperlo: quello step fallisce una volta con "Device or resource busy" e da lì in poi il job non riceve più cartelle montate, finché non svuoti la cache di build. `rm -rf ~/.npm/*` funziona sempre. Dopo un aggiornamento dell'immagine dei job la cache riparte da zero.
+
+`actions/cache` funziona come prima e mantiene i suoi limiti (`actions.cache_max_repo_size`, `actions.cache_ttl`): è condivisa da tutti i runner, quindi aiuta ancora il primo job su una macchina nuova. Un runner libero che ha già la cache di un repository riceve per primo i suoi job; gli altri lo aspettano al massimo 3 secondi.
+
+### Run, log e nuovi tentativi
+
+- **Perché un job aspetta.** Lo dice la pagina del run: nessun runner con le sue etichette (e quale manca), tutti i runner occupati con il posto in coda, runner offline, un gruppo di concorrenza o `max-parallel` con il link al job che lo occupa, oppure un'approvazione. I job finiti mostrano quanto hanno aspettato.
+- **File di workflow non valido.** Un push con un file di workflow illeggibile (un errore al suo interno, testo non UTF-8, oltre 512 KiB) crea un run fallito con il messaggio e, quando si conosce, il link alla riga. Gli altri workflow del push partono normalmente.
+- **Rieseguire.** **Riesegui i job falliti** e **Riesegui il job** ripetono solo quei job e quelli che ne dipendono; gli altri restano, con output, artefatti e log. Ogni tentativo si può rileggere dal menu dei tentativi. Un ambiente va approvato di nuovo.
+- **Macchina persa.** Un job il cui runner scompare, o che il runner non riesce ad avviare (Docker fermo, immagine non scaricabile), torna in coda una volta, su un altro runner se c'è. I job con un ambiente, o con `contents: write` o `packages: write`, non vengono mai ripetuti da soli: falliscono e decidi tu. Dopo un riavvio del server i runner hanno il tempo di tornare (il doppio di `actions.runner_offline_after`).
+- **Riepiloghi dei job.** Ciò che i passaggi scrivono in `GITHUB_STEP_SUMMARY` (al massimo 1 MiB per passaggio e 8 MiB per job) compare nella pagina del run, accanto agli artefatti. Serve un runner dalla 1.37.
+- **Per quanto restano i risultati.** Artefatti dei run non legati a una release: `actions.unreleased_retention` (24 h). Log e riepiloghi dei job di quei run: `actions.log_retention` (90 giorni, 0 li conserva). I run legati a una release (avviati da essa, su un tag o sul suo commit) conservano i log, e gli artefatti per `actions.artifact_retention`. Sono tutte in Admin > Impostazioni > Actions; le modifiche valgono dopo un riavvio.
 
 ### Runner on demand (macchine spente quando sono inattive)
 
@@ -180,9 +207,75 @@ ervisio-repo caddy remove
 
 - `--dry-run`: mostra la modifica senza scrivere.
 - `--instance system|<container>`: sceglie quando girano più istanze Caddy.
+- `--config` (predefinito `/etc/ervisio-repo/config.toml`): la configurazione del server, dove il comando aggiunge Caddy a `server.trusted_proxies` (vedi sotto). Se il file non c'è, stampa la riga da aggiungere.
 - `--upstream` (predefinito `127.0.0.1:3400`), `--container-upstream` (predefinito `ervisiorepo-app:3400`), `--network` (predefinito `ervisiorepo_edge`): come Caddy raggiunge il server. Un Caddy in container viene collegato da solo alla rete edge.
 
 Se non trova un Caddy utilizzabile, il comando stampa lo snippet da incollare a mano. Poi imposta `server.public_url` sul nuovo indirizzo `https://` e riavvia il servizio.
+
+### Proxy fidati
+
+Dietro un reverse proxy il server vede l'indirizzo del proxy e non quello del visitatore, a meno che non se ne fidi: `server.trusted_proxies` elenca le reti di cui vale l'header `X-Forwarded-For`. Senza, tutti i visitatori condividono un solo indirizzo e quindi i limiti di accesso: gli errori di una persona rallentano tutti.
+
+- `setup.sh` lo scrive per lo stack Docker finché `BIND_ADDRESS` è un indirizzo di loopback (il valore predefinito). Un `config.toml` esistente senza questa impostazione la riceve quando esegui di nuovo `./setup.sh`.
+- Le nuove installazioni deb e rpm si fidano di un proxy sulla stessa macchina; nelle altre `ervisio-repo caddy setup` aggiunge Caddy.
+- Se `BIND_ADDRESS` è un altro indirizzo, elenca solo quello del tuo proxy: un client in una rete fidata può farsi passare per qualcun altro.
+
+Se un proxy su un indirizzo privato inoltra i visitatori e non è fidato, ogni pagina di amministrazione mostra un avviso con un pulsante che lo aggiunge. Poi riavvia il server.
+
+## Protezione dell'accesso
+
+Dopo alcune password sbagliate il sito chiede una prova al browser: un breve calcolo che fa da solo mentre la persona scrive, circa un secondo su un computer all'inizio, fino a 3-4 secondi dopo molti errori (circa 25 su un telefono lento). Nessuno deve risolvere niente né aspettare. Con una passkey la prova non serve.
+
+La prova rende costoso indovinare; a fermare chi ci prova è un limite ai tentativi che passano con una prova: 25 per un account da uno stesso indirizzo con le impostazioni predefinite, e svaniscono piano (la metà in 12 ore). Oltre quel limite, e per chi non può dare una prova (Git via HTTPS e SSH, i programmi che usano l'API REST, i browser senza Web Worker), i tentativi successivi aspettano, sempre di più fino a un massimo.
+
+**Admin > Autenticazione** ha scelte pronte (Morbida, Equilibrata, Severa, Personalizzata, Spenta), spiega a parole cosa fanno e le applica, come ogni impostazione di quella pagina, appena salvi. Quella predefinita, Equilibrata, permette 5 errori; le sue attese partono da 1 secondo e raddoppiano fino a 2 minuti. **Dopo troppi errori, sul sito** sceglie tra la prova e le attese per tutti.
+
+Tentativi al giorno che passano, misurati sui contatori veri con un attaccante che risolve subito ogni prova. "Prima" è con le sole attese, come nella 1.37:
+
+| | Un account, un indirizzo | Molti account, un indirizzo | Un account, migliaia di indirizzi |
+|---|---|---|---|
+| Morbida | 7.006 prima, 7.011 ora | 25.989 prima, 25.997 ora | 100.026 prima, 100.026 ora |
+| Equilibrata | 1.394 prima, 1.397 ora | 3.136 prima, 3.140 ora | 12.865 prima, 12.868 ora |
+| Severa | 168 prima, 170 ora | 270 prima, 273 ora | 911 prima, 913 ora |
+
+Il primo giorno i tentativi con la prova ne aggiungono qualche decina, al massimo il 12% (Severa, molti account da un indirizzo: 319 invece di 286).
+
+- Gli errori si contano per account e indirizzo, quindi un estraneo che continua a provare il tuo nome non ti tiene fuori dal tuo indirizzo; per account da ovunque, con un limite molto più alto; e per indirizzo. Gli indirizzi IPv6 contano per rete /64.
+- Sito, Git via HTTPS (Git LFS compreso) e Git via SSH hanno conteggi separati. Un token, un token di job, una chiave SSH o una passkey validi non aspettano mai, qualunque cosa sia successa dallo stesso indirizzo. Lo stesso token morto riprovato da un programma conta una volta per finestra.
+- Gli errori svaniscono con il tempo e un accesso corretto abbassa il conteggio dell'indirizzo.
+- I codici a due fattori hanno un limite a parte, qualunque sia la scelta, anche con la protezione spenta: al massimo 5 codici sbagliati, poi attese fino a 15 minuti.
+
+**In attesa adesso**, nella stessa pagina, elenca gli account e gli indirizzi oltre i tentativi liberi con l'ultimo errore (l'inizio di un token, l'impronta di una chiave SSH, il programma) e il pulsante **Sblocca**. Blocchi e sblocchi sono nel registro di audit. Un riavvio toglie tutti i blocchi.
+
+In `config.toml`, sotto `[auth]`: `login_protection`, `login_challenge` (`"proof"` o `"wait"`), `login_free_failures_account`, `login_free_failures_account_all`, `login_free_failures_ip`, `login_backoff_base`, `login_backoff_max`.
+
+## Sessioni, dispositivi fidati e conferme
+
+Tutto questo si trova in **Admin > Autenticazione** e, in `config.toml`, sotto `[auth]`.
+
+- **Resta connesso** è una scelta nella pagina di accesso, anche con una passkey o un provider esterno. Se è attiva, la sessione dura finché viene usata almeno una volta ogni 30 giorni (`session_idle_timeout`), fino a 90 giorni (`session_max_age`): un browser usato ogni giorno chiede la password quattro volte l'anno, uno dimenticato da qualche parte si chiude da solo in un mese. Se è spenta, finisce quando si chiude il browser, dopo 2 ore senza uso (`session_temporary_timeout`) e comunque dopo 24 ore, perché alcuni browser riaprono le vecchie schede. Le sessioni aperte prima della 1.38 valgono come "attiva". Un'istanza che ha impostato i propri valori li mantiene.
+- **Dispositivi fidati.** Al passaggio del secondo fattore ognuno può scegliere di non ricevere più la richiesta del codice su quel dispositivo per 30 giorni (`trusted_device_ttl`, `"0"` lo disattiva subito per tutti). La password viene sempre chiesta. Il dispositivo è riconosciuto da un cookie tutto suo; cambiare o reimpostare la password, o qualsiasi modifica ai secondi fattori, li dimentica tutti. **Impostazioni > Sessioni** li elenca insieme alle sessioni aperte, e un amministratore può dimenticare quelli di un utente in **Admin > Utenti**.
+- **Le modifiche delicate** chiedono di nuovo chi sei con la password, una passkey o un codice: token di accesso, chiavi SSH e GPG, indirizzi email, password, secondi fattori e account collegati; eliminare o trasferire un repository, eliminare un'organizzazione, nominare o invitare un proprietario; rendere interno o pubblico un repository; creare, modificare e installare app, e autorizzare programmi che possono scrivere; le connessioni AI con azioni distruttive o accesso Git; una cache di build conservata più di 7 giorni; impostazioni di amministrazione, utenti, storage e aggiornamenti; registrazione dei runner. Una risposta, o l'accesso stesso, vale 15 minuti (`confirm_ttl`, da `"1m"` a `"24h"`). Riguarda solo il browser: token di accesso, riga di comando, connessioni AI e app funzionano come prima.
+- **Token di accesso in scadenza.** Il proprietario viene avvisato 7 giorni e 1 giorno prima, nelle notifiche del sito e per email se l'istanza la invia (e se la persona riceve le notifiche per email). **Rinnova**, lì e in **Impostazioni > Token**, ridà allo stesso token la durata che aveva: non c'è niente da cambiare dove è in uso. Un token scaduto non si può rinnovare.
+
+Gli script che accedono con il cookie di sessione invece che con un token di accesso ricevono `403` con il codice `confirmation_required` su queste operazioni, se sono passati più di 15 minuti dall'accesso: `POST /api/v1/user/confirmation` con la password conferma la sessione.
+
+## Recuperare un account
+
+Senza email nessuno riceve i link di reset. Un amministratore può aprire l'utente in **Admin > Utenti** e creare un **link per reimpostare la password** da consegnare come preferisce (funziona una volta, per il tempo impostato in `auth.reset_token_ttl`), oppure segnare l'indirizzo email come verificato.
+
+Se nessun amministratore riesce ad accedere, usa la riga di comando sul server, con un utente che può leggere la configurazione:
+
+```sh
+ervisio-repo user reset-password <login>                    # stampa un link monouso
+ervisio-repo user reset-password <login> --password-stdin   # imposta la password letta dallo standard input
+ervisio-repo user unlock <login>                            # oppure --address <ip>, o --all
+ervisio-repo user reset-2fa <login>                         # toglie app di autenticazione, passkey e codici di recupero
+ervisio-repo user make-admin <login>
+ervisio-repo user verify-email <login> [--email <indirizzo>]
+```
+
+Installazione nativa: `sudo runuser -u ervisio-repo -- ervisio-repo user ...`. Docker: `docker compose exec app ervisio-repo user ...`. Un server in esecuzione applica la modifica subito; ognuna è nel registro di audit.
 
 ## Storage esterno dall'admin web
 
@@ -232,8 +325,8 @@ I repository freddi tornano in locale scaricando i pack insieme ai loro indici, 
 Gli utenti caricano un avatar in **Impostazioni > Profilo** (PNG, JPEG o GIF fino a 2 MiB; il server lo ritaglia a quadrato, lo ridimensiona a 460x460 e salva un PNG senza metadati). Le immagini sono indirizzate per contenuto (`avatars/<sha256>.png`), quindi i loro URL non cambiano mai.
 
 - **Dove.** In **Admin > Storage > Avatar** scegli l'archiviazione locale (la prima destinazione `local`, predefinita) o una destinazione attiva (S3 o SFTP). La modifica vale subito per i nuovi caricamenti; gli avatar esistenti non vengono spostati e il server continua a servirli dalla destinazione attiva che li contiene.
-- **Distribuzione.** `GET /avatars/<sha256>.png` su questo server, pubblico, con `Cache-Control: public, max-age=31536000, immutable`.
-- **CDN.** Imposta **URL pubblico di base** perché i nuovi URL degli avatar puntino a `<base>/avatars/<sha256>.png`. La CDN può usare come origine questo server (percorso `/avatars/`) oppure direttamente il bucket della destinazione S3 (oggetti sotto `avatars/`, dopo il prefisso della destinazione; non funziona con una destinazione cifrata). Altrimenti gli URL degli avatar sono assoluti su `server.public_url`.
+- **Distribuzione.** `GET /avatars/<sha256>.png` su questo server, pubblico, con `Cache-Control: public, max-age=31536000, immutable`. `?s=48`, `?s=96` e `?s=192` restituiscono una copia più piccola, creata alla prima richiesta e salvata accanto all'originale come `avatars/<sha256>-<lato>.png`; l'interfaccia web chiede quella adatta allo schermo.
+- **CDN.** Imposta **URL pubblico di base** perché i nuovi URL degli avatar puntino a `<base>/avatars/<sha256>.png`. La CDN può usare come origine questo server (percorso `/avatars/`) oppure direttamente il bucket della destinazione S3 (oggetti sotto `avatars/`, dopo il prefisso della destinazione; non funziona con una destinazione cifrata). Le immagini su una CDN si caricano sempre a grandezza piena. Altrimenti gli URL degli avatar sono assoluti su `server.public_url`.
 
 ### Recupero
 

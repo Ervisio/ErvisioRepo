@@ -8,7 +8,6 @@ import { useT } from "../../i18n/useT.ts";
 import { Icon, type IconName } from "../../ui/index.ts";
 import { formatBytes } from "../code/common.tsx";
 import { DueText } from "../todo/bits.tsx";
-import "../todo/todo.css";
 import { ShortWhen } from "./ShortWhen.tsx";
 import type { Brief } from "./useBrief.ts";
 
@@ -69,7 +68,7 @@ function Column({ id, icon, tone, title, count, groups, empty, extra, footer }: 
   // Rows before each group: the phone layout shows only the first ones of a column.
   const before = visible.map((_, i) => visible.slice(0, i).reduce((n, g) => n + g.items.length, 0));
   return (
-    <section className="ui-box hp-col" id={id} aria-labelledby={`${id}-h`}>
+    <section className="ui-box ui-fill hp-col" id={id} aria-labelledby={`${id}-h`}>
       <div className="ui-box-h">
         <Icon name={icon} className={tone} />
         <h2 id={`${id}-h`}>

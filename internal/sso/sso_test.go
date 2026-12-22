@@ -64,7 +64,7 @@ func (e *testEnv) password(t *testing.T, name string) auth.Principal {
 func (e *testEnv) flow(t *testing.T, mode string, begin, cur *auth.Principal, claims map[string]any) (Result, error) {
 	t.Helper()
 	ctx := context.Background()
-	authURL, state, err := e.m.Begin(ctx, "corp", mode, begin, "/settings")
+	authURL, state, err := e.m.Begin(ctx, "corp", mode, begin, "/settings", false)
 	if err != nil {
 		return Result{}, err
 	}
@@ -121,10 +121,10 @@ func TestFlowChecks(t *testing.T) {
 	ctx := context.Background()
 	claims := subject("u-1", "alice", "alice@corp.example", true)
 
-	if _, _, err := e.m.Begin(ctx, "nope", ModeLogin, nil, "/"); !errors.Is(err, ErrUnknownProvider) {
+	if _, _, err := e.m.Begin(ctx, "nope", ModeLogin, nil, "/", false); !errors.Is(err, ErrUnknownProvider) {
 		t.Fatalf("unknown provider: %v", err)
 	}
-	authURL, state, err := e.m.Begin(ctx, "corp", ModeLogin, nil, "//evil.example/x")
+	authURL, state, err := e.m.Begin(ctx, "corp", ModeLogin, nil, "//evil.example/x", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,8 +153,8 @@ func TestFlowChecks(t *testing.T) {
 	}
 
 	// The PKCE verifier of another flow does not redeem the code.
-	authURL, state, _ = e.m.Begin(ctx, "corp", ModeLogin, nil, "/")
-	_, state2, _ := e.m.Begin(ctx, "corp", ModeLogin, nil, "/")
+	authURL, state, _ = e.m.Begin(ctx, "corp", ModeLogin, nil, "/", false)
+	_, state2, _ := e.m.Begin(ctx, "corp", ModeLogin, nil, "/", false)
 	q = e.idp.authorize(authURL)
 	if _, err := e.m.Complete(ctx, Callback{Provider: "corp", State: state2, Cookie: state2, Code: q.Get("code"), Client: cl}); !errors.Is(err, ErrProvider) {
 		t.Fatalf("code of another flow: %v", err)
@@ -169,7 +169,7 @@ func TestFlowChecks(t *testing.T) {
 	e.idp.BadNonce = false
 
 	// A provider error is reported as such.
-	_, state, _ = e.m.Begin(ctx, "corp", ModeLogin, nil, "/")
+	_, state, _ = e.m.Begin(ctx, "corp", ModeLogin, nil, "/", false)
 	if _, err := e.m.Complete(ctx, Callback{Provider: "corp", State: state, Cookie: state, ProviderError: "access_denied", Client: cl}); !errors.Is(err, ErrProvider) {
 		t.Fatalf("provider error: %v", err)
 	}

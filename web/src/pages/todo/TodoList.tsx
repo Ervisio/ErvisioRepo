@@ -1,4 +1,4 @@
-import { useId, useState, type DragEvent, type FormEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { useId, useState, type DragEvent, type FormEvent, type ReactNode, type Ref } from "react";
 import { ApiError } from "../../api/http.ts";
 import { useSession } from "../../api/identity.ts";
 import {
@@ -10,6 +10,7 @@ import { Button, Dialog, DialogClose, Icon, Input, Menu, MenuItem, MenuSeparator
 import { Assignee, CategoryName, DueText, QuickHints, RowMarks, TodoCheck } from "./bits.tsx";
 import { groupItems, placeItem, removeCategory, removeItem, swap, uncategorized, type Direction, type Group } from "./board.ts";
 import { parseQuick } from "./parse.ts";
+import { When } from "../code/common.tsx";
 import { TodoDetail } from "./TodoDetail.tsx";
 
 /** One shared list as the pages use it: the data, the save state and the write actions. */
@@ -58,13 +59,12 @@ type LoadedBoard = BoardApi & { board: TodoBoard };
 /* ---------- Quick add line ---------- */
 
 /** "Add a ToDo…": Enter saves; `@user`, `!high` and a day in the text fill the other fields. */
-export function AddLine({ api, inputRef, defaults, shortcut, placeholder }: {
+export function AddLine({ api, inputRef, defaults, shortcut }: {
   api: LoadedBoard;
   inputRef?: Ref<HTMLInputElement>;
   defaults?: Partial<TodoItemCreate>;
   /** Shows the N hint (the page takes the shortcut). */
   shortcut?: boolean;
-  placeholder?: string;
 }) {
   const t = useT("todo");
   const hintId = useId();
@@ -93,7 +93,7 @@ export function AddLine({ api, inputRef, defaults, shortcut, placeholder }: {
         aria-label={t("addLabel")}
         aria-describedby={hintId}
         aria-keyshortcuts={shortcut ? "N" : undefined}
-        placeholder={full ? t("itemLimit", { max: maxItems }) : placeholder ?? t("addPlaceholder")}
+        placeholder={full ? t("itemLimit", { max: maxItems }) : t("addPlaceholder")}
         value={text}
         maxLength={300}
         disabled={full}
@@ -305,7 +305,7 @@ export function useDrag(onDrop: (id: string, target: { before?: string; after?: 
 
 /* ---------- Rows ---------- */
 
-export function TodoRow({ api, item, open, onOpen, canUp, canDown, onMove, dialogs, drag, drop, detail = "inline" }: {
+export function TodoRow({ api, item, open, onOpen, canUp, canDown, onMove, dialogs, drag, drop, detail }: {
   api: LoadedBoard;
   item: TodoItem;
   open: boolean;
@@ -316,41 +316,26 @@ export function TodoRow({ api, item, open, onOpen, canUp, canDown, onMove, dialo
   dialogs: BoardDialogs;
   drag?: ReturnType<ReturnType<typeof useDrag>["item"]>;
   drop?: Drop["side"];
-  /** "dialog" in narrow places (organization panel). */
-  detail?: "inline" | "dialog";
+  /** Where the open item shows its detail: beside the list, drawn by the page, or in a dialog (organization page). */
+  detail: "panel" | "dialog";
 }) {
-  const detailId = useId();
   const status = statusOf(item);
   const close = () => onOpen(undefined);
-  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key === "Escape" && open && detail === "inline" && event.currentTarget.contains(event.target as Node)) {
-      event.stopPropagation();
-      close();
-      document.getElementById(`${detailId}-t`)?.focus();
-    }
-  };
+  const beside = open && detail === "panel";
   return (
-    <li className="td-li" data-item={item.id} onKeyDown={onKeyDown}>
-      <div className={`td-row${status === "done" ? " td-done" : ""}${open && detail === "inline" ? " td-sel" : ""}`} data-drop={drop} {...drag}>
+    <li className="ui-rw td-li" data-item={item.id} aria-current={beside ? "true" : undefined}>
+      <div className={status === "done" ? "td-row td-done" : "td-row"} data-drop={drop} {...drag}>
         <TodoCheck item={item} disabled={api.busy} onToggle={() => void api.toggle(item)} />
         <span className="td-m">
-          <button
-            type="button"
-            id={`${detailId}-t`}
-            className="td-ttl"
-            aria-expanded={open}
-            aria-controls={open && detail === "inline" ? detailId : undefined}
-            onClick={() => onOpen(open ? undefined : item.id)}
-          >
+          <button type="button" className="td-ttl" aria-expanded={open} onClick={() => onOpen(open ? undefined : item.id)}>
             {item.title}
           </button>
           <RowMarks item={item} />
         </span>
-        <DueText item={item} />
-        <Assignee user={item.assignee} />
+        {item.due ? <DueText item={item} /> : <span className="td-due">{item.createdAt && <When iso={item.createdAt} />}</span>}
+        {item.assignee && <Assignee user={item.assignee} />}
         <RowMenu item={item} disabled={api.busy} canUp={canUp} canDown={canDown} onMove={onMove} dialogs={dialogs} />
       </div>
-      {open && detail === "inline" && <TodoDetail id={detailId} api={api} item={item} onClose={() => { close(); document.getElementById(`${detailId}-t`)?.focus(); }} />}
       {open && detail === "dialog" && <DetailDialog api={api} item={item} onClose={close} />}
     </li>
   );
@@ -358,21 +343,26 @@ export function TodoRow({ api, item, open, onOpen, canUp, canDown, onMove, dialo
 
 /** The detail in a dialog: Kanban cards and the organization panel. */
 export function DetailDialog({ api, item, onClose }: { api: LoadedBoard; item: TodoItem; onClose: () => void }) {
+  const close = () => {
+    // The notes are saved when they lose the focus, which Esc alone would not take away.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    onClose();
+  };
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }} title={item.title} className="td-dialog td-dialog-detail">
-      <TodoDetail api={api} item={item} onClose={onClose} inDialog />
+    <Dialog open onOpenChange={(open) => { if (!open) close(); }} title={item.title} className="td-dialog td-dialog-detail">
+      <TodoDetail api={api} item={item} place="dialog" />
     </Dialog>
   );
 }
 
-/** Category groups in surface boxes. Items move inside their group with the row menu, or anywhere by dragging. */
+/** Category groups. Items move inside their group with the row menu, or anywhere by dragging. */
 export function TodoGroups({ api, items, open, onOpen, dialogs, detail, categoryMenus = true }: {
   api: LoadedBoard;
   items: TodoItem[];
   open: string | undefined;
   onOpen: (id: string | undefined) => void;
   dialogs: BoardDialogs;
-  detail?: "inline" | "dialog";
+  detail: "panel" | "dialog";
   categoryMenus?: boolean;
 }) {
   const t = useT("todo");
@@ -390,14 +380,17 @@ export function TodoGroups({ api, items, open, onOpen, dialogs, detail, category
         const title = group.category?.name ?? t("uncategorized");
         return (
           <section key={group.key} className="td-g" aria-label={title}>
-            <div className="td-gh">
-              <CategoryName name={title} index={group.index} />
-              <span className="td-n">{group.items.length}</span>
-              {categoryMenus && group.category && group.index !== undefined && (
-                <CategoryMenu api={api} category={group.category} index={group.index} dialogs={dialogs} />
-              )}
-            </div>
-            <ul className={drag.zone === group.key ? "td-grp td-zone" : "td-grp"} {...drag.area(group.key, group.items.at(-1)?.id)}>
+            {/* Without categories there is nothing to tell apart. */}
+            {(groups.length > 1 || group.category) && (
+              <div className="td-gh">
+                <CategoryName name={title} index={group.index} />
+                <span className="td-n">{group.items.length}</span>
+                {categoryMenus && group.category && group.index !== undefined && (
+                  <CategoryMenu api={api} category={group.category} index={group.index} dialogs={dialogs} />
+                )}
+              </div>
+            )}
+            <ul className={drag.zone === group.key ? "ui-rows td-grp td-zone" : "ui-rows td-grp"} {...drag.area(group.key, group.items.at(-1)?.id)}>
               {group.items.map((item, index) => (
                 <TodoRow
                   key={item.id}

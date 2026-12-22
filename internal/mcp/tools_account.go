@@ -3,6 +3,7 @@ package mcp
 import (
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,8 +18,8 @@ func accountTools() []*tool {
 			props: map[string]any{}, run: whoami},
 		{name: "update_profile", title: "Update profile", method: http.MethodPatch, route: "/user/profile", idempotent: true,
 			desc: "Change the display name or the interface language of the user.",
-			props: map[string]any{"display_name": pStr("New display name"),
-				"locale": pEnum("Interface language", "en", "it")},
+			props: map[string]any{"display_name": pStr(""),
+				"locale": pEnum("", "en", "it")},
 			run: updateProfile},
 		{name: "list_notifications", title: "List notifications", method: http.MethodGet, route: "/notifications",
 			desc: "Notification threads of the user, newest first; unread only unless all is true.",
@@ -28,21 +29,21 @@ func accountTools() []*tool {
 		{name: "mark_notifications_read", title: "Mark notifications read", method: http.MethodPut,
 			route: "/notifications", idempotent: true,
 			desc:  "Mark one notification thread read (thread_id), or every notification up to now.",
-			props: map[string]any{"thread_id": pStr("Thread id from list_notifications; all threads when omitted")},
+			props: map[string]any{"thread_id": pStr("From list_notifications; all if omitted")},
 			run:   markNotificationsRead},
 		{name: "list_my_todos", title: "List my ToDo items", method: http.MethodGet, route: "/user/todos",
 			desc:  "ToDo items assigned to the user across repository and organization boards.",
-			props: map[string]any{"state": pEnum("open (default), done or all", "open", "done", "all")},
+			props: map[string]any{"state": pEnum("Default open", "open", "done", "all")},
 			run:   listMyTodos},
 		{name: "update_todo", title: "Update a ToDo item", method: http.MethodPatch,
 			route: "/repos/{owner}/{name}/todo/items/{id}", idempotent: true,
 			desc: `Change a ToDo item. board is the repository ("owner/name") or the organization name of its board.`,
 			props: map[string]any{"board": pStr(`Repository "owner/name" or organization name`),
-				"item_id": pStr("Item id"), "title": pStr("New title"),
-				"status":   pEnum("New status", "todo", "doing", "done"),
-				"priority": pEnum("New priority", "none", "low", "medium", "high"),
-				"due":      pStr("Due date YYYY-MM-DD; empty clears it"), "notes": pStr("Notes (Markdown)"),
-				"assignee_id": pStr("User id of the assignee; empty clears it")},
+				"item_id": pStr(""), "title": pStr(""),
+				"status":   pEnum("", "todo", "doing", "done"),
+				"priority": pEnum("", "none", "low", "medium", "high"),
+				"due":      pStr("YYYY-MM-DD; empty clears it"), "notes": pStr(""),
+				"assignee_id": pStr("User id; empty clears it")},
 			required: []string{"board", "item_id"}, run: updateTodo},
 
 		{name: "list_orgs", title: "List my organizations", method: http.MethodGet, route: "/orgs",
@@ -55,7 +56,7 @@ func accountTools() []*tool {
 				return c.result(r, "name", "displayName", "description", "role")
 			}},
 		{name: "get_org", title: "Get an organization", method: http.MethodGet, route: "/orgs/{org}",
-			desc: "Profile and settings of an organization.", props: map[string]any{"org": pStr("Organization name")},
+			desc: "Profile and settings of an organization.", props: map[string]any{"org": pStr("")},
 			required: []string{"org"},
 			run: func(c *call, a args) (any, error) {
 				org, err := a.need("org")
@@ -70,7 +71,7 @@ func accountTools() []*tool {
 			}},
 		{name: "list_org_members", title: "List organization members", method: http.MethodGet,
 			route: "/orgs/{org}/members", desc: "Members of an organization and their roles.",
-			props: map[string]any{"org": pStr("Organization name")}, required: []string{"org"},
+			props: map[string]any{"org": pStr("")}, required: []string{"org"},
 			run: func(c *call, a args) (any, error) {
 				org, err := a.need("org")
 				if err != nil {
@@ -83,10 +84,11 @@ func accountTools() []*tool {
 				return c.result(r)
 			}},
 		{name: "invite_org_member", title: "Invite to an organization", method: http.MethodPost,
-			route: "/orgs/{org}/invites", desc: "Invite someone to an organization by e-mail.",
-			props: map[string]any{"org": pStr("Organization name"), "email": pStr("E-mail address to invite"),
-				"role":  pEnum("Role in the organization", "member", "admin", "owner"),
-				"teams": pStrs("Teams to add the person to")},
+			route: "/orgs/{org}/invites", mayDestroy: true,
+			desc: "Invite someone to an organization by e-mail; an owner needs destructive actions.",
+			props: map[string]any{"org": pStr(""), "email": pStr(""),
+				"role":  pEnum("", "member", "admin", "owner"),
+				"teams": pStrs("Teams to join")},
 			required: []string{"org", "email", "role"},
 			run: func(c *call, a args) (any, error) {
 				org, err := a.need("org")
@@ -104,7 +106,7 @@ func accountTools() []*tool {
 		{name: "remove_org_member", title: "Remove an organization member", method: http.MethodDelete,
 			route: "/orgs/{org}/members/{username}", destructive: true, idempotent: true,
 			desc:     "Remove a member from an organization.",
-			props:    map[string]any{"org": pStr("Organization name"), "username": pStr("Member to remove")},
+			props:    map[string]any{"org": pStr(""), "username": pStr("")},
 			required: []string{"org", "username"},
 			run: func(c *call, a args) (any, error) {
 				org, err := a.need("org")
@@ -126,9 +128,9 @@ func accountTools() []*tool {
 			props: map[string]any{}, run: adminOverview},
 		{name: "admin_list_users", title: "List users (admin)", method: http.MethodGet, route: "/admin/users",
 			desc: "Users of the instance, for administrators.",
-			props: props(pageProps, map[string]any{"q": pStr("Search in username, name and e-mail"),
-				"role":      pEnum("Only this role", "admin", "user", "restricted"),
-				"suspended": pBool("Only suspended (true) or active (false) users")}),
+			props: props(pageProps, map[string]any{"q": pStr("Username, name or e-mail"),
+				"role":      pEnum("", "admin", "user", "restricted"),
+				"suspended": pBool("")}),
 			run: func(c *call, a args) (any, error) {
 				pg, err := a.paging()
 				if err != nil {
@@ -179,8 +181,25 @@ func whoami(c *call, _ args) (any, error) {
 	if !g.AllRepos {
 		repos = "selected repositories and organizations only"
 	}
-	out["connection"] = map[string]any{"permissions": g.Permissions, "repositories": repos,
-		"destructive_actions": g.Destructive}
+	conn := map[string]any{"permissions": g.Permissions, "repositories": repos,
+		"destructive_actions": g.Destructive, "git_access": g.GitAccess}
+	if g.Name != "" {
+		conn["name"] = g.Name
+	}
+	if !g.ExpiresAt.IsZero() {
+		conn["expires_at"] = g.ExpiresAt.UTC().Format(time.RFC3339)
+	}
+	// What request_access can ask for.
+	var missing []string
+	for _, n := range slices.Concat(authz.ConnectorRepoAreas, authz.ConnectorAccountAreas) {
+		if !g.Permissions.Has(n, authz.AppWrite) && (n != authz.ConnectorAdmin || c.p.IsAdmin()) {
+			missing = append(missing, n+":"+authz.AppWrite)
+		}
+	}
+	if missing != nil {
+		conn["not_granted"] = missing
+	}
+	out["connection"] = conn
 	return out, nil
 }
 

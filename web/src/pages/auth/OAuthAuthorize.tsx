@@ -1,10 +1,11 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
+import { isUnconfirmed } from "../../api/http.ts";
 import { isUnauthenticated, useSession } from "../../api/identity.ts";
 import { decideOAuthConsent, getOAuthConsent, parseAuthorizeQuery, type OAuthConsent } from "../../api/oauth.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Button, EmptyState, Icon } from "../../ui/index.ts";
-import { Avatar } from "../../ui/shell/ConsoleShell.tsx";
+import { Avatar } from "../../ui/Avatar.tsx";
 import { AppLogo, originOf, useOwnerLabel, useScopeText } from "../oauth/common.tsx";
 import { AuthFrame } from "./AuthFrame.tsx";
 import { useProblemText } from "./useProblemText.ts";
@@ -67,7 +68,7 @@ export function OAuthAuthorize() {
       window.location.assign(url);
     } catch (e) {
       setBusy(false);
-      setPhase({ kind: "error", message: problem(e) });
+      if (!isUnconfirmed(e)) setPhase({ kind: "error", message: problem(e) });
     }
   }
 

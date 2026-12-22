@@ -32,6 +32,8 @@
 .ao-tip b { color: var(--ink); font-weight: 600; }
 
 /* Services: icon, name + detail, state in a fixed 128 px column, action in a 104 px column. */
+.as-ph { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.as-pn { max-width: 90ch; margin: 4px 0 12px; }
 .ao-sh { display: flex; align-items: center; gap: 10px; margin: 0 4px 10px; }
 .ao-sh h3 { margin: 0; font-size: 15px; font-weight: 600; }
 .ao-sh .ui-tm { margin-left: auto; }
@@ -67,9 +69,9 @@
 .au-bulk { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; border-radius: 12px; background: var(--sel); font-size: 13.5px; }
 .au-bulk b { margin-right: auto; font-weight: 600; }
 .au-t { display: flex; flex-direction: column; }
-.au-r { display: grid; grid-template-columns: 18px minmax(0, 1.6fr) 100px 110px 90px 120px; gap: 12px; align-items: center; padding: 9px 12px; font-size: 13.5px; border-radius: 10px; }
-.au-r + .au-r:not(.on) { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--line) 45%, transparent); }
-.au-r.on { background: var(--raise); }
+.au-r { display: grid; grid-template-columns: 18px minmax(0, 1.6fr) 100px 110px 90px 120px; gap: 12px; align-items: center; padding: var(--row-pad) 0; font-size: 13.5px; }
+.au-r + .au-r { border-top: 1px solid var(--thin); }
+.au-r.on { background: var(--sel); }
 .au-h { padding-top: 4px; padding-bottom: 8px; font-size: 12px; color: var(--ink2); font-weight: 500; }
 .au-cb { width: 16px; height: 16px; margin: 0; accent-color: var(--acc-fill); }
 .au-u { display: flex; align-items: center; gap: 4px; min-width: 0; }
@@ -95,7 +97,7 @@ button.as-miss { cursor: pointer; }
 button.as-miss:hover { background: var(--warn-s); }
 .as-dl { list-style: none; margin: 0; padding: 0; }
 .as-dw + .as-dw { border-top: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
-.as-dt { display: grid; grid-template-columns: minmax(0, 1fr) 130px 200px 110px 128px; gap: 12px; align-items: center; padding: 11px 4px; font-size: 13.5px; }
+.as-dt { display: grid; grid-template-columns: minmax(0, 1fr) 130px 200px 110px 128px; gap: 12px; align-items: center; padding: var(--row-pad) 4px; font-size: 13.5px; }
 .as-dh { padding-top: 6px; padding-bottom: 6px; font-size: 12px; color: var(--ink2); font-weight: 500; }
 .as-nm { min-width: 0; display: flex; flex-direction: column; }
 .as-nm b { font-weight: 600; }
@@ -117,20 +119,35 @@ button.as-miss:hover { background: var(--warn-s); }
 .as-rl-s { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; }
 .as-rl p { margin: 0; }
 
-@media (max-width: 1100px) {
+@container main (max-width: 1100px) {
   .ao-chs { grid-template-columns: minmax(0, 1fr); }
 }
-@media (max-width: 720px) {
+@container main (max-width: 760px) {
   .ao-sv { grid-template-columns: 36px minmax(0, 1fr) 104px; }
   .ao-sv > :nth-child(4) { display: none; }
   .ao-sv-h { display: none; }
   .ao-tail li { grid-template-columns: 84px minmax(0, 1fr); }
   .ao-tail li > :nth-child(3), .ao-tail li > :nth-child(4) { display: none; }
   .au-q { width: 100%; margin-left: 0; }
-  .au-r { grid-template-columns: 18px minmax(0, 1fr) 100px; }
+  .au-r { grid-template-columns: 18px minmax(0, 1fr) 62px 62px; gap: 8px; }
   .au-r > :nth-child(n+5) { display: none; }
   .as-fl { grid-template-columns: minmax(0, 1fr); }
   .as-fl-s { justify-content: flex-start; }
   .as-dt { grid-template-columns: minmax(0, 1fr) 128px; }
   .as-dt > :nth-child(2), .as-dt > :nth-child(3), .as-dt > :nth-child(4) { display: none; }
+}
+
+/* Authentication: what the sign-in protection does in words, its numbers, and who is waiting. */
+.adm-preview { margin: 0; padding: 12px 14px 12px 32px; border-radius: 12px; background: var(--surface); font-size: 13.5px; line-height: 1.6; }
+.adm-preview li::marker { color: var(--ink3); }
+.adm-more > summary { padding: 6px 0; color: var(--accent); font-size: 13.5px; font-weight: 500; cursor: pointer; }
+.adm-lk { display: flex; flex-direction: column; min-width: 0; }
+.adm-lk small { color: var(--ink2); font-size: 12px; overflow-wrap: anywhere; }
+.adm-save { position: sticky; bottom: 0; z-index: 2; margin: 0 -4px; padding: 10px 4px; background: var(--bg); box-shadow: 0 -1px 0 var(--line); }
+@container main (max-width: 760px) {
+  .adm-locks, .adm-locks tbody, .adm-locks td { display: block; }
+  .adm-locks thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .adm-locks tr { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; }
+  .adm-locks tr + tr { border-top: 1px solid var(--line); }
+  :root:root .adm-locks td { padding: 0; border: 0; box-shadow: none; }
 }

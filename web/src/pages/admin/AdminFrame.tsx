@@ -8,6 +8,8 @@ import { useT } from "../../i18n/useT.ts";
 import { Icon, Page, SettingsLayout, SettingsSection, type SettingsLinkProps, type SettingsNavGroup } from "../../ui/index.ts";
 import { usePathname } from "../../ui/shell/nav.tsx";
 import { generalSections } from "./settingsCatalog.ts";
+import { ProxyWarning } from "./SignInLocks.tsx";
+import { optionsOf } from "../settingsIndex.ts";
 
 /** Sub-navigation id of a pathname under /admin. Auth and email have their own entries; the other setting sections share "settings". */
 function activeId(pathname: string): string {
@@ -70,8 +72,8 @@ export function AdminFrame() {
     {
       title: t("group.instance"),
       items: [
-        { id: "settings", icon: "gear", label: t("nav.settings"), keywords: "server registration git ssh actions webhooks appearance" },
-        { id: "auth", icon: "lock", label: t("section.auth") },
+        { id: "settings", icon: "gear", label: t("nav.settings"), keywords: "server registration git ssh actions webhooks mcp ai" },
+        { id: "auth", icon: "lock", label: t("section.auth"), keywords: "login lock lockout sign-in password session 2fa two-factor blocco accesso" },
         { id: "email", icon: "mail", label: t("section.email") },
         { id: "audit", icon: "book", label: t("audit.title") },
       ],
@@ -80,6 +82,7 @@ export function AdminFrame() {
   return (
     <Page section="act" title={t("frame.title")} quiet>
       <SettingsLayout
+        options={optionsOf("admin")}
         label={t("frame.nav")}
         groups={groups}
         active={active}
@@ -87,10 +90,11 @@ export function AdminFrame() {
         wide
         header={{
           avatar: <span className="st-ph-ic" aria-hidden="true"><Icon name="gear" /></span>,
-          name: t("frame.title"),
-          label: meta ? `${hostOf(meta.publicUrl)} · v${meta.version}` : t("frame.subtitle"),
+          name: meta ? hostOf(meta.publicUrl) : t("frame.title"),
+          label: meta ? `v${meta.version.replace(/^v/, "")}` : t("frame.subtitle"),
         }}
       >
+        <ProxyWarning />
         <Outlet />
       </SettingsLayout>
     </Page>

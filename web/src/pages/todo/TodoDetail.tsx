@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
   maxLinks, priorities, statusOf, statuses, useTodoPeople,
   type TodoBoard, type TodoItem, type TodoItemPatch, type TodoLink, type TodoScope,
@@ -17,28 +17,15 @@ type Api = {
 };
 
 /**
- * Detail of one item (round 033 B "dettaglio"): opened under its row, or inside a dialog for Kanban cards and
- * the organization panel. Every control saves on its own with PATCH; Esc closes.
+ * Detail of one item (round 033 B "dettaglio"): in the panel beside the list, or inside a dialog for Kanban cards and
+ * the organization page, which have the title and the way to close it. Every control saves on its own with PATCH.
  */
-export function TodoDetail({ id, api, item, onClose, inDialog }: {
-  id?: string;
-  api: Api;
-  item: TodoItem;
-  onClose: () => void;
-  inDialog?: boolean;
-}) {
+export function TodoDetail({ api, item, place }: { api: Api; item: TodoItem; place: "panel" | "dialog" }) {
   const t = useT("todo");
   const status = statusOf(item);
   const save = (patch: TodoItemPatch) => void api.patch(item, patch);
-  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    // Menus render in a portal but their keys bubble here through React: Esc there closes only the menu.
-    if (event.key === "Escape" && !inDialog && event.currentTarget.contains(event.target as Node)) {
-      event.stopPropagation();
-      onClose();
-    }
-  };
   return (
-    <div id={id} className={inDialog ? "td-xp td-xp-dlg" : "td-xp"} role="region" aria-label={t("detail", { title: item.title })} onKeyDown={onKeyDown}>
+    <div className={place === "dialog" ? "td-xp td-xp-dlg" : "td-xp"}>
       <div className="td-props">
         <div className="td-sts" role="group" aria-label={t("status.label")}>
           {statuses.map((s) => (
@@ -61,12 +48,6 @@ export function TodoDetail({ id, api, item, onClose, inDialog }: {
         ) : item.createdAt ? (
           <span>{t("created")} <When iso={item.createdAt} /></span>
         ) : <span />}
-        {!inDialog && (
-          <button type="button" className="td-close" onClick={onClose}>
-            <kbd className="td-kbd">Esc</kbd>
-            {t("close")}
-          </button>
-        )}
       </div>
     </div>
   );
