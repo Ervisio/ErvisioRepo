@@ -20,6 +20,20 @@ L'app non vede mai la password. L'accesso dura quanto permette il server (un ann
 - **Un progetto**: Codice, ToDo, Pull e Actions nella barra; Issue, Release, Commit, Branch, Tag e Impostazioni in Altro. Tocca il nome del progetto per passare a un altro.
 - **Notifiche**: toccane una per aprirla. Nel **Profilo** puoi attivare le notifiche sul telefono. L'app chiede al server ogni 15 minuti circa, e Android può ritardare il controllo per risparmiare batteria.
 
+## Modificare il codice
+
+Apri un file di testo su un branch e tocca **Modifica**; il **+** accanto al branch, o in una cartella, scrive un nuovo file. **Commit** chiede il messaggio e il branch: quello attuale oppure uno nuovo, e in quel caso l'app apre poi il modulo della pull request. Il pulsante col cestino elimina il file, con un commit a parte.
+
+Serve il permesso di scrittura. Si modificano i file di testo fino a 1 MB e 10.000 righe, non tag, commit, file LFS o link simbolici. I branch protetti rifiutano il commit come rifiutano un push.
+
+Quello che non hai ancora messo in un commit resta sul telefono come bozza, anche quando Android chiude l'app: la trovi in **Home** tra le Bozze, oppure riapri il file e tocca **Riprendi**. Uscendo dall'account le bozze si cancellano. Se nel frattempo qualcuno ha cambiato il file, l'app non lo sovrascrive: ti chiede se caricare l'ultima versione o sostituirla con la tua.
+
+## Aggiornamenti
+
+Quando si apre, l'app guarda le [release pubbliche di ErvisioRepo su GitHub](https://github.com/Ervisio/ErvisioRepo/releases), al massimo una volta all'ora. Se una contiene un APK con una versione maggiore te lo dice: **Aggiorna** lo scarica e Android ti chiede conferma. La prima volta Android chiede anche di permettere le installazioni da ErvisioRepo. **Più tardi** nasconde l'avviso per un giorno; nel **Profilo** puoi fare lo stesso controllo quando vuoi. Il controllo non invia né il tuo account né il tuo token.
+
+La versione 0.1.0 non ha questo controllo: installa la 0.2.0 a mano una volta.
+
 Creazione dei progetti, collaboratori, secret, input dei workflow avviati a mano e amministrazione restano sul sito.
 
 ## Compilazione
@@ -41,6 +55,23 @@ L'APK di release viene firmato quando ci sono queste variabili, altrimenti resta
 | `EREPO_ANDROID_KEY_PASSWORD` | Password della chiave |
 
 Conserva il keystore al sicuro e fuori dal repository: Android installa un aggiornamento solo se è firmato con la stessa chiave.
+
+### Pubblicare un aggiornamento
+
+Ogni release pubblicata su GitHub riceve l'APK da sola: il workflow `.github/workflows/release-android.yml` lo compila, lo firma, controlla la chiave e lo allega come `ErvisioRepo-<versione>.apk`. Per dare ai telefoni una versione nuova, aumenta `versionCode` e `versionName` in `android/app/build.gradle.kts` prima del tag. Se restano uguali, la release contiene l'APK ma a nessuno viene chiesto di aggiornare.
+
+Al workflow servono questi secret, una volta sola, in **Settings › Secrets and variables › Actions** del repository GitHub:
+
+| Secret | Valore |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | Il keystore, da `base64 -w0 <keystore>` |
+| `ANDROID_KEYSTORE_PASSWORD` | La sua password |
+| `ANDROID_KEY_ALIAS` | Alias della chiave |
+| `ANDROID_KEY_PASSWORD` | Password della chiave |
+
+Per aggiungere l'APK a una release già uscita, apri **Actions › Release Android app › Run workflow** e scrivi il suo tag. Un APK si può anche allegare a mano con lo stesso nome. L'app legge la versione dal nome del file, perché il tag è la versione del server; salta bozze e pre-release e legge solo le ultime 30 release.
+
+Un fork imposta il suo indirizzo con `-PupdatesUrl=https://api.github.com/repos/<owner>/<nome>/releases`; un valore vuoto spegne il controllo.
 
 Dopo una modifica a `design/tokens.css`, `web/src/ui/Icon.tsx` o ai font del sito, lancia `python3 android/tools/gen_design.py` (servono `fonttools` e `brotli`).
 

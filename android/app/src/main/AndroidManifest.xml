@@ -7,6 +7,9 @@
     <!-- Keeps the notification check scheduled after a restart. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- Hands the new version of the app to Android's installer, which always asks. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <application
         android:name=".ErvisioRepoApp"
         android:allowBackup="false"

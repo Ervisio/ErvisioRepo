@@ -71,6 +71,7 @@ fun HomeScreen() {
     val nav = LocalNav.current
     val todos = account.myTodos()
     val repos = account.repos()
+    val drafts = account.drafts.keys.filter { it.server == account.api.server }.sortedBy { "${it.repo} ${it.path}" }
     var all by rememberSaveable { mutableStateOf(false) }
     val app = LocalApp.current
     Page(todos, repos.first) {
@@ -91,6 +92,15 @@ fun HomeScreen() {
             if (open.size > HOME_TODOS) {
                 gap(8)
                 item { Btn(if (all) stringResource(R.string.show_less) else stringResource(R.string.show_all, open.size), Modifier.fillMaxWidth()) { all = !all } }
+            }
+        }
+        if (drafts.isNotEmpty()) {
+            gap(10)
+            item { SectionLabel(stringResource(R.string.edit_drafts), style = Type.title) }
+            cardItems(drafts, { "draft:$it" }) { d ->
+                ListRow(if (d.create) stringResource(R.string.edit_new) else d.path.substringAfterLast('/'), sub = "${d.repo.name}, ${d.ref}", lead = { Glyph(KitIcon.Edit) }, trail = { Glyph(KitIcon.Right, size = 18.dp) }) {
+                    nav.push(Route.Edit(d.repo, d.ref, d.path, d.create))
+                }
             }
         }
         gap(10)
@@ -245,7 +255,29 @@ fun ProfileScreen() {
                 ListRow(stringResource(R.string.sign_out), lead = { Glyph(KitIcon.Logout, C.err) }) { asking = true }
             }
         }
-        item { Text(stringResource(R.string.app_version, BuildConfig.VERSION_NAME), Modifier.padding(horizontal = 4.dp, vertical = 14.dp), C.ink2, style = Type.small) }
+        gap(10)
+        item {
+            val updates = app.updates
+            val new = updates.found
+            var checking by remember { mutableStateOf(false) }
+            Card {
+                ListRow(
+                    stringResource(R.string.app_version, BuildConfig.VERSION_NAME),
+                    sub = if (new != null) stringResource(R.string.update_title, new.version) else if (updates.enabled) stringResource(R.string.update_check) else "",
+                    lead = { Glyph(KitIcon.Download, if (new != null) C.accent else C.ink3) },
+                    trail = { if (checking) Spinner(18.dp) },
+                    onClick = if (!updates.enabled || checking) null else ({
+                        if (new != null) updates.ask() else {
+                            checking = true
+                            app.change({ checking = false }) {
+                                if (!updates.checkNow()) app.say(R.string.update_none)
+                                checking = false
+                            }
+                        }
+                    }),
+                )
+            }
+        }
     }
     if (asking) {
         Sheet(stringResource(R.string.sign_out_title), { asking = false }) {

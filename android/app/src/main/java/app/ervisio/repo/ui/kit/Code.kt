@@ -72,53 +72,64 @@ private val NUMBER = Regex("""\b(?:0x[0-9a-fA-F_]+|\d[\d_]*(?:\.\d+)?)""")
 private val STRING = Regex(""""(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?|`(?:\\.|[^`\\])*`?""")
 
 /** Colours keywords, calls, strings, numbers and comments: enough to read, the same for every language. */
+internal class Highlighter(path: String, private val p: Palette) {
+    private val name = path.substringAfterLast('/').lowercase()
+    private val kind = name.substringAfterLast('.', name)
+    private val hash = kind in HASH
+    private val dash = kind == "sql" || kind == "lua"
+    val plain = kind in PLAIN
+
+    /** Paints one line. Takes and returns whether a block comment is open. */
+    fun scan(line: String, inComment: Boolean, paint: (from: Int, to: Int, color: Color) -> Unit): Boolean {
+        var comment = inComment
+        var i = 0
+        while (i < line.length) {
+            if (comment) {
+                val end = line.indexOf("*/", i)
+                paint(i, if (end < 0) line.length else end + 2, p.synCom)
+                if (end < 0) return true
+                comment = false
+                i = end + 2
+                continue
+            }
+            val c = line[i]
+            when {
+                !hash && line.startsWith("//", i) || hash && c == '#' || dash && line.startsWith("--", i) -> { paint(i, line.length, p.synCom); return false }
+                !hash && line.startsWith("/*", i) -> comment = true
+                c == '"' || c == '\'' || c == '`' -> {
+                    val end = STRING.matchAt(line, i)!!.range.last + 1
+                    paint(i, end, p.synStr)
+                    i = end
+                }
+                c.isLetter() || c == '_' || c == '$' -> {
+                    val end = (WORD.matchAt(line, i)?.range?.last ?: i) + 1
+                    when {
+                        line.substring(i, end) in KEYWORDS -> paint(i, end, p.synKw)
+                        line.getOrNull(end) == '(' -> paint(i, end, p.synFn)
+                    }
+                    i = end
+                }
+                c.isDigit() -> {
+                    val end = (NUMBER.matchAt(line, i)?.range?.last ?: i) + 1
+                    paint(i, end, p.synNum)
+                    i = end
+                }
+                else -> i++
+            }
+        }
+        return comment
+    }
+}
+
 private fun highlight(text: String, path: String, p: Palette): List<AnnotatedString> {
-    val name = path.substringAfterLast('/').lowercase()
-    val kind = name.substringAfterLast('.', name)
     val lines = text.removeSuffix("\n").split('\n').map { it.removeSuffix("\r").take(MAX_LINE).replace("\t", "    ") }
-    if (kind in PLAIN) return lines.map(::AnnotatedString)
-    val hash = kind in HASH
-    val dash = kind == "sql" || kind == "lua"
+    val highlighter = Highlighter(path, p)
+    if (highlighter.plain) return lines.map(::AnnotatedString)
     var comment = false
     return lines.map { line ->
         buildAnnotatedString {
             append(line)
-            fun paint(from: Int, to: Int, color: Color) = addStyle(SpanStyle(color), from, to)
-            var i = 0
-            while (i < line.length) {
-                if (comment) {
-                    val end = line.indexOf("*/", i)
-                    paint(i, if (end < 0) line.length else end + 2, p.synCom)
-                    if (end < 0) return@buildAnnotatedString
-                    comment = false
-                    i = end + 2
-                    continue
-                }
-                val c = line[i]
-                when {
-                    !hash && line.startsWith("//", i) || hash && c == '#' || dash && line.startsWith("--", i) -> { paint(i, line.length, p.synCom); return@buildAnnotatedString }
-                    !hash && line.startsWith("/*", i) -> comment = true
-                    c == '"' || c == '\'' || c == '`' -> {
-                        val end = STRING.matchAt(line, i)!!.range.last + 1
-                        paint(i, end, p.synStr)
-                        i = end
-                    }
-                    c.isLetter() || c == '_' || c == '$' -> {
-                        val end = (WORD.matchAt(line, i)?.range?.last ?: i) + 1
-                        when {
-                            line.substring(i, end) in KEYWORDS -> paint(i, end, p.synKw)
-                            line.getOrNull(end) == '(' -> paint(i, end, p.synFn)
-                        }
-                        i = end
-                    }
-                    c.isDigit() -> {
-                        val end = (NUMBER.matchAt(line, i)?.range?.last ?: i) + 1
-                        paint(i, end, p.synNum)
-                        i = end
-                    }
-                    else -> i++
-                }
-            }
+            comment = highlighter.scan(line, comment) { from, to, color -> addStyle(SpanStyle(color), from, to) }
         }
     }
 }

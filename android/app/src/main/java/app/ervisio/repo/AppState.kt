@@ -11,14 +11,17 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.core.content.edit
 import app.ervisio.repo.data.Api
 import app.ervisio.repo.data.ApiException
+import app.ervisio.repo.data.Drafts
 import app.ervisio.repo.data.Queries
 import app.ervisio.repo.data.Repo
 import app.ervisio.repo.data.RepoRef
 import app.ervisio.repo.data.Session
 import app.ervisio.repo.data.SessionStore
 import app.ervisio.repo.data.TodoBoard
+import app.ervisio.repo.data.Updates
 import app.ervisio.repo.notify.InboxJob
 import app.ervisio.repo.ui.theme.ThemeMode
+import java.io.File
 import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -34,7 +37,7 @@ class ErvisioRepoApp : Application() {
 }
 
 /** The signed-in account with what it loaded. */
-class Account(val session: Session, val api: Api, val scope: CoroutineScope) {
+class Account(val session: Session, val api: Api, val drafts: Drafts, val scope: CoroutineScope) {
     val queries = Queries(scope)
 
     /** Branch chosen in each project; absent means the default one. */
@@ -46,6 +49,9 @@ class Account(val session: Session, val api: Api, val scope: CoroutineScope) {
     fun myTodos() = queries.query("me:todos") { api.myTodos() }
     fun unread() = queries.query("inbox:unread") { api.unread() }
     fun me() = queries.query("me:user") { api.me() }
+
+    /** After a commit made here: the code, the history and the branches are no longer what was loaded. */
+    fun codeChanged(r: RepoRef) = queries.drop(*listOf("tree:", "blob:", "tip:", "readme:", "commits", "branches").map { "repo:$r:$it" }.toTypedArray())
 
     /** The answer of a ToDo change is the whole list: show it and correct the counters. */
     fun putTodo(r: RepoRef, board: TodoBoard) {
@@ -59,6 +65,9 @@ class AppState(private val app: Application) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val sessions = SessionStore(app)
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    private val drafts = Drafts(File(app.filesDir, "drafts"), scope)
+    val updates = Updates(app, scope)
 
     var account by mutableStateOf(sessions.load()?.let(::account))
         private set
@@ -83,6 +92,8 @@ class AppState(private val app: Application) {
     fun signOut(expired: Boolean = false) {
         account?.scope?.coroutineContext?.get(Job)?.cancelChildren()
         sessions.clear()
+        // An expired access keeps the edits: the same person signs in again.
+        if (!expired) drafts.clear()
         changeNotify(false)
         this.expired = expired
         account = null
@@ -119,7 +130,7 @@ class AppState(private val app: Application) {
         val own = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         // Answered from a background thread, possibly after another sign-in.
         val api = Api(session) { scope.launch { if (account?.session === session) signOut(expired = true) } }
-        return Account(session, api, own)
+        return Account(session, api, drafts, own)
     }
 }
 

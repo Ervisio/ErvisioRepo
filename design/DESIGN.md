@@ -281,6 +281,8 @@ Riferimento visivo: `design/mock/direzione-a.html` e lo screenshot approvato in 
   - Superfici del sito: `--surface` fuori (16 dp), `--bg` dentro (12 dp); righe da 48 dp; comandi 12 dp; fogli 26 dp. Sui fogli i comandi stanno su `--bg`.
   - Stato di issue e pull request come `.ui-state`: pillola piena `--st-*`. Unisci è verde (`--st-open`), le altre azioni principali sono blu. Segmento scelto su `--bg` con bordo `--line` (su `--raise` nei fogli). Un run fallito si dice a parole, non solo con un'icona; il log di un job fallito si apre sull'errore.
   - Colori, icone e font sono generati da `design/tokens.css`, `Icon.tsx` e `web/src/assets/fonts` con `android/tools/gen_design.py`.
+  - Editor: percorso, cestino e Commit (blu) sopra il testo; testo mono 13 sp che va a capo, numeri `--ink3`; con la tastiera aperta la barra lascia il posto a una riga di tasti da codice. Il commit si conferma in un foglio.
+  - Aggiornamento: un foglio con Aggiorna, Novità e Più tardi; la barra di avanzamento è `--acc-fill` su `--sel`.
 
 - **Pagina del repository e lettura del codice (2026-12-22).**
   - README piatto: niente cornice né riquadro, una linea sottile sotto le schede README, CHANGELOG, LICENSE, CLAUDE.md e AGENTS.md (solo i file che esistono).

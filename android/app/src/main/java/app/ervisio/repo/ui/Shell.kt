@@ -146,6 +146,15 @@ private fun Pages() {
     val holder = rememberSaveableStateHolder()
     val focus = LocalFocusManager.current
     LaunchedEffect(nav.top) { focus.clearFocus() }
+    // A page that was closed starts over when it is opened again. The main ones keep their place.
+    val open = nav.stack.toList()
+    val known = remember { HashSet<String>() }
+    LaunchedEffect(open) {
+        val now = open.mapTo(HashSet()) { it.toString() }
+        (known - now).forEach(holder::removeState)
+        known.clear()
+        open.filterNot { it.root }.mapTo(known) { it.toString() }
+    }
     AnimatedContent(
         nav.top,
         Modifier.fillMaxSize(),
@@ -187,11 +196,12 @@ private fun PageOf(route: Route) {
         }
         is Route.Dir -> DirScreen(route)
         is Route.File -> FileScreen(route)
+        is Route.Edit -> EditScreen(route)
         is Route.Commit -> CommitScreen(route)
         is Route.Issue -> IssueScreen(route)
         is Route.NewIssue -> NewIssueScreen(route.repo)
         is Route.Pull -> PullScreen(route)
-        is Route.NewPull -> NewPullScreen(route.repo)
+        is Route.NewPull -> NewPullScreen(route)
         is Route.Run -> RunScreen(route)
         is Route.Log -> LogScreen(route)
         is Route.Release -> ReleaseScreen(route)

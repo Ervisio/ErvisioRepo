@@ -38,11 +38,14 @@ sealed interface Route {
     @Serializable data class Project(override val repo: RepoRef, override val section: Section) : InRepo
     @Serializable data class Dir(override val repo: RepoRef, val ref: String, val path: String) : InRepo { override val section get() = Section.Code }
     @Serializable data class File(override val repo: RepoRef, val ref: String, val path: String, val line: Int = 0) : InRepo { override val section get() = Section.Code }
+
+    /** Edits [path] of the branch [ref]; with [create], writes a new file in the folder [path]. */
+    @Serializable data class Edit(override val repo: RepoRef, val ref: String, val path: String, val create: Boolean = false) : InRepo { override val section get() = Section.Code }
     @Serializable data class Commit(override val repo: RepoRef, val sha: String) : InRepo { override val section get() = Section.Commits }
     @Serializable data class Issue(override val repo: RepoRef, val number: Int) : InRepo { override val section get() = Section.Issues }
     @Serializable data class NewIssue(override val repo: RepoRef) : InRepo { override val section get() = Section.Issues }
     @Serializable data class Pull(override val repo: RepoRef, val number: Int) : InRepo { override val section get() = Section.Pulls }
-    @Serializable data class NewPull(override val repo: RepoRef) : InRepo { override val section get() = Section.Pulls }
+    @Serializable data class NewPull(override val repo: RepoRef, val base: String = "", val title: String = "") : InRepo { override val section get() = Section.Pulls }
     @Serializable data class Run(override val repo: RepoRef, val id: String) : InRepo { override val section get() = Section.Actions }
     @Serializable data class Log(override val repo: RepoRef, val run: String, val job: String, val name: String) : InRepo { override val section get() = Section.Actions }
     @Serializable data class Release(override val repo: RepoRef, val id: String) : InRepo { override val section get() = Section.Releases }

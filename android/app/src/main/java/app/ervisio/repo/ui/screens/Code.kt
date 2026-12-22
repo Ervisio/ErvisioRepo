@@ -50,11 +50,18 @@ fun CodeScreen(repo: RepoRef) {
     val tip = account.queries.query("repo:$repo:tip:$ref") { account.api.commits(repo, ref, 0, 1).firstOrNull() }
     val readme = account.queries.query("repo:$repo:readme:$ref") { account.api.readme(repo, ref) }
     var picking by rememberSaveable { mutableStateOf(false) }
+    // The branch a new file goes to: none on a tag or without the right to write.
+    val into = when {
+        info.data?.canWrite != true -> null
+        tree.error != null && ref.isEmpty() -> info.data?.defaultBranch
+        else -> tree.data?.ref?.branch
+    }
     val clone = account.api.server + "/$repo.git"
     Page(tree, tip, readme, info) {
         item {
             Buttons {
                 Btn(ref.ifEmpty { info.data?.defaultBranch ?: "…" }, Modifier.weight(1f), KitIcon.Branch, drop = true, mono = true) { picking = true }
+                if (into != null) SquareBtn(KitIcon.Plus, stringResource(R.string.edit_new)) { nav.push(Route.Edit(repo, into, "", create = true)) }
                 Btn(stringResource(R.string.clone), icon = KitIcon.Copy) { context.copy(clone); app.say(R.string.clone_copied) }
             }
         }
@@ -106,9 +113,16 @@ private fun EntryRow(e: TreeEntry, repo: RepoRef, ref: String) {
 fun DirScreen(route: Route.Dir) {
     val (repo, ref, path) = route
     val account = LocalAccount.current
+    val nav = LocalNav.current
     val tree = account.queries.query("repo:$repo:tree:$ref:$path") { account.api.tree(repo, ref, path) }
     Page(tree) {
-        item { PathTitle(path) }
+        item {
+            val into = tree.data?.ref?.branch
+            Row(Modifier.padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                PathTitle(path, Modifier.weight(1f))
+                if (into != null && account.repo(repo).keepFresh().data?.canWrite == true) SquareBtn(KitIcon.Plus, stringResource(R.string.edit_new)) { nav.push(Route.Edit(repo, into, path, create = true)) }
+            }
+        }
         loaded(tree) { t ->
             cardItems(t.entries, { it.path }) { EntryRow(it, repo, ref) }
             if (t.truncated) item { Text(stringResource(R.string.tree_truncated), Modifier.padding(12.dp), C.ink2, style = Type.small) }
@@ -117,7 +131,7 @@ fun DirScreen(route: Route.Dir) {
 }
 
 @Composable
-private fun PathTitle(path: String, modifier: Modifier = Modifier.padding(bottom = 12.dp), note: String = "") = Column(modifier.padding(horizontal = 4.dp)) {
+internal fun PathTitle(path: String, modifier: Modifier = Modifier.padding(bottom = 12.dp), note: String = "") = Column(modifier.padding(horizontal = 4.dp)) {
     if ('/' in path) Text(path.substringBeforeLast('/'), color = C.ink2, style = Type.mono, maxLines = 1, overflow = TextOverflow.StartEllipsis)
     Text(path.substringAfterLast('/'), color = C.ink, style = Type.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
     if (note.isNotEmpty()) Text(note, color = C.ink2, style = Type.small)
@@ -132,6 +146,7 @@ fun FileScreen(route: Route.File) {
     val context = LocalContext.current
     val app = LocalApp.current
     val kind = path.substringAfterLast('.').lowercase()
+    val nav = LocalNav.current
     val raw = account.api.rawUrl(repo, ref, path)
     if (kind in PICTURES) {
         val image = rememberRemoteImage(raw)
@@ -158,7 +173,12 @@ fun FileScreen(route: Route.File) {
         Buttons {
             if (prose) Segments(listOf(false to stringResource(R.string.file_preview), true to stringResource(R.string.file_source)), source, Modifier.weight(1f)) { source = it }
             else PathTitle(path, Modifier.weight(1f), pluralStringResource(R.plurals.lines, lines, lines) + ", " + size(b.size))
-            Btn(stringResource(R.string.copy), icon = KitIcon.Copy) { context.copy(b.content); app.say(R.string.copied) }
+            SquareBtn(KitIcon.Copy, stringResource(R.string.copy)) { context.copy(b.content); app.say(R.string.copied) }
+            val branch = b.ref.branch
+            if (branch != null && b.editable && account.repo(repo).keepFresh().data?.canWrite == true) {
+                val draft = DraftKey(account.api.server, repo, branch, path) in account.drafts.keys
+                Btn(stringResource(if (draft) R.string.edit_resume else R.string.edit), icon = KitIcon.Edit, primary = true) { nav.push(Route.Edit(repo, branch, path)) }
+            }
         }
         if (b.truncated) Text(stringResource(R.string.file_truncated), Modifier.padding(4.dp), C.ink2, style = Type.small)
         Spacer(Modifier.height(10.dp))

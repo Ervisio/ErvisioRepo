@@ -41,6 +41,17 @@ class Api(private val session: Session, private val onUnauthorized: () -> Unit) 
         if (e.status == 404) null else throw e
     }
     fun rawUrl(r: RepoRef, ref: String, path: String) = url(at(r, "/raw"), "ref" to ref, "path" to path)
+    /** Commits one file. [op] is create, update or delete; [sha] the version the edit started from. */
+    suspend fun edit(r: RepoRef, op: String, path: String, content: String?, sha: String, branch: String, newBranch: String, message: String) =
+        send<FileEditResult>("POST", at(r, "/contents")) {
+            put("op", op)
+            put("path", path)
+            if (content != null) put("content", content)
+            if (sha.isNotEmpty()) put("sha", sha)
+            put("branch", branch)
+            if (newBranch.isNotEmpty()) put("newBranch", newBranch)
+            put("message", message)
+        }
     suspend fun commits(r: RepoRef, ref: String, offset: Int, limit: Int) = get<CommitPage>(at(r, "/commits"), "ref" to ref, "offset" to offset, "limit" to limit).commits
     suspend fun commit(r: RepoRef, sha: String) = get<CommitDetail>(at(r, "/commits/$sha"))
     suspend fun branches(r: RepoRef, offset: Int, limit: Int) = get<BranchPage>(at(r, "/branches"), "offset" to offset, "limit" to limit).items

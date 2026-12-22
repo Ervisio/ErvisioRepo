@@ -13,8 +13,12 @@ android {
         applicationId = "app.ervisio.repo"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
+
+        // Where newer APKs are looked for (docs/android.md). A fork sets its own, an empty value turns the check off.
+        val updates = providers.gradleProperty("updatesUrl").getOrElse("https://api.github.com/repos/Ervisio/ErvisioRepo/releases?per_page=30")
+        buildConfigField("String", "UPDATES_URL", "\"$updates\"")
     }
 
     // The release key comes from the environment (docs/android.md); without it the release APK is

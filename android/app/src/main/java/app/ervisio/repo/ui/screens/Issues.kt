@@ -33,7 +33,7 @@ import app.ervisio.repo.ui.theme.C
 import app.ervisio.repo.ui.theme.KitIcon
 import app.ervisio.repo.ui.theme.Type
 
-private val SENTENCES = KeyboardOptions(KeyboardCapitalization.Sentences)
+internal val SENTENCES = KeyboardOptions(KeyboardCapitalization.Sentences)
 
 @Composable
 private fun ListHead(title: Int, action: Int, onAction: () -> Unit) = Row(Modifier.padding(horizontal = 4.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
@@ -233,15 +233,16 @@ fun PullsScreen(repo: RepoRef) {
 }
 
 @Composable
-fun NewPullScreen(repo: RepoRef) {
+fun NewPullScreen(route: Route.NewPull) {
+    val repo = route.repo
     val account = LocalAccount.current
     val app = LocalApp.current
     val nav = LocalNav.current
     val byDefault = account.repo(repo).keepFresh().data?.defaultBranch.orEmpty()
-    var title by rememberSaveable { mutableStateOf("") }
+    var title by rememberSaveable { mutableStateOf(route.title) }
     var body by rememberSaveable { mutableStateOf("") }
     var head by rememberSaveable { mutableStateOf(account.refs[repo].orEmpty()) }
-    var base by rememberSaveable { mutableStateOf("") }
+    var base by rememberSaveable { mutableStateOf(route.base) }
     var picking by rememberSaveable { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     val into = base.ifEmpty { byDefault }

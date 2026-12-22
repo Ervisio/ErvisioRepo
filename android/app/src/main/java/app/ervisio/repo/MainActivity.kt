@@ -18,6 +18,7 @@ import app.ervisio.repo.notify.InboxJob
 import app.ervisio.repo.ui.LocalNav
 import app.ervisio.repo.ui.Route
 import app.ervisio.repo.ui.Shell
+import app.ervisio.repo.ui.UpdateSheet
 import app.ervisio.repo.ui.rememberNav
 import app.ervisio.repo.ui.screens.LoginScreen
 import app.ervisio.repo.ui.theme.AppTheme
@@ -52,9 +53,25 @@ class MainActivity : ComponentActivity() {
                             CompositionLocalProvider(LocalAccount provides account, LocalNav provides nav) { Shell() }
                         }
                     }
+                    if (app.updates.asking) UpdateSheet(app.updates)
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        (application as ErvisioRepoApp).state.updates.check()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        (application as ErvisioRepoApp).state.updates.resumed()
+    }
+
+    override fun onPause() {
+        (application as ErvisioRepoApp).state.updates.paused()
+        super.onPause()
     }
 
     override fun onNewIntent(intent: Intent) {

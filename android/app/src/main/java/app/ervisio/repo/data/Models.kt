@@ -51,12 +51,32 @@ data class RepoRef(val owner: String, val name: String) {
 }
 @Serializable data class GitCommit(val sha: String = "", val author: GitPerson = GitPerson(), val summary: String = "", val message: String = "")
 @Serializable data class CommitPage(val commits: List<GitCommit> = emptyList(), val hasMore: Boolean = false)
-@Serializable data class ResolvedRef(val ref: String = "", val kind: String = "", val name: String = "", val commit: String = "")
+@Serializable data class ResolvedRef(val ref: String = "", val kind: String = "", val name: String = "", val commit: String = "") {
+    /** Short name of the branch; null for a tag or a commit. */
+    val branch get() = name.removePrefix("refs/heads/").takeIf { kind == "branch" }
+}
 
 @Serializable data class TreeEntry(val name: String, val path: String, val type: String = "blob", val size: Long = 0, val lastCommit: CommitSummary? = null)
 @Serializable data class Readme(val path: String = "", val content: String = "")
 @Serializable data class Tree(val ref: ResolvedRef = ResolvedRef(), val path: String = "", val entries: List<TreeEntry> = emptyList(), val truncated: Boolean = false)
-@Serializable data class Blob(val path: String = "", val size: Long = 0, val binary: Boolean = false, val content: String = "", val truncated: Boolean = false, val contentType: String = "")
+@Serializable class LfsPointer
+@Serializable
+data class Blob(
+    val ref: ResolvedRef = ResolvedRef(),
+    val path: String = "",
+    val oid: String = "",
+    val mode: String = "",
+    val size: Long = 0,
+    val binary: Boolean = false,
+    val lfs: LfsPointer? = null,
+    val content: String = "",
+    val truncated: Boolean = false,
+    val contentType: String = "",
+) {
+    /** Text of a regular file on a branch: the server refuses to edit anything else. */
+    val editable get() = ref.branch != null && !binary && !truncated && lfs == null && mode.startsWith("100")
+}
+@Serializable data class FileEditResult(val branch: String = "", val commit: GitCommit = GitCommit())
 
 @Serializable data class Branch(val name: String, val commit: CommitSummary = CommitSummary(), val default: Boolean = false, val ahead: Int = 0, val behind: Int = 0)
 @Serializable data class BranchPage(val items: List<Branch> = emptyList(), val hasMore: Boolean = false)

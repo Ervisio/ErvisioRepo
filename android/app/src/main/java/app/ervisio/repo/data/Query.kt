@@ -103,6 +103,11 @@ class Queries(private val scope: CoroutineScope) {
     fun <T> pager(key: String, id: (T) -> Any, fetch: suspend (Int, Int) -> List<T>): Pager<T> =
         all.getOrPut(key) { Pager(scope, id, fetch) } as Pager<T>
 
+    /** Forgets the queries whose key starts with one of [prefixes]: they load again when a screen needs them. */
+    fun drop(vararg prefixes: String) {
+        all.keys.removeAll { key -> prefixes.any(key::startsWith) }
+    }
+
     /** Reloads the queries whose key starts with [prefix], after a change that touches them. */
     fun invalidate(prefix: String) = all.filterKeys { it.startsWith(prefix) }.values.forEach {
         when (it) {
