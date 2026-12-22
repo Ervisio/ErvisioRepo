@@ -34,7 +34,8 @@ env_file = ""
 cache_dir = "@@DIR@@/cache"
 # FetchTask long-poll timeout (the server answers within ~30s).
 fetch_timeout = "40s"
-# Pause between polls; doubles on errors up to fetch_interval_max.
+# Pause after a poll that failed or came back at once (paused runner);
+# doubles on errors up to fetch_interval_max.
 fetch_interval = "2s"
 fetch_interval_max = "30s"
 heartbeat_interval = "30s"

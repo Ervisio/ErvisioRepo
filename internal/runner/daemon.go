@@ -238,6 +238,7 @@ func (d *Daemon) pollLoop(ctx, jobsCtx context.Context) error {
 			return nil
 		}
 
+		asked := time.Now()
 		task, version, err := d.fetch(ctx, tasksVersion)
 		switch {
 		case err != nil && ctx.Err() != nil:
@@ -262,8 +263,13 @@ func (d *Daemon) pollLoop(ctx, jobsCtx context.Context) error {
 		}
 		if task == nil {
 			release()
-			if !sleep(ctx, d.cfg.Runner.FetchInterval.D()) {
-				return nil
+			// The server held the poll until it had nothing to give: ask again
+			// at once, a job queued during a pause would wait for its end. An
+			// answer that came right back (paused runner) is spaced out.
+			if held := time.Since(asked); held < d.cfg.Runner.FetchInterval.D() {
+				if !sleep(ctx, d.cfg.Runner.FetchInterval.D()-held) {
+					return nil
+				}
 			}
 			continue
 		}

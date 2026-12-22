@@ -30,7 +30,20 @@ import (
 const (
 	maxOutputKey   = 255
 	maxOutputValue = 1 << 20
+	// maxLogRow truncates one log row, as the server does.
+	maxLogRow = 64 << 10
 )
+
+// Size of one log upload: a burst of output is sent in several calls, since
+// the server refuses a call that is too large.
+const (
+	maxUploadRows  = 1000
+	maxUploadBytes = 4 << 20
+)
+
+// finalFlushLimit is how long the end of a job waits for a server that does
+// not answer (a restart, a network drop) before its result is given up.
+const finalFlushLimit = 5 * time.Minute
 
 // Options are the batching knobs of a Reporter.
 type Options struct {
@@ -437,21 +450,36 @@ func (r *Reporter) Close(lastWords string) error {
 }
 
 // flushFinal retries fn with backoff on a detached, bounded context, so a
-// cancelled job still delivers its final rows and result.
+// cancelled job still delivers its final rows and result. A server that
+// cannot be reached gets finalFlushLimit to come back.
 func (r *Reporter) flushFinal(fn func() error) error {
-	deadline := time.Now().Add(3 * r.opts.CloseTimeout)
+	start := time.Now()
 	wait := 200 * time.Millisecond
 	for {
 		err := fn()
 		if err == nil {
 			return nil
 		}
-		if time.Now().Add(wait).After(deadline) {
+		limit := 3 * r.opts.CloseTimeout
+		if unreachable(err) {
+			limit = max(limit, finalFlushLimit)
+		}
+		if time.Since(start)+wait > limit {
 			return err
 		}
 		time.Sleep(wait)
 		wait = min(wait*2, 5*time.Second)
 	}
+}
+
+// unreachable reports whether err means that the server did not answer, as
+// opposed to a refusal.
+func unreachable(err error) bool {
+	switch connect.CodeOf(err) {
+	case connect.CodeUnavailable, connect.CodeDeadlineExceeded:
+		return true
+	}
+	return false
 }
 
 // rpcCtx returns r.ctx while the job runs and a fresh bounded context once
@@ -469,19 +497,63 @@ func (r *Reporter) isClosed() bool {
 	return r.closed
 }
 
-// ReportLog uploads the buffered rows; noMore marks the log as complete.
+// ReportLog uploads the buffered rows, in calls the server accepts; noMore
+// marks the log as complete.
 func (r *Reporter) ReportLog(noMore bool) error {
 	r.clientM.Lock()
 	defer r.clientM.Unlock()
 
 	r.stateMu.RLock()
-	rows := r.logRows
-	offset := r.logOffset
+	goal := r.logOffset + len(r.logRows)
 	r.stateMu.RUnlock()
-	if !noMore && len(rows) == 0 {
-		return nil
-	}
+	for {
+		r.stateMu.RLock()
+		rows := r.logRows
+		offset := r.logOffset
+		r.stateMu.RUnlock()
+		if !noMore && (len(rows) == 0 || offset >= goal) {
+			return nil
+		}
+		batch := uploadBatch(rows)
+		last := len(batch) == len(rows)
+		ack, err := r.uploadRows(offset, batch, noMore && last)
+		if err != nil {
+			return err
+		}
 
+		r.stateMu.Lock()
+		r.logRows = r.logRows[ack-offset:]
+		r.logOffset = ack
+		r.stateMu.Unlock()
+
+		if ack < offset+len(batch) {
+			if noMore {
+				return errors.New("update log: not all rows were acknowledged")
+			}
+			return nil
+		}
+		if noMore && last {
+			return nil
+		}
+	}
+}
+
+// uploadBatch is the start of rows that fits in one upload (one row at
+// least).
+func uploadBatch(rows []*runnerv1.LogRow) []*runnerv1.LogRow {
+	size := 0
+	for i, row := range rows {
+		size += len(row.GetContent())
+		if i > 0 && (i >= maxUploadRows || size > maxUploadBytes) {
+			return rows[:i]
+		}
+	}
+	return rows
+}
+
+// uploadRows sends one batch and returns the row index the server has stored
+// up to, never past the batch.
+func (r *Reporter) uploadRows(offset int, rows []*runnerv1.LogRow, noMore bool) (int, error) {
 	ctx, cancel := r.rpcCtx()
 	defer cancel()
 	resp, err := r.client.UpdateLog(ctx, connect.NewRequest(&runnerv1.UpdateLogRequest{
@@ -491,26 +563,13 @@ func (r *Reporter) ReportLog(noMore bool) error {
 		NoMore: noMore,
 	}))
 	if err != nil {
-		return fmt.Errorf("update log: %w", err)
+		return offset, fmt.Errorf("update log: %w", err)
 	}
 	ack := int(resp.Msg.GetAckIndex())
 	if ack < offset {
-		return errors.New("update log: submitted rows were lost by the server")
+		return offset, errors.New("update log: submitted rows were lost by the server")
 	}
-	submitted := offset + len(rows)
-	if ack > submitted {
-		ack = submitted
-	}
-
-	r.stateMu.Lock()
-	r.logRows = r.logRows[ack-offset:]
-	r.logOffset = ack
-	r.stateMu.Unlock()
-
-	if noMore && ack < submitted {
-		return errors.New("update log: not all rows were acknowledged")
-	}
-	return nil
+	return min(ack, offset+len(rows)), nil
 }
 
 // ReportState uploads the task state; the result is sent only when
@@ -659,6 +718,9 @@ func (r *Reporter) parseLogRow(entry *log.Entry) *runnerv1.LogRow {
 		content = *out
 	}
 	content = r.logReplacer.Replace(content)
+	if len(content) > maxLogRow {
+		content = content[:maxLogRow]
+	}
 	return &runnerv1.LogRow{
 		Time:    timestamppb.New(entry.Time),
 		Content: strings.ToValidUTF8(content, "?"),
