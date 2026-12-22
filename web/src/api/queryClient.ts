@@ -31,7 +31,8 @@ export const queryClient: QueryClient = new QueryClient({
   mutationCache: new MutationCache({
     // A change may show up in lists its own invalidation does not name (a merge moves a branch, a release makes
     // a tag): mark everything as old, so that the next page that needs it asks again. Nothing is fetched here.
-    onSuccess: () => void queryClient.invalidateQueries({ refetchType: "none" }),
+    // What never changes (IMMUTABLE and other staleTime: Infinity) stays as it is.
+    onSuccess: () => void queryClient.invalidateQueries({ refetchType: "none", predicate: (q) => (q.options as { staleTime?: unknown }).staleTime !== Infinity }),
   }),
 });
 
