@@ -19,7 +19,7 @@ const (
 	// failedJobs bounds the failed jobs whose steps and logs are read.
 	failedJobs = 5
 	// errorLines and tailLines are the lines of a failed step that a run
-	// shows: the marked errors, or its end when it has none.
+	// shows: its marked errors and its end.
 	errorLines = 10
 	tailLines  = 15
 	maxLogLine = 2000
@@ -153,24 +153,18 @@ func (c *call) failures(owner, name string, jobs []runJob) []any {
 	return out
 }
 
-// lastErrors picks the error lines of a failed step, or its last lines.
+// lastErrors is the end of a failed step, after the errors marked before it.
 func lastErrors(rows []string) string {
-	var errs []string
-	for _, r := range rows {
-		text, ok := strings.CutPrefix(r, "##[error]")
-		if !ok && !strings.HasPrefix(r, "::error") {
-			continue
-		}
-		if text = strings.TrimSpace(text); text != "" {
-			errs = append(errs, text)
+	rows = slices.DeleteFunc(rows, func(r string) bool { return strings.TrimSpace(r) == "" })
+	tail := max(len(rows)-tailLines, 0)
+	var out []string
+	for _, r := range rows[:tail] {
+		if text, ok := strings.CutPrefix(r, "##[error]"); ok || strings.HasPrefix(r, "::error") {
+			out = append(out, text)
 		}
 	}
-	// The runner always marks the exit code: alone it explains nothing.
-	if len(errs) < 2 {
-		errs = slices.DeleteFunc(rows, func(r string) bool { return strings.TrimSpace(r) == "" })
-		return strings.Join(errs[max(len(errs)-tailLines, 0):], "\n")
-	}
-	return strings.Join(errs[max(len(errs)-errorLines, 0):], "\n")
+	out = out[max(len(out)-errorLines, 0):]
+	return strings.Join(append(out, rows[tail:]...), "\n")
 }
 
 // runView is the answer of get_run and wait_run.
