@@ -134,3 +134,10 @@ button.as-miss:hover { background: var(--warn-s); }
   .as-dt { grid-template-columns: minmax(0, 1fr) 128px; }
   .as-dt > :nth-child(2), .as-dt > :nth-child(3), .as-dt > :nth-child(4) { display: none; }
 }
+
+/* Authentication: what the sign-in protection does in words, its numbers, and who is waiting. */
+.adm-preview { margin: 0; padding: 12px 14px 12px 32px; border-radius: 12px; background: var(--surface); font-size: 13.5px; line-height: 1.6; }
+.adm-preview li::marker { color: var(--ink3); }
+.adm-more > summary { padding: 6px 0; color: var(--accent); font-size: 13.5px; font-weight: 500; cursor: pointer; }
+.adm-lk { display: flex; flex-direction: column; min-width: 0; }
+.adm-lk small { color: var(--ink2); font-size: 12px; overflow-wrap: anywhere; }

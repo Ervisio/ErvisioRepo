@@ -1,6 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { request } from "../../api/http.ts";
+import { useMeta } from "../../api/useMeta.ts";
+import { nextOf } from "../../auth/next.ts";
 import { useT } from "../../i18n/useT.ts";
 import { Button, EmptyState, Input } from "../../ui/index.ts";
 import { AuthFrame } from "./AuthFrame.tsx";
@@ -9,8 +11,9 @@ import { useProblemText } from "./useProblemText.ts";
 type State = "idle" | "working" | "ok" | "failed";
 
 /** Confirms an address with ?token= from the mail; also offers to send a new mail. */
-export function VerifyEmail({ token }: { token?: string }) {
+export function VerifyEmail({ token, next }: { token?: string; next?: string }) {
   const t = useT("auth");
+  const noMail = useMeta().data?.mailEnabled === false;
   const problem = useProblemText();
   const [state, setState] = useState<State>(token ? "working" : "idle");
   const [error, setError] = useState<string>();
@@ -41,7 +44,7 @@ export function VerifyEmail({ token }: { token?: string }) {
     }
   }
 
-  const toLogin = <Link to="/login">{t("register.toLogin")}</Link>;
+  const toLogin = <Link to="/login" search={nextOf(next)}>{t("register.toLogin")}</Link>;
   if (state === "working") {
     return (
       <AuthFrame title={t("verify.title")}>
@@ -59,8 +62,10 @@ export function VerifyEmail({ token }: { token?: string }) {
     );
   }
   return (
-    <AuthFrame title={t("verify.title")} subtitle={state === "failed" ? t("verify.failed") : t("verify.resendHint")} footer={toLogin}>
-      {sent ? (
+    <AuthFrame title={t("verify.title")} subtitle={state === "failed" ? t("verify.failed") : noMail ? undefined : t("verify.resendHint")} footer={toLogin}>
+      {noMail ? (
+        <EmptyState icon="mail" title={t("forgot.noMail")} description={t("verify.noMailBody")} />
+      ) : sent ? (
         <p role="status">{t("verify.sent")}</p>
       ) : (
         <form className="auth-form" onSubmit={(e) => void resend(e)}>

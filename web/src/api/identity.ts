@@ -61,11 +61,14 @@ export const isChallenge = (r: LoginResult): r is MfaChallenge => "methods" in r
 
 const enc = encodeURIComponent;
 
-/** The signed-in user; undefined data with a 401 error means anonymous. */
+/**
+ * The signed-in user; undefined data with a 401 error means anonymous. A failed refresh keeps the
+ * data: check it before the error. Network and server errors are tried again, refusals are not.
+ */
 export function useSession() {
   return useQuery({
     queryKey: ["user"],
-    retry: false,
+    retry: (count, e) => count < 2 && !(e instanceof ApiError && e.status < 500),
     staleTime: 60_000,
     queryFn: () => request<User>("GET", "/user"),
   });

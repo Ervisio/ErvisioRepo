@@ -8,8 +8,10 @@ export class ApiError extends Error {
   readonly retryAfter?: number;
   /** Per-field problems of a 422 answer. */
   readonly errors?: { path: string; msg: string }[];
+  /** Stable reason of the error, for translated messages ("invalid_credentials", "session_expired"...). */
+  readonly code?: string;
 
-  constructor(status: number, title: string, detail?: string, retryAfter?: number, errors?: { path: string; msg: string }[]) {
+  constructor(status: number, title: string, detail?: string, retryAfter?: number, errors?: { path: string; msg: string }[], code?: string) {
     super(detail ?? title);
     this.name = "ApiError";
     this.status = status;
@@ -17,7 +19,32 @@ export class ApiError extends Error {
     this.detail = detail;
     this.retryAfter = retryAfter;
     this.errors = errors;
+    this.code = code;
   }
+}
+
+/** Asks the user to sign in again over the current page; false when they do not (or were never signed in). */
+type SignInAgain = (method: string) => Promise<boolean>;
+let signInAgain: SignInAgain | undefined;
+
+/** Sets what happens when a request finds the session gone (auth/SessionExpired.tsx). */
+export function onSessionExpired(fn: SignInAgain | undefined) {
+  signInAgain = fn;
+}
+
+const sessionGone = (e: ApiError) => e.status === 401 && (e.code === "session_expired" || e.code === "auth_required");
+
+/** Runs a request and, when the session ended meanwhile, repeats it once after the user signed in again. */
+async function fetchWithSession(method: string, path: string, send: () => Promise<Response>): Promise<Response> {
+  let res = await send();
+  if (res.ok) return res;
+  let err = await toError(res);
+  if (sessionGone(err) && !path.startsWith("/auth/") && (await signInAgain?.(method))) {
+    res = await send();
+    if (res.ok) return res;
+    err = await toError(res);
+  }
+  throw err;
 }
 
 /**
@@ -28,21 +55,25 @@ export async function request<T = void>(method: string, path: string, body?: unk
   return (await requestWithHeaders<T>(method, path, body)).data;
 }
 
-/** Like request, also returning the response headers (for X-Has-More and the like). */
-export async function requestWithHeaders<T = void>(method: string, path: string, body?: unknown): Promise<{ data: T; headers: Headers }> {
+/** One JSON request as it is, whatever the state of the session. */
+export function sendJSON(method: string, path: string, body?: unknown): Promise<Response> {
   const headers: Record<string, string> = { Accept: "application/json, application/problem+json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (needsCSRF(method) && typeof document !== "undefined") {
     const token = csrfToken(document.cookie);
     if (token) headers[CSRF_HEADER] = token;
   }
-  const res = await fetch(`/api/v1${path}`, {
+  return fetch(`/api/v1${path}`, {
     method,
     headers,
     credentials: "same-origin",
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!res.ok) throw await toError(res);
+}
+
+/** Like request, also returning the response headers (for X-Has-More and the like). */
+export async function requestWithHeaders<T = void>(method: string, path: string, body?: unknown): Promise<{ data: T; headers: Headers }> {
+  const res = await fetchWithSession(method, path, () => sendJSON(method, path, body));
   if (res.status === 204) return { data: undefined as T, headers: res.headers };
   const text = await res.text();
   return { data: (text ? JSON.parse(text) : undefined) as T, headers: res.headers };
@@ -50,14 +81,15 @@ export async function requestWithHeaders<T = void>(method: string, path: string,
 
 /** Sends a file as the raw request body (Content-Type from the file); throws ApiError on any non-2xx answer. */
 export async function uploadBlob<T>(method: string, path: string, body: Blob): Promise<T> {
-  const headers: Record<string, string> = {
-    Accept: "application/json, application/problem+json",
-    "Content-Type": body.type || "application/octet-stream",
-  };
-  const token = typeof document === "undefined" ? undefined : csrfToken(document.cookie);
-  if (token) headers[CSRF_HEADER] = token;
-  const res = await fetch(`/api/v1${path}`, { method, headers, credentials: "same-origin", body });
-  if (!res.ok) throw await toError(res);
+  const res = await fetchWithSession(method, path, () => {
+    const headers: Record<string, string> = {
+      Accept: "application/json, application/problem+json",
+      "Content-Type": body.type || "application/octet-stream",
+    };
+    const token = typeof document === "undefined" ? undefined : csrfToken(document.cookie);
+    if (token) headers[CSRF_HEADER] = token;
+    return fetch(`/api/v1${path}`, { method, headers, credentials: "same-origin", body });
+  });
   return (await res.json()) as T;
 }
 
@@ -65,16 +97,18 @@ export async function toError(res: Response): Promise<ApiError> {
   const retry = Number(res.headers.get("Retry-After"));
   let title = `HTTP ${res.status}`;
   let detail: string | undefined;
+  let code: string | undefined;
   let errors: { path: string; msg: string }[] | undefined;
   try {
-    const p = (await res.json()) as { title?: string; detail?: string; errors?: { path: string; msg: string }[] };
+    const p = (await res.json()) as { title?: string; detail?: string; code?: string; errors?: { path: string; msg: string }[] };
     if (p.title) title = p.title;
     detail = p.detail;
+    if (typeof p.code === "string" && p.code) code = p.code;
     if (Array.isArray(p.errors)) errors = p.errors;
   } catch {
     // not a JSON problem document
   }
-  return new ApiError(res.status, title, detail, Number.isFinite(retry) && retry > 0 ? retry : undefined, errors);
+  return new ApiError(res.status, title, detail, Number.isFinite(retry) && retry > 0 ? retry : undefined, errors, code);
 }
 
 export function errorMessage(e: unknown): string {

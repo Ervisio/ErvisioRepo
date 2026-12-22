@@ -1,6 +1,7 @@
 import { Link, useParams, useRouterState } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useSession } from "../../api/identity.ts";
+import { useNextHere } from "../../auth/next.ts";
 import type { IconName } from "../Icon.tsx";
 
 // Single source of navigation data for the three shells. Labels are keys of the "shell" namespace.
@@ -168,9 +169,11 @@ export function NavLink({ item, label, className, iconOnly, children }: {
   iconOnly?: boolean;
   children?: ReactNode;
 }) {
+  const nextHere = useNextHere();
   return (
     <Link
       to={item.to}
+      search={item.to === "/login" ? nextHere : undefined}
       className={item.section ? `${className} sec-${item.section}` : className}
       aria-label={iconOnly ? label : undefined}
       title={iconOnly ? label : undefined}

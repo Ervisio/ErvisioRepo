@@ -1,14 +1,16 @@
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useInstanceSettings, useUpdateInstanceSettings, type InstanceSetting, type InstanceSettings } from "../../api/admin.ts";
 import { ApiError } from "../../api/http.ts";
 import { useT } from "../../i18n/useT.ts";
+import { shortDuration } from "../../lib/duration.ts";
 import { Badge, Button, EmptyState, Icon, Input, SaveBar, Select, SettingRow, SettingsCard, Toggle, useDraft, type BadgeTone } from "../../ui/index.ts";
 import { useNotify } from "../account/common.tsx";
 import { AdminPane } from "./AdminFrame.tsx";
-import { enumValues, formatOf, generalSections, sectionOf, type SettingSection } from "./settingsCatalog.ts";
+import { AuthSettings } from "./AuthSettings.tsx";
+import { enumLabel, enumValues, formatOf, generalSections, sectionOf, type SettingSection } from "./settingsCatalog.ts";
 
-type DraftValue = string | boolean;
+export type DraftValue = string | boolean;
 type Values = Record<string, DraftValue>;
 
 const sourceTone: Record<InstanceSetting["source"], BadgeTone> = { default: "neutral", file: "info", db: "section", env: "warn" };
@@ -16,14 +18,15 @@ const sourceTone: Record<InstanceSetting["source"], BadgeTone> = { default: "neu
 const envName = (key: string) => `EREPO_${key.toUpperCase().replaceAll(".", "_")}`;
 
 /** Value as the control edits it: booleans stay booleans, everything else is text. */
-function toDraft(v: unknown): DraftValue {
+function toDraft(v: unknown, key: string): DraftValue {
   if (typeof v === "boolean") return v;
+  if (typeof v === "string" && formatOf(key) === "duration") return shortDuration(v);
   if (Array.isArray(v)) return v.map(String).join("\n");
   return v === null || v === undefined ? "" : String(v);
 }
 
 function toDraftValues(settings: InstanceSetting[]): Values {
-  return Object.fromEntries(settings.map((s) => [s.key, toDraft(s.value)]));
+  return Object.fromEntries(settings.map((s) => [s.key, toDraft(s.value, s.key)]));
 }
 
 /** Converts the edited text back to the type the server sent; undefined when it does not parse. */
@@ -99,6 +102,15 @@ function SettingsForm({ data, section }: { data: InstanceSettings; section: Sett
     });
   }
 
+  const field = (key: string): ReactNode => {
+    const s = byKey.get(key);
+    return s && <SettingField key={key} setting={s} value={draft.value[key] ?? ""} was={draft.initial[key]} dirty={draft.isDirty(key)} problem={problems[key]} onChange={(v) => change(key, v)} />;
+  };
+  const saveBar = <SaveBar draft={draft} labels={Object.fromEntries(data.settings.map((s) => [s.key, label(s.key)]))} onSave={save} saving={update.isPending} />;
+  if (section === "auth") {
+    return <AuthSettings values={draft.value} locked={(k) => byKey.get(k)?.locked ?? true} field={field} onChange={change} saveBar={saveBar} />;
+  }
+
   return (
     <AdminPane title={general ? t("nav.settings") : t(`section.${section}`)} subtitle={general ? undefined : t(`section.${section}.hint`)}>
       {general && (
@@ -123,16 +135,14 @@ function SettingsForm({ data, section }: { data: InstanceSettings; section: Sett
       {shown.length === 0 && <p className="ui-note">{t("settings.empty")}</p>}
       {shown.length > 0 && (
         <SettingsCard>
-          {shown.map((s) => (
-            <SettingField key={s.key} setting={s} value={draft.value[s.key] ?? ""} was={draft.initial[s.key]} dirty={draft.isDirty(s.key)} problem={problems[s.key]} onChange={(v) => change(s.key, v)} />
-          ))}
+          {shown.map((s) => field(s.key))}
         </SettingsCard>
       )}
       {/* Problems for keys that live in another section would otherwise stay invisible. */}
       {Object.keys(problems).some((k) => byKey.has(k) && sectionOf(k) !== section) && (
         <p className="ui-note adm-err" role="alert">{t("settings.saveFailed")}: {Object.keys(problems).filter((k) => byKey.has(k) && sectionOf(k) !== section).map(label).join(", ")}</p>
       )}
-      <SaveBar draft={draft} labels={Object.fromEntries(data.settings.map((s) => [s.key, label(s.key)]))} onSave={save} saving={update.isPending} />
+      {saveBar}
     </AdminPane>
   );
 }
@@ -151,7 +161,7 @@ function SettingField({ setting, value, was, dirty, problem, onChange }: {
   const format = formatOf(key);
   const options = enumValues(key);
   const isList = Array.isArray(setting.value);
-  const fileValue = toDraft(setting.fileValue);
+  const fileValue = toDraft(setting.fileValue, key);
 
   const hint = isList ? t("settings.hint.list") : format ? t(`settings.hint.${format}`) : undefined;
   const lockedWhy = setting.source === "env" ? t("settings.locked.env", { name: envName(key) }) : t("settings.locked.file");
@@ -167,7 +177,7 @@ function SettingField({ setting, value, was, dirty, problem, onChange }: {
         disabled={setting.locked}
         value={String(value)}
         onValueChange={onChange}
-        options={options.map((o) => ({ value: o, label: t(`enum.${o}`) }))}
+        options={options.map((o) => ({ value: o, label: t(enumLabel(key, o)) }))}
       />
     );
   } else if (isList) {
