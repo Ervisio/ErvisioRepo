@@ -1351,6 +1351,7 @@ type Querier interface {
 	RecordActionsRunnerWake(ctx context.Context, arg RecordActionsRunnerWakeParams) (ActionsRunner, error)
 	RecordWebhookAttempt(ctx context.Context, arg RecordWebhookAttemptParams) error
 	RecountIssueComments(ctx context.Context, repoID uuid.UUID) error
+	RedeemUnlicense(ctx context.Context, arg RedeemUnlicenseParams) (int64, error)
 	RejectErvisioCodeShare(ctx context.Context, arg RejectErvisioCodeShareParams) (int64, error)
 	ReleaseAuthorNames(ctx context.Context, ids []uuid.UUID) ([]ReleaseAuthorNamesRow, error)
 	// Moves the row of an object to its new primary once the copy there is
@@ -1402,6 +1403,7 @@ type Querier interface {
 	// the lost one: same position in the queue, same check run.
 	RetryActionsJob(ctx context.Context, arg RetryActionsJobParams) (ActionsJob, error)
 	RevokeErvisioCodeShare(ctx context.Context, arg RevokeErvisioCodeShareParams) (int64, error)
+	RevokeUnlicenseGrants(ctx context.Context, userID uuid.UUID) error
 	SSHKeyFingerprintTaken(ctx context.Context, fingerprint string) (bool, error)
 	// Oldest-verified first, random within the same age, so repeated runs cover
 	// every object over time.
@@ -1409,6 +1411,9 @@ type Querier interface {
 	SaveActionsGitHubImport(ctx context.Context, arg SaveActionsGitHubImportParams) error
 	SaveSharedTodo(ctx context.Context, arg SaveSharedTodoParams) (int64, error)
 	SaveSharedTodoPreference(ctx context.Context, arg SaveSharedTodoPreferenceParams) error
+	SaveUnlicenseClaudeKey(ctx context.Context, arg SaveUnlicenseClaudeKeyParams) error
+	SaveUnlicenseCredential(ctx context.Context, arg SaveUnlicenseCredentialParams) error
+	SaveUnlicensePreferences(ctx context.Context, arg SaveUnlicensePreferencesParams) error
 	// Rows whose content matches pattern (ILIKE, escaped by the caller).
 	SearchActionsLogRows(ctx context.Context, arg SearchActionsLogRowsParams) ([]SearchActionsLogRowsRow, error)
 	SearchErvisioCodeGrantOrgs(ctx context.Context, arg SearchErvisioCodeGrantOrgsParams) ([]SearchErvisioCodeGrantOrgsRow, error)
@@ -1520,6 +1525,7 @@ type Querier interface {
 	SetStorageObjectError(ctx context.Context, arg SetStorageObjectErrorParams) error
 	SetStorageObjectReplicasPending(ctx context.Context, arg SetStorageObjectReplicasPendingParams) error
 	SetTeamRepoPermission(ctx context.Context, arg SetTeamRepoPermissionParams) error
+	SetUnlicenseAccess(ctx context.Context, arg SetUnlicenseAccessParams) error
 	SetUserAvatar(ctx context.Context, arg SetUserAvatarParams) error
 	SetUserRole(ctx context.Context, arg SetUserRoleParams) error
 	SetUserSuspended(ctx context.Context, arg SetUserSuspendedParams) error
@@ -1529,6 +1535,7 @@ type Querier interface {
 	// A re-run: the run goes back to queued under a new attempt, or waits for
 	// its concurrency group like a new run.
 	StartActionsRunAttempt(ctx context.Context, arg StartActionsRunAttemptParams) error
+	StartUnlicense(ctx context.Context, arg StartUnlicenseParams) (int64, error)
 	StartedActionsCodeBuildBuild(ctx context.Context, arg StartedActionsCodeBuildBuildParams) error
 	// Rows per policy and primary target, with how many are fully replicated.
 	StorageObjectCountsByTarget(ctx context.Context) ([]StorageObjectCountsByTargetRow, error)
@@ -1581,6 +1588,8 @@ type Querier interface {
 	TouchTrustedDevice(ctx context.Context, arg TouchTrustedDeviceParams) error
 	TransferRepo(ctx context.Context, arg TransferRepoParams) error
 	TryLockRepoSession(ctx context.Context, repoID uuid.UUID) (bool, error)
+	UnlicenseSession(ctx context.Context, accessHash []byte) ([]byte, error)
+	UnlicenseSettingsFor(ctx context.Context, userID uuid.UUID) (UnlicenseSettingsForRow, error)
 	UnlockRepoSession(ctx context.Context, repoID uuid.UUID) (bool, error)
 	UnpinRepo(ctx context.Context, arg UnpinRepoParams) error
 	UnstarRepo(ctx context.Context, arg UnstarRepoParams) error

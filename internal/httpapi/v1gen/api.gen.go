@@ -5826,9 +5826,12 @@ type AdminSignIn struct {
 // AdminUser defines model for AdminUser.
 type AdminUser struct {
 	// AvatarUrl Profile image URL, omitted when unset
-	AvatarUrl   *string   `json:"avatarUrl,omitempty"`
-	CreatedAt   time.Time `json:"createdAt"`
-	DisplayName string    `json:"displayName"`
+	AvatarUrl *string `json:"avatarUrl,omitempty"`
+
+	// CanUseUnlicense Explicit administrator grant for Unlicense, off by default even for admins
+	CanUseUnlicense bool      `json:"canUseUnlicense"`
+	CreatedAt       time.Time `json:"createdAt"`
+	DisplayName     string    `json:"displayName"`
 
 	// Email Primary address
 	Email *string `json:"email,omitempty"`
@@ -5875,8 +5878,10 @@ type AdminUserPage struct {
 
 // AdminUserUpdate defines model for AdminUserUpdate.
 type AdminUserUpdate struct {
-	Role      *AdminUserUpdateRole `json:"role,omitempty"`
-	Suspended *bool                `json:"suspended,omitempty"`
+	// CanUseUnlicense Grant or revoke access to Unlicense
+	CanUseUnlicense *bool                `json:"canUseUnlicense,omitempty"`
+	Role            *AdminUserUpdateRole `json:"role,omitempty"`
+	Suspended       *bool                `json:"suspended,omitempty"`
 }
 
 // AdminUserUpdateRole defines model for AdminUserUpdate.Role.
@@ -13836,7 +13841,7 @@ type ServerInterface interface {
 	// GetAdminUser One user of the instance
 	// (GET /admin/users/{login})
 	GetAdminUser(w http.ResponseWriter, r *http.Request, login string)
-	// UpdateAdminUser Change the role or suspension of a user
+	// UpdateAdminUser Change an account role, suspension or Unlicense permission
 	// (PATCH /admin/users/{login})
 	UpdateAdminUser(w http.ResponseWriter, r *http.Request, login string)
 	// ResetAdminUser2fa Remove the second factors of a user
@@ -15606,7 +15611,7 @@ func (_ Unimplemented) GetAdminUser(w http.ResponseWriter, r *http.Request, logi
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// UpdateAdminUser Change the role or suspension of a user
+// UpdateAdminUser Change an account role, suspension or Unlicense permission
 // (PATCH /admin/users/{login})
 func (_ Unimplemented) UpdateAdminUser(w http.ResponseWriter, r *http.Request, login string) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -89035,7 +89040,7 @@ type StrictServerInterface interface {
 	// GetAdminUser One user of the instance
 	// (GET /admin/users/{login})
 	GetAdminUser(ctx context.Context, request GetAdminUserRequestObject) (GetAdminUserResponseObject, error)
-	// UpdateAdminUser Change the role or suspension of a user
+	// UpdateAdminUser Change an account role, suspension or Unlicense permission
 	// (PATCH /admin/users/{login})
 	UpdateAdminUser(ctx context.Context, request UpdateAdminUserRequestObject) (UpdateAdminUserResponseObject, error)
 	// ResetAdminUser2fa Remove the second factors of a user

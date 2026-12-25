@@ -84,7 +84,7 @@ func (s *v1Server) adminUserDTO(u identity.AdminUser) v1gen.AdminUser {
 	out := v1gen.AdminUser{
 		Id: u.ID, Username: u.Username, DisplayName: u.DisplayName, Role: v1gen.AdminUserRole(u.Role),
 		AvatarUrl: nonEmpty(avatar), EmailVerified: u.EmailVerified,
-		IsBot: u.IsBot, SuspendedAt: u.SuspendedAt, Has2fa: u.Has2FA, CreatedAt: u.CreatedAt, LastActivity: u.LastActivity,
+		CanUseUnlicense: u.CanUseUnlicense, IsBot: u.IsBot, SuspendedAt: u.SuspendedAt, Has2fa: u.Has2FA, CreatedAt: u.CreatedAt, LastActivity: u.LastActivity,
 	}
 	if u.Email != "" {
 		out.Email = &u.Email
@@ -184,10 +184,10 @@ func (s *v1Server) UpdateAdminUser(ctx context.Context, req v1gen.UpdateAdminUse
 	if !ok {
 		return errAdminUnavailable, nil
 	}
-	if req.Body == nil || (req.Body.Role == nil && req.Body.Suspended == nil) {
+	if req.Body == nil || (req.Body.Role == nil && req.Body.Suspended == nil && req.Body.CanUseUnlicense == nil) {
 		return badRequest("nothing to change: set role or suspended"), nil
 	}
-	in := identity.AdminUserUpdate{Suspended: req.Body.Suspended}
+	in := identity.AdminUserUpdate{CanUseUnlicense: req.Body.CanUseUnlicense, Suspended: req.Body.Suspended}
 	if req.Body.Role != nil {
 		r := string(*req.Body.Role)
 		in.Role = &r

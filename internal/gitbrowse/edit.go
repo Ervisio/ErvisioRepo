@@ -33,6 +33,12 @@ const (
 // ErrQuota: a web edit would exceed the owner's storage quota.
 var ErrQuota = errors.New("storage quota exceeded")
 
+// MaxSnapshotFiles bounds an internal, revision-pinned archive commit.
+const MaxSnapshotFiles = 20000
+
+// CheckSnapshot validates a snapshot before allocating a new repository.
+func (s *Service) CheckSnapshot(fc FileChanges, repo Repo) error { return s.checkChanges(&fc, repo) }
+
 // MaxCommitMessage bounds the message of a web edit.
 const MaxCommitMessage = 64 << 10
 
@@ -107,6 +113,9 @@ func (e *FileEdit) source() string {
 
 // FileChanges is a web edit of several files in one commit.
 type FileChanges struct {
+	// ExpectedParent pins an archive edit to its imported revision. An empty
+	// value requires an unborn default branch. Ordinary web edits leave it nil.
+	ExpectedParent *string
 	// Branch is the branch the edit starts from; empty = the default branch.
 	Branch string
 	// NewBranch, when set, receives the commit instead of Branch.
@@ -184,6 +193,9 @@ func (s *Service) EditFiles(ctx context.Context, repo Repo, fc FileChanges) (Edi
 	parent, err := branchTip(ctx, rp, fc.Branch)
 	if err != nil {
 		return res, err
+	}
+	if fc.ExpectedParent != nil && parent != *fc.ExpectedParent {
+		return res, fmt.Errorf("%w: branch changed since import", ErrConflict)
 	}
 	if parent == "" && (fc.Branch != repo.DefaultBranch || fc.NewBranch != "" || s.hasCommits(ctx, rp)) {
 		return res, notFoundf("branch %q", fc.Branch)
@@ -292,8 +304,12 @@ func (s *Service) checkChanges(fc *FileChanges, repo Repo) error {
 	if len(fc.Changes) == 0 {
 		return invalidf("no changes")
 	}
-	if len(fc.Changes) > MaxEditFiles {
-		return invalidf("at most %d files per commit", MaxEditFiles)
+	limit := MaxEditFiles
+	if fc.ExpectedParent != nil {
+		limit = MaxSnapshotFiles
+	}
+	if len(fc.Changes) > limit {
+		return invalidf("at most %d files per commit", limit)
 	}
 	seen, sources := map[string]bool{}, map[string]bool{}
 	for i := range fc.Changes {

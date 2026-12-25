@@ -57,6 +57,7 @@ import (
 	"github.com/Ervisio/ErvisioRepo/internal/statuses"
 	"github.com/Ervisio/ErvisioRepo/internal/storage/storagecfg"
 	"github.com/Ervisio/ErvisioRepo/internal/storage/tier"
+	"github.com/Ervisio/ErvisioRepo/internal/unlicense"
 	"github.com/Ervisio/ErvisioRepo/internal/updates"
 	"github.com/Ervisio/ErvisioRepo/internal/webhooks"
 	"github.com/Ervisio/ErvisioRepo/web"
@@ -431,7 +432,11 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, ln net.Lis
 	mcpSrv := mcp.New(mcp.Options{Store: dbgen.New(pool), Access: creds, Log: log.With("component", "mcp"),
 		Version: info.Version, PublicURL: cfg.Server.PublicURL, CallsPerHour: cfg.MCP.CallsPerHour})
 	deps.MCP, deps.MCPTest = mcpSrv.Handler, mcpSrv.Test
-	handler := httpapi.NewRouter(deps)
+	handler, err := unlicense.Wrap(httpapi.NewRouter(deps), dbgen.New(pool), ids.Sessions, cfg.Server.PublicURL,
+		os.Getenv("UNLICENSE_UPSTREAM"), os.Getenv("UNLICENSE_PROXY_SECRET"), storageState.key, repoSvc, deps.Browse)
+	if err != nil {
+		return err
+	}
 
 	if cfg.Server.PluginSocket != "" {
 		popt := pluginapi.Options{Config: cfg, Version: info.Version, Commit: info.Commit, StartedAt: startedAt,

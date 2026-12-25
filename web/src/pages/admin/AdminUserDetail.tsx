@@ -102,6 +102,12 @@ export function AdminUserDetail({ login }: { login: string }) {
       {!u.isBot && <>
       <SettingsSection title={t("user.access")}>
         <SettingsCard>
+          <SettingRow label={t("user.unlicense.title")} description={t(u.canUseUnlicense ? "user.unlicense.enabled" : "user.unlicense.disabled")}>
+            <Button disabled={update.isPending} onClick={() => update.mutate({ canUseUnlicense: !u.canUseUnlicense }, {
+              onSuccess: () => notify.ok(t("user.unlicense.done")),
+              onError: fail,
+            })}>{t(u.canUseUnlicense ? "user.unlicense.revoke" : "user.unlicense.grant")}</Button>
+          </SettingRow>
           <SettingRow label={t("user.role.title")} description={t("user.role.hint")} dirty={chosen !== u.role} was={t(`users.role.${u.role}`)}>
             <div className="adm-ctl adm-row">
               <Select

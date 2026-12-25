@@ -33,6 +33,7 @@ const (
 
 // Actions recorded by the instance admin.
 const (
+	ActionAdminUnlicense       = "admin.unlicense_changed"
 	ActionAdminUserRole        = "admin.user_role_changed"
 	ActionAdminUserSuspended   = "admin.user_suspended"
 	ActionAdminUserUnsuspended = "admin.user_unsuspended"

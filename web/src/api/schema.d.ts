@@ -484,7 +484,7 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Change the role or suspension of a user
+         * Change an account role, suspension or Unlicense permission
          * @description Instance admins only. Suspending revokes every session and token of
          *     the user. An admin cannot demote or suspend itself, the last
          *     active admin cannot be demoted or suspended, and bot accounts
@@ -12622,6 +12622,8 @@ export interface components {
             displayName: string;
             /** @description Profile image URL, omitted when unset */
             avatarUrl?: string;
+            /** @description Explicit administrator grant for Unlicense, off by default even for admins */
+            canUseUnlicense: boolean;
             /** @description A bot account (login ending in "[bot]"); bots cannot sign in and cannot be changed */
             isBot: boolean;
             /** @description Primary address */
@@ -12753,6 +12755,8 @@ export interface components {
             total: number;
         };
         AdminUserUpdate: {
+            /** @description Grant or revoke access to Unlicense */
+            canUseUnlicense?: boolean;
             /** @enum {string} */
             role?: "admin" | "user" | "restricted";
             suspended?: boolean;

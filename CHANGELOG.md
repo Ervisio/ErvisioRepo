@@ -8,6 +8,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Unlicense integration** with explicit per-user access in Admin, shared session and appearance, encrypted provider credentials, private imports and revision-checked commits. See `docs/unlicense.md` and `docs/unlicense.it.md`.
+
 - **Android app** (`android/`, Kotlin and Jetpack Compose, Android 8 and later): projects, code with branch and tag switch, highlighted files, READMEs, commits and diffs, ToDo, issues, pull requests with review of the changes and merge, Actions with live logs, start, rerun and cancel, releases with downloads, notifications, project and code search. Each project has its own bottom tabs (Code, ToDo, Pulls, Actions, More). Sign-in goes through the browser with the device flow and the token is encrypted with the Android Keystore. English and Italian, dark and light. Guide: `docs/android.md`, `docs/android.it.md`.
 - **Edit code from the Android app** (0.2.0): change, create and delete text files with highlighting, line numbers, undo and a row of code keys, then commit on the branch or on a new one and open the pull request. Edits not committed stay on the phone as drafts, and a file changed by someone else in the meantime is never overwritten without asking.
 - **The Android app updates itself** (0.2.0): when it opens it looks for a newer APK in the releases of ErvisioRepo on GitHub, says so, downloads it and hands it to Android's installer. Every release published on GitHub gets the signed APK from the workflow `release-android.yml`.

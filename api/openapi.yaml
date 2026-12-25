@@ -729,7 +729,7 @@ paths:
     patch:
       operationId: updateAdminUser
       tags: [admin]
-      summary: Change the role or suspension of a user
+      summary: Change an account role, suspension or Unlicense permission
       description: |
         Instance admins only. Suspending revokes every session and token of
         the user. An admin cannot demote or suspend itself, the last
@@ -19904,7 +19904,7 @@ components:
           description: When set, only this address can use the invitation
     AdminUser:
       type: object
-      required: [id, username, displayName, role, has2fa, isBot, emailVerified, createdAt]
+      required: [id, username, displayName, role, has2fa, isBot, emailVerified, createdAt, canUseUnlicense]
       properties:
         id:
           type: string
@@ -19916,6 +19916,9 @@ components:
         avatarUrl:
           type: string
           description: Profile image URL, omitted when unset
+        canUseUnlicense:
+          type: boolean
+          description: Explicit administrator grant for Unlicense, off by default even for admins
         isBot:
           type: boolean
           description: A bot account (login ending in "[bot]"); bots cannot sign in and cannot be changed
@@ -20103,6 +20106,9 @@ components:
     AdminUserUpdate:
       type: object
       properties:
+        canUseUnlicense:
+          type: boolean
+          description: Grant or revoke access to Unlicense
         role:
           type: string
           enum: [admin, user, restricted]

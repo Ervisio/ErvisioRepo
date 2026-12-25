@@ -40,13 +40,14 @@ type AdminUser struct {
 	AvatarURL   string
 	Email       string
 	// EmailVerified tells whether Email, the primary address, is verified.
-	EmailVerified bool
-	Role          string
-	IsBot         bool
-	SuspendedAt   *time.Time
-	Has2FA        bool
-	CreatedAt     time.Time
-	LastActivity  *time.Time
+	EmailVerified   bool
+	Role            string
+	IsBot           bool
+	CanUseUnlicense bool
+	SuspendedAt     *time.Time
+	Has2FA          bool
+	CreatedAt       time.Time
+	LastActivity    *time.Time
 	// TrustedDevices skip the second factor; AdminListUsers leaves it at 0.
 	TrustedDevices int64
 }
@@ -64,8 +65,9 @@ type AdminUserFilter struct {
 
 // AdminUserUpdate changes an account; nil fields stay as they are.
 type AdminUserUpdate struct {
-	Role      *string
-	Suspended *bool
+	CanUseUnlicense *bool
+	Role            *string
+	Suspended       *bool
 }
 
 // InviteStatus values.
@@ -122,7 +124,7 @@ func (s *Service) AdminListUsers(ctx context.Context, f AdminUserFilter) ([]Admi
 	for _, r := range rows {
 		total = r.Total
 		out = append(out, AdminUser{ID: r.ID, Username: r.Username, DisplayName: r.DisplayName, AvatarURL: r.AvatarUrl, Email: r.Email, EmailVerified: r.EmailVerified,
-			Role: r.Role, IsBot: r.IsBot, SuspendedAt: timePtr(r.SuspendedAt), Has2FA: r.Has2fa, CreatedAt: r.CreatedAt.Time,
+			Role: r.Role, IsBot: r.IsBot, CanUseUnlicense: r.CanUseUnlicense, SuspendedAt: timePtr(r.SuspendedAt), Has2FA: r.Has2fa, CreatedAt: r.CreatedAt.Time,
 			LastActivity: timePtr(r.LastActivity)})
 	}
 	return out, total, nil
@@ -159,7 +161,7 @@ func (s *Service) AdminGetUser(ctx context.Context, username string) (AdminUser,
 		return AdminUser{}, fmt.Errorf("get user: %w", err)
 	}
 	return AdminUser{ID: r.ID, Username: r.Username, DisplayName: r.DisplayName, AvatarURL: r.AvatarUrl, Email: r.Email, EmailVerified: r.EmailVerified,
-		Role: r.Role, IsBot: r.IsBot, SuspendedAt: timePtr(r.SuspendedAt), Has2FA: r.Has2fa, CreatedAt: r.CreatedAt.Time,
+		Role: r.Role, IsBot: r.IsBot, CanUseUnlicense: r.CanUseUnlicense, SuspendedAt: timePtr(r.SuspendedAt), Has2FA: r.Has2fa, CreatedAt: r.CreatedAt.Time,
 		LastActivity: timePtr(r.LastActivity), TrustedDevices: r.TrustedDevices}, nil
 }
 
@@ -204,6 +206,20 @@ func (s *Service) AdminUpdateUser(ctx context.Context, actor uuid.UUID, username
 			}
 		}
 		target := u.ID.String()
+		if enabled := in.CanUseUnlicense; enabled != nil && *enabled != u.CanUseUnlicense {
+			if err := q.SetUnlicenseAccess(ctx, dbgen.SetUnlicenseAccessParams{ID: u.ID, CanUseUnlicense: *enabled}); err != nil {
+				return fmt.Errorf("set Unlicense access: %w", err)
+			}
+			if !*enabled {
+				if err := q.RevokeUnlicenseGrants(ctx, u.ID); err != nil {
+					return fmt.Errorf("revoke Unlicense: %w", err)
+				}
+			}
+			if err := audit.Record(ctx, q, audit.Event{Actor: actor, Action: audit.ActionAdminUnlicense, TargetType: "user",
+				TargetID: target, IP: c.IP, Data: map[string]any{"enabled": *enabled}}); err != nil {
+				return err
+			}
+		}
 		if in.Role != nil && *in.Role != u.Role {
 			if err := q.SetUserRole(ctx, dbgen.SetUserRoleParams{ID: u.ID, Role: *in.Role}); err != nil {
 				return fmt.Errorf("set role: %w", err)

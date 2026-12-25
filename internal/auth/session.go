@@ -175,7 +175,13 @@ func (s *Sessions) Lookup(ctx context.Context, token string) (Session, error) {
 	if !ValidTokenFormat(token) {
 		return Session{}, ErrNoSession
 	}
-	row, err := s.Store.GetSessionByTokenHash(ctx, HashToken(token))
+	return s.LookupHash(ctx, HashToken(token))
+}
+
+// LookupHash rechecks a parent session referenced by an internal grant.
+// The hash must come from the server's session store, never from a browser.
+func (s *Sessions) LookupHash(ctx context.Context, hash []byte) (Session, error) {
+	row, err := s.Store.GetSessionByTokenHash(ctx, hash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Session{}, ErrNoSession
 	}

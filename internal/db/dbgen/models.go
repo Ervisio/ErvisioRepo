@@ -1705,6 +1705,22 @@ type TrustedDevice struct {
 	LastUsedAt pgtype.Timestamptz
 }
 
+type UnlicenseGrant struct {
+	SessionID  uuid.UUID
+	ProofHash  []byte
+	CodeHash   []byte
+	CodeUntil  pgtype.Timestamptz
+	AccessHash []byte
+}
+
+type UnlicenseSetting struct {
+	UserID      uuid.UUID
+	Preferences []byte
+	Provider    []byte
+	ClaudeKey   []byte
+	SealedKey   []byte
+}
+
 type UsageCounter struct {
 	NamespaceID  uuid.UUID
 	Repos        int32
@@ -1722,6 +1738,7 @@ type User struct {
 	UpdatedAt          pgtype.Timestamptz
 	AvatarUrl          string
 	EmailNotifications bool
+	CanUseUnlicense    bool
 }
 
 type UserPinnedRepo struct {
